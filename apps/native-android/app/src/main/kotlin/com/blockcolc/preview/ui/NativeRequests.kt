@@ -1,6 +1,7 @@
 package com.blockcolc.preview.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -10,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
@@ -68,10 +70,12 @@ import java.util.UUID
  * is not a submit; the explicit action remains available for every keyboard. */
 @Composable fun NativeTextEntry(label:String,value:TextFieldValue,onValueChange:(TextFieldValue)->Unit,enabled:Boolean=true,singleLine:Boolean=true,onDone:(()->Unit)?=null){
     val ui=LocalNativeUi.current
+    val colors=MaterialTheme.colorScheme
     BasicTextField(value,onValueChange,enabled=enabled,singleLine=singleLine,
-        textStyle=MaterialTheme.typography.bodyLarge.copy(color=MaterialTheme.colorScheme.onSurface),
+        textStyle=MaterialTheme.typography.bodyLarge.copy(color=colors.onSurface),
+        cursorBrush=SolidColor(colors.primary),
         keyboardOptions=KeyboardOptions(imeAction=if(onDone!=null)ImeAction.Done else ImeAction.Default),
         keyboardActions=KeyboardActions(onDone={if(value.composition==null)onDone?.invoke()}),
-        modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp).semantics{contentDescription=label},
-        decorationBox={input->Box{if(value.text.isEmpty())Text(label,style=MaterialTheme.typography.bodyLarge,color=MaterialTheme.colorScheme.onSurface.copy(alpha=if(ui.reduceTransparency)1f else .75f));input()}})
+        modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).border(1.dp,colors.outline).background(colors.surface).padding(horizontal=12.dp,vertical=10.dp).semantics{contentDescription=label},
+        decorationBox={input->Box{if(value.text.isEmpty())Text(label,style=MaterialTheme.typography.bodyLarge,color=colors.onSurfaceVariant.copy(alpha=if(ui.reduceTransparency)1f else .75f));input()}})
 }

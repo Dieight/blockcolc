@@ -189,4 +189,53 @@ class FocusAndReportMatrixTest {
         celebrations.accept(ended.events, ended.replayed)
         assertEquals(CelebrationKind.GOAL, celebrations.take(worldReady = true)?.kind)
     }
+
+    @Test fun normalEndTimeIntegrityAbortReturnsToNormalEvenWhenMinimalEnabled() = withWorkspace { c, actions, prefs ->
+        prefs.update { it.copy(minimalMode = true) }
+        c.command("pol", DomainEngine.command("ConfigureFocusIntegrity", "enabled" to true, "maxEffectiveExcursions" to 1, "excursionThresholdSeconds" to 1), now)
+        // Normal workbench End-Time uses PlanMode.MINIMAL for deferred unified report
+        val endAt = now + 25 * 60_000L
+        actions.begin("b-int", "plan-int", FocusDraft("large-1", null, PlanMode.MINIMAL, DraftSchedule.EndAt(endAt)), now)
+        c.lifecycle("bg-1", foreground = false, reason = "app-switch", now = now + 10_000L)
+        val aborted = c.lifecycle("fg-1", foreground = true, reason = "app-switch", now = now + 15_000L)
+        val view = TimerPresentation.from(aborted.state.domain.json(), aborted.state.recovery, prefs.load().value, now + 15_000L, aborted.events)
+        val notice = checkNotNull(view.integrityNotice)
+        assertTrue(notice.stopped)
+        // Launched from Normal workbench -> MUST stay on Normal workbench (false), NOT Minimal home!
+        assertFalse(resolveFocusInterruptionMinimal(launchedFromMinimal = false, returnsToMinimal = notice.returnsToMinimal, minimalPreferenceEnabled = true))
+        // Launched from Minimal home -> returns to Minimal home (true) when Minimal preference is enabled
+        assertTrue(resolveFocusInterruptionMinimal(launchedFromMinimal = true, returnsToMinimal = notice.returnsToMinimal, minimalPreferenceEnabled = true))
+        // Minimal preference disabled -> always false
+        assertFalse(resolveFocusInterruptionMinimal(launchedFromMinimal = true, returnsToMinimal = notice.returnsToMinimal, minimalPreferenceEnabled = false))
+    }
+
+    @Test fun upgradedUnstartedRoundsPlanHonorsNewlySelectedSubtaskAndReplacesOldPlan() = withWorkspace { c, actions, _ ->
+        // Simulate an older version saving an unstarted Fixed Rounds plan on sub-1
+        val saved = actions.confirm("old-confirm", "legacy-plan", FocusDraft("large-1", "sub-1", PlanMode.ROUNDS, DraftSchedule.Rounds(2)), now).state
+        assertEquals(PlanPhase.READY, saved.recovery.plan?.phase)
+        assertEquals("sub-1", saved.recovery.plan?.subtaskId)
+        assertFalse(saved.recovery.plan!!.hasStarted)
+
+        // After upgrade, user chooses sub-2 and presses Start -> replaces legacy-plan atomically with sub-2!
+        val started = actions.begin(
+            "new-start",
+            "replaced-plan",
+            FocusDraft("large-1", "sub-2", PlanMode.ROUNDS, DraftSchedule.Rounds(1), replacingUnstartedPlanId = "legacy-plan"),
+            now + 5_000L,
+        ).state
+        assertEquals("replaced-plan", started.recovery.plan?.id)
+        assertEquals("sub-2", started.recovery.plan?.subtaskId)
+        assertEquals(1, started.recovery.plan?.totalRounds)
+        assertEquals("sub-2", started.domain.activeFocusSession()?.getString("subtaskId"))
+
+        // Attempting to replace an already-started plan must still be rejected
+        assertThrows(com.blockcolc.focus.FocusFailure::class.java) {
+            actions.begin(
+                "bad-replace",
+                "illegal-plan",
+                FocusDraft("large-1", "sub-1", PlanMode.ROUNDS, DraftSchedule.Rounds(1), replacingUnstartedPlanId = "replaced-plan"),
+                now + 6_000L,
+            )
+        }
+    }
 }

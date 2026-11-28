@@ -82,18 +82,22 @@ import java.util.concurrent.atomic.AtomicReference
 }
 
 @Composable internal fun CloudField(label:String,value:String,onChange:(String)->Unit,secret:Boolean=false,enabled:Boolean=true){
+    val colors=MaterialTheme.colorScheme
     var visible by remember{mutableStateOf(false)}
     LaunchedEffect(value.isEmpty()){if(value.isEmpty())visible=false}
-    Column(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-        Text(label,style=MaterialTheme.typography.bodySmall)
-        Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-            BasicTextField(value,onChange,Modifier.weight(1f).heightIn(min=40.dp).semantics{contentDescription=label},enabled=enabled,singleLine=true,
-                textStyle=MaterialTheme.typography.bodyLarge.copy(color=MaterialTheme.colorScheme.onSurface),
+    Column(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+        NativeText(label,NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+        Row(
+            Modifier.fillMaxWidth().border(1.dp,colors.outline).background(colors.surface).padding(start=12.dp,end=4.dp),
+            verticalAlignment=Alignment.CenterVertically,
+        ){
+            BasicTextField(value,onChange,Modifier.weight(1f).heightIn(min=44.dp).padding(vertical=10.dp).semantics{contentDescription=label},enabled=enabled,singleLine=true,
+                textStyle=MaterialTheme.typography.bodyLarge.copy(color=colors.onSurface),
+                cursorBrush=androidx.compose.ui.graphics.SolidColor(colors.primary),
                 visualTransformation=if(secret&&!visible)PasswordVisualTransformation()else VisualTransformation.None,
                 keyboardOptions=KeyboardOptions(keyboardType=if(secret)KeyboardType.Password else KeyboardType.Text))
             if(secret)NativeIconAction(if(visible)cloudText("隐藏密码","Hide password")else cloudText("显示密码","Show password"),if(visible)"eyeopen"else"eyeclosed",{visible=!visible},enabled=enabled)
         }
-        NativeSeparator()
     }
 }
 @Composable private fun CloudGroup(title:String,explanation:String?=null,content:@Composable ColumnScope.()->Unit){
@@ -465,14 +469,10 @@ private fun NativeIntegrations(controller: NativeCloudController, account: Strin
         NativeInlineAction(tr("完成","Done"), { generated=null }, "check")
     }
     CloudError(problem)
-    val selected = revoking
-    if (selected != null) AlertDialog(
-        onDismissRequest={ if(!busy)revoking=null },
-        title={ Text(tr("撤销接入令牌","Revoke integration token")) },
-        text={ Text(tr("该软件将无法再使用此令牌。","This app will lose access from this token.")) },
-        confirmButton={ TextButton({ send("DELETE", id=selected.getString("id")) },enabled=!busy){Text(tr("撤销","Revoke"))} },
-        dismissButton={ TextButton({ revoking=null },enabled=!busy){Text(tr("取消","Cancel"))} },
-    )
+    NativeSheet(revoking,{tr("撤销接入令牌","Revoke integration token")},{if(!busy)revoking=null},dismissible=!busy){selected->
+        Text(tr("该软件将无法再使用此令牌。","This app will lose access from this token."),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        NativeAction(tr("撤销","Revoke"),{send("DELETE",id=selected.getString("id"))},Modifier.fillMaxWidth(),pending=busy,enabled=!busy,danger=true,icon="close")
+    }
 }
 
 @Composable private fun IntegrationFormError(message: String) {

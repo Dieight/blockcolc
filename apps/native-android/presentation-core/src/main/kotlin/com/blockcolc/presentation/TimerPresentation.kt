@@ -9,6 +9,15 @@ enum class TimerSurface { IDLE, PREPARED, FOCUS, REST, WAITING, REPORT }
 data class FocusIntegrityNotice(
     val sessionId: String, val count: Int, val limit: Int, val stopped: Boolean, val returnsToMinimal: Boolean = false,
 )
+
+/** Separates launch surface from settlement mode: when the user launched from
+ * the normal workbench (even using deferred end-time settlement), aborting must
+ * return to the normal workbench rather than dumping into minimal home. */
+fun resolveFocusInterruptionMinimal(
+    launchedFromMinimal: Boolean?,
+    returnsToMinimal: Boolean,
+    minimalPreferenceEnabled: Boolean,
+): Boolean = minimalPreferenceEnabled && (launchedFromMinimal ?: returnsToMinimal)
 data class TimerPresentation(val surface:TimerSurface,val planId:String?,val mode:PlanMode?,val completedRounds:Int,val totalRounds:Int,
     val projectId:String?,val taskTitle:String?,val deadline:String?,val remainingMs:Long,val minimalReport:Boolean,
     val mayCancelUnstarted:Boolean,val mayCancelRunning:Boolean,val subtaskId:String?=null,

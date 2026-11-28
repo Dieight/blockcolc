@@ -315,8 +315,7 @@ import java.time.LocalDate
             val column=index/7;val row=index%7;val actual=heatmapBand(days[date]?.durationMs?:0)
             val origin=Offset(left+column*step+(step-side)/2,top+row*rowHeight+(rowHeight-side)/2)
             val opacity=if(band==null||band==actual)1f else .18f
-            if(actual>0&&column>=progress.value)drawRect(palette[0].copy(alpha=opacity),origin,Size(side,side))
-            else drawFocusHeatmapCell(palette,actual,origin,side,opacity)
+            if(column<progress.value)drawFocusHeatmapCell(palette,actual,origin,side,opacity)
             if(date in selectedFrom..selectedTo){
                 val edge=side+2*selectionInset
                 drawRect(ink,origin-Offset(selectionInset,selectionInset),Size(edge,edge),

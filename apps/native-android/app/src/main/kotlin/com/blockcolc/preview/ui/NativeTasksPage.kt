@@ -137,7 +137,7 @@ import kotlin.math.*
                 NativeRequestError(switch)
             }
 
-            // Interactive Magnetic Circular Radial Dot-Matrix Sculpture (touch/drag bends dots + tap emits pine ripple wave; NO page-swipe conflict!)
+            // Compact Editorial Hero Row: Flush-left Hero Percentage + Spec beside Interactive 124dp Magnetic Radial Dot Sculpture
             val progressFraction=if(current.kind=="habit"){
                 val target=(details?.habitTarget?:10).coerceAtLeast(1)
                 val applied=if(details?.awaitingBuilding==true)target else details?.habitApplied?:0
@@ -145,45 +145,50 @@ import kotlin.math.*
             }else{
                 (current.progress/10000f).coerceIn(0f,1f)
             }
-            GalleryRadialDotSculpture(
-                projectId=current.id,
-                fraction=progressFraction,
-                onTapRipple={NativeTactileAudio.tick(context,1220f)},
-            )
-
-            // Naked Flush-Left Hero Percentage + Architectural Spec Line
-            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Bottom){
-                    val heroPercent=if(current.kind=="habit"){
-                        val target=(details?.habitTarget?:10).coerceAtLeast(1)
-                        val applied=if(details?.awaitingBuilding==true)target else details?.habitApplied?:0
-                        ((applied*100+target/2)/target).coerceIn(0,100)
-                    }else{
-                        ((current.progress+50)/100).coerceIn(0,100)
+            val heroPercent=if(current.kind=="habit"){
+                val target=(details?.habitTarget?:10).coerceAtLeast(1)
+                val applied=if(details?.awaitingBuilding==true)target else details?.habitApplied?:0
+                ((applied*100+target/2)/target).coerceIn(0,100)
+            }else{
+                ((current.progress+50)/100).coerceIn(0,100)
+            }
+            val blueprintTitle=s.blueprintNames[current.blueprint]?:current.blueprint
+            val summaryLine=if(current.kind=="habit"){
+                val target=(details?.habitTarget?:10).coerceAtLeast(1)
+                val applied=if(details?.awaitingBuilding==true)target else details?.habitApplied?:0
+                if(details?.awaitingBuilding==true)ui.text("等待下一座建筑")
+                else ui.text("第 {0} 座建筑",details?.habitCycle?:1)+" · "+blueprintTitle+" · $applied"+ui.text(" / {0} 轮",target)
+            }else{
+                blueprintTitle+" · "+ui.text("已完成 {0} / {1} 项",current.tasks.count{it.progress>=10000},current.tasks.size)
+            }
+            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(12.dp),
+                ){
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                        Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            Text("$heroPercent%",style=MaterialTheme.typography.displayMedium,color=colors.onBackground,maxLines=1)
+                            workspace?.let{NativeOccasionEmblems(it.today,1,it.settings.birthday)}
+                        }
+                        NativeText(summaryLine,NativeTextRole.CAPTION,color=colors.onSurfaceVariant,maxLines=2)
                     }
-                    Text("$heroPercent%",style=MaterialTheme.typography.displayMedium,color=colors.onBackground,maxLines=1)
-                    Spacer(Modifier.weight(1f))
-                    workspace?.let{NativeOccasionEmblems(it.today,1,it.settings.birthday)}
+                    GalleryRadialDotSculpture(
+                        projectId=current.id,
+                        fraction=progressFraction,
+                        onTapRipple={NativeTactileAudio.tick(context,1220f)},
+                    )
                 }
-                val blueprintTitle=s.blueprintNames[current.blueprint]?:current.blueprint
-                val summaryLine=if(current.kind=="habit"){
-                    val target=(details?.habitTarget?:10).coerceAtLeast(1)
-                    val applied=if(details?.awaitingBuilding==true)target else details?.habitApplied?:0
-                    if(details?.awaitingBuilding==true)ui.text("等待下一座建筑")
-                    else ui.text("第 {0} 座建筑",details?.habitCycle?:1)+" · "+blueprintTitle+" · $applied"+ui.text(" / {0} 轮",target)
-                }else{
-                    blueprintTitle+" · "+ui.text("已完成 {0} / {1} 项",current.tasks.count{it.progress>=10000},current.tasks.size)
-                }
-                NativeText(summaryLine,NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
                 if(current.kind=="habit"&&details?.awaitingBuilding==true){
-                    NativeAction(ui.text("选择下一栋建筑"),onNextHabit,Modifier.fillMaxWidth().padding(top=10.dp),enabled=!s.busy)
+                    NativeAction(ui.text("选择下一栋建筑"),onNextHabit,Modifier.fillMaxWidth(),enabled=!s.busy)
                 }
             }
 
             // Cardless Today's Goal Strip (sole daily-goal entry across the app)
             if(workspace!=null){
                 val goal=workspace.todayGoal
-                FormalCard(padding=16.dp){
+                FormalCard(padding=12.dp){
                     val goalInteraction=remember{MutableInteractionSource()}
                     Row(
                         Modifier
@@ -221,7 +226,7 @@ import kotlin.math.*
             }
 
             // Cardless Construction Subtask Ledger / Habit Cycle Facts
-            FormalCard(padding=16.dp){
+            FormalCard(padding=12.dp){
                 Row(Modifier.fillMaxWidth().heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically){
                     NativeText(
                         ui.text(if(current.kind=="habit")"习惯周期"else"拆成小任务"),
@@ -265,7 +270,7 @@ import kotlin.math.*
                                 maxLines=2,
                             )
                             NativeText("${(task.progress+50)/100}%",NativeTextRole.CAPTION,color=if(activeRow)colors.primary else colors.onSurfaceVariant,accent=true)
-                            if(!managing&&!complete)NativeIconAction(ui.text("选择小任务"),"play",{onSelect(current.id,task.id)},enabled=s.planId==null&&!s.busy)
+                            if(!managing&&!complete)NativeIconAction(ui.text("选择小任务"),"play",{onSelect(current.id,task.id)},enabled=(s.planId==null||s.timer?.surface==com.blockcolc.presentation.TimerSurface.PREPARED)&&!s.busy)
                             if(managing)NativeIconAction(ui.text("重命名"),"edit",{onEdit(TitleEditor(projectId=current.id,taskId=task.id,initial=task.title))},enabled=!s.busy)
                         }
                         if(managing)FlowRowForActions{
@@ -406,10 +411,10 @@ import kotlin.math.*
         }
     }
 
-    Box(Modifier.fillMaxWidth().padding(vertical=2.dp),contentAlignment=Alignment.Center){
+    Box(Modifier.size(124.dp),contentAlignment=Alignment.Center){
         Canvas(
             Modifier
-                .size(214.dp)
+                .fillMaxSize()
                 .pointerInput(ui.reduceMotion){
                     awaitEachGesture{
                         val down=awaitFirstDown(requireUnconsumed=false)
@@ -441,15 +446,15 @@ import kotlin.math.*
             val sPx=minOf(size.width,size.height)
             if(canvasPx!=sPx)canvasPx=sPx
             val cx=size.width/2f;val cy=size.height/2f
-            val innerR=sPx*0.15f;val ringStep=sPx*0.064f
-            val influence=sPx*0.24f
+            val innerR=sPx*0.16f;val ringStep=sPx*0.062f
+            val influence=sPx*0.26f
             val activeCount=(displayProgress*totalDots).roundToInt().coerceIn(0,totalDots)
             val activeRing=if(activeCount>0)(activeCount-1)/perRing else -1
             val waveR=(1f-ripple)*(sPx*0.54f)
             val waveBand=sPx*0.11f
             val ptr=pointerPos
-            val baseLit=2.15.dp.toPx()
-            val baseDim=1.0.dp.toPx()
+            val baseLit=1.6.dp.toPx()
+            val baseDim=0.8.dp.toPx()
             val dark=colors.background.luminance()<0.5f
             val dimAlphaBase=if(dark)0.24f else 0.20f
 
@@ -469,8 +474,8 @@ import kotlin.math.*
                     val pb=if(ripple>0f){
                         (1f-abs(rad-waveR)/waveBand).coerceIn(0f,1f)*ripple
                     }else 0f
-                    val breathe=if(lead&&!ui.reduceMotion)(0.5f+0.5f*sin(nowMs*0.005f))*1.15.dp.toPx() else 0f
-                    val dotR=(if(lit)baseLit else baseDim)+hb*1.35.dp.toPx()+pb*1.45.dp.toPx()+breathe
+                    val breathe=if(lead&&!ui.reduceMotion)(0.5f+0.5f*sin(nowMs*0.005f))*0.85.dp.toPx() else 0f
+                    val dotR=(if(lit)baseLit else baseDim)+hb*1.05.dp.toPx()+pb*1.15.dp.toPx()+breathe
                     val usePine=lead||pb>0.32f||(lit&&r==activeRing)
                     val dotColor=if(usePine)colors.primary else colors.onBackground
                     val dotAlpha=if(lit)0.92f else (dimAlphaBase+hb*0.42f+pb*0.46f).coerceIn(0f,1f)

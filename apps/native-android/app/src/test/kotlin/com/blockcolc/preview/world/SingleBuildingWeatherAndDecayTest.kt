@@ -90,4 +90,52 @@ class SingleBuildingWeatherAndDecayTest {
             compiler.close()
         }
     }
+
+    @Test fun singleBuildingLarge60x1x60ModelFitsInsideDefaultCameraFrustumWithoutClipping() {
+        val voxels = JSONArray()
+        for (x in listOf(0, 59)) for (z in listOf(0, 59)) {
+            voxels.put(JSONObject().put("x", x).put("y", 0).put("z", z).put("materialId", "stone").put("stage", "foundation").put("buildOrder", 0))
+        }
+        val bigBp = JSONObject().put("schemaVersion", 1).put("id", "big-60").put("title", "大平层")
+            .put("bounds", JSONObject().put("minX", 0).put("maxX", 59).put("minY", 0).put("maxY", 0).put("minZ", 0).put("maxZ", 59))
+            .put("voxels", voxels)
+        var doc = DomainEngine.initial("Asia/Shanghai")
+        doc = DomainEngine.execute(
+            doc,
+            DomainEngine.command(
+                "CreateProject",
+                "projectId" to "big-p",
+                "title" to "大平层项目",
+                "blueprintId" to "big-60",
+                "importedBlueprint" to bigBp,
+                "subtasks" to JSONArray().put(JSONObject().put("id", "t1").put("title", "铺地")),
+            ),
+            now,
+        ).also { check(it.ok) }.state
+        val facts = WorldFacts.from(doc)
+        val builder = WorldPlanBuilder()
+        val compiler = NativeWorldPacketCompiler()
+        val id = WorldRequestIdentity("test-db", 0, 1)
+        try {
+            val plan = builder.terrain(builder.prepare(facts))
+            val atmo = NativeAtmosphereInputs(zone = "Asia/Shanghai", ocean = false).sample(now)
+            for ((w, h) in listOf(1080 to 920, 750 to 1000)) {
+                val aspect = w.toDouble() / h
+                val frame = compiler.prepare(
+                    id, plan,
+                    WorldRenderOptions(now, zone = "Asia/Shanghai", quality = NativeLightingQuality.HIGH, aspect = aspect, atmosphere = atmo, narrative = WorldDisplayNarrative.SINGLE, singleBackdrop = SingleBuildingBackdrop.MAQUETTE, singleOwnerId = "big-p"),
+                )
+                val nav = NativeWorldNavigation(frame.scene.camera, frame.scene.orbitTargets, aspect)
+                for (cx in listOf(-30.0, 30.0)) for (cy in listOf(0.0, 1.0)) for (cz in listOf(-30.0, 30.0)) {
+                    val pt = nav.screen(com.blockcolc.world.generation.BlockPoint(cx, cy, cz), w, h)
+                    assertNotNull("Corner ($cx,$cy,$cz) must stay visible", pt)
+                    val (sx, sy) = pt!!
+                    assertTrue("Corner ($cx,$cy,$cz) x=$sx clipped for ${w}x${h}", sx in 0.0..w.toDouble())
+                    assertTrue("Corner ($cx,$cy,$cz) y=$sy clipped for ${w}x${h}", sy in 0.0..h.toDouble())
+                }
+            }
+        } finally {
+            compiler.close()
+        }
+    }
 }

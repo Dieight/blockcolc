@@ -41,7 +41,6 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
         requestId,spec.json("begin").put("automatic",automatic).apply{if(replacingUnstartedPlanId!=null)put("replacingUnstartedPlanId",replacingUnstartedPlanId)}
     ){m->
         if(replacingUnstartedPlanId!=null){
-            require(spec.mode==PlanMode.MINIMAL)
             m.clearUnstartedPlan(replacingUnstartedPlanId)
         }
         m.confirm(spec,now);m.start(requestId,automatic,now)

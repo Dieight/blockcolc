@@ -10,10 +10,12 @@ class NativeWorldInteractionState {
     var resetVersion by mutableLongStateOf(0);private set
     var indoors by mutableStateOf(false);private set
     var cameraMoved by mutableStateOf(false);private set
+    var worldTapSerial by mutableIntStateOf(0);private set
     fun toggleInterior(){indoors=!indoors;memory=null;cameraMoved=false}
     fun exitInterior(){if(indoors){indoors=false;memory=null;cameraMoved=false}}
     fun markCameraMoved(){if(!cameraMoved)cameraMoved=true}
     fun clearCameraMoved(){if(cameraMoved)cameraMoved=false}
+    fun recordWorldTap(){worldTapSerial++}
     private var session:Pair<String,Long>?=null
     private var available=emptySet<String>()
     fun scene(database:String,generation:Long,ids:List<String>){

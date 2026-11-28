@@ -211,30 +211,33 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val width=(bounds.maxX-bounds.minX+1).toDouble()
         val depth=(bounds.maxZ-bounds.minZ+1).toDouble()
         val height=(bounds.maxY-bounds.minY+1).toDouble()
-        val hx=(ceil(width/2.0).toInt()+2).coerceIn(4,26)
-        val hz=(ceil(depth/2.0).toInt()+2).coerceIn(4,26)
+        val hx=(ceil(width/2.0).toInt()+2).coerceIn(4,34)
+        val hz=(ceil(depth/2.0).toInt()+2).coerceIn(4,34)
         val cx=(bounds.minX+bounds.maxX)/2.0
         val cz=(bounds.minZ+bounds.maxZ)/2.0
         val pose=NativeStructurePlacement(BlockPoint(0.0,-bounds.minY.toDouble(),0.0),0.0,Position2(-cx,-cz))
 
         val padWidth=(hx*2+1).toDouble()
         val padDepth=(hz*2+1).toDouble()
-        val framing=max(5.5,sqrt(padWidth*padWidth+padDepth*padDepth+(height+3.0).pow(2))/2.0*0.92)
+        val sceneWidth=max(padWidth,width)
+        val sceneDepth=max(padDepth,depth)
+        val target=BlockPoint(0.0,max(1.2,height*0.42),0.0)
+        val halfY=max(target.y+2.5,height-target.y)
+        val framing=max(5.5,sqrt((sceneWidth/2.0).pow(2)+(sceneDepth/2.0).pow(2)+halfY.pow(2)))
         val fov=36.0
         val vertical=fov*PI/180
         val horizontal=2*atan(tan(vertical/2)*options.aspect)
-        val fitted=framing/sin(max(.1,min(vertical,horizontal))/2)*1.02
-        val target=BlockPoint(0.0,max(1.2,height*0.42),0.0)
+        val fitted=framing/sin(max(.1,min(vertical,horizontal))/2)*1.04
         val pitch=34*PI/180;val azimuth=PI/4
         val eye=BlockPoint(fitted*cos(pitch)*sin(azimuth),target.y+fitted*sin(pitch),fitted*cos(pitch)*cos(azimuth))
-        val extent=max(padWidth,padDepth)*1.4
+        val extent=max(sceneWidth,sceneDepth)*1.4
         val visibility=listOf(listOf(-extent,-6.0,-extent),listOf(extent,height+10.0,extent))
         val camera=NativeSceneCamera(target,eye,fitted,fov,
-            SourceCamera(framing,visibility,NativeSky.RADIUS,.82,.91,1.5,NativeSky.RADIUS),options.aspect,preview=true,paper=paper)
+            SourceCamera(framing,visibility,max(NativeSky.RADIUS,fitted+framing*2.5),.82,.91,1.5,NativeSky.RADIUS),options.aspect,preview=true,paper=paper)
 
         val atmo=options.atmosphere?.inputs
         val ocean=atmo?.ocean?:(world.input.spatial.environment==WorldEnvironment.OCEAN)
-        val environmentContext=NativeEnvironmentContext(atmo?.zone?:options.zone,options.quality,framing,max(padWidth,padDepth),fitted,
+        val environmentContext=NativeEnvironmentContext(atmo?.zone?:options.zone,options.quality,framing,max(sceneWidth,sceneDepth),fitted,
             ocean=ocean,atmo?.coordinates?:options.coordinates,atmo?.weather?:options.weather,NativeSkyOptions(floating=true,coldRegion=false),atmo?.timeMinutes)
         val baseSample=options.atmosphere?.let(environmentContext::project)?:environmentContext.sample(options.time)
         val sample=if(maquette) maquetteEnvironment(baseSample,options.quality,options.darkSurface) else baseSample

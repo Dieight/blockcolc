@@ -123,17 +123,24 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
 }
 
 @Composable fun NativeGoalEditor(open:Boolean,s:WorkspaceUiState,runtime:WorkspaceActions,onClose:()->Unit){
-    val ui=LocalNativeUi.current;val request=rememberNativeRequest(s)
+    val ui=LocalNativeUi.current;val request=rememberNativeRequest(s);val colors=MaterialTheme.colorScheme
     NativeSheet(if(open)s.workspace?.today else null,{ui.text("今日目标")},onClose,!request.busy){date->
         val saved=s.workspace!!.todayGoal
         var draft by rememberSaveable(date){mutableIntStateOf(if(saved.enabled)saved.target else 0)}
-        Text(ui.text("目标轮次"),style=MaterialTheme.typography.bodyLarge)
-        Text("$draft ${ui.text("轮")}",style=MaterialTheme.typography.titleLarge)
+        NativeText(ui.text("目标轮次"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+        Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Text("$draft",style=MaterialTheme.typography.displaySmall,color=if(draft>0)colors.primary else colors.onSurfaceVariant,maxLines=1)
+            NativeText(ui.text("轮"),NativeTextRole.BODY,Modifier.padding(bottom=6.dp),color=colors.onSurfaceVariant)
+        }
         NativePhysicalSlider(ui.text("目标轮次"),draft,0,20,1,enabled=!request.busy&&!s.busy){value->
             draft=value
             request.submit{runtime.dispatch(WorkspaceMutation.DailyGoal(date,value),it)}
         }
-        if(draft==0)Text(ui.text("今日目标已关闭"),style=MaterialTheme.typography.bodySmall)
+        NativeText(
+            if(draft==0)ui.text("今日目标已关闭")else ui.text("每日专注 {0} · 约 {1}",ui.rounds(draft),formatDuration(draft*s.preferences.focusMinutes*60_000L)),
+            NativeTextRole.CAPTION,
+            color=colors.onSurfaceVariant,
+        )
         if(request.busy)NativeBusy()
         NativeRequestError(request)
     }

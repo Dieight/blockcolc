@@ -276,3 +276,36 @@ test('revoking a session while its request body is still arriving prevents the w
   });
   assert.deepEqual(await response,{status:401,body:{error:'UNAUTHORIZED'}});assert.equal(store.account(session.user).name,'alice');
 });
+
+test('single-building worldDisplayMode and singleBuildingBackdrop preferences sync alongside domain edits and reject invalid values',async t=>{
+  const {store}=fixture(t),{session}=await user(store),{domain,entries}=seed(store,session);
+  const basePrefs={
+    focusMinutes:45,habitFocusMinutes:45,habitTargetRounds:10,breakMinutes:5,
+    lightingQuality:'auto',constructionOutlineVisibility:'current',
+    worldColorAdjustment:{saturation:100,brightness:100,contrast:100},
+    showWorldCoordinates:false,focusGlassTransparency:100,themeMode:'system',fontStyle:'mixed',
+    returnToFocusReminders:true,autoContinueFocus:false,autoCheckUpdates:true,
+    realWeatherEnabled:false,minimalMode:false,
+    ambience:{enabled:false,primary:'forest-birds',rainEnabled:false,volume:50},
+    language:'zh-CN',quickNotesEnabled:true,
+  };
+  const withNote=splitDomain(note(domain,'note-sync','saved with single sky')).entries;
+  const singleSkyPrefs={...basePrefs,worldDisplayMode:'single',singleBuildingBackdrop:'sky'};
+  push(store,session,{...withNote,'@preferences':canonical(singleSkyPrefs)},entries);
+  const saved=store.workspace(session).entries;
+  assert.deepEqual(JSON.parse(saved['@preferences']),singleSkyPrefs);
+  assert.ok(saved['quickNotes/note-sync']);
+
+  const beforeInvalid=canonical(saved);
+  for(const bad of [
+    {...basePrefs,worldDisplayMode:'gallery'},
+    {...basePrefs,singleBuildingBackdrop:'void'},
+    {...basePrefs,worldDisplayMode:123},
+  ]){
+    assert.throws(
+      ()=>push(store,session,{...splitDomain(note(domain,'note-bad','rejected')).entries,'@preferences':canonical(bad)},saved),
+      error=>error.status===400&&error.code==='INVALID_INPUT',
+    );
+    assert.equal(canonical(store.workspace(session).entries),beforeInvalid);
+  }
+});

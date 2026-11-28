@@ -1,14 +1,16 @@
 package com.blockcolc.preview.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
 import com.blockcolc.preview.BuildConfig
 import com.blockcolc.preview.updates.*
 import com.blockcolc.updates.*
@@ -17,6 +19,7 @@ import kotlinx.coroutines.withContext
 
 @Composable fun NativeAboutSheet(open:Boolean,view:UpdateView,updates:NativeUpdateController,onClose:()->Unit){
     val ui=LocalNativeUi.current;val context=LocalContext.current;val uri=LocalUriHandler.current
+    val colors=MaterialTheme.colorScheme
     var legal by remember{mutableStateOf<NativeLegalEntry?>(null)}
     var legalText by remember{mutableStateOf<String?>(null)}
     var linkFailed by remember{mutableStateOf(false)}
@@ -27,30 +30,58 @@ import kotlinx.coroutines.withContext
             while(true){val n=input.read(buffer);if(n<0)break;check(out.size()+n<=256*1024);out.write(buffer,0,n)};String(out.toByteArray(),Charsets.UTF_8)}}.getOrNull()?:""}}
     fun link(url:String){try{uri.openUri(url);linkFailed=false}catch(e:Exception){linkFailed=true}}
     fun close(){if(legal!=null){legal=null;linkFailed=false}else{updates.closeAbout();onClose()}}
-    NativeSheet(if(open)true else null,{legal?.let{ui.text(it.title)}?:ui.text("关于")},::close){
+    NativeSheet(if(open)true else null,{legal?.let{ui.text(it.title)}?:ui.text("关于")},::close,contentSpacing=0.dp){
         val entry=legal
         if(entry!=null){
-            NativeAction(ui.text("查看上游来源"),{link(entry.upstream)},Modifier.fillMaxWidth(),primary=false,icon="map")
-            if(legalText==null)NativeBusy()else if(legalText!!.isEmpty())Text(ui.text("许可正文暂不可读，请重试。"),color=MaterialTheme.colorScheme.error)
-            else SelectionContainer{Text(legalText!!,style=MaterialTheme.typography.bodySmall)}
-            NativeAction(ui.text("返回关于"),{legal=null},Modifier.fillMaxWidth(),primary=false,icon="close")
+            NativeSettingLink(ui.text("查看上游来源"),{link(entry.upstream)})
+            NativeSeparator()
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.fillMaxWidth().border(1.dp,colors.outlineVariant).background(colors.background).padding(14.dp)){
+                if(legalText==null)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){NativeBusy()}
+                else if(legalText!!.isEmpty())Text(ui.text("许可正文暂不可读，请重试。"),color=colors.error,style=MaterialTheme.typography.bodySmall)
+                else SelectionContainer{Text(legalText!!,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)}
+            }
+            Spacer(Modifier.height(14.dp))
+            NativeAction(ui.text("返回关于"),{legal=null},Modifier.fillMaxWidth(),primary=false,icon="back")
         }else{
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){NativeBrand();Text(ui.text("方块钟")+" · blockcolc",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)}
-            Text(ui.text("版本 {0} ({1})",BuildConfig.VERSION_NAME,BuildConfig.VERSION_CODE),style=MaterialTheme.typography.bodySmall)
-            Text(ui.text("任务、记录与蓝图默认保存在本机。"))
+            // Editorial Monograph Brand Header
+            Row(
+                Modifier.fillMaxWidth().padding(vertical=10.dp),
+                verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(14.dp),
+            ){
+                Box(Modifier.size(48.dp).border(1.dp,colors.outlineVariant).background(colors.background),contentAlignment=Alignment.Center){
+                    NativeBrand()
+                }
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                    Text(ui.text("方块钟")+" · blockcolc",style=MaterialTheme.typography.titleMedium,color=colors.onBackground)
+                    NativeText(ui.text("版本 {0} ({1})",BuildConfig.VERSION_NAME,BuildConfig.VERSION_CODE),NativeTextRole.CAPTION,color=colors.primary,accent=true)
+                }
+            }
+            NativeText(ui.text("任务、记录与蓝图默认保存在本机。"),NativeTextRole.CAPTION,Modifier.padding(bottom=10.dp),color=colors.onSurfaceVariant)
             if(BuildConfig.APPLICATION_ID!="com.blockcolc.app"){
-                Text(ui.text("原生预览 · 尚未作为正式版交付"),style=MaterialTheme.typography.bodySmall)
+                NativeText(ui.text("原生预览 · 尚未作为正式版交付"),NativeTextRole.CAPTION,Modifier.padding(bottom=8.dp),color=colors.onSurfaceVariant)
             }
             NativeSeparator()
-            NativeAction(ui.text("项目仓库"),{link(UpdatePolicy.REPOSITORY)},Modifier.fillMaxWidth(),primary=false,icon="map")
-            NativeAction(ui.text("项目许可 · Apache-2.0"),{legal=NativeLegalCatalog.project},Modifier.fillMaxWidth(),primary=false,icon="tasks")
+
+            // Cardless Hairline Reference & Legal Links (matching Settings page style)
+            NativeSettingLink(ui.text("项目仓库"),{link(UpdatePolicy.REPOSITORY)},value="GitHub")
+            NativeSeparator()
+            NativeSettingLink(ui.text("项目许可 · Apache-2.0"),{legal=NativeLegalCatalog.project})
+            NativeSeparator()
             NativeSettingGroup("技术、字体与音频许可"){
-                for(item in NativeLegalCatalog.entries)NativeAction(ui.text(item.title),{legal=item},Modifier.fillMaxWidth(),primary=false,icon="tasks")
-                NativeAction(ui.text("和风天气 · 服务文档"),{link("https://dev.qweather.com/docs/")},Modifier.fillMaxWidth(),primary=false,icon="map")
-                NativeAction(ui.text("SQLite · 公有领域"),{link("https://sqlite.org/copyright.html")},Modifier.fillMaxWidth(),primary=false,icon="map")
+                for((idx,item) in NativeLegalCatalog.entries.withIndex()){
+                    if(idx>0)NativeSeparator()
+                    NativeSettingLink(ui.text(item.title),{legal=item})
+                }
+                NativeSeparator()
+                NativeSettingLink(ui.text("和风天气 · 服务文档"),{link("https://dev.qweather.com/docs/")})
+                NativeSeparator()
+                NativeSettingLink(ui.text("SQLite · 公有领域"),{link("https://sqlite.org/copyright.html")})
             }
-            Text(ui.text("本应用不是 Minecraft 官方产品，未获 Mojang Studios 或 Microsoft 认可或关联。Minecraft 是其权利人的商标。"),style=MaterialTheme.typography.bodySmall)
             NativeSeparator()
+
+            // Updates Section
             NativeInlineAction(ui.text("手动检查更新"),updates::check,"reset",pending=view.checking,enabled=!view.operating)
             val status=view.status;val release=view.release;val releaseAsset=release?.asset;val jobAsset=status?.asset;val version=jobAsset?.version?:release?.version.orEmpty()
             val moving=status?.phase in setOf(UpdatePhase.DOWNLOADING,UpdatePhase.PAUSED)
@@ -69,25 +100,41 @@ import kotlinx.coroutines.withContext
                 view.checked->ui.text("当前已是最新公开版本 {0}。",BuildConfig.PUBLIC_RELEASE_VERSION)
                 else->ui.text("等待手动检查更新")
             }
-            Text(description,style=MaterialTheme.typography.bodySmall)
+            val descColor=when{
+                problem!=null->colors.error
+                status?.phase==UpdatePhase.READY||release!=null->colors.primary
+                else->colors.onSurfaceVariant
+            }
+            NativeText(description,NativeTextRole.CAPTION,Modifier.padding(bottom=10.dp),color=descColor)
             if(moving&&status!=null&&jobAsset!=null){
-                PixelProgress((status.received*10000/jobAsset.size).toInt(),Modifier.fillMaxWidth())
-                Text("${mib(status.received)} / ${mib(jobAsset.size)} MiB",style=MaterialTheme.typography.bodySmall)
-                NativeAction(ui.text("取消下载"),updates::cancel,Modifier.fillMaxWidth(),pending=view.operating,primary=false,icon="close")
+                FormalProgress((status.received*10000/jobAsset.size).toInt(),segments=20,height=3.dp)
+                Spacer(Modifier.height(6.dp))
+                NativeText("${mib(status.received)} / ${mib(jobAsset.size)} MiB",NativeTextRole.CAPTION,Modifier.padding(bottom=10.dp),color=colors.onSurfaceVariant,accent=true)
+                NativeAction(ui.text("取消下载"),updates::cancel,Modifier.fillMaxWidth().padding(bottom=10.dp),pending=view.operating,primary=false,icon="close")
             }
             if(status?.channel==UpdateChannel.STANDARD&&!moving){
                 if(status.phase==UpdatePhase.READY){
                     NativeAction(ui.text(if(status.canInstall)"安装更新"else"允许安装此来源"),if(status.canInstall)updates::install else updates::authorize,
-                        Modifier.fillMaxWidth(),pending=view.operating,icon="check")
+                        Modifier.fillMaxWidth().padding(bottom=10.dp),pending=view.operating,icon="check")
                 }else if(status.phase==UpdatePhase.FAILED&&jobAsset!=null){
-                    NativeAction(ui.text("重新下载"),{updates.retry(jobAsset)},Modifier.fillMaxWidth(),pending=view.operating,icon="reset")
+                    NativeAction(ui.text("重新下载"),{updates.retry(jobAsset)},Modifier.fillMaxWidth().padding(bottom=10.dp),pending=view.operating,icon="reset")
                 }else if(releaseAsset!=null){
-                    NativeAction(ui.text("确认下载更新"),{updates.confirmDownload(releaseAsset)},Modifier.fillMaxWidth(),pending=view.operating,icon="check")
+                    NativeAction(ui.text("确认下载更新"),{updates.confirmDownload(releaseAsset)},Modifier.fillMaxWidth().padding(bottom=10.dp),pending=view.operating,icon="check")
                 }
             }
-            if(release!=null)NativeAction(ui.text("查看发布说明"),{link(release.url)},Modifier.fillMaxWidth(),primary=false,icon="map")
+            if(release!=null){
+                NativeSeparator()
+                NativeSettingLink(ui.text("查看发布说明"),{link(release.url)})
+            }
+            NativeSeparator()
+            NativeText(
+                ui.text("本应用不是 Minecraft 官方产品，未获 Mojang Studios 或 Microsoft 认可或关联。Minecraft 是其权利人的商标。"),
+                NativeTextRole.CAPTION,
+                Modifier.padding(top=12.dp,bottom=4.dp),
+                color=colors.onSurfaceVariant,
+            )
         }
-        if(linkFailed)Text(ui.text("无法打开链接"),color=MaterialTheme.colorScheme.error)
+        if(linkFailed)NativeText(ui.text("无法打开链接"),NativeTextRole.CAPTION,Modifier.padding(top=8.dp),color=colors.error)
     }
 }
 

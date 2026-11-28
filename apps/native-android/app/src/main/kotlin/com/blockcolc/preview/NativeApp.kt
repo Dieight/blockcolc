@@ -261,11 +261,34 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
     LaunchedEffect(worldReady){if(worldReady)everReady=true}
     var pagesPrepared by remember{mutableStateOf(setOf("timer",pageSelection.value))}
     var page by pageSelection
+    val uiPrefs=remember(cloudContext){cloudContext.getSharedPreferences("native-ui",android.content.Context.MODE_PRIVATE)}
+    var launchedFromMinimal by rememberSaveable{
+        mutableStateOf(if(uiPrefs.contains("focus_entry_minimal"))uiPrefs.getBoolean("focus_entry_minimal",false)else null)
+    }
+    var launchedPlanId by rememberSaveable{mutableStateOf(uiPrefs.getString("focus_entry_plan",null))}
+    fun recordFocusLaunch(fromMinimal:Boolean){
+        launchedFromMinimal=fromMinimal
+        launchedPlanId=null
+        uiPrefs.edit().putBoolean("focus_entry_minimal",fromMinimal).remove("focus_entry_plan").apply()
+    }
+    LaunchedEffect(s.planId,s.timer?.surface){
+        val pid=s.planId
+        if(pid!=null&&s.timer?.surface==TimerSurface.FOCUS&&launchedFromMinimal!=null&&launchedPlanId==null){
+            launchedPlanId=pid
+            uiPrefs.edit().putString("focus_entry_plan",pid).apply()
+        }
+    }
     val protectionNotice=s.timer?.integrityNotice
     val interruption=protectionNotice?.takeIf{it.stopped}
     var handledInterruption by rememberSaveable{mutableStateOf<String?>(null)}
     val returning=interruption?.takeUnless{it.sessionId==handledInterruption}
-    val minimal=returning?.returnsToMinimal?.takeIf{s.preferences.minimalMode}?:minimalSelection.value?:s.preferences.minimalMode
+    val recordedMinimal=returning?.let{notice->
+        val knownPlan=launchedPlanId
+        if(knownPlan==null||notice.sessionId.startsWith("session:$knownPlan:"))launchedFromMinimal else null
+    }
+    val minimal=if(returning!=null){
+        resolveFocusInterruptionMinimal(recordedMinimal,returning.returnsToMinimal,s.preferences.minimalMode)
+    }else minimalSelection.value?:s.preferences.minimalMode
     SideEffect{
         if(returning!=null){
             minimalSelection.value=minimal
@@ -567,7 +590,7 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                         onMinimal={minimalSelection.value=it},onAdjust={editor=it},onManual={manual=true},onCreate={projectEditor=ProjectEditor()},
                         onSubmit={draft->if(!submit.busy&&!delivered){heldReport=pool;submit.submit{runtime.submitReport(draft,it)}}},onWorldHeight={if(!displayedImmersive)worldHeight=it},memory=worldInteraction.memory,onCloseMemory=worldInteraction::closeMemory,panelVisibility=panelAlpha.asState(),active=timerActive,onPanelTop={timerPanelTop=it},wide=wideTimer,wideWorld=wideWorld,
                         minimalFriends=if(cloudView.account?.optBoolean("friendsEnabled")==true)({shown->NativeMinimalFriends(cloudView,shown&&foreground&&!friendsOpen,cloud::refreshFriends)}) else null,
-                        clockNow=runtime::focusNow,worldInteraction=worldInteraction,hasRoom=hasRoom,onSelectTask={selectedTask=it})}}}}
+                        clockNow=runtime::focusNow,worldInteraction=worldInteraction,hasRoom=hasRoom,onSelectTask={selectedTask=it},onFocusLaunch=::recordFocusLaunch)}}}}
                     for(preparedPage in pagesPrepared.filter{it!="timer"})key(preparedPage){
                         val activePage=projectEditor==null&&!immersive&&page==preparedPage&&startupOpen&&foreground&&!pageMoving
                         var held by remember{mutableStateOf(s)}
@@ -749,14 +772,15 @@ private data class TutorialStep(val page:String,val title:String,val description
             if(open){scroll.scrollTo(0);navigate(step.page)}
         }
         val pageLabel=when(step.page){"tasks"->"任务";"statistics"->"统计";"settings"->"设置";else->"计时"}
-        Text("${ui.text(pageLabel)} · ${index+1} / ${lesson.size}",style=MaterialTheme.typography.bodySmall)
-        Text(ui.text(step.title),style=MaterialTheme.typography.titleLarge)
-        Text(ui.text(step.description),style=MaterialTheme.typography.bodyLarge)
+        val colors=MaterialTheme.colorScheme
+        NativeText("${ui.text(pageLabel)} · ${index+1} / ${lesson.size}",NativeTextRole.CAPTION,color=colors.primary,accent=true)
+        Text(ui.text(step.title),style=MaterialTheme.typography.titleLarge,color=colors.onBackground)
+        Text(ui.text(step.description),style=MaterialTheme.typography.bodyLarge,color=colors.onSurfaceVariant)
         if(step.title=="专注、休息与汇报"){
             var practiced by rememberSaveable{mutableStateOf(false)}
-            Text(ui.text("在下方试一试。这里只是演示，不会开始或结束真实专注。"),style=MaterialTheme.typography.bodySmall)
-            Box(Modifier.fillMaxWidth().heightIn(min=96.dp).background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),contentAlignment=Alignment.Center){
-                if(practiced)Text(ui.text("已学会唤出结束入口"))
+            NativeText(ui.text("在下方试一试。这里只是演示，不会开始或结束真实专注。"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+            Box(Modifier.fillMaxWidth().heightIn(min=96.dp).border(1.dp,colors.outlineVariant).background(colors.background).padding(12.dp),contentAlignment=Alignment.Center){
+                if(practiced)NativeText(ui.text("已学会唤出结束入口"),NativeTextRole.BODY,color=colors.primary)
                 else NativeFocusExitControl(true,{practiced=true})
             }
         }
@@ -766,10 +790,12 @@ private data class TutorialStep(val page:String,val title:String,val description
                 NativeIconAction(ui.text("重置视角"),"reset",{result="视角已复位，仍围绕所选建筑"})
                 NativeIconAction(ui.text("重置地图"),"map",{result="已返回整个聚落的总览"})
             }
-            result?.let{Text(ui.text(it),style=MaterialTheme.typography.bodySmall)}
+            result?.let{NativeText(ui.text(it),NativeTextRole.CAPTION,color=colors.primary)}
         }
-        if(index>0)NativeAction(ui.text("上一页"),{index--},primary=false,icon="chevron")
-        NativeAction(ui.text(if(index>=lesson.lastIndex)"开始使用" else "下一页"),{if(index>=lesson.lastIndex)onClose()else index++},Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth().padding(top=4.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
+            if(index>0)NativeAction(ui.text("上一页"),{index--},Modifier.weight(1f),primary=false,icon="back")
+            NativeAction(ui.text(if(index>=lesson.lastIndex)"开始使用" else "下一页"),{if(index>=lesson.lastIndex)onClose()else index++},Modifier.weight(1.4f))
+        }
     }
 }
 

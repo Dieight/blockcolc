@@ -25,26 +25,29 @@ class NativeBlueprintPreviewScene(private val rasterizer:NativeSignRasterizer?=n
         val height=(b.maxY-b.minY+1).toDouble()
         val recipe=BuildingPreparation.prepare(blueprint,"blueprint-preview",10000,10000,cancelled)
         val origin=BlockPoint(b.minX.toDouble(),b.minY.toDouble(),b.minZ.toDouble())
-        val hx=(ceil(width/2.0).toInt()+2).coerceIn(4,24)
-        val hz=(ceil(depth/2.0).toInt()+2).coerceIn(4,24)
+        val hx=(ceil(width/2.0).toInt()+2).coerceIn(4,34)
+        val hz=(ceil(depth/2.0).toInt()+2).coerceIn(4,34)
         val cx=(b.minX+b.maxX)/2.0
         val cz=(b.minZ+b.maxZ)/2.0
         val placement=NativeStructurePlacement(BlockPoint(0.0,-b.minY.toDouble(),0.0),0.0,Position2(-cx,-cz))
 
         val padWidth=(hx*2+1).toDouble()
         val padDepth=(hz*2+1).toDouble()
-        val framing=max(5.5,sqrt(padWidth*padWidth+padDepth*padDepth+(height+3.0).pow(2))/2.0*0.92)
-        val fov=36.0
-        val fit=framing/sin(min(fov*PI/180,2*atan(tan(fov*PI/360)*max(.1,aspect)))/2)*1.02
+        val sceneWidth=max(padWidth,width)
+        val sceneDepth=max(padDepth,depth)
         val target=BlockPoint(0.0,max(1.2,height*0.42),0.0)
+        val halfY=max(target.y+2.5,height-target.y)
+        val framing=max(5.5,sqrt((sceneWidth/2.0).pow(2)+(sceneDepth/2.0).pow(2)+halfY.pow(2)))
+        val fov=36.0
+        val fit=framing/sin(min(fov*PI/180,2*atan(tan(fov*PI/360)*max(.1,aspect)))/2)*1.04
         val pitch=34*PI/180
-        val extent=max(padWidth,padDepth)*1.4
+        val extent=max(sceneWidth,sceneDepth)*1.4
         val camera=NativeSceneCamera(
             target,
             BlockPoint(fit*cos(pitch)/sqrt(2.0),target.y+fit*sin(pitch),fit*cos(pitch)/sqrt(2.0)),
             fit,
             fov,
-            SourceCamera(framing,listOf(listOf(-extent,-6.0,-extent),listOf(extent,height+10.0,extent)),max(80.0,framing*3),.9,.98,1.02,1.0),
+            SourceCamera(framing,listOf(listOf(-extent,-6.0,-extent),listOf(extent,height+10.0,extent)),max(120.0,fit+framing*2.5),.9,.98,1.02,1.0),
             aspect,
             preview=true,
         )

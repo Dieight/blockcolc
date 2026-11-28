@@ -20,7 +20,7 @@ class FocusActions(private val coordinator:FocusCoordinator,private val preferen
         val replacing=draft.replacingUnstartedPlanId
         val recovery=if(replacing==null)state.recovery else {
             val plan=state.recovery.plan
-            if(draft.mode!=PlanMode.MINIMAL||plan==null||plan.id!=replacing||plan.phase!=PlanPhase.READY||plan.hasStarted)
+            if(plan==null||plan.id!=replacing||plan.phase!=PlanPhase.READY||plan.hasStarted)
                 throw FocusFailure("PLAN_NOT_READY")
             RecoveryContext()
         }

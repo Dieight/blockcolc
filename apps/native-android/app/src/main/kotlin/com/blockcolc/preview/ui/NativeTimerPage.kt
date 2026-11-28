@@ -99,6 +99,7 @@ private val TIME_QUOTES = listOf(
     worldInteraction:NativeWorldInteractionState?=null,
     hasRoom:Boolean=false,
     onSelectTask:(String?)->Unit={},
+    onFocusLaunch:(Boolean)->Unit={},
 ){
     val ui=LocalNativeUi.current;val timer=s.timer?:return
     val view=LocalView.current
@@ -115,12 +116,24 @@ private val TIME_QUOTES = listOf(
     }
     val unfinishedTasks=project?.tasks.orEmpty()
     val projectRow=s.projects.find{it.id==project?.id}
-    val task=unfinishedTasks.find{it.id==timer.subtaskId}?:unfinishedTasks.find{it.id==selectedTask}?:unfinishedTasks.firstOrNull{it.progress<10000}
+    val task=if(timer.surface in setOf(TimerSurface.IDLE,TimerSurface.PREPARED)){
+        unfinishedTasks.find{it.id==selectedTask}?:unfinishedTasks.find{it.id==timer.subtaskId}?:unfinishedTasks.firstOrNull{it.progress<10000}
+    }else{
+        unfinishedTasks.find{it.id==timer.subtaskId}?:unfinishedTasks.find{it.id==selectedTask}?:unfinishedTasks.firstOrNull{it.progress<10000}
+    }
     val details=s.workspace?.projects?.find{it.id==project?.id}
     val start=rememberNativeRequest(s)
     val projectSwitch=rememberNativeRequest(s)
     val singleMode=s.preferences.worldDisplayMode=="single"
     val maquetteMode=singleMode&&s.preferences.singleBuildingBackdrop=="maquette"
+    var enteringFocus by remember{mutableStateOf(false)}
+    LaunchedEffect(immersive,start.busy,start.error,s.busy,timer.surface){
+        if(immersive||start.error!=null){
+            enteringFocus=false
+        }else if(enteringFocus&&!start.busy&&!s.busy&&timer.surface in setOf(TimerSurface.IDLE,TimerSurface.PREPARED)){
+            enteringFocus=false
+        }
+    }
 
     // Local direct-gesture draft state for the normal workbench.
     var draftModeName by rememberSaveable(timer.planId,project?.id){
@@ -163,6 +176,7 @@ private val TIME_QUOTES = listOf(
     fun begin(){
         val owner=project?:return
         if(s.planId!=null&&timer.surface==TimerSurface.WAITING){
+            enteringFocus=true
             start.submit{runtime.startPlan(it)}
             return
         }
@@ -170,6 +184,8 @@ private val TIME_QUOTES = listOf(
             (draftMode==PlanMode.MARATHON&&timer.mode in setOf(PlanMode.MARATHON,PlanMode.MINIMAL)&&timer.deadline?.let(DomainTime::millis)==selectedEndAt||
                 draftMode==PlanMode.ROUNDS&&timer.mode==PlanMode.ROUNDS&&timer.totalRounds==draftRounds&&timer.subtaskId==task?.id)
         if(unchangedPrepared){
+            enteringFocus=true
+            onFocusLaunch(false)
             start.submit{runtime.startPlan(it)}
             return
         }
@@ -183,6 +199,8 @@ private val TIME_QUOTES = listOf(
         }else{
             FocusDraft(owner.id,if(owner.habit)null else task?.id,PlanMode.ROUNDS,DraftSchedule.Rounds(draftRounds),replacing)
         }
+        enteringFocus=true
+        onFocusLaunch(false)
         start.submit{runtime.beginFocus(draft,it)}
     }
     fun adjust(){onAdjust(PlanEditorModel(projectId=project?.id,taskId=task?.id,mode=timer.mode?:PlanMode.ROUNDS,rounds=timer.totalRounds,endAt=timer.deadline?.let(DomainTime::millis),replacingPlanId=s.planId))}
@@ -190,9 +208,6 @@ private val TIME_QUOTES = listOf(
     val remaining=timer.deadline?.let{(DomainTime.millis(it)-now).coerceAtLeast(0)}?:timer.remainingMs
     val extensionElapsed=timer.extensionStartedAt?.let{(now-DomainTime.millis(it)).coerceAtLeast(0)}
     val runningClock=formalClock(extensionElapsed?:remaining,countUp=extensionElapsed!=null)
-    val runningProgress=if(timer.surface==TimerSurface.FOCUS&&extensionElapsed==null&&roundMs>0L){
-        (1f-remaining.toFloat()/roundMs.toFloat()).coerceIn(0f,1f)
-    }else null
 
     val todayGoal=s.workspace?.todayGoal
     val remainingGoal=todayGoal?.let{ClockSelection.remainingGoalRounds(it.enabled,it.target,it.completed)}
@@ -298,8 +313,8 @@ private val TIME_QUOTES = listOf(
                     NativeText(ui.text("其他任务"),NativeTextRole.SECTION)
                     if(s.choices.isEmpty())NativeText(ui.text("暂无其他任务"),NativeTextRole.BODY)
                     for(choice in s.choices){NativeText(choice.title,NativeTextRole.BODY)
-                        if(choice.habit)FormalTextAction(choice.title,"play",{start.submit{runtime.beginFocus(FocusDraft(choice.id,null,PlanMode.ROUNDS,DraftSchedule.Rounds(1)),it)}},enabled=choice.canStart&&!s.busy)
-                        else for(candidate in choice.tasks)FormalTextAction(candidate.title,"play",{start.submit{runtime.beginFocus(FocusDraft(choice.id,candidate.id,PlanMode.ROUNDS,DraftSchedule.Rounds(1)),it)}},enabled=!s.busy)
+                        if(choice.habit)FormalTextAction(choice.title,"play",{onFocusLaunch(false);start.submit{runtime.beginFocus(FocusDraft(choice.id,null,PlanMode.ROUNDS,DraftSchedule.Rounds(1)),it)}},enabled=choice.canStart&&!s.busy)
+                        else for(candidate in choice.tasks)FormalTextAction(candidate.title,"play",{onFocusLaunch(false);start.submit{runtime.beginFocus(FocusDraft(choice.id,candidate.id,PlanMode.ROUNDS,DraftSchedule.Rounds(1)),it)}},enabled=!s.busy)
                     }
                     NativeAction(ui.text("新增任务"),onCreate,Modifier.fillMaxWidth(),icon="plus",enabled=!s.busy)
                     NativeRequestError(start)
@@ -639,6 +654,7 @@ private val TIME_QUOTES = listOf(
                 Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
                     NativeRequestError(start)
                     NativeRequestError(projectSwitch)
+                    val ctaLockedPine=start.busy||enteringFocus||timer.surface==TimerSurface.FOCUS
                     NativeAction(
                         label=startLabel,
                         onClick={
@@ -646,10 +662,11 @@ private val TIME_QUOTES = listOf(
                             begin()
                         },
                         modifier=Modifier.fillMaxWidth(),
-                        pending=start.busy,
-                        enabled=canStartNow,
+                        pending=start.busy||enteringFocus,
+                        enabled=canStartNow||ctaLockedPine,
                         icon="play",
                         tag=startTag,
+                        holdAccent=ctaLockedPine,
                     )
                 }
             }
@@ -697,6 +714,7 @@ private val TIME_QUOTES = listOf(
                                 project?.let { owner ->
                                     val replacing = timer.planId.takeIf { timer.surface == TimerSurface.PREPARED }
                                     val draft = FocusDraft(owner.id,null,PlanMode.MINIMAL,DraftSchedule.EndAt(deadline),replacing)
+                                    onFocusLaunch(true)
                                     start.submit { runtime.beginFocus(draft,it) }
                                 }
                             })
@@ -711,7 +729,7 @@ private val TIME_QUOTES = listOf(
                 }
                 s.workspace?.let{Box(Modifier.align(Alignment.TopEnd)){NativeOccasionEmblems(it.today,0,it.settings.birthday)}}
               }else{
-                // Preserved exact 3-slot running focus layout + subtle 2dp progress bar beneath countdown.
+                // Preserved exact 3-slot running focus layout without progress bar.
                 FormalFocusFace(context={
                     val contextLabel=when(timer.surface){
                         TimerSurface.FOCUS->if(extensionElapsed!=null)ui.text("加时专注")
@@ -722,17 +740,7 @@ private val TIME_QUOTES = listOf(
                     }
                     Text(contextLabel,style=MaterialTheme.typography.bodyLarge,textAlign=TextAlign.Center,maxLines=2)
                 },timer={
-                    Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
-                        NativeText(runningClock,NativeTextRole.IMMERSIVE_CLOCK,Modifier.testTag("formal-focus-time").then(if(timer.surface in setOf(TimerSurface.PREPARED,TimerSurface.WAITING))Modifier.pointerInput(timer.planId,s.busy,start.busy){detectTapGestures(onDoubleTap={if(!s.busy&&!start.busy)begin()})}else Modifier),accent=true)
-                        if(runningProgress!=null){
-                            val barTrack=LocalContentColor.current.copy(alpha=.2f)
-                            val barFill=MaterialTheme.colorScheme.primary
-                            Canvas(Modifier.fillMaxWidth(.68f).height(2.dp).testTag("focus-progress-bar")){
-                                drawRect(barTrack,Offset.Zero,Size(size.width,size.height))
-                                drawRect(barFill,Offset.Zero,Size(size.width*runningProgress,size.height))
-                            }
-                        }
-                    }
+                    NativeText(runningClock,NativeTextRole.IMMERSIVE_CLOCK,Modifier.testTag("formal-focus-time").then(if(timer.surface in setOf(TimerSurface.PREPARED,TimerSurface.WAITING))Modifier.pointerInput(timer.planId,s.busy,start.busy){detectTapGestures(onDoubleTap={if(!s.busy&&!start.busy)begin()})}else Modifier),accent=true)
                 },controls={
                     when(timer.surface){
                         TimerSurface.FOCUS->NativeFocusExitControl(checkNotNull(focusExit),!s.busy,onManual)
@@ -837,6 +845,78 @@ private val TIME_QUOTES = listOf(
                               NativeTactileAudio.tick(context,1180f)
                               onMinimal(true)
                           }
+                      }
+                  }
+              }
+          }
+      }
+
+      // Tap-to-reveal World Camera Controls during active Focus/Rest/Waiting (reuses exact Timer page buttons, auto-hides after 5s)
+      val focusWorldControlsAllowed=immersive&&pool==null&&worldInteraction!=null&&timer.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST,TimerSurface.WAITING)
+      var focusWorldHudVisible by remember(focusWorldControlsAllowed,timer.planId){mutableStateOf(false)}
+      var focusWorldHudSerial by remember(focusWorldControlsAllowed,timer.planId){mutableIntStateOf(0)}
+      var lastSeenWorldTap by remember(focusWorldControlsAllowed,timer.planId){mutableIntStateOf(worldInteraction?.worldTapSerial?:0)}
+      LaunchedEffect(worldInteraction?.worldTapSerial,focusWorldControlsAllowed){
+          val tapSerial=worldInteraction?.worldTapSerial?:0
+          if(focusWorldControlsAllowed&&tapSerial!=lastSeenWorldTap){
+              lastSeenWorldTap=tapSerial
+              focusWorldHudVisible=true
+              focusWorldHudSerial++
+          }else{
+              lastSeenWorldTap=tapSerial
+          }
+      }
+      LaunchedEffect(focusWorldHudVisible,focusWorldHudSerial,focusWorldControlsAllowed){
+          if(focusWorldControlsAllowed&&focusWorldHudVisible){
+              delay(5000L)
+              focusWorldHudVisible=false
+          }
+      }
+      if(focusWorldControlsAllowed&&worldInteraction!=null){
+          val overSky=!maquetteMode
+          val topInset=maxOf(
+              WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+              WindowInsets.displayCutout.asPaddingValues().calculateTopPadding(),
+              24.dp,
+          )+8.dp
+          val sides=WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+          if(!focusWorldHudVisible){
+              Box(
+                  Modifier
+                      .align(Alignment.TopEnd)
+                      .windowInsetsPadding(sides)
+                      .padding(top=topInset,end=18.dp)
+                      .size(48.dp)
+                      .semantics{
+                          contentDescription=ui.text("显示世界操作")
+                          onClick{focusWorldHudVisible=true;focusWorldHudSerial++;true}
+                      },
+              )
+          }
+          AnimatedVisibility(
+              visible=focusWorldHudVisible,
+              modifier=Modifier.align(Alignment.TopEnd).windowInsetsPadding(sides).padding(top=topInset,end=18.dp).testTag("focus-world-controls"),
+              enter=if(ui.reduceMotion)EnterTransition.None else fadeIn(tween(180)),
+              exit=if(ui.reduceMotion)ExitTransition.None else fadeOut(tween(240)),
+          ){
+              Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
+                  GalleryWorldIcon(ui.text("重置视角"),"reset",overSky){
+                      NativeTactileAudio.tick(context,1080f)
+                      worldInteraction.resetView()
+                      focusWorldHudSerial++
+                  }
+                  if(!singleMode&&!worldInteraction.indoors&&worldInteraction.selected!=null){
+                      GalleryWorldIcon(ui.text("重置地图"),"map",overSky){
+                          NativeTactileAudio.tick(context,1080f)
+                          worldInteraction.resetMap()
+                          focusWorldHudSerial++
+                      }
+                  }
+                  if(!singleMode&&hasRoom){
+                      GalleryWorldIcon(ui.text(if(worldInteraction.indoors)"返回聚落"else"室内视角"),if(worldInteraction.indoors)"map"else"study",overSky){
+                          NativeTactileAudio.tick(context,1120f)
+                          worldInteraction.toggleInterior()
+                          focusWorldHudSerial++
                       }
                   }
               }

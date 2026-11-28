@@ -36,7 +36,7 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     }
 }
 
-@Composable fun NativeAction(label:String,onClick:()->Unit,modifier:Modifier=Modifier,pending:Boolean=false,enabled:Boolean=true,icon:String="check",primary:Boolean=true,danger:Boolean=false,tag:String?=null,leading:(@Composable ()->Unit)?=null){
+@Composable fun NativeAction(label:String,onClick:()->Unit,modifier:Modifier=Modifier,pending:Boolean=false,enabled:Boolean=true,icon:String="check",primary:Boolean=true,danger:Boolean=false,tag:String?=null,holdAccent:Boolean=false,leading:(@Composable ()->Unit)?=null){
     val colors=MaterialTheme.colorScheme
     val reduce=LocalNativeUi.current.reduceMotion
     val interaction=remember{MutableInteractionSource()}
@@ -44,11 +44,16 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     val settings=LocalNativeSettingsActions.current
     var motion by remember{mutableIntStateOf(0)}
     val sweep=remember{Animatable(0f)}
-    val scope=rememberCoroutineScope()
-    val showSweep=primary&&!danger&&enabled
-    LaunchedEffect(pressed,showSweep,reduce){
-        if(!showSweep)sweep.snapTo(0f)
-        else if(pressed){
+    val lockedAccent=primary&&!danger&&(pending||holdAccent)
+    val currentLockedAccent by rememberUpdatedState(lockedAccent)
+    val showSweep=primary&&!danger&&(enabled||lockedAccent)
+    LaunchedEffect(pressed,lockedAccent,showSweep,reduce){
+        if(lockedAccent){
+            if(reduce||sweep.value>=0.99f)sweep.snapTo(1f)
+            else sweep.animateTo(1f,tween(180,easing=CubicBezierEasing(0.16f,1f,0.3f,1f)))
+        }else if(!showSweep){
+            sweep.snapTo(0f)
+        }else if(pressed){
             if(reduce)sweep.snapTo(1f)
             else sweep.animateTo(1f,tween(280,easing=CubicBezierEasing(0.16f,1f,0.3f,1f)))
         }else if(sweep.value>0f&&motion==0){
@@ -58,13 +63,14 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     }
     LaunchedEffect(motion){
         if(motion>0&&showSweep&&!reduce){
-            sweep.animateTo(1f,tween(240,easing=CubicBezierEasing(0.16f,1f,0.3f,1f)))
+            sweep.animateTo(1f,tween(220,easing=CubicBezierEasing(0.16f,1f,0.3f,1f)))
             kotlinx.coroutines.delay(140)
-            if(!pressed)sweep.animateTo(0f,tween(300,easing=FastOutSlowInEasing))
+            if(!pressed&&!currentLockedAccent)sweep.animateTo(0f,tween(280,easing=FastOutSlowInEasing))
         }
     }
+    val visualEnabled=enabled||lockedAccent
     val baseInk=if(primary)if(danger)colors.onError else colors.inverseOnSurface else if(danger)colors.error else colors.onSurface
-    val ink=if(showSweep&&sweep.value>0.42f)colors.onPrimary else baseInk
+    val ink=if(showSweep&&(lockedAccent||sweep.value>0.42f))colors.onPrimary else baseInk
     val background=if(primary)if(danger)colors.error else colors.inverseSurface else androidx.compose.ui.graphics.Color.Transparent
     val sweepColor=colors.primary
     Box(
@@ -78,12 +84,13 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
                 if(pressed&&enabled&&!pending&&!reduce){scaleX=0.988f;scaleY=0.988f}
             }
             .then(if(!primary)Modifier.border(1.dp,if(danger)colors.error else colors.outline)else Modifier)
-            .background(if(enabled)background else colors.surfaceVariant)
+            .background(if(visualEnabled)background else colors.surfaceVariant)
             .semantics{if(pending)stateDescription=label},
     ){
-        if(showSweep&&sweep.value>0.001f){
+        val sweepFraction=if(lockedAccent)maxOf(sweep.value,if(reduce)1f else 0.01f)else sweep.value
+        if(showSweep&&(lockedAccent||sweepFraction>0.001f)){
             Canvas(Modifier.matchParentSize()){
-                drawRect(sweepColor,Offset.Zero,Size(size.width*sweep.value,size.height))
+                drawRect(sweepColor,Offset.Zero,Size(size.width*if(lockedAccent&&sweep.value==0f)1f else sweep.value,size.height))
             }
         }
         Row(
@@ -94,7 +101,7 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
             horizontalArrangement=if(tag!=null)Arrangement.SpaceBetween else Arrangement.spacedBy(8.dp,Alignment.CenterHorizontally),
             verticalAlignment=Alignment.CenterVertically,
         ){
-            CompositionLocalProvider(LocalContentColor provides if(enabled)ink else colors.onSurfaceVariant){
+            CompositionLocalProvider(LocalContentColor provides if(visualEnabled)ink else colors.onSurfaceVariant){
                 Row(
                     Modifier.weight(1f,fill=tag!=null),
                     horizontalArrangement=if(tag!=null)Arrangement.spacedBy(8.dp,Alignment.Start)else Arrangement.spacedBy(8.dp,Alignment.CenterHorizontally),
@@ -107,7 +114,7 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
                     Text(label,Modifier.weight(1f,fill=false),style=if(settings)MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelLarge)
                 }
                 if(tag!=null){
-                    Text(tag,style=MaterialTheme.typography.labelSmall,color=(if(enabled)ink else colors.onSurfaceVariant).copy(alpha=0.74f),maxLines=1)
+                    Text(tag,style=MaterialTheme.typography.labelSmall,color=(if(visualEnabled)ink else colors.onSurfaceVariant).copy(alpha=0.74f),maxLines=1)
                 }
             }
         }
@@ -232,10 +239,14 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
         contentWindowInsets={WindowInsets.safeDrawing},
         properties=ModalBottomSheetProperties(shouldDismissOnBackPress=dismissible)){
         NativeWindowAppearance()
-        drafts.SaveableStateProvider(draftKey){NativeFixedSheetGlass(Modifier.fillMaxWidth(),blurBackground){Column(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,top=22.dp,bottom=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){if(heading==null)Text(title(held),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)else heading(held)
-                NativeIconAction(ui.text("返回"),"close",::close,enabled=dismissible&&!closing)}
-            Column(Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(contentScroll?:rememberScrollState()),verticalArrangement=Arrangement.spacedBy(contentSpacing)){content(held)}
+        drafts.SaveableStateProvider(draftKey){NativeFixedSheetGlass(Modifier.fillMaxWidth(),blurBackground){Column(Modifier.fillMaxWidth()){
+            HorizontalDivider(color=colors.outlineVariant)
+            Column(Modifier.fillMaxWidth().padding(start=22.dp,end=22.dp,top=18.dp,bottom=22.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){if(heading==null)Text(title(held),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,color=colors.onBackground)else heading(held)
+                    NativeIconAction(ui.text("返回"),"close",::close,enabled=dismissible&&!closing)}
+                HorizontalDivider(color=colors.outlineVariant.copy(alpha=0.75f))
+                Column(Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(contentScroll?:rememberScrollState()),verticalArrangement=Arrangement.spacedBy(contentSpacing)){content(held)}
+            }
         }}}
     }
 }

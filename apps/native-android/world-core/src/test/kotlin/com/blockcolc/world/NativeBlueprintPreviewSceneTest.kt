@@ -55,4 +55,30 @@ class NativeBlueprintPreviewSceneTest {
             assertThrows(CancellationException::class.java){NativeBlueprintPreviewScene.textureIds(blueprint,stack,{true})}
         }}finally{compiler.clear()}
     }
+    @Test fun large60x1x60BlueprintNeverClipsAnyCornerInDefaultPreviewCamera(){
+        val voxels=JSONArray()
+        for(x in listOf(0,59))for(z in listOf(0,59)){
+            voxels.put(JSONObject().put("x",x).put("y",0).put("z",z).put("materialId","stone").put("buildOrder",10000))
+        }
+        val input=JSONObject().put("schemaVersion",1).put("id","wide-60").put("title","Wide 60")
+            .put("bounds",JSONObject().put("minX",0).put("maxX",59).put("minY",0).put("maxY",0).put("minZ",0).put("maxZ",59))
+            .put("voxels",voxels)
+        val blueprint=BlueprintSnapshot.read(input)
+        val compiler=NativeBlueprintPreviewScene()
+        try{
+            for((w,h) in listOf(1080 to 780,750 to 1000)){
+                val aspect=w.toDouble()/h
+                val scene=compiler.prepare(blueprint,false,aspect)
+                val nav=NativeWorldNavigation(scene.camera,emptyList(),aspect)
+                val half=30.0
+                for(cx in listOf(-half,half))for(cy in listOf(0.0,1.0))for(cz in listOf(-half,half)){
+                    val pt=nav.screen(com.blockcolc.world.generation.BlockPoint(cx,cy,cz),w,h)
+                    assertNotNull("Corner ($cx,$cy,$cz) must stay in front of camera",pt)
+                    val (sx,sy)=pt!!
+                    assertTrue("Corner ($cx,$cy,$cz) x=$sx clipped for ${w}x${h}",sx in 0.0..w.toDouble())
+                    assertTrue("Corner ($cx,$cy,$cz) y=$sy clipped for ${w}x${h}",sy in 0.0..h.toDouble())
+                }
+            }
+        }finally{compiler.clear()}
+    }
 }
