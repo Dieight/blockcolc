@@ -230,6 +230,8 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                 val labels=remember(memories,snapshot.preferences.language){memories?.buildings?.associate{it.id to if(it.cycleNumber==null)it.title else resources.text(snapshot.preferences.language,"{0} · 第 {1} 座",it.title,it.cycleNumber)}.orEmpty()+memories?.rewards?.associate{
                     it.id to (it.title?:resources.text(snapshot.preferences.language,when(it.kind){WorldAssetKind.BIRTHDAY->"生日蛋糕";WorldAssetKind.HOLIDAY->"节日奖励";else->"每日奖励"}))}.orEmpty()}
                  val room=remember(details?.achievements){details?.achievements?.let{RoomPresentationProjection.from(it)}}
+                 val latestSnapshot by rememberUpdatedState(snapshot)
+                 val worldPickSwitch=rememberNativeRequest(snapshot)
                  NativeWorldHost(runtime,visible&&initialAtmosphereReady,quality,modifier,com.blockcolc.world.SourceWorldColor(c.saturation,c.brightness,c.contrast),atmosphere,worldDebug.buildingCondition,snapshot.preferences.constructionOutlineVisibility,worldInteraction,
                      if(memories==null)snapshot.projects.associate{it.id to it.title}else labels,resourceLibrary.selection,
                      room=room,retainSurface=retainSurface,coverVisible=coverVisible,
@@ -237,7 +239,20 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                      singleBuildingBackdrop=snapshot.preferences.singleBuildingBackdrop,
                      activeProjectId=snapshot.activeProject,
                      darkTheme=darkTheme,
-                     holdConstructionUpdates=snapshot.timer?.extensionStartedAt!=null)})
+                     holdConstructionUpdates=snapshot.timer?.extensionStartedAt!=null,
+                     onBuildingPicked={pickedId->
+                         val current=latestSnapshot
+                         val activeFlow=current.timer?.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST,TimerSurface.WAITING,TimerSurface.REPORT)||current.reportPool!=null
+                         if(current.preferences.worldDisplayMode=="settlement"&&!activeFlow&&!current.busy&&!worldPickSwitch.busy&&current.planId==null){
+                             val targetProjectId=current.workspace?.memories?.buildings
+                                 ?.find{it.id==pickedId&&it.status!="monument"}?.projectId
+                                 ?:current.projects.find{it.id==pickedId&&it.status in setOf("active","paused")}?.id
+                             if(targetProjectId!=null&&targetProjectId!=current.activeProject&&
+                                 current.projects.any{it.id==targetProjectId&&it.status in setOf("active","paused")}){
+                                 worldPickSwitch.submit{runtime.dispatch(WorkspaceMutation.SwitchProject(targetProjectId),it)}
+                             }
+                         }
+                     })})
     }
 }
 

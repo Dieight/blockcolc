@@ -75,8 +75,8 @@ const animatedParts = {
     ['minute', partPath('clock', (x, y) => x === 5 && y >= 3 && y <= 5)],
   ],
   tasks: [0, 1, 2].flatMap(i => [
-    [`task-box-${i}`, `M1 ${1.5 + i * 3.5}h2v2H1z`],
-    [`task-line-${i}`, `M4.5 ${2 + i * 3.5}h${i === 2 ? 5 : 6.5}v1H4.5z`],
+    [`task-box-${i}`, `M1 ${1 + i * 4}h2v2H1z`],
+    [`task-line-${i}`, `M4 ${1.5 + i * 4}h${i === 2 ? 5 : 7}v1H4z`],
   ]),
   chart: [
     ['baseline', partPath('chart', (_x, y) => y === 10)],
@@ -91,12 +91,12 @@ const animatedParts = {
     ['core',partPath('expand',(x,y)=>x>=5&&x<=6&&y>=5&&y<=6)],
   ],
 };
-const navViewBoxes=Object.fromEntries(['clock','tasks','chart','gear'].map(name=>{
-  const cells=glyphs[name as PixelIconName].flatMap((row,y)=>[...row].flatMap((value,x)=>value==='1'?[{x,y}]:[]));
-  const minX=Math.min(...cells.map(p=>p.x)),minY=Math.min(...cells.map(p=>p.y));
-  const width=Math.max(...cells.map(p=>p.x))+1-minX,height=Math.max(...cells.map(p=>p.y))+1-minY;
-  const side=Math.max(width,height);return[name,`${minX-(side-width)/2} ${minY-(side-height)/2} ${side} ${side}`];
-}));
+const navViewBoxes: Record<string, string> = {
+  clock: '0 0 12 12',
+  tasks: '0 0 12 12',
+  chart: '-0.5 0 12 12',
+  gear: '0 0 12 12',
+};
 
 export function PixelIcon({ name, size = 24, className, ...props }: IconProps & { name: PixelIconName }) {
   return <svg width={size} height={size} viewBox={navViewBoxes[name]??'0 0 12 12'} fill="currentColor" shapeRendering="crispEdges"

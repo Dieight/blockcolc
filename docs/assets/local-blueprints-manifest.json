@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "converter": "packages/litematic/scripts/package-local-builtins.ts",
   "metadata": "packages/voxel/src/local-blueprint-sources.ts",
-  "sourceSnapshot": "artifacts/v2.3.0/build-inputs/local-builtins-01",
+  "sourceSnapshot": "artifacts/blueprints/supplemental-sources-20261128",
   "assets": [
     {
       "source": "Dieight的圣诞树.litematic",
-      "sourceBytes": 2531,
-      "sourceSha256": "4ba5c586505f067732182874281331b604128effa353a5d3bc5f0ededbdaf567",
+      "sourceBytes": 2480,
+      "sourceSha256": "8b62abe6bdcc927db4dcf576e7fd8562743b36a99f7ebfbafb8a7ed68f3ddefd",
       "id": "builtin-local-dieight-christmas-tree",
       "category": "building",
       "title": "Dieight的圣诞树",
@@ -17,10 +17,10 @@
         "height": 20,
         "depth": 11
       },
-      "nonAirBlocks": 626,
+      "nonAirBlocks": 603,
       "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-dieight-christmas-tree.json",
-      "assetBytes": 104299,
-      "assetSha256": "94741446927dc9f34b76170304b191347b5cac8868daf607cd79d5cc88904fee"
+      "assetBytes": 101232,
+      "assetSha256": "d95ee08733ae35f5825b80f4f816d40f39c6ce78e7ff8158da8485c7e1991f2e"
     },
     {
       "source": "Dieight的小别墅.litematic",
@@ -204,8 +204,8 @@
     },
     {
       "source": "GYPpro的樱花仓库熔炉.litematic",
-      "sourceBytes": 13199,
-      "sourceSha256": "a0878726085a8577239295416fb884da41253b396b30ae49c9e3d03e5c68047b",
+      "sourceBytes": 12816,
+      "sourceSha256": "f068f58456ff7d4541a310997d14e4df99aca95e213ec20b33c2c3244ec83ac5",
       "id": "builtin-local-gyp-cherry-storage-furnace",
       "category": "building",
       "title": "GYPpro的樱花仓库熔炉",
@@ -215,15 +215,15 @@
         "height": 18,
         "depth": 43
       },
-      "nonAirBlocks": 6315,
+      "nonAirBlocks": 6305,
       "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-gyp-cherry-storage-furnace.json",
-      "assetBytes": 872724,
-      "assetSha256": "f71244bb3856e0d17e9b98ca72384783f54e64339abca9c42d9e355006ebba39"
+      "assetBytes": 871287,
+      "assetSha256": "36dc32777dfa41f3015cc05cc3c338050fa7fe3a069151962bcd2a96d3625377"
     },
     {
       "source": "GYPpro的樱花树.litematic",
-      "sourceBytes": 1804,
-      "sourceSha256": "82fdd11d443c19e3900e1ede6cb12ff5835bc5200bfebb90fe065cb7c929421b",
+      "sourceBytes": 1670,
+      "sourceSha256": "d74ad578df85cde8caeefd516dae344d6fc4dff704d2d6767dfda1619b401789",
       "id": "builtin-local-gyp-cherry-tree",
       "category": "building",
       "title": "GYPpro的樱花树",
@@ -233,10 +233,10 @@
         "height": 22,
         "depth": 19
       },
-      "nonAirBlocks": 776,
+      "nonAirBlocks": 737,
       "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-gyp-cherry-tree.json",
-      "assetBytes": 131516,
-      "assetSha256": "58801ce961e92c0f2363f7079cf2adf51e2703440a9eae783a12f017e85da6c0"
+      "assetBytes": 124965,
+      "assetSha256": "cfbbb2aef8bd36a2b3ed531457f63be34261c79495d18453c67b29bb33bc8a2e"
     },
     {
       "source": "GYPpro的简易小仓库.litematic",
@@ -258,8 +258,8 @@
     },
     {
       "source": "GYPpro的豪宅（一层）.litematic",
-      "sourceBytes": 10280,
-      "sourceSha256": "c56039ada1dc6ea53e192fa17961dadadfcb65fdfd0f25bea0988f3c56ef6142",
+      "sourceBytes": 9876,
+      "sourceSha256": "fd998457b38e3a84e13b83af16dc42904ea47b65cedd8848cf5bfcd368cb9f56",
       "id": "builtin-local-gyp-mansion-first-floor",
       "category": "building",
       "title": "GYPpro的豪宅（一层）",
@@ -269,15 +269,15 @@
         "height": 7,
         "depth": 47
       },
-      "nonAirBlocks": 8813,
+      "nonAirBlocks": 8807,
       "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-gyp-mansion-first-floor.json",
-      "assetBytes": 931584,
-      "assetSha256": "6da8bb7bff506ddaff444ed8de7a409cc4f969a3ddcc467c69dfc93e5a6a4a1f"
+      "assetBytes": 930800,
+      "assetSha256": "85a455729f6584927aae407e0641841581f7f03159d45dd924ddb64ddd3a9b05"
     },
     {
       "source": "Togawa15akiko的刷铁机.litematic",
-      "sourceBytes": 3716,
-      "sourceSha256": "7e6db509e1f82cc1c0fd29f2591566440efbe0849baaae5d17eb07188f8b6826",
+      "sourceBytes": 3630,
+      "sourceSha256": "8d56ed506480ceb804be52cc10a0fbb24a64059ce39ef806f9ea9dff1776a0a0",
       "id": "builtin-local-togawa-iron-farm",
       "category": "building",
       "title": "Togawa15akiko的刷铁机",
@@ -287,15 +287,15 @@
         "height": 16,
         "depth": 14
       },
-      "nonAirBlocks": 717,
+      "nonAirBlocks": 679,
       "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-togawa-iron-farm.json",
-      "assetBytes": 102924,
-      "assetSha256": "ec34b0c00d0ee0c098969a39a9d6935ecc722faf1860eba50cf369b95cb6f199"
+      "assetBytes": 98836,
+      "assetSha256": "df4a341b3a4a0bab6f5b3839f0d5cfae1694a9d48dc03edb65ea702c237ea89c"
     },
     {
       "source": "Togawa15akiko的豪宅.litematic",
-      "sourceBytes": 6174,
-      "sourceSha256": "4fceb5353ff94c1319e6df8845467ac062401c57de925f44d41cc641310c01cc",
+      "sourceBytes": 5870,
+      "sourceSha256": "02e474d43a3dcb2a371f619e25aa97c8a04dea5659eb3aa60af3325d311509d9",
       "id": "builtin-local-togawa-mansion",
       "category": "building",
       "title": "Togawa15akiko的豪宅",
@@ -305,10 +305,10 @@
         "height": 15,
         "depth": 20
       },
-      "nonAirBlocks": 2146,
+      "nonAirBlocks": 2023,
       "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-togawa-mansion.json",
-      "assetBytes": 315210,
-      "assetSha256": "71564f1242609338cdb306de552ddfe6da1c7b0325f71edba7dd71858c4876cb"
+      "assetBytes": 294202,
+      "assetSha256": "a0c918a34ae8a7e8cd0855e390ebdbb48cd8d340ab41f0e4249298d444c0b0e9"
     },
     {
       "source": "karry_steven的豪宅.litematic",
@@ -348,8 +348,8 @@
     },
     {
       "source": "m0m0kA_QWQ的神秘小房子.litematic",
-      "sourceBytes": 1196,
-      "sourceSha256": "3665f2910121333d3969e474e1a36589286c5a63b6a45b21384b9d4f3a0534aa",
+      "sourceBytes": 1151,
+      "sourceSha256": "4ebc50b5e33e45ecaedf8f164732e4fe06f1abc8c216120e0a57b04a2b9d4dc3",
       "id": "builtin-local-momo-mysterious-house",
       "category": "building",
       "title": "m0m0kA_QWQ的神秘小房子",
@@ -359,10 +359,10 @@
         "height": 6,
         "depth": 16
       },
-      "nonAirBlocks": 232,
+      "nonAirBlocks": 211,
       "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-momo-mysterious-house.json",
-      "assetBytes": 35280,
-      "assetSha256": "60c8fb4ea28672b078052cf56cc16fdfb917013fb71e2ebfc73749226d252ca9"
+      "assetBytes": 31002,
+      "assetSha256": "4814ea80483b9873a90558b737c94b647c8ebadd2b5c8e18d4cc54409bf48574"
     },
     {
       "source": "zdrcgubjo4的小喷泉.litematic",

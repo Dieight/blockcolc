@@ -57,13 +57,14 @@ import java.util.concurrent.TimeUnit
  * presenting a newly requested settlement or lighting quality. */
 internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
 
-@Composable fun NativeWorldHost(runtime:PreviewRuntime,visible:Boolean,quality:String,modifier:Modifier=Modifier,worldColor:SourceWorldColor=SourceWorldColor(),atmosphere:NativeAtmosphereFacts?,buildingCondition:Int?=null,outlineVisibility:String="current",interaction:NativeWorldInteractionState=remember{NativeWorldInteractionState()},labels:Map<String,String> = emptyMap(),resourceSelection:ResourceWorldSelection?=ResourceWorldSelection(),onReady:(Boolean)->Unit={},room:com.blockcolc.presentation.RoomPresentation?=null,retainSurface:Boolean=false,coverVisible:Boolean=visible,worldDisplayMode:String="settlement",singleBuildingBackdrop:String="maquette",activeProjectId:String?=null,darkTheme:Boolean=false,showBuiltinHud:Boolean=false,holdConstructionUpdates:Boolean=false) {
+@Composable fun NativeWorldHost(runtime:PreviewRuntime,visible:Boolean,quality:String,modifier:Modifier=Modifier,worldColor:SourceWorldColor=SourceWorldColor(),atmosphere:NativeAtmosphereFacts?,buildingCondition:Int?=null,outlineVisibility:String="current",interaction:NativeWorldInteractionState=remember{NativeWorldInteractionState()},labels:Map<String,String> = emptyMap(),resourceSelection:ResourceWorldSelection?=ResourceWorldSelection(),onReady:(Boolean)->Unit={},room:com.blockcolc.presentation.RoomPresentation?=null,retainSurface:Boolean=false,coverVisible:Boolean=visible,worldDisplayMode:String="settlement",singleBuildingBackdrop:String="maquette",activeProjectId:String?=null,darkTheme:Boolean=false,showBuiltinHud:Boolean=false,holdConstructionUpdates:Boolean=false,onBuildingPicked:(String)->Unit={}) {
     val context=LocalContext.current;val ui=LocalNativeUi.current
     val cacheTag=LocalColdWorldCacheTag.current
     val narrative=WorldDisplayNarrative.fromWire(worldDisplayMode)
     val singleBackdrop=SingleBuildingBackdrop.fromWire(singleBuildingBackdrop)
     val singleOwnerId=if(narrative==WorldDisplayNarrative.SINGLE)activeProjectId else null
     val owner=remember(context,interaction,cacheTag){NativeWorldHostOwner(context,interaction,cacheTag)}
+    val pickedCallback by rememberUpdatedState(onBuildingPicked)
     val effectiveQuality=if(quality=="auto")remember(context){automaticQuality(context)}else quality
     val backdrop=LocalNativeBackdrop.current
     val nativeView=androidx.compose.ui.platform.LocalView.current
@@ -112,10 +113,13 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
         }
         if(activeProjectId!=lastSettlementProject&&owner.hasScene&&!owner.opening&&!interaction.indoors&&activeProjectId in owner.targetIds){
             lastSettlementProject=activeProjectId
-            interaction.focusWithoutMemory(activeProjectId)
+            if(interaction.memory==null&&interaction.selected!=activeProjectId){
+                interaction.focusWithoutMemory(activeProjectId)
+            }
         }
     }
     SideEffect{
+        owner.onBuildingPicked={pickedCallback(it)}
         backdrop?.ready=owner.hasScene&&!owner.loading&&!owner.error&&appearanceReady
         backdrop?.opening=owner.opening
         backdrop?.failed=owner.error
@@ -188,7 +192,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
     }.then(if(visible)Modifier.semantics{
         contentDescription=ui.text("聚落世界")
         stateDescription=ui.text(if(appearanceReady&&owner.currentScene(input,effectiveQuality,buildingCondition,outlineVisibility,resourceSelection,narrative,singleBackdrop,singleOwnerId,darkTheme))"世界已就绪" else "正在建造世界")
-        if(appearanceReady)customActions=owner.targetIds.map{id->CustomAccessibilityAction(ui.text("查看 {0}",labels[id]?:id)){interaction.pick(id);true}}
+        if(appearanceReady)customActions=owner.targetIds.map{id->CustomAccessibilityAction(ui.text("查看 {0}",labels[id]?:id)){interaction.pick(id);pickedCallback(id);true}}
     }else Modifier.clearAndSetSemantics{}).onGloballyPositioned{measuredBounds=it.nativeScreenBounds(nativeView)}.onSizeChanged{owner.resize(it.width,it.height)}){
         // Create the SurfaceView hierarchy inside AndroidView's factory. Adding
         // it later to an already measured, otherwise empty native container can
@@ -268,6 +272,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private var worldColor=SourceWorldColor()
     private var selected:String?=null;private var resetVersion=0L
     var openingTarget:String?=null
+    var onBuildingPicked:(String)->Unit={}
     private var openingConsumed=false
     var opening by mutableStateOf(true);private set
     private var indoors=false;private var furniture=emptyList<NativeInteriorItem>()
@@ -415,7 +420,8 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         },{generation,revision,presentation,id->
             val resident=residentKey?.request
             if(!closed&&key==viewKey&&active&&hasScene&&!loading&&!error&&!interaction.indoors&&interaction.resetVersion==resetVersion&&interaction.selected==selected&&presentation==pendingPresentation&&resident==target?.sceneIdentity&&resident?.replacementGeneration==generation&&resident.revision==revision&&id in targetIds){
-                if(backdrop?.immersive==true)interaction.focusWithoutMemory(id)else interaction.pick(id)
+                if(backdrop?.immersive==true)interaction.focusWithoutMemory(id)
+                else{interaction.pick(id);onBuildingPicked(id)}
             }
         }, optimizeRendering = !stockShadows, onCameraMoved = { main.post { if(!closed)interaction.markCameraMoved() } }, onWorldTap = { main.post { if(!closed)interaction.recordWorldTap() } })
         view=next;roomScene?.let{candidate->val ticket=roomEpoch;next.interior(candidate,onPresented={if(!closed&&roomEpoch==ticket&&view===next)roomLoading=false})}

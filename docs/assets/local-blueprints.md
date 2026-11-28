@@ -4,7 +4,7 @@
 
 ## 当前封装
 
-当前共 22 张：16 张普通补充蓝图、6 张每日奖励。v2.3.0 新增的 12 张见下表；v2.4.0 修正负尺寸选区的坐标解释，重新转换仪式剑和昔涟 Q 版手办，其他 20 份产物未变。稳定 ID、分类和名称保留。完整文件与派生摘要见 [资源清单](local-blueprints-manifest.json)，运行时名称、分类和描述由 [目录元数据](../../packages/voxel/src/local-blueprint-sources.ts)统一维护。
+当前共 22 张：16 张普通补充蓝图、6 张每日奖励。v2.3.0 新增的 12 张见下表；v2.4.0 修正负尺寸选区的坐标解释，重新转换仪式剑和昔涟 Q 版手办。本轮清理了 7 张普通补充蓝图的选区残留。稳定 ID、分类和名称保留。完整文件与派生摘要见 [资源清单](local-blueprints-manifest.json)，运行时名称、分类和描述由 [目录元数据](../../packages/voxel/src/local-blueprint-sources.ts)统一维护。
 
 坐标依据 [Litematica 的容器写入实现](https://github.com/maruohon/litematica/blob/ornithe/1.12.2/src/main/java/litematica/scheduler/task/LocalCreateSchematicTask.java)：选区可以反向选择，方块与方块实体始终相对最小角保存。用户提供的“月湾画廊”仅用于本地回归，不加入内置目录。
 
@@ -25,12 +25,12 @@
 
 ## 原件与再转换
 
-本轮原件快照保存在工作区 `artifacts/v2.3.0/build-inputs/local-builtins-01/`；外部 `D:/Litematic` 仅是本轮复制来源。构建读取 `packages/voxel/src/local-blueprints/` 中已经转换的 JSON，不扫描外部目录。
+当前维护快照位于 `artifacts/blueprints/supplemental-sources-20261128/`，包含清理后的 7 张图纸和其他 15 份原件副本。原始导出保存在主工作树的 `artifacts/v2.3.0/build-inputs/local-builtins-01/`。App 构建读取 `packages/voxel/src/local-blueprints/` 中的 JSON。
 
 新增时先登记元数据，再显式运行：
 
 ```powershell
-npm run package:local-builtins -w @blockcolc/litematic -- "C:\Codex\blockcolc\artifacts\v2.3.0\build-inputs\local-builtins-01"
+npm run package:local-builtins -w @blockcolc/litematic -- ".\artifacts\blueprints\supplemental-sources-20261128"
 ```
 
 转换器在任何文件、ID、分类或尺寸检查失败时不写资产；成功报告包含原件与 JSON 摘要。按报告更新资源清单，核对旧资产摘要，并检查新增目录、预览和奖励注册。原件与 JSON 留在本机资产目录，两种构筑使用同一份输入；不把 MC 客户端 JAR 作为 App 内置素材。

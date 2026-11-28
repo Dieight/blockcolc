@@ -1,5 +1,6 @@
 package com.blockcolc.preview.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -29,8 +30,21 @@ import kotlinx.coroutines.withContext
             val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192)
             while(true){val n=input.read(buffer);if(n<0)break;check(out.size()+n<=256*1024);out.write(buffer,0,n)};String(out.toByteArray(),Charsets.UTF_8)}}.getOrNull()?:""}}
     fun link(url:String){try{uri.openUri(url);linkFailed=false}catch(e:Exception){linkFailed=true}}
-    fun close(){if(legal!=null){legal=null;linkFailed=false}else{updates.closeAbout();onClose()}}
-    NativeSheet(if(open)true else null,{legal?.let{ui.text(it.title)}?:ui.text("关于")},::close,contentSpacing=0.dp){
+    fun backToAbout(){legal=null;linkFailed=false}
+    fun dismissSheet(){legal=null;linkFailed=false;updates.closeAbout();onClose()}
+    NativeSheet(
+        if(open)true else null,
+        {legal?.let{ui.text(it.title)}?:ui.text("关于")},
+        ::dismissSheet,
+        heading=if(legal!=null){{
+            Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                NativeIconAction(ui.text("返回关于"),"back",::backToAbout)
+                Text(legal?.let{ui.text(it.title)}?:ui.text("关于"),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,color=colors.onBackground)
+            }
+        }}else null,
+        contentSpacing=0.dp,
+    ){
+        BackHandler(enabled=legal!=null){backToAbout()}
         val entry=legal
         if(entry!=null){
             NativeSettingLink(ui.text("查看上游来源"),{link(entry.upstream)})
@@ -42,7 +56,7 @@ import kotlinx.coroutines.withContext
                 else SelectionContainer{Text(legalText!!,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)}
             }
             Spacer(Modifier.height(14.dp))
-            NativeAction(ui.text("返回关于"),{legal=null},Modifier.fillMaxWidth(),primary=false,icon="back")
+            NativeAction(ui.text("返回关于"),::backToAbout,Modifier.fillMaxWidth(),primary=false,icon="back")
         }else{
             // Editorial Monograph Brand Header
             Row(

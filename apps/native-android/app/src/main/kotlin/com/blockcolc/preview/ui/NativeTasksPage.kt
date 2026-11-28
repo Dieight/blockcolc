@@ -67,22 +67,22 @@ import kotlin.math.*
     }
 
     NativePageScroll{
-        // Monograph Folio Top Eyebrow (Stable counter on left; pure pixel utility icons on right)
-        Row(Modifier.fillMaxWidth().heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)){
-            val counterText=if(switchable.size>1&&current!=null)String.format(java.util.Locale.ROOT,"%02d / %02d",activeChoiceIndex+1,switchable.size) else ui.text("当前大任务")
-            NativeText(counterText,NativeTextRole.CAPTION,Modifier.weight(1f),color=colors.onSurfaceVariant,accent=true)
-            if(friendsEnabled){
-                Box(contentAlignment=Alignment.Center){
-                    NativeIconAction(if(ui.language=="en")"Friends"else"好友","friends",onFriends)
-                    if(friendsFocusing){
-                        Box(Modifier.align(Alignment.TopEnd).padding(top=8.dp,end=8.dp).size(5.dp).background(colors.primary))
+        // Unified page heading matching Statistics & Settings pages, keeping utility actions flush-right
+        NativePageTitle(ui.text("任务")){
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)){
+                if(friendsEnabled){
+                    Box(contentAlignment=Alignment.Center){
+                        NativeIconAction(if(ui.language=="en")"Friends"else"好友","friends",onFriends)
+                        if(friendsFocusing){
+                            Box(Modifier.align(Alignment.TopEnd).padding(top=8.dp,end=8.dp).size(5.dp).background(colors.primary))
+                        }
                     }
                 }
-            }
-            NativeIconAction(ui.text("新增任务"),"plus",onCreate,enabled=!s.busy&&s.planId==null)
-            if(current!=null){
-                val details=workspace?.projects?.find{it.id==current.id}
-                NativeIconAction(ui.text(if(details?.awaitingBuilding==true)"查看聚落"else"查看建筑"),"cube",{onView(current.id)})
+                NativeIconAction(ui.text("新增任务"),"plus",onCreate,enabled=!s.busy&&s.planId==null)
+                if(current!=null){
+                    val details=workspace?.projects?.find{it.id==current.id}
+                    NativeIconAction(ui.text(if(details?.awaitingBuilding==true)"查看聚落"else"查看建筑"),"cube",{onView(current.id)})
+                }
             }
         }
 
@@ -93,7 +93,15 @@ import kotlin.math.*
             val details=workspace?.projects?.find{it.id==current.id}
 
             // Clean DEMO-style Monograph Folio Title Row: Flush-left editorial serif title (NO caret/directory popup) + right hairline steppers [ < ] [ > ]
-            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                if(switchable.size>1){
+                    NativeText(
+                        String.format(java.util.Locale.ROOT,"%02d / %02d",activeChoiceIndex+1,switchable.size),
+                        NativeTextRole.CAPTION,
+                        color=colors.onSurfaceVariant,
+                        accent=true,
+                    )
+                }
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment=Alignment.CenterVertically,
@@ -344,20 +352,47 @@ import kotlin.math.*
 
     val ox=remember{FloatArray(totalDots)}
     val oy=remember{FloatArray(totalDots)}
-    var displayProgress by remember{mutableFloatStateOf(fraction.coerceIn(0f,1f))}
+    var entrance by remember{mutableFloatStateOf(if(ui.reduceMotion)1f else 0f)}
+    var hasEntered by remember{mutableStateOf(false)}
+    var displayProgress by remember{mutableFloatStateOf(if(ui.reduceMotion)fraction.coerceIn(0f,1f)else 0f)}
     var ripple by remember{mutableFloatStateOf(0f)}
     var pointerPos by remember{mutableStateOf<Offset?>(null)}
     var canvasPx by remember{mutableFloatStateOf(0f)}
     var frameTick by remember{mutableLongStateOf(0L)}
 
-    // Emit gentle ripple when switching project or when progress advances!
+    // Trigger first-view radial bloom + progress sweep only when the Tasks page
+    // actually becomes active (NativeApp preloads Tasks offscreen while activePage == false).
+    LaunchedEffect(activePage,ui.reduceMotion){
+        if(!activePage)return@LaunchedEffect
+        if(!hasEntered){
+            hasEntered=true
+            if(ui.reduceMotion){
+                entrance=1f
+                displayProgress=targetFraction
+                ripple=0f
+            }else{
+                entrance=0f
+                displayProgress=0f
+                ripple=1f
+            }
+        }
+    }
+
+    // Emit gentle ripple when switching project or when progress advances while visible!
     LaunchedEffect(projectId,fraction){
+        if(!hasEntered)return@LaunchedEffect
         if(!ui.reduceMotion)ripple=1f else displayProgress=fraction.coerceIn(0f,1f)
     }
 
-    // Only animate frames while pointer is active, ripple is running, progress is settling, or dots are springing back!
-    LaunchedEffect(activePage,ui.reduceMotion,pointerPos,ripple,fraction){
-        if(!activePage||ui.reduceMotion){
+    // Only animate frames while entering, pointer is active, ripple is running, progress is settling, or dots are springing back!
+    LaunchedEffect(activePage,ui.reduceMotion,pointerPos,ripple,fraction,hasEntered){
+        if(!activePage){
+            ripple=0f
+            ox.fill(0f);oy.fill(0f)
+            return@LaunchedEffect
+        }
+        if(ui.reduceMotion){
+            entrance=1f
             displayProgress=targetFraction
             ripple=0f
             ox.fill(0f);oy.fill(0f)
@@ -368,7 +403,8 @@ import kotlin.math.*
             val nowNs=withFrameNanos{it}
             val dt=((nowNs-lastNs)/1_000_000_000f).coerceIn(0.001f,0.05f)
             lastNs=nowNs
-            displayProgress+=(targetFraction-displayProgress)*minOf(1f,dt*7.5f)
+            if(entrance<1f)entrance=(entrance+dt*1.75f).coerceAtMost(1f)
+            displayProgress+=(targetFraction-displayProgress)*minOf(1f,dt*5.5f)
             if(ripple>0f)ripple=(ripple-dt*1.15f).coerceAtLeast(0f)
             val sizePx=canvasPx
             val ptr=pointerPos
@@ -406,8 +442,9 @@ import kotlin.math.*
             }
             frameTick=nowNs
             val settling=abs(targetFraction-displayProgress)>0.002f
+            val entering=entrance<0.999f
             val needsBreathing=displayProgress>0f&&displayProgress<1f
-            if(ptr==null&&ripple<=0f&&!settling&&maxOffset<0.08f&&!needsBreathing)break
+            if(ptr==null&&ripple<=0f&&!settling&&!entering&&maxOffset<0.08f&&!needsBreathing)break
         }
     }
 
@@ -441,7 +478,7 @@ import kotlin.math.*
                     }
                 },
         ){
-            // Read frameTick so Canvas invalidates at 60fps during spring / ripple / breathing motion.
+            // Read frameTick so Canvas invalidates at 60fps during entrance / spring / ripple / breathing motion.
             val nowMs=(frameTick/1_000_000L)
             val sPx=minOf(size.width,size.height)
             if(canvasPx!=sPx)canvasPx=sPx
@@ -460,7 +497,10 @@ import kotlin.math.*
 
             var idx=0
             for(r in 0 until rings){
-                val rad=innerR+r*ringStep
+                val ringWindowStart=r*0.07f
+                val ringRaw=((entrance-ringWindowStart)/(1f-ringWindowStart).coerceAtLeast(0.1f)).coerceIn(0f,1f)
+                val ringEase=1f-(1f-ringRaw)*(1f-ringRaw)*(1f-ringRaw)
+                val rad=(innerR+r*ringStep)*(0.28f+0.72f*ringEase)
                 for(i in 0 until perRing){
                     val a=-PI/2.0+2.0*PI*i/perRing
                     val bx=cx+(rad*cos(a)).toFloat()
@@ -475,15 +515,17 @@ import kotlin.math.*
                         (1f-abs(rad-waveR)/waveBand).coerceIn(0f,1f)*ripple
                     }else 0f
                     val breathe=if(lead&&!ui.reduceMotion)(0.5f+0.5f*sin(nowMs*0.005f))*0.85.dp.toPx() else 0f
-                    val dotR=(if(lit)baseLit else baseDim)+hb*1.05.dp.toPx()+pb*1.15.dp.toPx()+breathe
+                    val dotR=((if(lit)baseLit else baseDim)+hb*1.05.dp.toPx()+pb*1.15.dp.toPx()+breathe)*(0.35f+0.65f*ringEase)
                     val usePine=lead||pb>0.32f||(lit&&r==activeRing)
                     val dotColor=if(usePine)colors.primary else colors.onBackground
-                    val dotAlpha=if(lit)0.92f else (dimAlphaBase+hb*0.42f+pb*0.46f).coerceIn(0f,1f)
-                    drawCircle(
-                        color=dotColor.copy(alpha=dotAlpha),
-                        radius=dotR,
-                        center=Offset(bx+ox[idx],by+oy[idx]),
-                    )
+                    val dotAlpha=(if(lit)0.92f else (dimAlphaBase+hb*0.42f+pb*0.46f).coerceIn(0f,1f))*ringEase
+                    if(dotAlpha>0.01f){
+                        drawCircle(
+                            color=dotColor.copy(alpha=dotAlpha),
+                            radius=dotR,
+                            center=Offset(bx+ox[idx],by+oy[idx]),
+                        )
+                    }
                     idx++
                 }
             }
