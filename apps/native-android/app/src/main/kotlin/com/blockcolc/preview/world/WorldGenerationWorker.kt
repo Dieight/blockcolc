@@ -24,7 +24,8 @@ class WorldGenerationWorker(
     private val resourcePreparation:((com.blockcolc.preview.resources.ResourceWorldSelection?,()->Boolean)->com.blockcolc.world.NativeResourceWorldAssets?)?=null,
     private val closeResourcePreparation:(()->Unit)?=null,
     private val packetAllocator:com.blockcolc.world.NativePacketAllocator?=null,
-    private val packetCompilerFactory:(()->NativeWorldPacketCompiler)?=null
+    private val packetCompilerFactory:(()->NativeWorldPacketCompiler)?=null,
+    private val publishIris:((WorldTerrainPlan,NativeWorldFrame,WorldRenderOptions,()->Boolean)->Unit)?=null
 ):AutoCloseable {
     constructor(deliver:(Runnable)->Unit,builderFactory:()->WorldPlanBuilder={WorldPlanBuilder()}):this(deliver,null,builderFactory)
     private val gate=Any()
@@ -75,6 +76,7 @@ class WorldGenerationWorker(
                         val actual=if(paper)renderOptions else
                             resourcePreparation?.let{prepare->renderOptions.copy(resources=prepare(options.resourceSelection,::cancelled))}?:renderOptions
                         com.blockcolc.preview.NativeStartupTrace.measure("world-packets",benchmark=true){compiler.prepare(identity,terrain,actual,::cancelled)}
+                            .also { prepared -> publishIris?.invoke(terrain,prepared,actual,::cancelled) }
                     }
                     reportProgress(0.90f)
                     PreparedWorldRequest(identity,document.sha256,plan,terrain,frame)

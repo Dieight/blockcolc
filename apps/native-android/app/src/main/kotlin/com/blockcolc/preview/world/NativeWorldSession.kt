@@ -15,6 +15,8 @@ class NativeWorldSession(context:Context,deliver:(Runnable)->Unit,directory:File
     private var closed=false
     private var caches:CacheFiles?=null
     private val application=context.applicationContext
+    private val iris = if (android.os.Build.VERSION.SDK_INT >= 26 && application.applicationInfo.splitNames?.contains("blockcolc_iris") == true)
+        IrisWorldExport(File(application.noBackupFilesDir,"iris/game/bridge")) else null
     private val packetAllocator=AndroidPacketBuffers(application)
     private val signRasterizer=AndroidSignRasterizer()
     private class CacheFiles(val terrain:AndroidTerrainCache,val scenery:AndroidSceneryCache,val blueprints:AndroidBlueprintCache,
@@ -40,6 +42,16 @@ class NativeWorldSession(context:Context,deliver:(Runnable)->Unit,directory:File
     },resourcePreparation=resources::prepare,closeResourcePreparation=resources::close,packetAllocator=packetAllocator,
         packetCompilerFactory={synchronized(gate){
             NativeWorldPacketCompiler(signRasterizer,packetAllocator,true,caches?.staticWorld,caches?.paperWorld,compactGeometry)
+        }},publishIris=iris?.let { exporter -> { terrain,frame,options,cancelled ->
+            val prefs=application.getSharedPreferences("iris-renderer",Context.MODE_PRIVATE)
+            if (prefs.getBoolean("enabled",false)) {
+                try { exporter.publish(terrain,frame,options,cancelled) }
+                catch (e:CancellationException) { throw e }
+                catch (e:Exception) {
+                    prefs.edit().putBoolean("enabled",false).putString("error","world-export").apply()
+                    android.util.Log.w("BlockcolcWorld","Iris world export failed",e)
+                }
+            }
         }})
     fun request(identity:WorldRequestIdentity,document:DomainDocument,options:WorldTerrainOptions=WorldTerrainOptions(),
         onReady:(PreparedWorldRequest)->Unit,onFailure:(Exception)->Unit)=worker.request(identity,document,options,onReady,onFailure,null)
