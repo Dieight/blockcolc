@@ -42,11 +42,11 @@ describe("built-in blueprint catalog", () => {
       TIMBER_HOUSE_BLUEPRINT,
       VILLAGE_CHAPEL_BLUEPRINT,
     ]));
-    expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 0 || BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 16).toBe(true);
-    expect(BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 0 || BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 6).toBe(true);
+    expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 0 || BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 43).toBe(true);
+    expect(BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 0 || BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 15).toBe(true);
     expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.every((blueprint) => blueprint.id.startsWith("builtin-local-") && blueprint.title)).toBe(true);
     expect(BUILTIN_DAILY_REWARD_BLUEPRINTS.every((blueprint) => blueprint.id.startsWith("builtin-local-") && blueprint.title)).toBe(true);
-    if (BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 16) {
+    if (BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 43) {
       expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.map((blueprint) => [blueprint.id, blueprint.title])).toEqual([
         ["builtin-local-advanced-matchbox-plus", "Dieight的高级火柴盒plus"],
         ["builtin-local-advanced-matchbox-pro", "Dieight的高级火柴盒pro"],
@@ -60,20 +60,56 @@ describe("built-in blueprint catalog", () => {
         ["builtin-local-gyp-ritual-sword", "GYPpro的昔涟-仪式剑"],
         ["builtin-local-gyp-simple-warehouse", "GYPpro的简易小仓库"],
         ["builtin-local-momo-mysterious-house", "m0m0kA_QWQ的神秘小房子"],
+        ["builtin-local-redrock-oasis-caravan-court", "赤岩绿洲·层岩商旅院"],
+        ["builtin-local-redrock-oasis-palm-garden", "赤岩绿洲·棕榈渠园"],
+        ["builtin-local-redrock-oasis-pottery", "赤岩绿洲·砂窑陶坊"],
+        ["builtin-local-redrock-oasis-starwell", "赤岩绿洲·星井观测台"],
+        ["builtin-local-redrock-oasis-windcatcher", "赤岩绿洲·风塔茶院"],
         ["builtin-local-small-villa", "Dieight的小别墅"],
+        ["builtin-local-snowline-ice-bridge", "霜岭山站·冰湖廊桥"],
+        ["builtin-local-snowline-lodge", "霜岭山站·炉火旅舍"],
+        ["builtin-local-snowline-observatory", "霜岭山站·雪线气象台"],
+        ["builtin-local-snowline-ropeway", "霜岭山站·松脊索道站"],
+        ["builtin-local-snowline-sled-workshop", "霜岭山站·雪橇工坊"],
+        ["builtin-local-tidal-harbor-clocktower", "潮汐港·港湾钟楼"],
+        ["builtin-local-tidal-harbor-conservatory", "潮汐港·海雾温室"],
+        ["builtin-local-tidal-harbor-drydock", "潮汐港·修船坞"],
+        ["builtin-local-tidal-harbor-exchange", "潮汐港·海运会馆"],
+        ["builtin-local-tidal-harbor-ferry", "潮汐港·渡船驿站"],
+        ["builtin-local-tidal-harbor-lighthouse", "潮汐港·白岬灯塔"],
+        ["builtin-local-tidal-harbor-market", "潮汐港·渔获市集"],
+        ["builtin-local-tidal-harbor-pavilion", "潮汐港·观潮书亭"],
+        ["builtin-local-tidal-harbor-pilot-station", "潮汐港·引航所"],
+        ["builtin-local-tidal-harbor-teahouse", "潮汐港·渔灯茶馆"],
+        ["builtin-local-tidal-harbor-tide-mill", "潮汐港·潮汐磨坊"],
+        ["builtin-local-tidal-harbor-warehouse", "潮汐港·吊机货栈"],
         ["builtin-local-togawa-iron-farm", "Togawa15akiko的刷铁机"],
         ["builtin-local-togawa-mansion", "Togawa15akiko的豪宅"],
+        ["builtin-local-woodland-craft-apiary", "林间工艺村·蜂语小屋"],
+        ["builtin-local-woodland-craft-canopy-library", "林间工艺村·树冠书屋"],
+        ["builtin-local-woodland-craft-dye-works", "林间工艺村·染布作坊"],
+        ["builtin-local-woodland-craft-joinery", "林间工艺村·榫卯木作坊"],
+        ["builtin-local-woodland-craft-lantern-stage", "林间工艺村·萤灯乐亭"],
         ["builtin-local-zdrcgubjo4-small-fountain", "zdrcgubjo4的小喷泉"],
       ]);
     } else {
       expect(BUILTIN_BLUEPRINT_CATALOG).toHaveLength(CORE_BUILTIN_BLUEPRINT_CATALOG.length);
     }
-    if (BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 6) {
+    if (BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 15) {
       expect(BUILTIN_DAILY_REWARD_BLUEPRINTS.map((blueprint) => [blueprint.id, blueprint.title])).toEqual([
         ["builtin-local-dieight-afk-pool", "Dieight的挂机池"],
         ["builtin-local-gyp-afk-spot", "GYPpro的挂机点"],
         ["builtin-local-mysterious-enchanting-table", "Dieight的神秘附魔台"],
+        ["builtin-local-redrock-oasis-glazed-bowl", "赤岩绿洲·绿釉水钵"],
+        ["builtin-local-redrock-oasis-pot-stand", "赤岩绿洲·陶罐托架"],
+        ["builtin-local-redrock-oasis-shaded-stool", "赤岩绿洲·绿洲矮凳"],
         ["builtin-local-small-water-tank", "Dieight的小水箱"],
+        ["builtin-local-snowline-handwarmer", "霜岭山站·暖手雪灯"],
+        ["builtin-local-snowline-pocket-sled", "霜岭山站·雪地木橇"],
+        ["builtin-local-snowline-trailpost", "霜岭山站·雪线指路牌"],
+        ["builtin-local-woodland-craft-bird-feeder", "林间工艺村·喂鸟台"],
+        ["builtin-local-woodland-craft-honey-rack", "林间工艺村·蜂蜜小架"],
+        ["builtin-local-woodland-craft-trail-lectern", "林间工艺村·叶影书台"],
         ["builtin-local-wqh-yellow-duck", "m0m0kA_QWQ的小黄鸭"],
         ["builtin-local-zdrcgubjo4-iron-golem", "zdrcgubjo4的铁傀儡"],
       ]);
