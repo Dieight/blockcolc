@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -92,7 +93,7 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
     NativeTheme(snapshot.preferences,resources){
         CompositionLocalProvider(LocalNativeLoading provides loadingChoice,com.blockcolc.preview.world.LocalColdWorldCacheTag provides coldCacheTag){
             if(!snapshot.ready&&snapshot.error==null&&!snapshot.refreshRequired){
-                NativeLoadingScene(LocalNativeUi.current.text("正在读取本机记录"),Modifier.fillMaxSize(),stageKind="storage")
+                NativeLoadingScene(LocalNativeUi.current.text("正在读取本机记录"),Modifier.fillMaxSize(),stageKind="storage",progress=0.22f)
             }else if(snapshot.ready&&snapshot.setupRequired&&snapshot.error==null&&!snapshot.refreshRequired){
                 NativeFirstUse(snapshot,runtime,onImport){interactive=true}
             }else NativeReadyApp(snapshot,runtime,backdrop,worldInteraction,pageSelection,minimalSelection,onImport,initialWorldDebug){interactive=it}
@@ -223,14 +224,35 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                 onRefresh=resourcePacks::refresh,onRetry=resourcePacks::retry,onOriginal=resourcePacks::original,onSelect=resourcePacks::select,onDelete=resourcePacks::remove)},
             blueprintSettings={NativeBlueprintSettings(snapshot,runtime,blueprintImport){blueprintImporter.launch(arrayOf("application/octet-stream","application/gzip","application/x-gzip","*/*"))}},
             worldHost={visible,retainSurface,coverVisible,quality,modifier->val c=snapshot.preferences.worldColorAdjustment
+                 val darkTheme=androidx.compose.material3.MaterialTheme.colorScheme.background.luminance()<.5f
                  val details=snapshot.workspace?.takeIf{it.details==WorkspaceDetails.READY}
                  val memories=details?.memories
                 val labels=remember(memories,snapshot.preferences.language){memories?.buildings?.associate{it.id to if(it.cycleNumber==null)it.title else resources.text(snapshot.preferences.language,"{0} · 第 {1} 座",it.title,it.cycleNumber)}.orEmpty()+memories?.rewards?.associate{
                     it.id to (it.title?:resources.text(snapshot.preferences.language,when(it.kind){WorldAssetKind.BIRTHDAY->"生日蛋糕";WorldAssetKind.HOLIDAY->"节日奖励";else->"每日奖励"}))}.orEmpty()}
                  val room=remember(details?.achievements){details?.achievements?.let{RoomPresentationProjection.from(it)}}
+                 val latestSnapshot by rememberUpdatedState(snapshot)
+                 val worldPickSwitch=rememberNativeRequest(snapshot)
                  NativeWorldHost(runtime,visible&&initialAtmosphereReady,quality,modifier,com.blockcolc.world.SourceWorldColor(c.saturation,c.brightness,c.contrast),atmosphere,worldDebug.buildingCondition,snapshot.preferences.constructionOutlineVisibility,worldInteraction,
                      if(memories==null)snapshot.projects.associate{it.id to it.title}else labels,resourceLibrary.selection,
-                     room=room,retainSurface=retainSurface,coverVisible=coverVisible)})
+                     room=room,retainSurface=retainSurface,coverVisible=coverVisible,
+                     worldDisplayMode=snapshot.preferences.worldDisplayMode,
+                     singleBuildingBackdrop=snapshot.preferences.singleBuildingBackdrop,
+                     activeProjectId=snapshot.activeProject,
+                     darkTheme=darkTheme,
+                     holdConstructionUpdates=snapshot.timer?.extensionStartedAt!=null,
+                     onBuildingPicked={pickedId->
+                         val current=latestSnapshot
+                         val activeFlow=current.timer?.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST,TimerSurface.WAITING,TimerSurface.REPORT)||current.reportPool!=null
+                         if(current.preferences.worldDisplayMode=="settlement"&&!activeFlow&&!current.busy&&!worldPickSwitch.busy&&current.planId==null){
+                             val targetProjectId=current.workspace?.memories?.buildings
+                                 ?.find{it.id==pickedId&&it.status!="monument"}?.projectId
+                                 ?:current.projects.find{it.id==pickedId&&it.status in setOf("active","paused")}?.id
+                             if(targetProjectId!=null&&targetProjectId!=current.activeProject&&
+                                 current.projects.any{it.id==targetProjectId&&it.status in setOf("active","paused")}){
+                                 worldPickSwitch.submit{runtime.dispatch(WorkspaceMutation.SwitchProject(targetProjectId),it)}
+                             }
+                         }
+                     })})
     }
 }
 
@@ -244,6 +266,7 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
     var friendsOpen by rememberSaveable{mutableStateOf(false)}
     DisposableEffect(cloud){val remove=cloud.subscribe{cloudView=it};onDispose{remove()}}
     LaunchedEffect(s.ready){if(s.ready)cloud.start()}
+    LaunchedEffect(cloud,foreground){cloud.foreground(foreground)}
     NativeCloudPanels(cloud,cloudView,accountOpen,friendsOpen,{accountOpen=false},{friendsOpen=false})
     val backdrop=LocalNativeBackdrop.current
     var everReady by remember{mutableStateOf(false)}
@@ -253,11 +276,34 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
     LaunchedEffect(worldReady){if(worldReady)everReady=true}
     var pagesPrepared by remember{mutableStateOf(setOf("timer",pageSelection.value))}
     var page by pageSelection
+    val uiPrefs=remember(cloudContext){cloudContext.getSharedPreferences("native-ui",android.content.Context.MODE_PRIVATE)}
+    var launchedFromMinimal by rememberSaveable{
+        mutableStateOf(if(uiPrefs.contains("focus_entry_minimal"))uiPrefs.getBoolean("focus_entry_minimal",false)else null)
+    }
+    var launchedPlanId by rememberSaveable{mutableStateOf(uiPrefs.getString("focus_entry_plan",null))}
+    fun recordFocusLaunch(fromMinimal:Boolean){
+        launchedFromMinimal=fromMinimal
+        launchedPlanId=null
+        uiPrefs.edit().putBoolean("focus_entry_minimal",fromMinimal).remove("focus_entry_plan").apply()
+    }
+    LaunchedEffect(s.planId,s.timer?.surface){
+        val pid=s.planId
+        if(pid!=null&&s.timer?.surface==TimerSurface.FOCUS&&launchedFromMinimal!=null&&launchedPlanId==null){
+            launchedPlanId=pid
+            uiPrefs.edit().putString("focus_entry_plan",pid).apply()
+        }
+    }
     val protectionNotice=s.timer?.integrityNotice
     val interruption=protectionNotice?.takeIf{it.stopped}
     var handledInterruption by rememberSaveable{mutableStateOf<String?>(null)}
     val returning=interruption?.takeUnless{it.sessionId==handledInterruption}
-    val minimal=returning?.returnsToMinimal?:minimalSelection.value?:s.preferences.minimalMode
+    val recordedMinimal=returning?.let{notice->
+        val knownPlan=launchedPlanId
+        if(knownPlan==null||notice.sessionId.startsWith("session:$knownPlan:"))launchedFromMinimal else null
+    }
+    val minimal=if(returning!=null){
+        resolveFocusInterruptionMinimal(recordedMinimal,returning.returnsToMinimal,s.preferences.minimalMode)
+    }else minimalSelection.value?:s.preferences.minimalMode
     SideEffect{
         if(returning!=null){
             minimalSelection.value=minimal
@@ -275,6 +321,8 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
     var swipeJob by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
     val pageMoving=page!=settledPage||swipeTarget!=null
     fun clearSwipe(){swipeJob?.cancel();swipeJob=null;swipeSettling=false;swipeTarget=null;swipeOffset.floatValue=0f}
+    val showSyncIssue=page=="timer"&&cloudView.account!=null&&cloudView.syncIssue!=null
+    LaunchedEffect(showSyncIssue){if(showSyncIssue)clearSwipe()}
     val pageOrder=listOf("timer","tasks","statistics","settings")
     val pageDirection=if(pageOrder.indexOf(page)>=pageOrder.indexOf(settledPage))1f else -1f
     val pageFocus=androidx.compose.ui.platform.LocalFocusManager.current
@@ -353,7 +401,8 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
     val density=LocalDensity.current
     var displayedMinimal by remember{mutableStateOf(minimal)}
     var displayedImmersive by remember{mutableStateOf(immersive)}
-    NativeSystemBars(displayedImmersive)
+    val timerOverSky=page=="timer"&&!displayedImmersive&&!pageMoving&&!(s.preferences.worldDisplayMode=="single"&&s.preferences.singleBuildingBackdrop=="maquette")
+    NativeSystemBars(displayedImmersive,darkStatusScrim=timerOverSky)
     var modeMotion by remember{mutableStateOf(false)}
     var lastPageInteraction by remember{mutableLongStateOf(0L)}
     var pageTouchActive by remember{mutableStateOf(false)}
@@ -489,7 +538,7 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
           awaitPointerEventScope{while(true){val event=awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
               if(pagesPrepared.size<4){pageTouchActive=event.changes.any{it.pressed};lastPageInteraction=android.os.SystemClock.uptimeMillis()}
           }}
-      }.nativePageSwipe(enabled=foreground&&startupOpen&&!immersive&&!modeMotion&&!s.busy&&projectEditor==null&&editor==null&&!goal&&!manual&&!tutorial&&!about&&!accountOpen&&!friendsOpen&&s.importSummary==null&&s.backupImportIssue==null&&page==settledPage&&!swipeSettling,
+      }.nativePageSwipe(enabled=foreground&&startupOpen&&!immersive&&!showSyncIssue&&!modeMotion&&!s.busy&&projectEditor==null&&editor==null&&!goal&&!manual&&!tutorial&&!about&&!accountOpen&&!friendsOpen&&s.importSummary==null&&s.backupImportIssue==null&&page==settledPage&&!swipeSettling,
           excluded={point->point.x<with(density){24.dp.toPx()}||point.x>viewportWidth-with(density){24.dp.toPx()}||point.y>=viewportHeight-navigationHeight||page=="timer"&&(if(wideTimer)point.x<swipeWorldEdge else point.y<normalReferenceHeight)},
           onStart={dx->
               val target=pageOrder.getOrNull(pageOrder.indexOf(settledPage)+if(dx<0)1 else -1)
@@ -516,7 +565,7 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                      val loading=ui.text("正在建造世界")
                      NativeLoadingScene(loading,Modifier.width(if(wideTimer&&!immersive)wideWorld else maxWidth).then(worldSize).semantics{
                          contentDescription=ui.text("聚落世界");stateDescription=loading
-                     },embedded=true)
+                     },embedded=true,progress=0.34f)
                  }
         if(modeMotion)NativeModeWorldCover(modeFrame,modeFrameAlpha.asState(),MaterialTheme.colorScheme.background,Modifier.fillMaxSize())
         // The transition cover consumes touch. Hide covered controls from
@@ -550,10 +599,13 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                 }else if(s.ready){
                     val timerVisible=projectEditor==null&&(immersive||page=="timer"||swipeTarget=="timer"||pageMoving&&settledPage=="timer")
                     val timerActive=timerVisible&&(page=="timer"||immersive)&&startupOpen&&foreground&&!pageMoving
+                    val hasRoom=s.workspace?.takeIf{it.details==WorkspaceDetails.READY}?.achievements!=null
+                    val friendsFocusing=remember(cloudView.friends){cloudView.friends.any{it.optString("status")=="accepted"&&friendLiveStatus(it,runtime.focusNow()).focusing}}
                     Box(Modifier.fillMaxSize().graphicsLayer{alpha=if(timerVisible)1f else 0f;translationX=routeX("timer")}.then(if(timerActive)Modifier else Modifier.clearAndSetSemantics{}).layout{measurable,constraints->val measured=measurable.measure(constraints);layout(measured.width,measured.height){if(timerVisible)measured.place(0,0)}}){key("$pageIdentity/timer"){NativePageActivation(timerActive){NativePageState("$pageIdentity/timer",timerScroll,timerMemory){NativeTimerPage(s,runtime,displayedMinimal,displayedImmersive,pool,submit.busy,delivered,submit.error,selectedTask,
                         onMinimal={minimalSelection.value=it},onAdjust={editor=it},onManual={manual=true},onCreate={projectEditor=ProjectEditor()},
                         onSubmit={draft->if(!submit.busy&&!delivered){heldReport=pool;submit.submit{runtime.submitReport(draft,it)}}},onWorldHeight={if(!displayedImmersive)worldHeight=it},memory=worldInteraction.memory,onCloseMemory=worldInteraction::closeMemory,panelVisibility=panelAlpha.asState(),active=timerActive,onPanelTop={timerPanelTop=it},wide=wideTimer,wideWorld=wideWorld,
-                        minimalFriends=if(cloudView.account?.optBoolean("friendsEnabled")==true)({shown->NativeMinimalFriends(cloudView,shown&&foreground&&!friendsOpen,cloud::refreshFriends)}) else null)}}}}
+                        minimalFriends=if(cloudView.account?.optBoolean("friendsEnabled")==true)({shown->NativeMinimalFriends(cloudView,shown&&foreground&&!friendsOpen,cloud::refreshFriends)}) else null,
+                        clockNow=runtime::focusNow,worldInteraction=worldInteraction,hasRoom=hasRoom,onSelectTask={selectedTask=it},onFocusLaunch=::recordFocusLaunch)}}}}
                     for(preparedPage in pagesPrepared.filter{it!="timer"})key(preparedPage){
                         val activePage=projectEditor==null&&!immersive&&page==preparedPage&&startupOpen&&foreground&&!pageMoving
                         var held by remember{mutableStateOf(s)}
@@ -563,7 +615,7 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                             .background(MaterialTheme.colorScheme.background).windowInsetsPadding(safeSides).statusBarsPadding()
                             .then(if(activePage)Modifier else Modifier.clearAndSetSemantics{}).layout{measurable,constraints->val measured=measurable.measure(constraints);layout(measured.width,measured.height){if(placedPage)measured.place(0,0)}}){
                             key("$pageIdentity/$preparedPage"){NativePageActivation(activePage){NativePageState("$pageIdentity/$preparedPage",when(preparedPage){"tasks"->tasksScroll;"statistics"->statisticsScroll;else->settingsScroll},when(preparedPage){"tasks"->tasksMemory;"statistics"->statisticsMemory;else->settingsMemory}){when(preparedPage){
-                                "tasks"->NativeTasksPage(held,runtime,{projectEditor=ProjectEditor()},{goal=true},{titleEditor=it},{_,task->selectedTask=task;page="timer"},{projectEditor=ProjectEditor(nextHabit=true)},onView={worldInteraction.pick(it);page="timer"},onFriends={friendsOpen=true},friendsEnabled=cloudView.account?.optBoolean("friendsEnabled")==true)
+                                "tasks"->NativeTasksPage(held,runtime,{projectEditor=ProjectEditor()},{goal=true},{titleEditor=it},{_,task->selectedTask=task;page="timer"},{projectEditor=ProjectEditor(nextHabit=true)},onView={worldInteraction.pick(it);page="timer"},onFriends={friendsOpen=true},friendsEnabled=cloudView.account?.optBoolean("friendsEnabled")==true,friendsFocusing=friendsFocusing)
                                 "statistics"->NativeStatisticsPage(held,runtime)
                                 "settings"->NativeSettingsPage(held,runtime,{tutorial=true},{about=true},onImport,onExport,audioSettings,weatherSettings,debugSettings,resourceSettings,notificationSettings,blueprintSettings,cloudSettings={NativeCloudSettings(cloudView){accountOpen=true}},updateSettings={
                                     var beta by remember(updates){mutableStateOf(updates.betaEnabled())}
@@ -579,13 +631,21 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                     }
                 }
             }
-            if(!displayedImmersive)Row(Modifier.fillMaxWidth().onSizeChanged{navigationHeight=it.height}.background(MaterialTheme.colorScheme.surface)
+            if(showSyncIssue&&!displayedImmersive)Spacer(Modifier.fillMaxWidth().onSizeChanged{navigationHeight=it.height}
+                .navigationBarsPadding().height(68.dp))
+            else if(!displayedImmersive){
+                val navBorder=MaterialTheme.colorScheme.outlineVariant
+                Row(Modifier.fillMaxWidth().onSizeChanged{navigationHeight=it.height}.background(MaterialTheme.colorScheme.surface)
+                .drawWithContent{drawContent();drawLine(navBorder,androidx.compose.ui.geometry.Offset.Zero,androidx.compose.ui.geometry.Offset(size.width,0f),1.dp.toPx())}
                 .windowInsetsPadding(safeSides).navigationBarsPadding(),horizontalArrangement=Arrangement.SpaceEvenly){
                 for((key,label,icon)in listOf(Triple("timer","计时","clock"),Triple("tasks","任务","tasks"),Triple("statistics","统计","chart"),Triple("settings","设置","gear"))){
                     var motion by remember{mutableIntStateOf(0)}
                     val tint=if(page==key)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     val interaction=remember{androidx.compose.foundation.interaction.MutableInteractionSource()}
-                    Column(Modifier.weight(1f).height(68.dp).semantics{contentDescription=ui.text(label);selected=page==key;role=Role.Tab}.clickable(enabled=!s.busy,interactionSource=interaction,indication=null){motion++;clearSwipe();projectEditor=null;pagesPrepared=pagesPrepared+key;page=key}.nativePressMotion(interaction,!s.busy).drawWithContent{
+                    Column(Modifier.weight(1f).height(68.dp).semantics{contentDescription=ui.text(label);selected=page==key;role=Role.Tab}.clickable(enabled=!s.busy,interactionSource=interaction,indication=null){
+                        if(page!=key)NativeTactileAudio.tick(cloudContext,1120f)
+                        motion++;clearSwipe();projectEditor=null;pagesPrepared=pagesPrepared+key;page=key
+                    }.nativePressMotion(interaction,!s.busy).drawWithContent{
                         drawContent();if(page==key)drawRect(tint,androidx.compose.ui.geometry.Offset(size.width/2-1.5.dp.toPx(),size.height-9.dp.toPx()),androidx.compose.ui.geometry.Size(3.dp.toPx(),3.dp.toPx()))
                     }.padding(vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp,Alignment.CenterVertically)){
                         NativeMotionGlyph(icon,motion,color=tint)
@@ -594,19 +654,21 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                             maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 }
-            }
+            }}
         }
+        if(showSyncIssue)NativeSyncIssueBanner(cloud,cloudView,Modifier.align(Alignment.BottomCenter))
         if(modeMotion)Box(Modifier.fillMaxSize().testTag("mode-transition").pointerInput(Unit){
             awaitPointerEventScope{while(true)awaitPointerEvent().changes.forEach{it.consume()}}
         })
         if(!startupOpen)NativeLoadingScene(ui.text("正在建造世界"),Modifier.fillMaxSize().pointerInput(Unit){
             awaitPointerEventScope{while(true)awaitPointerEvent().changes.forEach{it.consume()}}
         })
-        if(!displayedImmersive)Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
-            .background(if(page=="timer"&&!pageMoving)MaterialTheme.colorScheme.surface.copy(alpha=.88f)else MaterialTheme.colorScheme.background))
+        if(!displayedImmersive&&!(page=="timer"&&!pageMoving))Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
+            .background(MaterialTheme.colorScheme.background))
       }
     }
-    NativeCelebrationOverlay(runtime.celebrations,foreground,worldReady&&(immersive||page=="timer")&&startupOpen)
+    val celebrationReady=worldReady&&(immersive||page=="timer")&&startupOpen&&s.timer?.surface!=TimerSurface.FOCUS
+    NativeCelebrationOverlay(runtime.celebrations,foreground,celebrationReady)
     val bannerGap=with(density){12.dp.roundToPx()}
     val bannerInset=WindowInsets.safeDrawing.getTop(density)+bannerGap
     val bannerAnchor=if(timerPanelTop>0&&!wideTimer)timerPanelTop else viewportHeight-navigationHeight
@@ -626,11 +688,22 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
     val completion=runtime.celebrations.completion()
     var completionClosing by remember{mutableStateOf(false)}
     fun closeCompletion(){if(!completionClosing){completionClosing=true;runtime.celebrations.closeCompletion()}}
-    NativeSheet(completion?.takeIf{achievementSafe&&worldReady&&page=="timer"},{ui.text("主体建筑完成")},::closeCompletion,onHidden={completionClosing=false}){notice->
-        PixelGlyph("cube",Modifier.size(40.dp))
-        Text(notice.title,style=MaterialTheme.typography.headlineMedium)
-        Text(ui.text("这项长期工作已经在聚落中留下完整建筑。"))
-        NativeAction(ui.text(if(minimal)"留在此刻"else"回到聚落"),::closeCompletion,Modifier.fillMaxWidth())
+    val completionShown=completion?.takeIf{achievementSafe&&worldReady&&page=="timer"}
+    LaunchedEffect(completionShown){if(completionShown!=null)NativeTactileAudio.chime(cloudContext)}
+    NativeSheet(completionShown,{ui.text("主体建筑完成")},::closeCompletion,onHidden={completionClosing=false}){notice->
+        val colors=MaterialTheme.colorScheme
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            Box(Modifier.size(36.dp).border(1.dp,colors.primary).background(colors.surfaceVariant),contentAlignment=Alignment.Center){
+                PixelGlyph("cube",Modifier.size(20.dp),colors.primary)
+            }
+            Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
+                NativeText(ui.text("已落成纪念建筑"),NativeTextRole.CAPTION,color=colors.primary)
+                Text(notice.title,style=MaterialTheme.typography.headlineMedium,color=colors.onBackground)
+            }
+        }
+        NativeSeparator()
+        Text(ui.text("这项长期工作已经在聚落中留下完整建筑。"),style=MaterialTheme.typography.bodyLarge,color=colors.onSurfaceVariant)
+        NativeAction(ui.text(if(minimal)"留在此刻"else"回到聚落"),::closeCompletion,Modifier.fillMaxWidth(),tag="BUILD")
     }
     key(s.generation,runtime.committedWorld?.identity?.database){
         NativeAchievementUnlock(s.workspace?.achievements.orEmpty(),runtime,achievementSafe&&completion==null&&!completionClosing,page=="statistics",s.achievementAttention)
@@ -693,7 +766,8 @@ private data class TutorialStep(val page:String,val title:String,val description
     val lesson=remember(replay){
         val intro=if(replay)listOf(TutorialStep("settings","首次使用","首次使用可以创建任务。有旧记录时，选本地备份或登录原有账户。"))else emptyList()
         intro+listOf(
-            TutorialStep("timer","从一轮专注开始","选择小任务，确认计划后开始。计时按实际结束时间恢复。"),
+            TutorialStep("timer","滑动调整计时时长","上下滑动时间直接累加轮次，达今日剩余目标时磁吸提醒；轻点上方双线切换固定轮次与结束时间。"),
+            TutorialStep("timer","单体建筑与双背景","轻点顶部项目标题切换大任务，轻点下方当前推进栏切换小任务；在设置中开启单体建筑后，还可任选建筑展台或真实天光。"),
             TutorialStep("tasks","把任务建成世界","大任务对应建筑，小任务的推进决定施工；习惯任务按轮次积累。"),
             TutorialStep("timer","专注、休息与汇报","专注时双击面板下方空白显示结束按钮，再双击可收起。休息后双击时间继续。提前完成或中止后，由你确认再开始。"),
             TutorialStep("timer","极简与便签","开启极简后左右滑动面板，查看便签、统计和好友；在时钟上上下滑动设定结束时间，再双击时间开始专注。"),
@@ -713,14 +787,15 @@ private data class TutorialStep(val page:String,val title:String,val description
             if(open){scroll.scrollTo(0);navigate(step.page)}
         }
         val pageLabel=when(step.page){"tasks"->"任务";"statistics"->"统计";"settings"->"设置";else->"计时"}
-        Text("${ui.text(pageLabel)} · ${index+1} / ${lesson.size}",style=MaterialTheme.typography.bodySmall)
-        Text(ui.text(step.title),style=MaterialTheme.typography.titleLarge)
-        Text(ui.text(step.description),style=MaterialTheme.typography.bodyLarge)
+        val colors=MaterialTheme.colorScheme
+        NativeText("${ui.text(pageLabel)} · ${index+1} / ${lesson.size}",NativeTextRole.CAPTION,color=colors.primary,accent=true)
+        Text(ui.text(step.title),style=MaterialTheme.typography.titleLarge,color=colors.onBackground)
+        Text(ui.text(step.description),style=MaterialTheme.typography.bodyLarge,color=colors.onSurfaceVariant)
         if(step.title=="专注、休息与汇报"){
             var practiced by rememberSaveable{mutableStateOf(false)}
-            Text(ui.text("在下方试一试。这里只是演示，不会开始或结束真实专注。"),style=MaterialTheme.typography.bodySmall)
-            Box(Modifier.fillMaxWidth().heightIn(min=96.dp).background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),contentAlignment=Alignment.Center){
-                if(practiced)Text(ui.text("已学会唤出结束入口"))
+            NativeText(ui.text("在下方试一试。这里只是演示，不会开始或结束真实专注。"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+            Box(Modifier.fillMaxWidth().heightIn(min=96.dp).border(1.dp,colors.outlineVariant).background(colors.background).padding(12.dp),contentAlignment=Alignment.Center){
+                if(practiced)NativeText(ui.text("已学会唤出结束入口"),NativeTextRole.BODY,color=colors.primary)
                 else NativeFocusExitControl(true,{practiced=true})
             }
         }
@@ -730,10 +805,12 @@ private data class TutorialStep(val page:String,val title:String,val description
                 NativeIconAction(ui.text("重置视角"),"reset",{result="视角已复位，仍围绕所选建筑"})
                 NativeIconAction(ui.text("重置地图"),"map",{result="已返回整个聚落的总览"})
             }
-            result?.let{Text(ui.text(it),style=MaterialTheme.typography.bodySmall)}
+            result?.let{NativeText(ui.text(it),NativeTextRole.CAPTION,color=colors.primary)}
         }
-        if(index>0)NativeAction(ui.text("上一页"),{index--},primary=false,icon="chevron")
-        NativeAction(ui.text(if(index>=lesson.lastIndex)"开始使用" else "下一页"),{if(index>=lesson.lastIndex)onClose()else index++},Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth().padding(top=4.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
+            if(index>0)NativeAction(ui.text("上一页"),{index--},Modifier.weight(1f),primary=false,icon="back")
+            NativeAction(ui.text(if(index>=lesson.lastIndex)"开始使用" else "下一页"),{if(index>=lesson.lastIndex)onClose()else index++},Modifier.weight(1.4f))
+        }
     }
 }
 

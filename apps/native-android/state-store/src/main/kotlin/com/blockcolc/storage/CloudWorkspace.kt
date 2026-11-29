@@ -2,6 +2,7 @@ package com.blockcolc.storage
 
 import com.blockcolc.domain.DomainDocument
 import com.blockcolc.domain.StrictJson
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Portable facts only. File handles, OS permissions, authentication and
@@ -9,6 +10,25 @@ import org.json.JSONObject
 data class CloudWorkspace(val entries:Map<String,String>,val assets:Map<String,String>) {
     val hashes:Map<String,String> get()=entries.mapValues{StrictJson.sha(it.value)}
     companion object {
+        private val packages = setOf("building", "focus")
+
+        fun packageOf(key: String): String = when {
+            key == "\$/activeFocusSession" || key == "@plan" ||
+                key.startsWith("focusHistory/") || key.startsWith("progressReports/") -> "focus"
+            else -> "building"
+        }
+
+        fun matchesPackages(hashes: Map<String, String>, heads: Map<String, CloudPackageHead>): Boolean {
+            if (heads.keys != packages) return false
+            val input = packages.associateWith { StringBuilder() }
+            for (key in hashes.keys.sorted()) {
+                input.getValue(packageOf(key))
+                    .append(StrictJson.render(JSONArray(listOf(key, hashes.getValue(key)))))
+                    .append('\n')
+            }
+            return input.all { (name, wire) -> StrictJson.sha(wire.toString()) == heads.getValue(name).hash }
+        }
+
         private fun slot(section:String)=when(section){"projects","habitBuildings"->"importedBlueprint";"buildingBlueprintResources","decorationBlueprintResources"->"blueprint";else->null}
         fun split(domain:DomainDocument):CloudWorkspace {
             val layout=RecordLayout.split(domain)
@@ -53,7 +73,30 @@ data class CloudWorkspace(val entries:Map<String,String>,val assets:Map<String,S
     }
 }
 
-data class CloudBaseline(val account:String,val epoch:String,val revision:Long,val hashes:Map<String,String>,val execution:Long=0){
-    fun canonical()=StrictJson.render(JSONObject().put("account",account).put("epoch",epoch).put("revision",revision).put("hashes",JSONObject(hashes)).put("execution",execution))
-    companion object {fun parse(text:String):CloudBaseline {val x=JSONObject(text);val hashes=x.getJSONObject("hashes");return CloudBaseline(x.getString("account"),x.getString("epoch"),x.getLong("revision"),hashes.keys().asSequence().associateWith{hashes.getString(it)},x.optLong("execution"))}}
+data class CloudPackageHead(val revision: Long, val hash: String) {
+    fun json() = JSONObject().put("revision", revision).put("hash", hash)
+
+    companion object {
+        fun readAll(document: JSONObject?): Map<String, CloudPackageHead> {
+            if(document==null)return emptyMap()
+            return document.keys().asSequence().associateWith { name ->
+                val item = document.getJSONObject(name)
+                CloudPackageHead(item.getLong("revision"), item.getString("hash"))
+            }
+        }
+    }
+}
+
+data class CloudBaseline(val account:String,val epoch:String,val revision:Long,val hashes:Map<String,String>,
+    val execution:Long=0, val packages:Map<String,CloudPackageHead> = emptyMap()){
+    fun canonical()=StrictJson.render(JSONObject().put("account",account).put("epoch",epoch).put("revision",revision)
+        .put("hashes",JSONObject(hashes)).put("execution",execution).put("packages",JSONObject(packages.mapValues { it.value.json() })))
+    companion object {
+        fun parse(text:String):CloudBaseline {
+            val x=JSONObject(text);val hashes=x.getJSONObject("hashes")
+            return CloudBaseline(x.getString("account"),x.getString("epoch"),x.getLong("revision"),
+                hashes.keys().asSequence().associateWith{hashes.getString(it)},x.optLong("execution"),
+                CloudPackageHead.readAll(x.optJSONObject("packages")))
+        }
+    }
 }

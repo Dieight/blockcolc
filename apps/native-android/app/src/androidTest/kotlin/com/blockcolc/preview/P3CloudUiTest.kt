@@ -124,6 +124,13 @@ class P3CloudUiTest {
         assertEquals(0,fetched.get())
         compose.onNodeWithText("Shared friend").performClick()
         compose.waitUntil(5000){compose.onAllNodesWithContentDescription("Focus heatmap").fetchSemanticsNodes().isNotEmpty()}
+        compose.onNodeWithText("Today's focus").assertIsDisplayed()
+        compose.onNodeWithText("1 min").assertIsDisplayed()
+        compose.onNodeWithText("Total").performClick()
+        compose.onNodeWithText("Total focus").assertIsDisplayed()
+        compose.onNodeWithText("3 min").assertIsDisplayed()
+        compose.onNodeWithText("Today").performClick()
+        compose.onNodeWithText("Today's focus").assertIsDisplayed()
         compose.onNodeWithText("2025-08-11 – 2026-11-15").assertIsDisplayed()
         assertEquals(1,fetched.get())
         assertEquals(0,privateFetches.get())
@@ -131,6 +138,34 @@ class P3CloudUiTest {
         compose.onNodeWithText("Private friend").performClick()
         compose.onNodeWithContentDescription("Focus heatmap").assertDoesNotExist()
         assertEquals(0,privateFetches.get())
+    }
+
+    @Test fun integrationsDisclosureRemainsUsableWhenLoadingFails() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = File(context.noBackupFilesDir, "cloud-test-" + UUID.randomUUID())
+        val controller = NativeCloudController.isolated(context, PreviewRuntime.get(context), CloudTransport(context), directory)
+        val account = JSONObject().put("id", "integration-fixture").put("username", "integration_fixture")
+        val resources = UiResources.load()
+        try {
+            compose.setContent {
+                NativeTheme(ClientPreferences(language = "en"), resources, reduceMotion = true) {
+                    NativeCloudPanels(controller, CloudView(ready = true, account = account), true, false, {}, {})
+                }
+            }
+            val disclosure = compose.onNodeWithText("App integrations")
+            disclosure.performScrollTo().performClick()
+            val retry = compose.onNodeWithText("Load integration settings")
+            val error = compose.onNodeWithText("Sign in again to continue.")
+            compose.waitUntil(5000) { compose.onAllNodesWithText("Sign in again to continue.").fetchSemanticsNodes().isNotEmpty() }
+            error.performScrollTo().assertIsDisplayed()
+            retry.performScrollTo().assertIsEnabled().performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithText("Sign in again to continue.").fetchSemanticsNodes().isNotEmpty() }
+            disclosure.performScrollTo().performClick()
+            retry.assertDoesNotExist()
+        } finally {
+            controller.testClose()
+            check(directory.delete())
+        }
     }
 
     @Test fun accountFormRegistersAndFriendControlsRemainBilingual(){

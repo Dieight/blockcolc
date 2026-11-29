@@ -8,9 +8,21 @@ import java.util.TimeZone
 import java.util.concurrent.CancellationException
 import kotlin.math.*
 
+enum class WorldDisplayNarrative(val wire:String) {
+    SETTLEMENT("settlement"),SINGLE("single");
+    companion object { fun fromWire(value:String)=if(value=="single")SINGLE else SETTLEMENT }
+}
+
+enum class SingleBuildingBackdrop(val wire:String) {
+    MAQUETTE("maquette"),SKY("sky");
+    companion object { fun fromWire(value:String)=if(value=="sky")SKY else MAQUETTE }
+}
+
 data class WorldRenderOptions(val time:Long,val zone:String=TimeZone.getDefault().id,val quality:NativeLightingQuality=NativeLightingQuality.HIGH,
     val aspect:Double=.75,val weather:NativeWeatherOverride?=null,val coordinates:NativeCoordinates?=null,val worldColor:SourceWorldColor=SourceWorldColor(),val atmosphere:NativeAtmosphereFacts?=null,
-    val outlines:NativeOutlineVisibility=NativeOutlineVisibility.CURRENT,val resources:NativeResourceWorldAssets?=null) {
+    val outlines:NativeOutlineVisibility=NativeOutlineVisibility.CURRENT,val resources:NativeResourceWorldAssets?=null,
+    val narrative:WorldDisplayNarrative=WorldDisplayNarrative.SETTLEMENT,val singleBackdrop:SingleBuildingBackdrop=SingleBuildingBackdrop.MAQUETTE,
+    val singleOwnerId:String?=null,val darkSurface:Boolean=false) {
     init {require(aspect.isFinite()&&aspect in .1..10.0&&zone in TimeZone.getAvailableIDs())}
 }
 class NativeWorldFrame(val identity:WorldRequestIdentity,val scene:NativeGeneratedScene,val environment:NativeEnvironmentSample,val spatialKey:String,
@@ -42,6 +54,8 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
     private var ground:Pair<String,NativePrecipitationGround>?=null
     private data class RootKey(val spatial:String,val terrain:String,val scenery:String,val state:NativeSurfaceState,val paper:Boolean)
     private var root:Pair<RootKey,NativePacketSource>?=null
+    private var singlePlinth:Pair<String,NativePacketSource>?=null
+    private var singleGround:Pair<String,NativePrecipitationGround>?=null
     // Preparation caches may evict/recreate an identical structure after a
     // cancelled or failed candidate. Reuse by its complete immutable input and
     // rebase origin, not the temporary geometry container's object identity.
@@ -75,6 +89,9 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             resourcePackets=options.resources?.let{NativeResourcePackets(it.textures)}
             root=null;owners.clear()
         }
+        if(options.narrative==WorldDisplayNarrative.SINGLE&&world.input.buildings.isNotEmpty()){
+            return prepareSingleBuilding(request,world,options,cancelled)
+        }
         val camera=camera(world,options.aspect,paper);val t=world.terrain;val b=t.bounds
         val half=maxOf(abs(b.minX),abs(b.maxX),abs(b.minZ),abs(b.maxZ));val core=camera.volume.framingRadius
         val environmentContext=NativeEnvironmentContext(options.zone,options.quality,core,half,camera.fittedDistance*.45,
@@ -87,7 +104,11 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val key=RootKey(world.input.spatial.key,world.cacheKey,world.sceneryKey,materialState,paper)
         val cachedRoot=root?.takeIf{it.first==key}?.second
         val cache=if(paper)paperWorldCache else staticWorldCache?.takeIf{options.resources==null}
-        val diskKey=cache?.key(world,materialState.ambientOcclusion,compactGeometry && !paper)
+        // Keep the original cell edges in the fast pipeline. Merging flat
+        // tops introduces long/short edge junctions that can expose sky
+        // samples as the camera moves, especially on mobile rasterizers.
+        val compactTerrain=compactGeometry&&!paper&&options.quality!=NativeLightingQuality.LOW
+        val diskKey=cache?.key(world,materialState.ambientOcclusion,compactTerrain)
         val rootTask=batch.submit{com.blockcolc.preview.NativeStartupTrace.measure("packets-root",benchmark=true){
             val reused=cachedRoot?:diskKey?.let{cache?.read(it,cancelled)?.also{
                 com.blockcolc.preview.NativeStartupTrace.point(if(paper)"paper-packets-cache-hit" else "root-packets-cache-hit")
@@ -98,8 +119,8 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
                 PaperWorldMesh.appendRoot(target,world,allocator,cancelled)
                 target.build(cancelled) to (diskKey!=null)
             } else {
-                val compiler=rootCompiler?:NativeWorldRootCompiler(compactGeometry).also{rootCompiler=it}
-                compiler.prepare(world,materialState,options.resources,diskKey!=null,cancelled) to (diskKey!=null)
+                val compiler=rootCompiler?:NativeWorldRootCompiler().also{rootCompiler=it}
+                compiler.prepare(world,materialState,options.resources,diskKey!=null,compactTerrain,cancelled) to (diskKey!=null)
             }
         }}
         val animalTask=batch.submit{com.blockcolc.preview.NativeStartupTrace.measure("packets-animals",benchmark=true){animals.prepare(world,paper,cancelled)}}
@@ -174,6 +195,214 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         if(storeRoot&&diskKey!=null)cache?.write(diskKey,rootSource)
         return NativeWorldFrame(request,scene,sample,world.input.spatial.key,world.cacheKey,world.sceneryKey,pendingEntities,environmentContext,cloudContext,cloud,precipitationContext,rain)
     }
+
+    /** Single-building narrative scene: renders only the active project's
+     * structure at its real construction progress and condition on either a
+     * museum architectural plinth (maquette) or a compact floating island under
+     * the live atmosphere (sky). */
+    private fun prepareSingleBuilding(request:WorldRequestIdentity,world:WorldTerrainPlan,options:WorldRenderOptions,cancelled:()->Boolean):NativeWorldFrame {
+        check(cancelled)
+        val paper=options.quality==NativeLightingQuality.PAPER
+        val maquette=options.singleBackdrop==SingleBuildingBackdrop.MAQUETTE
+        val building=world.input.buildings.find{it.fact.id==options.singleOwnerId}
+            ?:world.input.buildings.find{it.fact.active}
+            ?:world.input.buildings.first()
+        val bounds=building.blueprint.bounds
+        val width=(bounds.maxX-bounds.minX+1).toDouble()
+        val depth=(bounds.maxZ-bounds.minZ+1).toDouble()
+        val height=(bounds.maxY-bounds.minY+1).toDouble()
+        val hx=(ceil(width/2.0).toInt()+2).coerceIn(4,34)
+        val hz=(ceil(depth/2.0).toInt()+2).coerceIn(4,34)
+        val cx=(bounds.minX+bounds.maxX)/2.0
+        val cz=(bounds.minZ+bounds.maxZ)/2.0
+        val pose=NativeStructurePlacement(BlockPoint(0.0,-bounds.minY.toDouble(),0.0),0.0,Position2(-cx,-cz))
+
+        val padWidth=(hx*2+1).toDouble()
+        val padDepth=(hz*2+1).toDouble()
+        val sceneWidth=max(padWidth,width)
+        val sceneDepth=max(padDepth,depth)
+        val target=BlockPoint(0.0,max(1.2,height*0.42),0.0)
+        val halfY=max(target.y+2.5,height-target.y)
+        val framing=max(5.5,sqrt((sceneWidth/2.0).pow(2)+(sceneDepth/2.0).pow(2)+halfY.pow(2)))
+        val fov=36.0
+        val vertical=fov*PI/180
+        val horizontal=2*atan(tan(vertical/2)*options.aspect)
+        val fitted=framing/sin(max(.1,min(vertical,horizontal))/2)*1.04
+        val pitch=34*PI/180;val azimuth=PI/4
+        val eye=BlockPoint(fitted*cos(pitch)*sin(azimuth),target.y+fitted*sin(pitch),fitted*cos(pitch)*cos(azimuth))
+        val extent=max(sceneWidth,sceneDepth)*1.4
+        val visibility=listOf(listOf(-extent,-6.0,-extent),listOf(extent,height+10.0,extent))
+        val camera=NativeSceneCamera(target,eye,fitted,fov,
+            SourceCamera(framing,visibility,max(NativeSky.RADIUS,fitted+framing*2.5),.82,.91,1.5,NativeSky.RADIUS),options.aspect,preview=true,paper=paper)
+
+        val atmo=options.atmosphere?.inputs
+        val ocean=atmo?.ocean?:(world.input.spatial.environment==WorldEnvironment.OCEAN)
+        val environmentContext=NativeEnvironmentContext(atmo?.zone?:options.zone,options.quality,framing,max(sceneWidth,sceneDepth),fitted,
+            ocean=ocean,atmo?.coordinates?:options.coordinates,atmo?.weather?:options.weather,NativeSkyOptions(floating=true,coldRegion=false),atmo?.timeMinutes)
+        val baseSample=options.atmosphere?.let(environmentContext::project)?:environmentContext.sample(options.time)
+        val sample=if(maquette) maquetteEnvironment(baseSample,options.quality,options.darkSurface) else baseSample
+        val materialState=NativeSurfaceState(ambientOcclusion=options.quality.ambientOcclusion)
+
+        val plinthKey="single-plinth:${options.singleBackdrop.wire}:${hx}x${hz}:${options.darkSurface}:${materialState.ambientOcclusion}:$paper"
+        val plinthSource=singlePlinth?.takeIf{it.first==plinthKey}?.second?:run{
+            val plinthVoxels=buildSinglePlinth(hx,hz,maquette,options.darkSurface)
+            val plinthOrigin=BlockPoint(0.0,0.0,0.0)
+            val plinthPose=NativeStructurePlacement(BlockPoint(0.0,0.0,0.0))
+            NativePacketBuilder("world").also{plinth->
+                if(paper)PaperWorldMesh.appendOwner(plinth,plinthVoxels,emptyList(),plinthOrigin,plinthPose,0.0,allocator,cancelled)
+                else {
+                    val recipe=BuildingPreparation.staticStructure(plinthVoxels,plinthKey,cancelled=cancelled)
+                    val mesh=if(resourceCompiler==null)compiler.compile(recipe,plinthOrigin,cancelled)else null
+                    appendStructure(plinth,"world",recipe,mesh,plinthPose,materialState,origin=plinthOrigin,cancelled=cancelled)
+                }
+            }.build(cancelled).also{singlePlinth=plinthKey to it}
+        }
+
+        val owner="building:${building.fact.id}"
+        val showOutline=options.outlines.shows(true,building.fact.completion)
+        val entityPlans=if(paper)emptyMap() else entities.prepare(listOf(entityRequest(owner,building.recipe,building.originalGeometry,cancelled)),cancelled)
+        val entityPlan=entityPlans[owner]
+        val buildingSource=NativePacketBuilder(owner).also{builder->
+            if(paper)PaperWorldMesh.appendOwner(builder,building.recipe.intact,emptyList(),building.origin,pose,building.recipe.weathering,allocator,cancelled)
+            else {
+                val plan=checkNotNull(entityPlan)
+                appendStructure(builder,owner,building.recipe,building.originalGeometry,pose,materialState,building.recipe.weathering,plan.replacedIndices,cancelled=cancelled)
+                entities.append(builder,plan,building.origin,pose,cancelled)
+                construction.appendVines(builder,building.recipe.vines,building.origin,pose,materialState,cancelled)
+            }
+            construction.appendOutline(builder,building.blueprint,building.fact.completion,showOutline,building.origin,pose,cancelled,paper=paper)
+        }.build(cancelled)
+
+        val inputs=ArrayList<NativePacketSource>()
+        inputs+=plinthSource
+        inputs+=buildingSource
+
+        val cloudContext=NativeCloudContext(
+            NativeCloudView(padWidth*2.2,padDepth*2.2,padWidth*3.5,padDepth*3.5,padWidth*2.2,padDepth*2.2,preview=true),
+            0.0,0.0,max(14.0,height+8.0))
+        val clearWeather=NativeWeather(sample.weather.localDate,NativeWeatherKind.CLEAR,false,sample.weather.seed,0,0.0,0,0,0.0,0.0)
+        val cloud=clouds.prepare(cloudContext,if(maquette)clearWeather else sample.weather,if(maquette)0.0 else options.quality.cloudDensity,cancelled,paper)
+        if(!maquette)inputs+=cloud.source
+
+        val groundKey="single-ground:${hx}x${hz}:${extent.roundToInt()}"
+        val plinthGround=singleGround?.takeIf{it.first==groundKey}?.second?:NativePrecipitationGround.prepare(
+            listOf(
+                TerrainSurface(-extent,extent,-extent,extent,-6.0,TerrainMaterial.STONE),
+                TerrainSurface(-hx.toDouble()-0.5,hx.toDouble()+0.5,-hz.toDouble()-0.5,hz.toDouble()+0.5,0.0,TerrainMaterial.STONE),
+            ),
+            cancelled,
+        ).also{singleGround=groundKey to it}
+        val precipitationContext=NativePrecipitationContext(listOf(-extent,extent,-extent,extent),listOf(padWidth*2.0,padDepth*2.0),plinthGround)
+        val rain=precipitation.prepare(precipitationContext,sample.weather,options.quality.cloudDensity,cloud.randomTail,cancelled,paper)
+        inputs+=rain.source
+
+        if(!maquette&&!paper)inputs+=sky.prepare(true,cancelled)
+        val stormContext=NativeStormContext(target,padWidth*2.0,padDepth*2.0,cloudContext.baseY)
+        inputs+=lightning.prepare(stormContext,cancelled)
+        inputs+=NativeInteriorCompiler.empty()
+
+        val targets=listOf(NativeOrbitTarget(building.fact.id,BlockPoint(0.0,0.0,0.0),width,depth,height))
+        val pickIndex=picking.prepare(inputs.filter{it.owner!="world"},false,cancelled)
+        val post=if(maquette)SourcePost.NONE.copy(direct=true,samples=if(paper)0 else 4,worldColor=options.worldColor)
+            else sample.post.copy(worldColor=options.worldColor)
+        check(cancelled)
+        val scene=NativeGeneratedScene(inputs,sample.lighting,post,camera,request.replacementGeneration,request.revision,
+            sample.surface,sample.cloudColor,if(maquette)null else sample.sky,if(maquette)null else sample.fogProjection,
+            NativeStormWeather(sample.weather.thunderstorm,sample.weather.seed),stormContext,targets,pickIndex,null)
+        preparedResources.clear()
+        val spatialKey="single:${options.singleBackdrop.wire}:${building.fact.id}:${options.darkSurface}"
+        return NativeWorldFrame(request,scene,sample,spatialKey,plinthKey,"single",entityPlan?.pendingBlocks?:0,environmentContext,cloudContext,cloud,precipitationContext,rain)
+    }
+
+    companion object {
+        internal fun maquetteEnvironment(base:NativeEnvironmentSample,quality:NativeLightingQuality,dark:Boolean):NativeEnvironmentSample {
+            fun rgb(hex:Int)=LinearRgb.fromSrgb(hex).let{listOf(it.red,it.green,it.blue)}
+            fun blend(a:List<Float>,b:List<Float>,t:Float):List<Float>{
+                val f=t.coerceIn(0f,1f)
+                return List(3){i->(a[i]+(b[i]-a[i])*f).coerceIn(0f,1f)}
+            }
+            val clearHex=if(dark)0x0B0D0C else 0xF6F5F1
+            val rawDir=listOf(-0.52,-0.74,-0.42);val dirLen=sqrt(rawDir.sumOf{it*it})
+            val keyDir=rawDir.map{(it/dirLen).toFloat()}
+            val night=base.surface.nightFactor.coerceIn(0f,1f)
+            val weather=base.weather
+            val weatherKeyHex=when{
+                weather.thunderstorm->if(dark)0x92B0CE else 0xB8CFE6
+                weather.kind==NativeWeatherKind.RAIN->if(dark)0xA4C0DA else 0xC6DBEE
+                weather.kind==NativeWeatherKind.SNOW->if(dark)0xCCE0F2 else 0xEEF6FF
+                weather.kind in setOf(NativeWeatherKind.CLOUDY,NativeWeatherKind.MIST)->if(dark)0xC4CED4 else 0xECEEE9
+                else->if(dark)0xE8EEF2 else 0xFFF7EA
+            }
+            val weatherScale=when{
+                weather.thunderstorm->0.70f
+                weather.kind==NativeWeatherKind.RAIN->0.78f
+                weather.kind==NativeWeatherKind.SNOW->0.90f
+                weather.kind in setOf(NativeWeatherKind.CLOUDY,NativeWeatherKind.MIST)->0.86f
+                else->1.0f
+            }
+            val moonHex=if(dark)0x8AA6CC else 0xB8CCE6
+            val keyRgb=blend(rgb(weatherKeyHex),rgb(moonHex),night*0.65f)
+            val keyIntensity=(if(dark)1.62f else 1.88f)*weatherScale*(1f-night*0.34f)
+            val hemiSkyBase=when{
+                weather.kind==NativeWeatherKind.RAIN->if(dark)0x7E96AE else 0xD8E2EC
+                weather.kind==NativeWeatherKind.SNOW->if(dark)0x9CB4CC else 0xEFF4FA
+                weather.kind in setOf(NativeWeatherKind.CLOUDY,NativeWeatherKind.MIST)->if(dark)0x8EA0AE else 0xE8EAE6
+                else->if(dark)0xA4B8CC else 0xFAF8F2
+            }
+            val hemiSkyRgb=blend(rgb(hemiSkyBase),rgb(if(dark)0x5C7292 else 0xA8BAD0),night*0.55f)
+            val hemiGround=rgb(if(dark)0x2B332F else 0xCFCBC1)
+            val hemiIntensity=(if(dark)1.32f else 1.24f)*(1f-night*0.24f)
+            val lights=listOf(
+                SourceLight("DirectionalLight",keyRgb,keyIntensity,keyDir,listOf(0f,0f,0f),true,listOf(0f,0f,0f),0f,0.012f),
+                SourceLight("HemisphereLight",hemiSkyRgb,hemiIntensity,listOf(0f,1f,0f),listOf(0f,0f,0f),false,hemiGround,0f,0f),
+            )
+            val exposure=(if(dark)1.28f else 1.18f)*(1f-night*0.12f)*(if(weather.thunderstorm)0.92f else 1f)
+            val lighting=SourceLighting(exposure=exposure,clearColor=rgb(clearHex),lights=lights,
+                shadowsEnabled=quality!=NativeLightingQuality.PAPER,pending=emptyList(),fog=null)
+            val effects=SurfaceEffects(keyDir.map{-it},keyRgb,rgb(quality.coolColor),quality.faceContrast,0f)
+            val surface=NativeSurfaceState(effects,NightField.NONE,max(if(dark)0.22f else 0f,night),quality.ambientOcclusion,1f,1f)
+            return base.copy(lighting=lighting,surface=surface,post=SourcePost.NONE.copy(direct=true,samples=if(quality==NativeLightingQuality.PAPER)0 else 4),
+                sky=null,fogProjection=null)
+        }
+    }
+
+    private fun buildSinglePlinth(hx:Int,hz:Int,maquette:Boolean,dark:Boolean):List<RenderVoxel> {
+        val out=ArrayList<RenderVoxel>()
+        var order=0
+        if(maquette){
+            val topBlock=if(dark)"minecraft:deepslate_tiles" else "minecraft:quartz_block"
+            val rimBlock=if(dark)"minecraft:polished_deepslate" else "minecraft:smooth_quartz"
+            val baseBlock=if(dark)"minecraft:blackstone" else "minecraft:polished_andesite"
+            for(x in -hx..hx)for(z in -hz..hz){
+                val edge=abs(x)==hx||abs(z)==hz
+                out+=RenderVoxel(x.toDouble(),-1.0,z.toDouble(),"stone",order++,if(edge)rimBlock else topBlock)
+            }
+            val bx=(hx-1).coerceAtLeast(2);val bz=(hz-1).coerceAtLeast(2)
+            for(x in -bx..bx)for(z in -bz..bz){
+                out+=RenderVoxel(x.toDouble(),-2.0,z.toDouble(),"stone",order++,baseBlock)
+            }
+        }else{
+            for(x in -hx..hx)for(z in -hz..hz){
+                if(abs(x)==hx&&abs(z)==hz)continue
+                out+=RenderVoxel(x.toDouble(),-1.0,z.toDouble(),"stone",order++,"minecraft:grass_block",mapOf("snowy" to "false"))
+            }
+            val d1x=(hx-1).coerceAtLeast(2);val d1z=(hz-1).coerceAtLeast(2)
+            for(x in -d1x..d1x)for(z in -d1z..d1z){
+                if(abs(x)==d1x&&abs(z)==d1z)continue
+                out+=RenderVoxel(x.toDouble(),-2.0,z.toDouble(),"wood",order++,"minecraft:dirt")
+            }
+            val d2x=(hx-2).coerceAtLeast(1);val d2z=(hz-2).coerceAtLeast(1)
+            for(x in -d2x..d2x)for(z in -d2z..d2z){
+                if(abs(x)==d2x&&abs(z)==d2z)continue
+                out+=RenderVoxel(x.toDouble(),-3.0,z.toDouble(),"stone",order++,"minecraft:stone")
+            }
+            val d3x=(hx-3).coerceAtLeast(0);val d3z=(hz-3).coerceAtLeast(0)
+            for(x in -d3x..d3x)for(z in -d3z..d3z){
+                out+=RenderVoxel(x.toDouble(),-4.0,z.toDouble(),"stone",order++,"minecraft:cobblestone")
+            }
+        }
+        return out
+    }
     private fun cloudContext(world:WorldTerrainPlan):NativeCloudContext {
         val t=world.terrain;val f=t.framingBounds;val near=t.nearDetailBounds;val bounds=t.bounds
         var minX=f.minX;var maxX=f.maxX;var minZ=f.minZ;var maxZ=f.maxZ;var maxY=4.0
@@ -215,6 +444,6 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val fallback=compiler.compile(recipe,origin,cancelled,NativeSourceIndices.unionView(resource.acceptedMembers,excluded),resource.fluids?.plan?.acceptedFree.orEmpty(),resource.fluids?.plan?.acceptedWaterlogged.orEmpty())
         originals.append(target,fallback,placement,state,weathering,lod,cancelled=cancelled,cubeContacts=cubeContacts)
     }
-    fun clear(){rootCompiler?.clear();rootCompiler=null;root=null;owners.clear();compiler.clear();preparedResources.clear();resourceCompiler?.clear();resourceCompiler=null;resourcePackets=null;resourceAssets=null;materials.clear();clouds.clear();precipitation.clear();sky.clear();lightning.clear();picking.clear();entities.clear();animals.clear();ground=null}
+    fun clear(){rootCompiler?.clear();rootCompiler=null;root=null;singlePlinth=null;singleGround=null;owners.clear();compiler.clear();preparedResources.clear();resourceCompiler?.clear();resourceCompiler=null;resourcePackets=null;resourceAssets=null;materials.clear();clouds.clear();precipitation.clear();sky.clear();lightning.clear();picking.clear();entities.clear();animals.clear();ground=null}
     override fun close(){try{clear()}finally{preparation.close()}}
 }

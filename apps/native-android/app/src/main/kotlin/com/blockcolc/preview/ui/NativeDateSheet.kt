@@ -1,6 +1,7 @@
 package com.blockcolc.preview.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -9,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -62,10 +64,12 @@ internal fun nativeDateDraft(year:String?,month:String,day:String,withYear:Boole
     Row(Modifier.fillMaxWidth().heightIn(min=NativeSettingsRowHeight),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
         Text(label,Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge)
         NativeIconAction(ui.text("减少"),"minus",{onChange(((number?:range.first+1)-1).coerceIn(range).toString())},enabled=enabled&&(number==null||number>range.first))
+        val colors=MaterialTheme.colorScheme
         BasicTextField(value,{next->if(next.length<=digits&&next.all{it in '0'..'9'})onChange(next)},
-            Modifier.width(72.dp).heightIn(min=44.dp).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal=8.dp,vertical=10.dp).semantics{contentDescription=label},
+            Modifier.width(72.dp).heightIn(min=44.dp).border(1.dp,colors.outline).background(colors.surface).padding(horizontal=8.dp,vertical=10.dp).semantics{contentDescription=label},
             enabled=enabled,singleLine=true,
-            textStyle=MaterialTheme.typography.bodyLarge.copy(color=MaterialTheme.colorScheme.onSurface,textAlign=TextAlign.Center),
+            cursorBrush=SolidColor(colors.primary),
+            textStyle=MaterialTheme.typography.bodyLarge.copy(color=colors.onSurface,textAlign=TextAlign.Center),
             keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number,imeAction=ImeAction.Done))
         NativeIconAction(ui.text("增加"),"plus",{onChange(((number?:range.first-1)+1).coerceIn(range).toString())},enabled=enabled&&(number==null||number<range.last))
     }

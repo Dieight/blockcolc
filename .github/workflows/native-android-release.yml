@@ -20,6 +20,10 @@ on:
         description: Rehearse with test credentials and remove the temporary draft
         default: false
         type: boolean
+      stop_on_test_failure:
+        description: Stop at the first failure when retrying the stable host checks
+        default: false
+        type: boolean
       verify_credentials:
         description: Verify the configured release credentials without building an APK
         default: false
@@ -167,6 +171,7 @@ jobs:
           REHEARSAL: ${{ needs.plan.outputs.rehearsal }}
           WEATHER_HOST: ${{ secrets.BLOCKCOLC_WEATHER_HOST }}
           WEATHER_KEY: ${{ secrets.BLOCKCOLC_WEATHER_KEY }}
+          STOP_ON_TEST_FAILURE: ${{ inputs.stop_on_test_failure }}
         run: |
           [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
           umask 077
@@ -184,9 +189,15 @@ jobs:
           else
             args+=("-PnativeReleaseVersionCode=$VERSION_CODE")
           fi
+          checks=(:focus-core:test :platform-updates:testReleaseUnitTest :app:testReleaseUnitTest)
+          if [[ -z "$BETA_NUMBER" ]]; then
+            checks=(:nativeReleaseHostChecks)
+            if [[ "$STOP_ON_TEST_FAILURE" != true && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
+              args+=(--continue)
+            fi
+          fi
           bash apps/android/android/gradlew -p apps/native-android --no-daemon --max-workers=2 \
-            -PmatcPath="$BLOCKCOLC_MATC" "${args[@]}" \
-            :focus-core:test :platform-updates:testReleaseUnitTest :app:testReleaseUnitTest :app:assembleRelease
+            -PmatcPath="$BLOCKCOLC_MATC" "${args[@]}" "${checks[@]}" :app:assembleRelease
           mkdir -p "$RUNNER_TEMP/unsigned"
           cp apps/native-android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned/unsigned.apk"
           sha=$(sha256sum "$RUNNER_TEMP/unsigned/unsigned.apk" | cut -d ' ' -f 1)

@@ -123,17 +123,24 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
 }
 
 @Composable fun NativeGoalEditor(open:Boolean,s:WorkspaceUiState,runtime:WorkspaceActions,onClose:()->Unit){
-    val ui=LocalNativeUi.current;val request=rememberNativeRequest(s)
+    val ui=LocalNativeUi.current;val request=rememberNativeRequest(s);val colors=MaterialTheme.colorScheme
     NativeSheet(if(open)s.workspace?.today else null,{ui.text("今日目标")},onClose,!request.busy){date->
         val saved=s.workspace!!.todayGoal
         var draft by rememberSaveable(date){mutableIntStateOf(if(saved.enabled)saved.target else 0)}
-        Text(ui.text("目标轮次"),style=MaterialTheme.typography.bodyLarge)
-        Text("$draft ${ui.text("轮")}",style=MaterialTheme.typography.titleLarge)
+        NativeText(ui.text("目标轮次"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+        Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Text("$draft",style=MaterialTheme.typography.displaySmall,color=if(draft>0)colors.primary else colors.onSurfaceVariant,maxLines=1)
+            NativeText(ui.text("轮"),NativeTextRole.BODY,Modifier.padding(bottom=6.dp),color=colors.onSurfaceVariant)
+        }
         NativePhysicalSlider(ui.text("目标轮次"),draft,0,20,1,enabled=!request.busy&&!s.busy){value->
             draft=value
             request.submit{runtime.dispatch(WorkspaceMutation.DailyGoal(date,value),it)}
         }
-        if(draft==0)Text(ui.text("今日目标已关闭"),style=MaterialTheme.typography.bodySmall)
+        NativeText(
+            if(draft==0)ui.text("今日目标已关闭")else ui.text("每日专注 {0} · 约 {1}",ui.rounds(draft),formatDuration(draft*s.preferences.focusMinutes*60_000L)),
+            NativeTextRole.CAPTION,
+            color=colors.onSurfaceVariant,
+        )
         if(request.busy)NativeBusy()
         NativeRequestError(request)
     }
@@ -142,7 +149,7 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
 private data class ManualFocusSheet(val planId:String,val timer:TimerPresentation,val habit:Boolean){
     val resting get()=timer.surface==TimerSurface.REST
     val extending get()=timer.extensionStartedAt!=null
-    val deferred get()=timer.mode in setOf(PlanMode.MINIMAL,PlanMode.MARATHON)
+    val deferred get()=timer.mode==PlanMode.MINIMAL||(timer.mode==PlanMode.MARATHON&&!habit)
 }
 
 @Composable fun NativeManualEditor(open:Boolean,s:WorkspaceUiState,runtime:WorkspaceActions,onClose:()->Unit){
@@ -174,18 +181,17 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
             FormalGlassAction(ui.text("结束并完成本次专注"),{request.submit{runtime.decideFocus(FocusDecision.FinishExtension,it)}},
                 pending=request.busy,enabled=enabled,reading=true)
         }else if(operation==null){
-            NativeText(timer?.taskTitle?:ui.text(if(habit)"习惯专注"else"本次专注"),NativeTextRole.BODY)
+            NativeText(if(deferred)ui.text("结束后统一分配") else timer?.taskTitle?:ui.text(if(habit)"习惯专注"else"本次专注"),NativeTextRole.BODY)
             if(!resting){
-                FormalEndChoice(ui.text("中断本轮"),ui.text("保留已有任务进度，不计完整轮次")+if(deferred)ui.text("；本轮计划继续")else"","stop",enabled){operation="interrupt"}
+                FormalEndChoice(ui.text("中断本轮"),ui.text("保留已有任务进度，不计完整轮次")+if(deferred||timer.totalRounds>1)ui.text("；本轮计划继续")else"","stop",enabled){operation="interrupt"}
                 val detail=when{
-                    deferred&&habit->if((timer?.completedRounds?:0)+1>=(timer?.totalRounds?:1))"推进当前习惯建筑，并结束本场计划"else"推进当前习惯建筑，并继续本场计划"
                     deferred->if((timer?.completedRounds?:0)+1>=(timer?.totalRounds?:1))"记录本轮，并进入本场统一汇报"else"记录本轮，并继续本场计划"
                     habit->"推进当前习惯建筑，并结束本轮计划"
                     else->"将当前小任务标为完成并结束本轮计划"
                 }
                 FormalEndChoice(ui.text(if(request.busy)"正在保存…"else if(deferred||habit)"提前完成本轮"else"提前完成任务"),ui.text(detail),"check",enabled,request.busy){request.submit{runtime.decideFocus(FocusDecision.CompleteEarly,it)}}
             }else FormalGlassAction(ui.text("结束休息"),{request.submit{runtime.decideFocus(FocusDecision.EndRest,it)}},pending=request.busy,enabled=enabled,reading=true)
-            if(timer?.mayCancelRunning==true)FormalEndChoice(ui.text("取消整个计划"),ui.text("结束后续轮次，已完成轮次仍可汇报"),"close",enabled){operation="cancel"}
+            if(timer.mayCancelRunning)FormalEndChoice(ui.text("取消整个计划"),ui.text("结束后续轮次，保留已完成轮次"),"close",enabled){operation="cancel"}
         }else if(operation=="interrupt"){
             NativeText(ui.text("选择一项便于以后复盘，也可以不记录。"),NativeTextRole.BODY)
             for((id,label) in options+listOf(null to "不记录"))FormalGlassAction(ui.text(if(request.busy)"正在保存…"else label),{
@@ -194,7 +200,7 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
             },pending=request.busy,enabled=enabled,reading=true)
             FormalGlassAction(ui.text("返回"),{operation=null},enabled=enabled,reading=true)
         }else{
-            NativeText(ui.text("已完成轮次会保留并进入汇报；当前未完成轮次会按中断记录。"),NativeTextRole.BODY)
+            NativeText(ui.text("已完成轮次会保留。当前未完成轮次会按中断记录。"),NativeTextRole.BODY)
             for((id,label) in options)FormalGlassAction(ui.text(label),{category=id},enabled=enabled,selected=category==id,reading=true)
             NativeTextEntry(ui.text("补充说明（可选）"),note,{if(it.text.length<=200)note=it},enabled,singleLine=false)
             NativeText(ui.text("{0} / 200 字",note.text.length),NativeTextRole.CAPTION)

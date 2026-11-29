@@ -13,6 +13,23 @@ import java.util.concurrent.CancellationException
 import java.util.Base64
 
 class NativeWorldPacketCompilerTest {
+    @Test fun lowTierKeepsTheTerrainCellEdgesAndTheSameWorldLayout(){
+        val planner=WorldPlanBuilder()
+        val optimized=NativeWorldPacketCompiler()
+        val original=NativeWorldPacketCompiler(signRasterizer=null,allocator=null,parallel=false,
+            staticWorldCache=null,compactGeometry=false)
+        try{
+            val document=apply(initial(),"ConfigureWorldEnvironment","environmentStyle" to WorldEnvironment.VALLEY.wireValue)
+            val world=planner.terrain(planner.prepare(WorldFacts.from(document)))
+            val identity=WorldRequestIdentity("terrain-seams.db",0,1)
+            val low=options.copy(quality=NativeLightingQuality.LOW)
+            val reference=original.prepare(identity,world,low)
+            val active=optimized.prepare(identity,world,low)
+            assertEquals(reference.spatialKey,active.spatialKey)
+            assertEquals(reference.scene.sources.first{it.owner=="world"}.geometryKeys,
+                active.scene.sources.first{it.owner=="world"}.geometryKeys)
+        }finally{original.close();optimized.close();planner.clear()}
+    }
     @Test fun parallelPreparationRetainsEveryPacketAndTheCurrentOwnerReuse() {
         val builder=WorldPlanBuilder();val sequential=NativeWorldPacketCompiler();val parallel=NativeWorldPacketCompiler(parallel=true)
         fun fingerprint(source:NativePacketSource):String {
@@ -279,6 +296,38 @@ class NativeWorldPacketCompilerTest {
             assertEquals(normal.input.buildings.map{it.recipe.weathering},restored.input.buildings.map{it.recipe.weathering})
             assertThrows(IllegalArgumentException::class.java){WorldTerrainOptions(buildingCondition=10001)}
             assertThrows(IllegalArgumentException::class.java){builder.prepare(facts,buildingCondition=-1)}
+        }finally{builder.clear();compiler.clear()}
+    }
+    @Test fun singleBuildingNarrativeSupportsMaquetteAndLiveSkyBackdrops(){
+        val builder=WorldPlanBuilder();val compiler=NativeWorldPacketCompiler()
+        try{
+            val world=builder.terrain(builder.prepare(WorldFacts.from(initial())))
+            val identity=WorldRequestIdentity("single.db",0,1)
+            val maquetteLight=compiler.prepare(identity,world,options.copy(
+                narrative=WorldDisplayNarrative.SINGLE,singleBackdrop=SingleBuildingBackdrop.MAQUETTE,singleOwnerId="a",darkSurface=false))
+            assertEquals(listOf("world","building:a",PacketOwners.PRECIPITATION,PacketOwners.LIGHTNING,PacketOwners.INTERIOR),maquetteLight.scene.sources.map{it.owner})
+            assertTrue(maquetteLight.scene.camera.preview)
+            assertTrue(maquetteLight.scene.post.direct)
+            assertNull(maquetteLight.scene.lighting.fog)
+            assertNull(maquetteLight.scene.environment.sky)
+            assertEquals(listOf("a"),maquetteLight.scene.orbitTargets.map{it.id})
+            val expectedLightClear=LinearRgb.fromSrgb(0xF6F5F1)
+            assertEquals(expectedLightClear.red,maquetteLight.scene.lighting.clearColor[0],1e-4f)
+
+            val maquetteDark=compiler.prepare(identity,world,options.copy(
+                narrative=WorldDisplayNarrative.SINGLE,singleBackdrop=SingleBuildingBackdrop.MAQUETTE,singleOwnerId="b",darkSurface=true))
+            assertEquals(listOf("world","building:b",PacketOwners.PRECIPITATION,PacketOwners.LIGHTNING,PacketOwners.INTERIOR),maquetteDark.scene.sources.map{it.owner})
+            assertNotEquals(maquetteLight.spatialKey,maquetteDark.spatialKey)
+            val expectedDarkClear=LinearRgb.fromSrgb(0x0B0D0C)
+            assertEquals(expectedDarkClear.red,maquetteDark.scene.lighting.clearColor[0],1e-4f)
+
+            val sky=compiler.prepare(identity,world,options.copy(
+                narrative=WorldDisplayNarrative.SINGLE,singleBackdrop=SingleBuildingBackdrop.SKY,singleOwnerId="a"))
+            assertEquals(listOf("world","building:a",PacketOwners.CLOUDS,PacketOwners.PRECIPITATION,PacketOwners.SKY,PacketOwners.LIGHTNING,PacketOwners.INTERIOR),
+                sky.scene.sources.map{it.owner})
+            assertNotNull(sky.scene.environment.sky)
+            assertTrue(sky.scene.camera.preview)
+            assertEquals(listOf("a"),sky.scene.orbitTargets.map{it.id})
         }finally{builder.clear();compiler.clear()}
     }
 }

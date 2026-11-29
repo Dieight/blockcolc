@@ -56,6 +56,7 @@ test('logout hides the signed-out device, preserves the other device, and fences
 });
 test('extended focus stays live without a fixed end and respects friend time sharing',async t=>{
   const {store,setNow}=fixture(t),{session:a}=await user(store),{session:b}=await user(store,'bob');
+  const viewingDevice=await otherDevice(store);
   const {generation}=store.claim(a,{generation:0});
   const policy={status:true,name:true,time:true,daily:false};
   store.updateAccount(a,{friendsEnabled:true,sharing:policy});store.updateAccount(b,{friendsEnabled:true});
@@ -67,6 +68,8 @@ test('extended focus stays live without a fixed end and respects friend time sha
   assert.equal(live.waitingForEnd,true);assert.equal(live.estimatedEndsAt,null);assert.equal(live.currentName,'专注中');
   const friend=()=>store.friends(b).find(row=>row.id===a.user);
   assert.equal(friend().waitingForEnd,true);assert.equal(friend().focusing,true);
+  store.logout(viewingDevice);
+  assert.equal(friend().focusing,true);
   store.updateAccount(a,{sharing:{...policy,time:false}});assert.equal(friend().waitingForEnd,undefined);
   setNow('2026-11-15T10:01:31Z');
   assert.equal(viewer.snapshot().live.snapshot.currentName,null);assert.equal(friend().stale,true);
@@ -210,7 +213,7 @@ test('multiple friend summaries keep history behind separate per-friend disclosu
   for(let i=0;i<370;i++){
     const startedAt=new Date(Date.UTC(2026,10,15,8)-i*86400000).toISOString();
     const wire=canonical({ordinal:i,value:{startedAt,actualDurationMs:60000}});
-    store.db.prepare('INSERT INTO entries VALUES(?,?,?,?)').run(shared.user,'focusHistory/day-'+i,wire,sha(wire));
+    store.db.prepare('INSERT INTO sync_entries VALUES(?,?,?,?)').run(shared.user,'focusHistory/day-'+i,wire,sha(wire));
   }
   const server=createCloudServer(store);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -272,4 +275,37 @@ test('revoking a session while its request body is still arriving prevents the w
     setTimeout(()=>{store.logout(session);req.end('"should not save"}');},40);
   });
   assert.deepEqual(await response,{status:401,body:{error:'UNAUTHORIZED'}});assert.equal(store.account(session.user).name,'alice');
+});
+
+test('single-building worldDisplayMode and singleBuildingBackdrop preferences sync alongside domain edits and reject invalid values',async t=>{
+  const {store}=fixture(t),{session}=await user(store),{domain,entries}=seed(store,session);
+  const basePrefs={
+    focusMinutes:45,habitFocusMinutes:45,habitTargetRounds:10,breakMinutes:5,
+    lightingQuality:'auto',constructionOutlineVisibility:'current',
+    worldColorAdjustment:{saturation:100,brightness:100,contrast:100},
+    showWorldCoordinates:false,focusGlassTransparency:100,themeMode:'system',fontStyle:'mixed',
+    returnToFocusReminders:true,autoContinueFocus:false,autoCheckUpdates:true,
+    realWeatherEnabled:false,minimalMode:false,
+    ambience:{enabled:false,primary:'forest-birds',rainEnabled:false,volume:50},
+    language:'zh-CN',quickNotesEnabled:true,
+  };
+  const withNote=splitDomain(note(domain,'note-sync','saved with single sky')).entries;
+  const singleSkyPrefs={...basePrefs,worldDisplayMode:'single',singleBuildingBackdrop:'sky'};
+  push(store,session,{...withNote,'@preferences':canonical(singleSkyPrefs)},entries);
+  const saved=store.workspace(session).entries;
+  assert.deepEqual(JSON.parse(saved['@preferences']),singleSkyPrefs);
+  assert.ok(saved['quickNotes/note-sync']);
+
+  const beforeInvalid=canonical(saved);
+  for(const bad of [
+    {...basePrefs,worldDisplayMode:'gallery'},
+    {...basePrefs,singleBuildingBackdrop:'void'},
+    {...basePrefs,worldDisplayMode:123},
+  ]){
+    assert.throws(
+      ()=>push(store,session,{...splitDomain(note(domain,'note-bad','rejected')).entries,'@preferences':canonical(bad)},saved),
+      error=>error.status===400&&error.code==='INVALID_INPUT',
+    );
+    assert.equal(canonical(store.workspace(session).entries),beforeInvalid);
+  }
 });
