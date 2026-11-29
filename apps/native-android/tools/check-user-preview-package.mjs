@@ -84,7 +84,14 @@ if(!launcherNames.every(name=>apk.names.some(n=>new RegExp('^res/mipmap-[^/]+/'+
  }
  for(const [name,files]of resolved){assert.equal(files.length,5,'Missing density variants: '+name);for(const file of files)assert.ok(apk.names.includes(file),'Missing resolved launcher bitmap: '+file);}
 }
-const catalog=JSON.parse(apk.read('native-blueprints/catalog.json'));const entries=catalog.entries;const supplemental=Object.values(LOCAL_BUILTIN_SOURCES);
+const catalog=JSON.parse(apk.read('native-blueprints/catalog.json'));
+const entries=catalog.entries;
+const sourceManifest=process.env.BLOCKCOLC_BLUEPRINT_MANIFEST;
+const supplemental=sourceManifest
+ ? JSON.parse(fs.readFileSync(sourceManifest,'utf8')).assets
+ : Object.values(LOCAL_BUILTIN_SOURCES);
+assert.ok(Array.isArray(supplemental),'Missing source blueprint catalog');
+assert.equal(new Set(supplemental.map(entry=>entry.id)).size,supplemental.length,'Repeated source blueprint ID');
 assert.equal(entries.length,25+supplemental.length,'Bundled catalog must remain intact');
 for(const source of supplemental){
  const category=source.category==='building'?'supplemental':'daily';
