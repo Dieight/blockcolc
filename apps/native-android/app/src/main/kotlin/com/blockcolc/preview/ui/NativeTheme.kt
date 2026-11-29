@@ -26,7 +26,10 @@ val LocalNativeUi=compositionLocalOf<NativeUi>{error("Native UI theme is missing
 
 /** Same semantic roles and font source as the formal UI, not a redesign. The
  * host supplies accessibility/capability fallbacks independently of theme. */
-internal class NativeSystemBarPolicy {var immersive by mutableStateOf(false)}
+internal class NativeSystemBarPolicy {
+    var immersive by mutableStateOf(false)
+    var darkStatusScrim by mutableStateOf(false)
+}
 internal val LocalNativeSystemBarPolicy=staticCompositionLocalOf<NativeSystemBarPolicy?>{null}
 
 @Composable fun NativeTheme(preferences:ClientPreferences,resources:UiResources,reduceMotion:Boolean=false,reduceTransparency:Boolean=false,content:@Composable ()->Unit){
@@ -39,15 +42,20 @@ internal val LocalNativeSystemBarPolicy=staticCompositionLocalOf<NativeSystemBar
     val dark=when(preferences.themeMode){"dark"->true;"light"->false;else->isSystemInDarkTheme()}
     val pixel=remember{FontFamily(Font(R.font.fusion_pixel_12px_zh_hans,FontWeight.Normal))}
     val typography=remember(pixel,preferences.fontStyle){
-        fun style(size:Int,line:Int,weight:FontWeight=FontWeight.Normal,accent:Boolean=false):TextStyle {
+        fun style(size:Int,line:Int,weight:FontWeight=FontWeight.Normal,accent:Boolean=false,editorial:Boolean=false):TextStyle {
             val usePixel=preferences.fontStyle=="pixel"||preferences.fontStyle=="mixed"&&accent
-            return TextStyle(fontFamily=if(usePixel)pixel else FontFamily.Default,fontSize=size.sp,lineHeight=line.sp,letterSpacing=0.sp,platformStyle=androidx.compose.ui.text.PlatformTextStyle(includeFontPadding=false),
+            val family=when{
+                usePixel->pixel
+                editorial->FontFamily.Serif
+                else->FontFamily.Default
+            }
+            return TextStyle(fontFamily=family,fontSize=size.sp,lineHeight=line.sp,letterSpacing=if(!usePixel&&editorial)(-0.4).sp else 0.sp,platformStyle=androidx.compose.ui.text.PlatformTextStyle(includeFontPadding=false),
                 fontWeight=if(usePixel)FontWeight.Normal else weight,fontSynthesis=if(usePixel)FontSynthesis.None else FontSynthesis.All)
         }
-        Typography(displayLarge=style(64,68,accent=true),displayMedium=style(48,52,accent=true),displaySmall=style(32,40,accent=true),
-            headlineLarge=style(24,32,FontWeight.Medium),headlineMedium=style(24,32,FontWeight.Medium),headlineSmall=style(24,32,FontWeight.Medium),
-            titleLarge=style(24,32,FontWeight.Medium),titleMedium=style(18,24,FontWeight.Medium),titleSmall=style(18,24,FontWeight.Medium),
-            bodyLarge=style(16,24),bodyMedium=style(16,24),bodySmall=style(12,18),labelLarge=style(16,24,accent=true),labelMedium=style(12,18,accent=true),labelSmall=style(12,18,accent=true))
+        Typography(displayLarge=style(64,68,accent=true),displayMedium=style(52,56,accent=true),displaySmall=style(36,42,accent=true),
+            headlineLarge=style(28,34,FontWeight.Normal,editorial=true),headlineMedium=style(26,32,FontWeight.Normal,editorial=true),headlineSmall=style(22,28,FontWeight.Medium),
+            titleLarge=style(24,30,FontWeight.Normal,editorial=true),titleMedium=style(17,24,FontWeight.Medium),titleSmall=style(16,22,FontWeight.Medium),
+            bodyLarge=style(15,22),bodyMedium=style(15,22),bodySmall=style(12,17),labelLarge=style(15,22,accent=true),labelMedium=style(12,17,accent=true),labelSmall=style(11,16,accent=true))
     }
     val colors=if(dark)NativePalette.dark else NativePalette.light
     val rectangle=RoundedCornerShape(0.dp)
@@ -68,10 +76,12 @@ internal val LocalNativeSystemBarPolicy=staticCompositionLocalOf<NativeSystemBar
         ?:generateSequence(view.parent){it.parent}.filterIsInstance<DialogWindowProvider>().firstOrNull()?.window
     val window=dialogWindow?:generateSequence(view.context){(it as? android.content.ContextWrapper)?.baseContext}.filterIsInstance<android.app.Activity>().firstOrNull()?.window
         ?:return
-    val immersive=LocalNativeSystemBarPolicy.current?.immersive
+    val policy=LocalNativeSystemBarPolicy.current
+    val immersive=policy?.immersive
+    val darkScrim=policy?.darkStatusScrim==true&&dialogWindow==null
     val darkInk=MaterialTheme.colorScheme.onBackground.luminance()<.5f
     SideEffect{WindowCompat.getInsetsController(window,window.decorView).apply{
-        isAppearanceLightStatusBars=darkInk;isAppearanceLightNavigationBars=darkInk
+        isAppearanceLightStatusBars=darkInk&&!darkScrim;isAppearanceLightNavigationBars=darkInk
         if(dialogWindow!=null&&immersive!=null){
             applyNativeCutoutPolicy(window)
             systemBarsBehavior=androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -82,10 +92,10 @@ internal val LocalNativeSystemBarPolicy=staticCompositionLocalOf<NativeSystemBar
 
 /** The timer world may extend behind the status bar; ordinary navigation still
  * keeps its system affordances. Only an immersive session hides both bars. */
-@Composable internal fun NativeSystemBars(immersive:Boolean){
+@Composable internal fun NativeSystemBars(immersive:Boolean,darkStatusScrim:Boolean=false){
     val view=LocalView.current
     val policy=LocalNativeSystemBarPolicy.current
-    SideEffect{policy?.immersive=immersive}
+    SideEffect{policy?.immersive=immersive;policy?.darkStatusScrim=darkStatusScrim}
     val activity=remember(view){generateSequence(view.context){(it as? android.content.ContextWrapper)?.baseContext}.filterIsInstance<android.app.Activity>().firstOrNull()}
     DisposableEffect(activity){
         val window=activity?.window

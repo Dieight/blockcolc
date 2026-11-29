@@ -25,6 +25,32 @@ class FocusCoordinatorTest {
     private fun run(block: (JdbcStateDatabase, NativeStateStore, FocusCoordinator) -> Unit) {
         JdbcStateDatabase(temp.newFolder().toPath().resolve("state.db")).use { db -> val s = NativeStateStore(db); s.initialize(doc()); block(db, s, FocusCoordinator(s, "test-db")) }
     }
+    @Test fun timerAlarmsFollowCommittedNaturalRoundsAndBreaksOnce() = run { _, store, c ->
+        val initial = c.begin("begin", spec(), true, at)
+        assertNull(initial.reachedDeadline)
+        val ticket = c.deadline(initial.state)!!
+        assertNull(c.reconcile("round", at + 999, ticket).reachedDeadline)
+        val resting = c.reconcile("round", at + 1000, ticket)
+        assertEquals(ReachedDeadline(TimedPhase.FOCUS, at + 1000), resting.reachedDeadline)
+        assertEquals(PlanPhase.REST, resting.state.recovery.plan!!.phase)
+        val reopened = FocusCoordinator(store, "test-db")
+        assertNull(reopened.reconcile("round", at + 1010, ticket).reachedDeadline)
+        val next = reopened.reconcile("break", at + 1300, reopened.deadline(resting.state))
+        assertEquals(ReachedDeadline(TimedPhase.REST, at + 1300), next.reachedDeadline)
+        assertEquals(PlanPhase.FOCUS, next.state.recovery.plan!!.phase)
+        assertNull(reopened.manual("stop", false, true, "other", null, at + 1450).reachedDeadline)
+    }
+
+    @Test fun aSkippedBreakDoesNotRingAndRecoveryEmitsOnlyItsLatestDeadline() = run { _, _, c ->
+        c.begin("begin", spec(), true, at)
+        c.reconcile("first", at + 1000)
+        val skipped = c.manual("skip", false, false, null, null, at + 1100)
+        assertNull(skipped.reachedDeadline)
+        c.start("again", true, at + 1300)
+        val caughtUp = c.resume(at + 5000) { "late" }
+        assertEquals(ReachedDeadline(TimedPhase.FOCUS, at + 3600), caughtUp.reachedDeadline)
+        assertEquals(PlanPhase.REPORT, caughtUp.state.recovery.plan!!.phase)
+    }
     @Test fun extendedOrdinaryRoundRecoversAndSettlesTheHalfRoundExactlyOnce()=run{_,store,c->
         c.begin("ordinary",spec(PlanMode.ROUNDS,count=1).copy(extendAfterPlan=true),false,at)
         val first=c.reconcile("due",at+1000).state
@@ -245,6 +271,29 @@ class FocusCoordinatorTest {
         c.command("report",DomainEngine.command("ReportSubtaskProgress","reportId" to "r","subtaskId" to "read","focusSessionIds" to JSONArray().put(session),"progressBasisPoints" to 5000),at+10001)
         assertNull(c.load().recovery.plan);assertEquals(1,c.load().domain.json().getJSONArray("focusHistory").length())
     }
+    @Test fun cancellingOrdinaryMultiRoundFocusPreservesTheAlreadyReportedRound()=run { _, _, c ->
+        c.confirm("ordinary",spec(PlanMode.ROUNDS,rest=0),at)
+        c.start("first",false,at)
+        c.reconcile("first-due",at+1000)
+        val completed=c.load().recovery.plan!!.completedSessionIds.single()
+        c.command("first-report",DomainEngine.command("ReportSubtaskProgress","reportId" to "first-report",
+            "subtaskId" to "read","focusSessionIds" to JSONArray().put(completed),"progressBasisPoints" to 5000),at+1001)
+        val second=c.start("second",true,at+1002).state
+        assertNotNull(second.recovery.automatic)
+        val cancelled=c.manual("cancel-all",false,true,"fatigue",null,at+1500).state
+        assertNull(cancelled.recovery.plan)
+        assertNull(cancelled.recovery.automatic)
+        assertNull(cancelled.domain.activeFocusSession())
+        val facts=cancelled.domain.projectionJson()
+        val history=facts.getJSONArray("focusHistory")
+        assertEquals(2,history.length())
+        assertEquals("completed",history.getJSONObject(0).getString("status"))
+        assertEquals("interrupted",history.getJSONObject(1).getString("status"))
+        assertEquals("fatigue",history.getJSONObject(1).getString("interruptionCategory"))
+        assertEquals(completed,facts.getJSONArray("progressReports").getJSONObject(0).getJSONArray("focusSessionIds").getString(0))
+        assertEquals(cancelled,c.resume(at+10000){error("The cancelled plan cannot restart")}.state)
+    }
+
     @Test fun cancellationKeepsEarnedWorkAndReasonUntilItsSingleReportCommits() = run { _, _, c ->
         c.confirm("confirm",spec(PlanMode.MARATHON),at);c.start("start",false,at);c.reconcile("due",at+1000)
         c.manual("cancel-plan",false,true,"fatigue","",at+1100)

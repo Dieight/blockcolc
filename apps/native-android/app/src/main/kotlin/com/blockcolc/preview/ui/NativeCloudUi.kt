@@ -1,5 +1,6 @@
 package com.blockcolc.preview.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
@@ -13,35 +14,90 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.blockcolc.preview.*
 import com.blockcolc.cloud.AccountPreferenceOutbox
+import com.blockcolc.cloud.CloudFailure
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicReference
 
 @Composable internal fun cloudText(zh:String,en:String)=if(LocalNativeUi.current.language=="en")en else zh
+
+@Composable internal fun NativeSyncIssueBanner(controller:NativeCloudController,view:CloudView,modifier:Modifier=Modifier){
+    val color=MaterialTheme.colorScheme
+    val retry=view.syncRetry
+    val updating=view.working(CloudAction.SYNC)||retry.inFlight
+    var seconds by remember(retry.nextAt){mutableStateOf(retry.secondsUntilRetry(SystemClock.elapsedRealtime()))}
+    LaunchedEffect(retry.nextAt){
+        seconds=null
+        val deadline=retry.nextAt?:return@LaunchedEffect
+        while(true){
+            val now=SystemClock.elapsedRealtime()
+            val remaining=retry.secondsUntilRetry(now)?:break
+            seconds=remaining
+            if(remaining==0L)break
+            delay((deadline-now-(remaining-1)*1000).coerceAtLeast(1L))
+        }
+    }
+    val retryLabel=when{
+        updating->cloudText("同步中","Syncing")
+        seconds!=null->cloudText("重新同步 ${seconds}s","Retry ${seconds}s")
+        else->cloudText("重新同步","Sync again")
+    }
+    val english=LocalNativeUi.current.language=="en"
+    BoxWithConstraints(modifier.fillMaxWidth().testTag("home-sync-issue").background(color.error)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).navigationBarsPadding()
+        .padding(horizontal=16.dp).heightIn(min=68.dp),contentAlignment=Alignment.Center){
+        val compact=maxWidth<(if(english)380.dp else 310.dp)||LocalDensity.current.fontScale>1.25f
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            Row(Modifier.weight(1f).semantics{liveRegion=LiveRegionMode.Polite},verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                if(!compact)NativeMotionGlyph("cloud",0,Modifier.size(20.dp),color.onError)
+                Text(cloudText("云同步未完成","Cloud sync incomplete"),color=color.onError,
+                    style=MaterialTheme.typography.bodyLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+            CompositionLocalProvider(LocalContentColor provides color.onError){
+                FormalTextAction(retryLabel,if(compact)"" else "reset",controller::refresh,enabled=!view.busy,
+                    maxLines=1,pending=updating,disabledColor=color.onError.copy(alpha=.8f))
+                FormalTextAction(cloudText("忽略","Ignore"),if(compact)"" else "close",controller::ignoreSyncIssue,maxLines=1)
+            }
+        }
+    }
+}
+
 @Composable internal fun CloudField(label:String,value:String,onChange:(String)->Unit,secret:Boolean=false,enabled:Boolean=true){
+    val colors=MaterialTheme.colorScheme
     var visible by remember{mutableStateOf(false)}
     LaunchedEffect(value.isEmpty()){if(value.isEmpty())visible=false}
-    Column(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-        Text(label,style=MaterialTheme.typography.bodySmall)
-        Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-            BasicTextField(value,onChange,Modifier.weight(1f).heightIn(min=40.dp).semantics{contentDescription=label},enabled=enabled,singleLine=true,
-                textStyle=MaterialTheme.typography.bodyLarge.copy(color=MaterialTheme.colorScheme.onSurface),
+    Column(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+        NativeText(label,NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+        Row(
+            Modifier.fillMaxWidth().border(1.dp,colors.outline).background(colors.surface).padding(start=12.dp,end=4.dp),
+            verticalAlignment=Alignment.CenterVertically,
+        ){
+            BasicTextField(value,onChange,Modifier.weight(1f).heightIn(min=44.dp).padding(vertical=10.dp).semantics{contentDescription=label},enabled=enabled,singleLine=true,
+                textStyle=MaterialTheme.typography.bodyLarge.copy(color=colors.onSurface),
+                cursorBrush=androidx.compose.ui.graphics.SolidColor(colors.primary),
                 visualTransformation=if(secret&&!visible)PasswordVisualTransformation()else VisualTransformation.None,
                 keyboardOptions=KeyboardOptions(keyboardType=if(secret)KeyboardType.Password else KeyboardType.Text))
             if(secret)NativeIconAction(if(visible)cloudText("隐藏密码","Hide password")else cloudText("显示密码","Show password"),if(visible)"eyeopen"else"eyeclosed",{visible=!visible},enabled=enabled)
         }
-        NativeSeparator()
     }
 }
 @Composable private fun CloudGroup(title:String,explanation:String?=null,content:@Composable ColumnScope.()->Unit){
@@ -63,13 +119,17 @@ import java.util.concurrent.atomic.AtomicReference
         "SYNC_CONFLICT","DOMAIN_CONFLICT","PLAN_CONFLICT"->if(english)"Both devices changed the same record. Your local data is retained; choose which workspace to use."else"两台设备修改了同一条记录。本机内容已保留，请选择要使用的工作区。"
         "WORKSPACE_REPLACED"->if(english)"Cloud history was replaced. Choose before syncing this device."else"云端记录已被替换，请先选择本机的同步方式。"
         "EXECUTION_CHANGED","EXECUTING_ELSEWHERE"->if(english)"Another device controls this plan. Refresh or take over."else"计划由另一台设备执行，请刷新或主动接管。"
+        "BACKUP_NOT_SYNCED"->if(english)"Local changes are still syncing. Try backing up again."else"本机改动正在同步，稍后再备份。"
+        "EXTERNAL_FOCUS_IN_PROGRESS"->if(english)"This account is focusing in another app."else"这个账号正在其他软件专注。"
+        "CLIENT_UPDATE_REQUIRED"->if(english)"Update Blockcolc to continue cloud sync."else"请更新方块钟后继续云同步。"
+        "EXTERNAL_FOCUS_OVERLAP"->if(english)"An offline record overlaps an accepted external session."else"有本机离线记录与已同步的第三方专注重叠。"
         "FRIEND_NOT_FOUND"->if(english)"Friend not found or friends are disabled."else"没有找到好友，或对方未开启好友功能。"
         "LOCAL_CHANGED"->if(english)"Local changes were kept; syncing will retry."else"本机新改动已保留，将重新同步。"
         "REQUEST_TIMEOUT"->if(english)"The cloud request timed out. Sync again to check its result."else"云端请求超时，请重新同步核对结果。"
         "TLS_UNAVAILABLE"->if(english)"Unable to verify the cloud connection. Check the device date and time."else"无法验证云端连接，请检查设备日期和时间。"
         "CLOUD_EMPTY"->if(english)"The cloud workspace is empty. Your local records are kept."else"云端暂无记录，本机内容已保留。"
         "CLOUD_DEVICE_MEMORY_LIMIT"->if(english)"This device ran out of memory while syncing."else"同步时设备可用内存不足。"
-        "CLOUD_ASSET_DIGEST","CLOUD_RESPONSE_TOO_LARGE"->if(english)"The cloud data did not pass verification."else"云端数据未通过校验。"
+        "CLOUD_ASSET_DIGEST","CLOUD_PACKAGE_DIGEST","CLOUD_RESPONSE_TOO_LARGE"->if(english)"The cloud data did not pass verification."else"云端数据未通过校验。"
         else->if(english)"Sync is unavailable. Local focus and data remain usable; try again later."else"同步暂不可用，本地专注和记录仍可使用，请稍后重试。"
     }
     Text(message,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
@@ -79,13 +139,11 @@ import java.util.concurrent.atomic.AtomicReference
     val receipt=view.receipt
     val label=when(receipt?.result){
         CloudResult.WORKING->when(receipt.action){
-            CloudAction.MERGE->cloudText("正在合并…","Merging…")
             CloudAction.USE_CLOUD,CloudAction.REPLACE_CLOUD->cloudText("正在替换工作区…","Replacing workspace…")
             else->cloudText("正在处理…","Working…")
         }
         CloudResult.COMPLETE->when(receipt.action){
             CloudAction.SYNC->cloudText("同步完成","Sync complete")
-            CloudAction.MERGE->cloudText("合并并同步完成","Merged and synced")
             CloudAction.USE_CLOUD->cloudText("已使用云端内容","Cloud workspace applied")
             CloudAction.REPLACE_CLOUD->cloudText("已用本机内容替换云端","Cloud workspace replaced")
             CloudAction.TAKEOVER->cloudText("已接管计划","Plan taken over")
@@ -179,7 +237,6 @@ import java.util.concurrent.atomic.AtomicReference
             if(view.choiceRequired){
                 Text(tr("本机与云端都有内容，请选择一次。替换前保留本机回滚点；相同记录的冲突不会擅自覆盖。","Both workspaces have content. Choose once. A local rollback is kept before replacement; conflicting records are not overwritten."),style=MaterialTheme.typography.bodySmall)
                 val choices=listOf(
-                    Triple("merge",CloudAction.MERGE,tr("合并独立改动","Merge independent changes")),
                     Triple("cloud",CloudAction.USE_CLOUD,tr("使用云端内容","Use cloud workspace")),
                     Triple("local",CloudAction.REPLACE_CLOUD,tr("以本机替换云端","Replace cloud with this device"))
                 )
@@ -237,6 +294,10 @@ import java.util.concurrent.atomic.AtomicReference
                 }
             }else if(view.busy)Text(tr("正在读取账户设置","Loading account settings"),style=MaterialTheme.typography.bodySmall)
             NativeSeparator()
+            CloudGroup(tr("第三方接入","App integrations")){
+                NativeIntegrations(controller,account.getString("id"),account.optBoolean("friendsEnabled"))
+            }
+            NativeSeparator()
             NativeInlineAction(tr("退出登录","Sign out"),{logoutConfirm=true},"close",enabled=!view.busy)
         }
         if(view.account==null)CloudError(view.error)
@@ -283,7 +344,7 @@ import java.util.concurrent.atomic.AtomicReference
             },Modifier.fillMaxWidth(),pending=view.busy)
             else->NativeFriendsPanel(controller,view,onRemove={removing=it})
         }
-        CloudError(view.friendsError?:view.error)
+        CloudError(view.friendsError)
     }
     NativeSheet(Unit.takeIf{restoreConfirm},{tr("恢复云端备份？","Restore cloud backup?")},{restoreConfirm=false}){
         Text(tr("本机当前内容会先保留回滚点。其他设备需重新选择同步方式。","A local rollback is kept first. Other devices must choose how to sync again."))
@@ -301,6 +362,122 @@ import java.util.concurrent.atomic.AtomicReference
         Text(tr("本机内容保留，停止云同步与好友状态上传。","Local data stays. Cloud sync and friend updates stop."))
         NativeAction(tr("退出登录","Sign out"),{commitAccount.get().invoke();logoutConfirm=false;controller.logout()},Modifier.fillMaxWidth())
     }
+}
+
+@Composable
+private fun NativeIntegrations(controller: NativeCloudController, account: String, friendsEnabled: Boolean) {
+    val english = LocalNativeUi.current.language == "en"
+    fun tr(zh: String, en: String) = if (english) en else zh
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var settings by remember(account) { mutableStateOf<JSONObject?>(null) }
+    var pending by remember(account) { mutableStateOf<String?>(null) }
+    val busy = pending != null
+    var problem by remember(account) { mutableStateOf<String?>(null) }
+    var name by rememberSaveable(account, stateSaver=TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    var attempted by remember(account) { mutableStateOf(false) }
+    var upload by rememberSaveable(account) { mutableStateOf(false) }
+    var read by rememberSaveable(account) { mutableStateOf(false) }
+    var days by rememberSaveable(account) { mutableStateOf("90") }
+    var generated by remember(account) { mutableStateOf<String?>(null) }
+    var copied by remember(account) { mutableStateOf(false) }
+    var revoking by remember(account) { mutableStateOf<JSONObject?>(null) }
+    fun send(method: String = "GET", body: JSONObject? = null, id: String? = null) {
+        if (pending != null) return
+        pending = method
+        problem = null
+        scope.launch {
+            try {
+                val response = controller.integrations(account, method, body, id)
+                if (method == "POST") {
+                    generated = response.getString("token")
+                    response.remove("token")
+                    copied = false
+                    name = TextFieldValue()
+                    attempted = false
+                }
+                settings = response
+                if (method == "DELETE") revoking = null
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                problem = (error as? CloudFailure)?.code ?: "NETWORK_UNAVAILABLE"
+            } finally {
+                pending = null
+            }
+        }
+    }
+    LaunchedEffect(account) { send() }
+    val current = settings
+    val canEdit = current != null && !busy
+    NativeToggle(tr("允许好友通过第三方查看我的分享","Allow friends to view my shares in other apps"),
+        value=friendsEnabled && current?.optBoolean("shareWithIntegrations") == true, enabled=friendsEnabled && canEdit) {
+        send("PATCH", JSONObject().put("shareWithIntegrations", it))
+    }
+    val tokens = current?.getJSONArray("tokens")
+    for (index in 0 until (tokens?.length() ?: 0)) {
+        val token = checkNotNull(tokens).getJSONObject(index)
+        val permissions = listOfNotNull(
+            tr("上报专注","Report focus").takeIf { token.getBoolean("uploadFocus") },
+            tr("读取好友","Read friends").takeIf { token.getBoolean("readFriends") },
+            token.optString("expiresAt").take(10),
+        )
+        NativeSeparator()
+        NativeInlineAction(token.getString("name"), { revoking=token }, "close", tr("撤销","Revoke"),
+            description={Text(permissions.joinToString(" · "),style=MaterialTheme.typography.bodySmall)}, enabled=!busy)
+    }
+    NativeSeparator()
+    val secret = generated
+    if (secret == null) {
+        val missingName = attempted && name.text.isBlank()
+        val missingAccess = attempted && !missingName && !upload && !read
+        NativeTextEntry(tr("接入软件名称","App name"), name, { if (it.text.length <= 64) name=it }, enabled=canEdit)
+        if (missingName) IntegrationFormError(tr("请输入接入软件名称。","Enter the app name."))
+        NativeToggle(tr("上报专注并结算","Report and settle focus"), value=upload, enabled=canEdit) { upload=it }
+        NativeSeparator()
+        NativeToggle(tr("读取好友","Read friends"), value=read, enabled=canEdit) { read=it }
+        if (missingAccess) IntegrationFormError(tr("请至少选择一项权限。","Select at least one permission."))
+        NativeSeparator()
+        NativeSettingsOptionTitle(tr("令牌有效期","Token expiry"))
+        NativeSegments(listOf("30","90","365").map { it to tr("$it 天","$it days") }, days, { days=it }, canEdit)
+        NativeSeparator()
+        val canRetryLoad = current == null && problem != null
+        NativeInlineAction(
+            if (canRetryLoad) tr("重试加载","Retry loading") else tr("生成令牌","Generate token"),
+            {
+                if (current == null) send()
+                else {
+                    attempted = true
+                    if (name.text.isNotBlank() && (upload || read)) {
+                        send("POST", JSONObject().put("name",name.text.trim()).put("uploadFocus",upload)
+                            .put("readFriends",read).put("days",days.toInt()))
+                    }
+                }
+            },
+            if (canRetryLoad) "reset" else "plus",
+            enabled = canEdit || canRetryLoad, pending = pending == "GET" || pending == "POST",
+        )
+    } else {
+        NativeInlineAction(tr("接入令牌仅显示一次","Copy your token before closing"), {
+            val data = android.content.ClipData.newPlainText("blockcolc token", secret)
+            if(android.os.Build.VERSION.SDK_INT>=33) data.description.extras = android.os.PersistableBundle().apply {
+                putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE,true)
+            }
+            (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(data)
+            copied = true
+        }, "copy", if(copied)tr("已复制","Copied") else tr("复制令牌","Copy token"))
+        NativeInlineAction(tr("完成","Done"), { generated=null }, "check")
+    }
+    CloudError(problem)
+    NativeSheet(revoking,{tr("撤销接入令牌","Revoke integration token")},{if(!busy)revoking=null},dismissible=!busy){selected->
+        Text(tr("该软件将无法再使用此令牌。","This app will lose access from this token."),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        NativeAction(tr("撤销","Revoke"),{send("DELETE",id=selected.getString("id"))},Modifier.fillMaxWidth(),pending=busy,enabled=!busy,danger=true,icon="close")
+    }
+}
+
+@Composable private fun IntegrationFormError(message: String) {
+    Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable internal fun CloudSharing(value:JSONObject,enabled:Boolean,includeStatus:Boolean=true,onChange:(JSONObject)->Unit){

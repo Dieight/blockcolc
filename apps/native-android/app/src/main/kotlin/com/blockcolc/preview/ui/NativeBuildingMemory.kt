@@ -22,9 +22,9 @@ import com.blockcolc.preview.WorkspaceUiState
     val title=if(memory.cycleNumber==null)memory.title else ui.text("{0} · 第 {1} 座",memory.title,memory.cycleNumber)
     val entry=remember(id){Animatable(if(ui.reduceMotion)1f else 0f)}
     LaunchedEffect(id){entry.animateTo(1f,tween(if(ui.reduceMotion)0 else 280,easing=CubicBezierEasing(.2f,.75f,.25f,1f)))}
-    BoxWithConstraints(modifier.background(colors.surface).semantics{paneTitle=ui.text("建筑记忆")}){
+    BoxWithConstraints(modifier.background(colors.background).semantics{paneTitle=ui.text("建筑记忆")}){
         val available=maxHeight
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min=available).graphicsLayer{translationY=(1-entry.value)*24.dp.toPx();alpha=entry.value}.padding(horizontal=20.dp,vertical=18.dp)){
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min=available).graphicsLayer{translationY=(1-entry.value)*24.dp.toPx();alpha=entry.value}.padding(horizontal=24.dp,vertical=18.dp)){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){

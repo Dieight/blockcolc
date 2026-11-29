@@ -297,7 +297,7 @@ if(upgradeCandidate&&!externalSigning) {
         dependsOn 'assembleRelease'
         workingDir rootProject.projectDir
         commandLine 'node','tools/check-user-preview-package.mjs',project.layout.buildDirectory.file('outputs/apk/release/app-release.apk').get().asFile.absolutePath,'--upgrade-candidate'
-        if(beta!=null)args "--beta=${beta}".toString(),"--beta-code=${betaCode}".toString()
+        if(beta!=null)args "--beta=${beta}".toString(),"--beta-code=${betaCode}".toString(),"--beta-target=${betaBase}".toString()
         if(stableCode!=null)args "--release-code=${stableCode}".toString()
     }
     tasks.register('recordUpgradeCandidate',Exec){

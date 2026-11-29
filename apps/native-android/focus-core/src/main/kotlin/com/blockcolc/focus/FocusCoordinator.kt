@@ -12,7 +12,11 @@ data class DeadlineTicket(val database: String, val generation: Long, val plan: 
     companion object { fun parse(x: JSONObject) = DeadlineTicket(x.getString("database"), x.getLong("generation"), if (x.isNull("plan")) null else x.getString("plan"), if (x.isNull("session")) null else x.getString("session"), x.getString("phase"), x.getString("end")) }
 }
 data class ExecutedCommand(val command: String, val now: Long)
-data class Operation(val state: StoredState, val events: List<String> = emptyList(), val replayed: Boolean = false, val journal: List<ExecutedCommand> = emptyList(),val signals:List<String> = emptyList())
+enum class TimedPhase { FOCUS, REST }
+data class ReachedDeadline(val phase: TimedPhase, val atMillis: Long)
+data class Operation(val state: StoredState, val events: List<String> = emptyList(), val replayed: Boolean = false,
+    val journal: List<ExecutedCommand> = emptyList(), val signals: List<String> = emptyList(),
+    val reachedDeadline: ReachedDeadline? = null)
 class FocusFailure(val reason: String): IllegalStateException(reason)
 /** COMMIT returned successfully, but a subsequent read could not produce the
  * display state. This must never be reported as an uncommitted user action. */
@@ -33,13 +37,17 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
         val intent = spec.json("confirm")
         return change(requestId, intent) { m -> m.confirm(spec,now) }
     }
-    @Synchronized fun begin(requestId:String,spec:PlanRequest,automatic:Boolean,now:Long):Operation=change(requestId,spec.json("begin").put("automatic",automatic)){m->
+    @Synchronized fun begin(requestId:String,spec:PlanRequest,automatic:Boolean,now:Long,replacingUnstartedPlanId:String?=null):Operation=change(
+        requestId,spec.json("begin").put("automatic",automatic).apply{if(replacingUnstartedPlanId!=null)put("replacingUnstartedPlanId",replacingUnstartedPlanId)}
+    ){m->
+        if(replacingUnstartedPlanId!=null){
+            m.clearUnstartedPlan(replacingUnstartedPlanId)
+        }
         m.confirm(spec,now);m.start(requestId,automatic,now)
     }
     @Synchronized fun amend(requestId:String,expectedPlanId:String,spec:PlanRequest,now:Long):Operation=change(requestId,spec.json("amend").put("expectedPlanId",expectedPlanId)){m->
-        val p=m.context.plan?:throw FocusFailure("PLAN_NOT_FOUND")
-        require(p.id==expectedPlanId&&p.phase==PlanPhase.READY&&!p.hasStarted&&m.active()==null){"Only a never-started confirmed plan can be edited"}
-        m.context=RecoveryContext();m.confirm(spec,now)
+        m.clearUnstartedPlan(expectedPlanId)
+        m.confirm(spec,now)
     }
     @Synchronized fun acknowledgeReturnReminder(requestId:String,key:String):Operation=change(requestId,DomainEngine.command("ack-return-reminder","key" to key)){m->
         if(m.context.returnReminder?.let{it.database==databaseIdentity&&it.key==key}==true)m.context=m.context.copy(returnReminder=null)
@@ -89,10 +97,14 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
     @Synchronized fun manual(requestId: String, early: Boolean, cancelPlan: Boolean, category: String?, note: String?, now: Long): Operation =
         change(requestId, DomainEngine.command("manual", "early" to early, "cancelPlan" to cancelPlan, "category" to category, "note" to note)) { m ->
             val active = m.active()
-            if (active != null && DomainTime.millis(active.getString("endsAt")) <= now) { m.advance(now); return@change }
             val p = m.context.plan
+            val end = active?.getString("endsAt") ?: p?.takeIf { it.phase == PlanPhase.REST }?.phaseEndsAt
+            if (end != null && DomainTime.millis(end) <= now) { m.advance(now); return@change }
             if(p?.extensionStartedAt!=null)throw FocusFailure("EXTENSION_REQUIRES_FINISH")
-            if(cancelPlan&&p!=null){require(p.mode!=PlanMode.ROUNDS){"Ordinary rounds do not cancel the whole plan"};require(category!=null||active==null&&!p.hasStarted&&p.completedSessionIds.isEmpty()){"Choose a cancellation reason"}}
+            if(cancelPlan&&p!=null){
+                require(p.mode!=PlanMode.ROUNDS||p.totalRounds>1&&p.hasStarted){"Only started multi-round ordinary plans can be cancelled"}
+                require(category!=null||active==null&&!p.hasStarted&&p.completedSessionIds.isEmpty()){"Choose a cancellation reason"}
+            }
             m.context = m.context.copy(automatic = null)
             if (active != null) {
                 val command = if (early) DomainEngine.command("CompleteFocusEarly", "reportId" to "early:$requestId") else DomainEngine.command("CancelFocus", "interruptionCategory" to category)
@@ -228,7 +240,7 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
         // cannot later acquire a different meaning after another phase change.
         val receipt=PipelineCost.section("storage.commit"){store.commit(before.token, requestId, m.doc, m.context, sha, m.rollback)}
         val saved=PipelineCost.section("storage.commit-readback"){readCommitted(receipt)}
-        return Operation(saved, m.events, journal=m.journal,signals=m.signals)
+        return Operation(saved, m.events, journal=m.journal,signals=m.signals,reachedDeadline=m.reachedDeadline)
     }
     private fun readCommitted(receipt:CommitReceipt):StoredState=try{load()}catch(error:Exception){throw CommittedStateUnavailable(receipt,error)}
     private fun PlanRequest.json(type: String) = DomainEngine.command(type, "id" to id, "projectId" to projectId, "subtaskId" to subtaskId, "mode" to mode.name, "rounds" to rounds, "focusMs" to focusMs, "restMs" to restMs, "exactEndAt" to exactEndAt).also{
@@ -240,6 +252,7 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
         var doc = base.domain
             set(value) { field = value; parsedControls=null }
         var context = base.recovery; var rollback: RollbackRequest? = null; val events = arrayListOf<String>(); val journal=arrayListOf<ExecutedCommand>();val signals=arrayListOf<String>()
+        var reachedDeadline: ReachedDeadline? = null
         fun command(cmd: JSONObject, now: Long) {
             val result = DomainEngine.execute(doc, cmd, now); if (!result.ok) throw FocusFailure(result.error!!)
             doc = result.state; events += result.events
@@ -287,6 +300,11 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
             val latest = facts.optJSONObject(facts.length() - 1) ?: return false
             return latest.optString("interruptionReason") == "app-switch-limit" &&
                 latest.getString("id").startsWith("session:${plan.id}:")
+        }
+        fun clearUnstartedPlan(expectedPlanId:String){
+            val plan=context.plan?:throw FocusFailure("PLAN_NOT_FOUND")
+            if(plan.id!=expectedPlanId||plan.phase!=PlanPhase.READY||plan.hasStarted||active()!=null)throw FocusFailure("PLAN_NOT_READY")
+            context=RecoveryContext()
         }
         fun confirm(spec:PlanRequest,now:Long){
             require(active()==null&&context.plan==null){"A plan is already pending"}
@@ -401,6 +419,7 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
                 if (active != null) {
                     val end = DomainTime.millis(active.getString("endsAt")); if (end > now) return
                     command(DomainEngine.command("CompleteFocus"), now)
+                    reachedDeadline = ReachedDeadline(TimedPhase.FOCUS, end)
                     if (p != null) afterCompletion(p, history(active.getString("id"))!!, false)
                     else {
                         // Reconstruct a manual report entrance from the imported
@@ -409,6 +428,7 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
                     }
                 } else if (p?.phase == PlanPhase.REST && DomainTime.millis(p.phaseEndsAt!!) <= now) {
                     val at = DomainTime.millis(p.phaseEndsAt!!)
+                    reachedDeadline = ReachedDeadline(TimedPhase.REST, at)
                     if (p.terminalRest) {
                         if(p.extendAfterPlan){startExtension(p,at);return@repeat}
                         context = finish(p);return

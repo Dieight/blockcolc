@@ -1,6 +1,8 @@
 # blockcolc 当前任务
 
-正式版本：[v3.0.0 / 112](releases/v3.0.0.md)，已发布。
+正式版本：[v3.1.0 / 127](releases/v3.1.0.md)。
+
+[3.1.0 Beta 记录](versions/3.1.0-development.md)。
 
 ## 当前
 

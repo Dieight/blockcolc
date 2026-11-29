@@ -37,6 +37,14 @@ class PixelMotionIconTest {
                 assertEquals(0f,spec.at(450f).x,0f);assertEquals(0f,spec.at(450f).y,0f)}
         }
     }
+    @Test fun navigationIconsShareUnifiedTwelveCellGridForConsistentStrokeAndSize(){
+        val icons=UiResources.load().iconMotion
+        for(name in listOf("clock","tasks","chart","gear")){
+            val icon=icons.getValue(name)
+            assertEquals("$name viewBox width should match unified 12-cell grid",12f,icon.width,0f)
+            assertEquals("$name viewBox height should match unified 12-cell grid",12f,icon.height,0f)
+        }
+    }
     @Test fun calendarGoesOverTheTopBeforeDisappearingAndUnknownTransformsFailExplicitly(){
         val spec=UiResources.load().iconMotion.getValue("calendar").motions.getValue("turning-page")
         assertEquals(180f,spec.frames.last().value.rotationX,0f);assertEquals(0f,spec.frames.last().value.opacity,0f)

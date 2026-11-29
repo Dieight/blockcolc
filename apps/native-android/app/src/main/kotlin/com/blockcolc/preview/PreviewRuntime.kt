@@ -54,7 +54,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     private val deviceCloudGate=CloudExecutionGate(context)
     internal var cloudGate=deviceCloudGate;private set
     @Volatile private var cloudTesting=false
-    val platform = FocusPlatform(context)
+    val platform = FocusPlatform(context,::focusNow)
     private val actor = ScheduledThreadPoolExecutor(1) { r -> Thread(r, "blockcolc-p2-actor") }.apply { removeOnCancelPolicy = true }
     private val domainReadCache by lazy{
         val cache=com.blockcolc.storage.android.AndroidDomainReadCache(context.applicationContext)
@@ -116,7 +116,6 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     }
     private val listeners = java.util.concurrent.CopyOnWriteArraySet<(PreviewSnapshot) -> Unit>()
     private val worldListeners=java.util.concurrent.CopyOnWriteArraySet<(CommittedWorldInput)->Unit>()
-    private val cloudFocusListeners=java.util.concurrent.CopyOnWriteArraySet<()->Unit>()
     private val celebrationState=androidx.compose.runtime.mutableStateOf(NativeCelebrations())
     var celebrations:NativeCelebrations
         get()=celebrationState.value
@@ -160,19 +159,17 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
             .put("events",JSONArray(result.events.map{JSONObject(it)})).put("after",result.state.domain.canonical).put("replayed",result.replayed))
     }}
     private fun id() = UUID.randomUUID().toString()
+    internal fun focusNow():Long = if(recordingTest)System.currentTimeMillis() else
+        NativeCloudController.peek()?.focusNow() ?: System.currentTimeMillis()
     fun subscribe(listener: (PreviewSnapshot) -> Unit): () -> Unit { listeners.add(listener); listener(latest); return { listeners.remove(listener) } }
     fun subscribeWorld(listener:(CommittedWorldInput)->Unit):()->Unit {
         check(Looper.myLooper()==Looper.getMainLooper());worldListeners.add(listener);committedWorld?.let(listener)
         return {worldListeners.remove(listener)}
     }
-    internal fun subscribeCloudFocus(listener:()->Unit):()->Unit{
-        cloudFocusListeners.add(listener)
-        return {cloudFocusListeners.remove(listener)}
-    }
     fun start() = enqueue("startup") { c ->
         // The Activity can resume while the actor is still opening the DB.
         // Reconcile deadlines and the saved foreground observation together.
-        c.observeLifecycle(true,"app-switch",System.currentTimeMillis()){ "resume:${id()}" }
+        c.observeLifecycle(true,"app-switch",focusNow()){ "resume:${id()}" }
     }
     private fun observeCloudFocus(state:StoredState){
         if((recordingTest&&!cloudTesting)||!cloudGate.ownsAccountExecution())return
@@ -182,11 +179,13 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
             active?.getString("endsAt")?:plan?.phaseEndsAt)
         if(moment==lastCloudFocus)return
         lastCloudFocus=moment
-        if(!recordingTest)NativeCloudController.get(context,this).start()
-        cloudFocusListeners.forEach{it()}
+        if(!recordingTest)NativeCloudController.get(context,this).focusChanged()
     }
     private fun committedEvents(result:Operation){
-        if(!result.replayed)observeCloudFocus(result.state)
+        if(!result.replayed){
+            result.reachedDeadline?.takeIf { !recordingTest && cloudGate.canExecute() }?.let(platform::phaseEnded)
+            observeCloudFocus(result.state)
+        }
         val target=celebrations
         if(!result.replayed&&result.events.isNotEmpty()){
             val completion=ProjectCompletion.from(result.state.domain,result.events)
@@ -269,6 +268,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         val measured=P2MeasuredDatabase(database)
         val store = (if(recordingTest)NativeStateStore(measured)else NativeStateStore(measured,domainReadCache)).also{this.store=it}
         if(recordingTest)isolatePresentation(name)
+        store.bindBackupPreferences(::backupPreferenceWire)
         P2Trace.event("database-open-start")
         NativeStartupTrace.measure("database-first-read",benchmark=true) {
             if (NativeStartupTrace.measureInitialRead{store.load()} == null) {
@@ -277,7 +277,27 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
             }
         }
         P2Trace.event("database-validated")
+        applyRestoredPreferences(store)
         return FocusCoordinator(store,name).also{coordinator=it}
+    }
+    private val backupResourceChoices by lazy { CloudResourceChoices(context) }
+    private fun backupPreferenceWire(): String? {
+        val saved = clientPreferences.load().takeUnless { it.readFailed }?.value ?: return null
+        val preferences = JSONObject(saved.canonical())
+        if (!recordingTest) backupResourceChoices.read()?.let { preferences.put("resourceSelection", it) }
+        return StrictJson.render(preferences)
+    }
+
+    private fun applyRestoredPreferences(storage: NativeStateStore) {
+        val wire = storage.pendingPreferences() ?: return
+        clientPreferences.update { ClientPreferences.parseText(wire) }
+        if (!recordingTest) JSONObject(wire).optJSONObject("resourceSelection")?.let { selection ->
+            val active = selection.opt("activeId") as? String
+            val base = selection.opt("baseId") as? String
+            backupResourceChoices.save(active, base)
+            com.blockcolc.preview.resources.NativeResourceController.get(context).cloudSelection(active, base)
+        }
+        storage.acknowledgePreferences(wire)
     }
     private fun prepareRewards(c:FocusCoordinator,force:Boolean=false):FocusCoordinator{
         if(rewardsPreparedFor==(c.databaseIdentity to latest.generation))return c
@@ -312,7 +332,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         if(id!=null){receipts.addLast(UiReceipt(id,saved,reason));while(receipts.size>256)receipts.removeFirst()}
         return receipts.toList()
     }
-    private fun enqueue(name: String,uiRequest:String?=null,lockUi:Boolean=true, work: (FocusCoordinator) -> Operation) {
+    private fun enqueue(name:String,uiRequest:String?=null,lockUi:Boolean=true,prepareRewardsBefore:Boolean=true,work:(FocusCoordinator)->Operation) {
         if(uiRequest!=null&&latest.refreshRequired&&name!="refresh-workspace"){
             actor.execute{publish(latest.copy(receipts=receipt(uiRequest,false,"VIEW_NOT_READY")))}
             return
@@ -329,11 +349,11 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
             val begin = SystemClock.elapsedRealtimeNanos()
             var acknowledged:Operation?=null
             try {
-                val c = NativeStartupTrace.measure("runtime-open",benchmark=true){open()}
+                val c = NativeStartupTrace.measure("runtime-open",benchmark=true){open(prepareAssets=prepareRewardsBefore)}
                 val result = NativeStartupTrace.measure("runtime-command",benchmark=true){
                     val viewOnly=(!recordingTest||cloudTesting)&&!cloudGate.canExecute()
                     val protected=name in setOf("confirm-plan","start-plan","begin-focus","amend-plan","start-focus","manual","focus-decision","report-draft","report")
-                    if(viewOnly&&protected)throw IllegalStateException("CLOUD_VIEW_ONLY")
+                    if(viewOnly&&protected)throw FocusFailure("CLOUD_VIEW_ONLY")
                     if(viewOnly&&lifecycle)Operation(c.load()) else
                     if(BuildConfig.BUILD_TYPE=="benchmark"&&(name=="begin-focus"||name=="start-plan"))
                         NativeStartupTrace.measureFocusWrite{work(c)}
@@ -462,7 +482,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
 
     private fun projectFocusPlatform(c:FocusCoordinator,display:PreviewSnapshot,events:List<String>,adoptReminder:(StoredState)->Unit):Boolean{
         future?.cancel(false);future=null
-        if((!recordingTest||cloudTesting)&&!cloudGate.canExecute()){platform.update(null,display);return false}
+        if((!recordingTest||cloudTesting)&&!cloudGate.canExecute()){platform.update(null,PreviewSnapshot());return false}
         try{
             val delivered=P2OperationCost.section("platform-projection"){platform.update(display.ticket,display,events)}
             if(delivered!=null){
@@ -471,7 +491,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
             }
         }catch(error:Exception){android.util.Log.w("BlockcolcP2","Facts saved; platform projection unavailable",error);publish(display.copy(message="记录已保存，系统提醒暂不可用"))}
         display.ticket?.let{ticket->
-            val delay=maxOf(0,DomainTime.millis(ticket.end)-System.currentTimeMillis())
+            val delay=maxOf(0,DomainTime.millis(ticket.end)-focusNow())
             future=actor.schedule({receive(ticket.json().toString()){}},delay,TimeUnit.MILLISECONDS)
         }
         return false
@@ -501,13 +521,15 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         // and publish immutable models; large blueprint pools are not parsed
         // again for each page. The DomainDocument keeps its ownership boundary.
         // Workspace history and task statistics do not include the live
-        // session. Reuse them on a proven StartFocus splice in the same room
+        // session. Reuse them on a proven focus splice in the same room
         // and civil day. Timer and report controls still read current facts.
         val previous=committedWorld?.takeIf{it.identity.database==c.databaseIdentity&&it.identity.replacementGeneration==state.token.replacementGeneration}
-        val onlyStartedFocus=previous!=null&&state.domain.startedFocusWireFrom(previous.document)!=null
-        val focusBase=if(onlyStartedFocus)key.copy(sha=checkNotNull(previous).document.sha256)else null
+        val focusBase=previous?.takeIf{state.domain.activeFocusWireFrom(it.document)!=null}
+            ?.let{key.copy(sha=it.document.sha256)}
         val workspace=projectWorkspace(s,now,key,focusBase,observePresentation)
-        val library=blueprintLibrary?.takeIf{it.first==state.domain.sha256}?.second?:NativeBlueprintLibrary.from(s,blueprintCatalog!!,state.domain).also{blueprintLibrary=state.domain.sha256 to it}
+        val library=blueprintLibrary?.takeIf{it.first==key.sha||it.first==focusBase?.sha}?.second
+            ?:NativeBlueprintLibrary.from(s,blueprintCatalog!!,state.domain)
+        blueprintLibrary=key.sha to library
         val allocation=workspaceAllocations(workspace)
         val preferences=clientPreferences.load()
         if(observePresentation&&(projects.isNotEmpty()||history.isNotEmpty()))finishSetup()
@@ -525,7 +547,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         // Plan-only writes and the proven session splice have no world
         // changes. Keep the render request alive, but publish the new
         // document and committed revision for birthday/recovery observers.
-        val sceneIdentity=if(previous!=null&&(previous.document.sha256==state.domain.sha256||onlyStartedFocus))previous.sceneIdentity else identity
+        val sceneIdentity=if(previous!=null&&(previous.document.sha256==state.domain.sha256||focusBase!=null))previous.sceneIdentity else identity
         if(previous?.identity!=identity&&sceneIdentity!=identity)NativeStartupTrace.point("world-facts-reused")
         val worldInput=CommittedWorldInput(identity,state.domain,s.getJSONObject("worldSettings").getString("environmentStyle"),sceneIdentity)
         committedWorld=worldInput
@@ -542,7 +564,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         P2Trace.event("state-published")
         if(projectFocusPlatform(c,display,events){adopt(it)})return
         if(recordingTest) P2OperationCost.section("test-live-diagnostic") {
-            val now=System.currentTimeMillis()
+            val now=focusNow()
             val notices=context.getSystemService(android.app.NotificationManager::class.java).activeNotifications.map{item->
                 val n=item.notification;val ticking=n.extras.getBoolean(android.app.Notification.EXTRA_SHOW_CHRONOMETER,false)
                 JSONObject().put("id",item.id).put("when",n.`when`).put("chronometer",ticking).put("timeoutAfter",if(android.os.Build.VERSION.SDK_INT>=26)n.timeoutAfter else 0)
@@ -573,9 +595,9 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
                 val c = NativeStartupTrace.measure("receiver-open",benchmark=true){open(prepareAssets=false)}
                 if((!recordingTest||cloudTesting)&&!cloudGate.canExecute()){
                     NativeStartupTrace.point("receiver-execution-not-owned")
-                    platform.update(null,latest);return@execute
+                    platform.update(null,PreviewSnapshot());return@execute
                 }
-                val now=System.currentTimeMillis()
+                val now=focusNow()
                 // Reject another database/generation/session and early wakes
                 // before packaged-asset preparation can write anything.
                 if(ticket!=null){
@@ -617,7 +639,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         }
     }
     override fun decideFocus(decision:FocusDecision,uiRequest:String)=enqueue("focus-decision",uiRequest){
-        WorkspaceCommands.decide(it,uiRequest,decision,System.currentTimeMillis())
+        WorkspaceCommands.decide(it,uiRequest,decision,focusNow())
     }
     override fun updatePreferences(change:(ClientPreferences)->ClientPreferences){
         savePreferences(change)
@@ -651,7 +673,8 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
                     view.copy(remainingMs=(if(habit)saved.value.habitFocusMinutes else saved.value.focusMinutes)*60000L)
                 }else view}
                 publish(latest.copy(preferences=saved.value,preferencesReadFailed=saved.readFailed,preferencesSaving=pending,message=failure,timer=timer))
-                runCatching{platform.update(latest.ticket.takeIf{recordingTest||cloudGate.canExecute()},latest)}.onFailure{android.util.Log.w("BlockcolcP3","Saved preference; notification refresh unavailable",it)}
+                val notice=if(recordingTest&&!cloudTesting||cloudGate.canExecute())latest else PreviewSnapshot()
+                runCatching{platform.update(notice.ticket,notice)}.onFailure{android.util.Log.w("BlockcolcP3","Saved preference; notification refresh unavailable",it)}
                 if(!recordingTest)NativeCloudController.peek()?.changed()
             }
             if(cause==null)receipt.saved()else receipt.failed(cause)
@@ -663,19 +686,33 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
      * sheet is only a draft. In particular a marathon stays on the ordinary
      * timer page until the user explicitly starts the confirmed plan. */
     override fun confirmPlan(draft:FocusDraft,uiRequest:String?)=enqueue("confirm-plan",uiRequest){c->
-        FocusActions(c,clientPreferences).confirm(uiRequest?:id(),id(),draft,System.currentTimeMillis())
+        FocusActions(c,clientPreferences).confirm(uiRequest?:id(),id(),draft,focusNow())
     }
     override fun startPlan(uiRequest:String?){
         NativeStartupTrace.point("focus-action-accepted")
-        enqueue("start-plan",uiRequest){c->FocusActions(c,clientPreferences).start(uiRequest?:id(),System.currentTimeMillis())}
+        enqueue("start-plan",uiRequest){c->
+            val request = uiRequest ?: id()
+            withFocusReservation(request) { FocusActions(c,clientPreferences).start(request,focusNow()) }
+        }
     }
     override fun beginFocus(draft:FocusDraft,uiRequest:String){
         NativeStartupTrace.point("focus-action-accepted")
-        enqueue("begin-focus",uiRequest){c->FocusActions(c,clientPreferences).begin(uiRequest,id(),draft,System.currentTimeMillis())}
+        enqueue("begin-focus",uiRequest){c->
+            withFocusReservation(uiRequest) { FocusActions(c,clientPreferences).begin(uiRequest,id(),draft,focusNow()) }
+        }
     }
-    override fun amendPlan(planId:String,draft:FocusDraft,uiRequest:String)=enqueue("amend-plan",uiRequest){c->FocusActions(c,clientPreferences).amend(uiRequest,planId,id(),draft,System.currentTimeMillis())}
+    private fun withFocusReservation(request: String, start: () -> Operation): Operation {
+        val cloud = if (!recordingTest && cloudGate.ownsAccountExecution()) NativeCloudController.peek() else null
+        val reserved = cloud?.reserveNativeFocus(request) == true
+        try { return start() }
+        catch (error: Exception) {
+            if (reserved && error !is CommittedStateUnavailable) cloud?.cancelNativeReservation(request)
+            throw error
+        }
+    }
+    override fun amendPlan(planId:String,draft:FocusDraft,uiRequest:String)=enqueue("amend-plan",uiRequest){c->FocusActions(c,clientPreferences).amend(uiRequest,planId,id(),draft,focusNow())}
     fun focus(mode: PlanMode, rounds: Int, focusMinutes: Int, restMinutes: Int, automatic: Boolean, selected: String?, endAt: Long? = null) = enqueue("start-focus") { c ->
-        val now = System.currentTimeMillis(); val current = c.load()
+        val now = focusNow(); val current = c.load()
         if (current.recovery.plan == null) {
             val p = current.domain.json().getJSONArray("projects").let { a -> List(a.length()) { a.getJSONObject(it) } }.first { it.getString("id") == current.domain.json().getString("activeProjectId") }
             val task = if (mode == PlanMode.MINIMAL || p.getString("kind") == "habit") null else selected ?: p.getJSONArray("subtasks").getJSONObject(0).getString("id")
@@ -683,11 +720,11 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         }
         c.start(id(), automatic, now)
     }
-    fun manual(early: Boolean, whole: Boolean = false,category:String?="other",note:String?=null,uiRequest:String?=null) = enqueue("manual",uiRequest) { it.manual(uiRequest?:id(), early, whole, category, note, System.currentTimeMillis()) }
+    fun manual(early: Boolean, whole: Boolean = false,category:String?="other",note:String?=null,uiRequest:String?=null) = enqueue("manual",uiRequest) { it.manual(uiRequest?:id(), early, whole, category, note, focusNow()) }
     override fun submitReport(draft:ReportDraft,uiRequest:String?){
         NativeStartupTrace.point("report-input-accepted")
         enqueue("report-draft",uiRequest){c->
-            FocusActions(c,clientPreferences).report(uiRequest?:id(),draft,System.currentTimeMillis(),::id).also {
+            FocusActions(c,clientPreferences).report(uiRequest?:id(),draft,focusNow(),::id).also {
                 NativeStartupTrace.point("report-saved")
             }
         }
@@ -702,7 +739,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         if(uiPrefs.getBoolean("setupRequired",false)&&!uiPrefs.edit().putBoolean("setupRequired",false).commit())android.util.Log.w("BlockcolcP3","First-use completion marker could not be saved")
     }
     fun report(progress: Int, projectId: String, taskId: String?, rounds: Int) = enqueue("report") { c ->
-        val plan = c.load().recovery.plan ?: throw FocusFailure("PLAN_NOT_FOUND"); val now = System.currentTimeMillis(); val request = id()
+        val plan = c.load().recovery.plan ?: throw FocusFailure("PLAN_NOT_FOUND"); val now = focusNow(); val request = id()
         if (plan.mode == PlanMode.ROUNDS) c.command(request, DomainEngine.command("ReportSubtaskProgress", "reportId" to id(), "subtaskId" to plan.subtaskId, "focusSessionIds" to JSONArray().put(plan.completedSessionIds.last()), "progressBasisPoints" to progress), now)
         else {
             val entries = JSONArray(); val habits = JSONArray()
@@ -715,7 +752,12 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     }
     fun create(title: String, habit: Boolean) = command(if (habit) DomainEngine.command("CreateHabitProject", "projectId" to id(), "title" to title, "blueprintId" to "builtin-small-workshop", "targetRounds" to 10)
         else DomainEngine.command("CreateProject", "projectId" to id(), "title" to title, "blueprintId" to "builtin-small-workshop", "subtasks" to JSONArray().put(JSONObject().put("id", id()).put("title", "第一件小事"))))
-    override fun restore(root: String,uiRequest:String?) = enqueue("restore",uiRequest) { it.restore(uiRequest?:id(), root, System.currentTimeMillis()) }
+    override fun restore(root: String,uiRequest:String?) = enqueue("restore",uiRequest) {
+        val operation = it.restore(uiRequest?:id(), root, System.currentTimeMillis())
+        try { applyRestoredPreferences(checkNotNull(store)) }
+        catch (error: Exception) { throw CommittedStateUnavailable(CommitReceipt(operation.state.token, operation.replayed), error) }
+        operation
+    }
     override fun refreshBackups(uiRequest:String){
         val expected=latest.roomContext
         actor.execute{
@@ -730,7 +772,10 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
             }
         }
     }
-    override fun refreshWorkspace(uiRequest:String)=enqueue("refresh-workspace",uiRequest){Operation(it.load())}
+    override fun refreshWorkspace(uiRequest:String)=enqueue("refresh-workspace",uiRequest){
+        applyRestoredPreferences(checkNotNull(store))
+        Operation(it.load())
+    }
     fun example() = enqueue("example-import") { c ->
         check(BuildConfig.NATIVE_DIAGNOSTICS)
         require(c.load().domain.json().getJSONArray("projects").length() == 0) { "示例只能载入空的隔离预览" }
@@ -790,12 +835,16 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
                     // the old DB/WAL remain recoverable and old tickets lose identity.
                     val name = "p2-recovered-${id()}.db"; val fresh = AndroidStateDatabase(context, name)
                     try {
-                        val store = NativeStateStore(P2MeasuredDatabase(fresh)); store.initialize(backup.domain);val verified=store.load()!!;check(verified.domain==backup.domain)
+                        val store = NativeStateStore(P2MeasuredDatabase(fresh))
+                        store.bindBackupPreferences(::backupPreferenceWire)
+                        store.initialize(backup.domain, restoredPreferences = backup.preferences)
+                        val verified=store.load()!!;check(verified.domain==backup.domain)
                         check(prefs.edit().putString("database", name).commit()) { "数据库切换未保存" }
                         committed=true;val prior=db;db=fresh;this.store=store;coordinator=FocusCoordinator(store,name);initialized=true;adopted=verified
                         try{prior?.close()}catch(error:Exception){android.util.Log.w("BlockcolcP3","Recovery committed; previous connection did not close cleanly",error)}
                     } catch (e: Exception) { if(!committed)fresh.close();throw e }
                 } else { val c = open();adopted=c.importBackup(id(),backup,System.currentTimeMillis()).state;committed=true;initialized=true }
+                applyRestoredPreferences(checkNotNull(store))
                 discardPendingImport()
                 finishSetup()
                 // The transaction has completed. Retire the old workspace and
@@ -816,15 +865,8 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     /** A host lease is consumed by the actual stop, independently of session handoff. */
     internal fun cloudCapture(account:String):Future<CloudLocal> = actor.submit<CloudLocal>{
         check(!recordingTest||cloudTesting){"TEST_WORKSPACE"};val c=open(prepareAssets=false);val state=c.load()
+        if(latest.refreshRequired)applyRestoredPreferences(checkNotNull(store))
         CloudLocal(c.databaseIdentity,state.token,state.domain,state.recovery,clientPreferences.load().value,checkNotNull(store).cloudBaseline(account))
-    }
-    internal fun cloudPresenceCapture(account:String,knownExecution:Long):Future<Pair<StoredState,Long>?> = actor.submit<Pair<StoredState,Long>?>{
-        check(!recordingTest||cloudTesting){"TEST_WORKSPACE"}
-        if(!cloudGate.ownsAccountExecution())return@submit null
-        val c=open(prepareAssets=false)
-        // A fresh claim can change the fence without changing any workspace row.
-        val fence=knownExecution.takeIf{it>0}?:checkNotNull(store).cloudBaseline(account)?.execution?.takeIf{it>0}?:return@submit null
-        c.load() to fence
     }
     internal fun cloudAcknowledge(expected:CloudLocal,baseline:CloudBaseline):Future<Unit> = actor.submit<Unit>{
         check((!recordingTest||cloudTesting)&&databaseName()==expected.database){"WORKSPACE_CHANGED"}
@@ -838,11 +880,14 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         val acceptedRecovery=recovery.copy(automatic=recovery.automatic.takeIf{preferences.autoContinueFocus},
             returnReminder=recovery.returnReminder.takeIf{preferences.returnToFocusReminders})
         acceptedRecovery.validate(domain,current.token.replacementGeneration)
-        if(preferences!=expected.preferences)clientPreferences.update{preferences}
-        if(domain==current.domain&&acceptedRecovery==current.recovery){checkNotNull(store).acknowledgeCloud(baseline)
-            if(preferences!=expected.preferences)publish(latest.copy(preferences=preferences))
+        val storage = checkNotNull(store)
+        val settings = preferences.takeIf { it != expected.preferences }?.canonical()
+        if(!preserveRollback&&domain==current.domain&&acceptedRecovery==current.recovery){
+            storage.acknowledgeCloud(baseline, settings)
+            if(settings!=null){applyRestoredPreferences(storage);publish(latest.copy(preferences=preferences))}
         }else{
-            checkNotNull(store).adoptCloud(current.token,"cloud:${id()}",domain,acceptedRecovery,baseline,replacement,preserveRollback)
+            storage.adoptCloud(current.token,"cloud:${id()}",domain,acceptedRecovery,baseline,replacement,preserveRollback,settings)
+            if(settings!=null)applyRestoredPreferences(storage)
             val state=c.load();adopt(state)
             if(latest.setupRequired){val root=domain.projectionJson()
                 if(root.getJSONArray("projects").length()+root.getJSONArray("habitBuildings").length()>0)finishSetup()}
@@ -872,10 +917,15 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     }
     fun foreground(foreground: Boolean, screenLocked: Boolean = false) {
         val reason=if(foreground){navigation.cancel();"app-switch"}else navigation.backgroundReason(screenLocked)
-        actor.execute{dailyBackups.foreground(foreground);scheduleDaily()}
-        enqueue(if(foreground)"RecordFocusForegrounded"else"RecordFocusBackgrounded",lockUi=false){c->
-            c.observeLifecycle(foreground,reason,System.currentTimeMillis()){id()}
+        enqueue(if(foreground)"RecordFocusForegrounded"else"RecordFocusBackgrounded",lockUi=false,prepareRewardsBefore=false){c->
+            val now=focusNow()
+            val deadline=latest.ticket?.let{DomainTime.millis(it.end)}
+            // Visibility bookkeeping cannot award a new reward before the
+            // saved phase deadline. Due reconciliation still needs the pool.
+            if(latest.refreshRequired||deadline==null||now>=deadline)prepareRewards(c)
+            c.observeLifecycle(foreground,reason,now){id()}
         }
+        actor.execute{dailyBackups.foreground(foreground);scheduleDaily()}
     }
     private fun trace(name: String, begin: Long, state: StoredState, replay: Boolean) {
         android.util.Log.i("BlockcolcP2", JSONObject().put("operation", name).put("durationMs", (SystemClock.elapsedRealtimeNanos() - begin) / 1e6).put("revision", state.token.revision).put("generation", state.token.replacementGeneration).put("replayed", replay).toString())
