@@ -1316,6 +1316,78 @@ Togawa15akiko的豪宅|Togawa15akiko's Mansion
 Togawa15akiko的刷铁机|Togawa15akiko's Iron Farm
 zdrcgubjo4的铁傀儡|zdrcgubjo4's Iron Golem
 zdrcgubjo4的小喷泉|zdrcgubjo4's Small Fountain
+潮汐港·港湾钟楼|Tidal Harbor · Harbor Clocktower
+潮汐港·海雾温室|Tidal Harbor · Sea Mist Conservatory
+潮汐港·修船坞|Tidal Harbor · Repair Dock
+潮汐港·海运会馆|Tidal Harbor · Maritime Exchange
+潮汐港·渡船驿站|Tidal Harbor · Ferry Landing
+潮汐港·白岬灯塔|Tidal Harbor · Whitecape Lighthouse
+潮汐港·渔获市集|Tidal Harbor · Fish Market
+潮汐港·观潮书亭|Tidal Harbor · Tidewatch Reading Room
+潮汐港·引航所|Tidal Harbor · Pilot Station
+潮汐港·渔灯茶馆|Tidal Harbor · Lantern Teahouse
+潮汐港·潮汐磨坊|Tidal Harbor · Tide Mill
+潮汐港·吊机货栈|Tidal Harbor · Crane Warehouse
+霜岭山站·松脊索道站|Snowline Station · Pine Ridge Ropeway
+霜岭山站·雪线气象台|Snowline Station · Snowline Observatory
+霜岭山站·炉火旅舍|Snowline Station · Hearthside Lodge
+霜岭山站·冰湖廊桥|Snowline Station · Ice Lake Covered Bridge
+霜岭山站·雪橇工坊|Snowline Station · Sled Workshop
+霜岭山站·暖手雪灯|Snowline Station · Snow Lantern
+霜岭山站·雪地木橇|Snowline Station · Pocket Sled
+霜岭山站·雪线指路牌|Snowline Station · Snowline Trail Post
+赤岩绿洲·层岩商旅院|Redrock Oasis · Caravan Courtyard
+赤岩绿洲·风塔茶院|Redrock Oasis · Windcatcher Tea House
+赤岩绿洲·砂窑陶坊|Redrock Oasis · Sand Kiln Pottery
+赤岩绿洲·星井观测台|Redrock Oasis · Starwell Observatory
+赤岩绿洲·棕榈渠园|Redrock Oasis · Palm Channel Garden
+赤岩绿洲·绿釉水钵|Redrock Oasis · Glazed Water Bowl
+赤岩绿洲·陶罐托架|Redrock Oasis · Pot Stand
+赤岩绿洲·绿洲矮凳|Redrock Oasis · Oasis Stool
+林间工艺村·树冠书屋|Woodland Crafts · Canopy Library
+林间工艺村·蜂语小屋|Woodland Crafts · Apiary Cottage
+林间工艺村·染布作坊|Woodland Crafts · Dye Workshop
+林间工艺村·榫卯木作坊|Woodland Crafts · Joinery Shop
+林间工艺村·萤灯乐亭|Woodland Crafts · Firefly Bandstand
+林间工艺村·蜂蜜小架|Woodland Crafts · Honey Rack
+林间工艺村·叶影书台|Woodland Crafts · Trail Lectern
+林间工艺村·喂鸟台|Woodland Crafts · Bird Feeder
+红色吊厢停在松脊站的架空索道上，检票台和山线图设在木梁下。|A red cabin hangs from the raised cable beside a timber terminal with a ticket desk and route chart.
+雪线上的石台托起铜制观测筒，塔内藏着记录云况和风向的桌案。|A copper telescope sits on a snowbound stone terrace above a desk for weather observations.
+沿宽檐进屋能看见石砌炉火，楼上朝雪坡的窗旁摆着几张暖色卧铺。|A masonry hearth warms the lodge beneath a loft of bunks facing the snow.
+木廊桥跨在冰蓝水道上，走到中段便有开窗的座席可以歇脚。|A timber gallery spans the blue ice channel with window seats at the crossing's midpoint.
+橙色雪橇停在工坊外的木轨上，侧间留下了修整滑板的工作台。|An orange sled rests on outdoor runners beside a bench for shaping spare runners.
+深石包住暖橙灯芯，灯座落在一小片雪地上。|Dark stone frames a warm amber lamp on a patch of snow.
+小木橇的两根滑板向上翘起，上面铺一块橙色坐垫。|Upturned wooden runners carry a tiny orange seat.
+两块错开的彩色路标挂在雪线木柱上。|Two staggered route markers hang from a snowy trail post.
+砂岩房间和布棚围着取水的小院，靠墙的梯子把行旅带到屋顶。|Sandstone rooms and cloth awnings enclose a well court with a ladder up to the roof.
+高处四向的风口耸在绿釉屋顶之上，阴凉的院里摆着茶桌。|A four-sided windcatcher rises above glazed roofs and a shaded tea court.
+赤砂岩的圆窑和烟道连着陶坊，坯架与上釉长台面对同一处晒场。|A round red sandstone kiln adjoins drying shelves and a long glazing bench.
+星形铺砖围住中央的露天井孔，浅色石梯通往环形观星台。|A tiled star surrounds an open central shaft below a ring of stargazing platforms.
+两道浅渠分开棕榈与花畦，绿釉亭的座席朝向池水。|Shallow channels separate palms and planting beds from a glazed pavilion facing the pool.
+绿釉围着一格清水，角上搁一只小陶盆。|Green glaze frames a single pool with a flowerpot on its rim.
+深木矮架晾晒几只深浅不同的陶罐。|A low timber rack holds pots in several shades of clay.
+窄小的凉棚刚好给一张铺绿垫的砂岩矮凳遮阴。|A narrow canopy shades a sandstone stool with a green cushion.
+带绿檐的小书屋架在橡树枝干上，木梯连着树下和树冠两处书架。|A green-eaved library rests on oak branches with shelves above and below the ladder.
+蜂蜜色窗子和屋外的一排蜂箱相对，室内有试蜜桌和储桶。|Honey-colored windows face a sheltered hive row beside a tasting table and storage barrels.
+三色布样在院里晾晒，半敞棚里摆着染槽、织机和配色台。|Three colors of cloth dry beside an open workshop with dye vats and a loom.
+原木在侧廊分好长短，木作台上方悬着手锯与三角尺。|Timber is sorted under a side awning beside a workbench and its hanging tools.
+弧形座席围着一座绿檐小台，台上立着高低错落的木制音管。|Curved seats face a green-eaved stage with a row of staggered wooden pipes.
+暖黄色蜜罐夹在两根木柱之间，旁边摆着一盆蕨。|An amber honey jar sits between timber posts beside a potted fern.
+苔边石座托着一张小书台，旁边的灯照着翻阅处。|A moss-edged base supports a trail lectern under a small lantern.
+绿瓦小檐下伸出两只落脚板，给林间小鸟留一个食槽。|A tiny green roof shelters two perches and a feeding tray.
+可穿行的石拱上立着双面钟，铜瓦尖顶是港口的路标。|A double-faced clock and a copper spire mark the harbor above a walk-through arch.
+层层玻璃架在铜肋下，细窄步道从几畦海边苗圃中穿过。|Copper ribs support a glass roof above narrow paths and planted seedbeds.
+木制门吊跨过船台，托架上停着一艘尚未封舱的木船。|A timber gantry straddles a slipway where an unfinished boat rests on its cradle.
+两翼廊房抱住罗盘庭院，高窗大厅留给海商议事与查阅账册。|Flanking wings enclose a compass court in front of the tall-windowed exchange hall.
+候船棚靠着石岸，一艘白色短渡船用跳板连到木栈道。|A white ferry ties up beside a covered waiting area and a timber gangway.
+赭色腰线环绕石灰岩灯塔，铜顶下的玻璃灯室俯瞰码头。|A limestone lighthouse with an ochre band, a glass lantern room and a copper cap.
+三座条纹棚围绕取水泵，小冷藏间接住从摊位送来的货箱。|Striped stalls gather around a pump with a small cold store along one edge.
+八角铜檐下是敞开的书架与阅览桌，阶台四面都能看潮。|Open shelves and reading tables sit under an octagonal copper roof with views in every direction.
+窗边是海图桌，偏置的瞭望塔顶挂着醒目的引航信号旗。|Charts fill the pilot house beneath an offset lookout and its signal pennant.
+暖铜凸窗和二楼木阳台错开，灯光落在临海的长凳上。|A warm copper bay window and timber balcony overlook lantern-lit benches.
+水道绕过石基磨房，两道木轮辐和闸桥一起跨在水面上。|An open-timber wheel turns over a stone millrace beside a sluice bridge.
+三开间货门通向木码头，吊臂悬着一桶待装的货物。|Three loading bays face the timber quay beneath a crane carrying a barrel.
 Dieight的高级火柴盒：方正的火柴盒小屋，以简洁立面呈现紧凑轮廓。|Dieight: a compact box-shaped home with a simple facade.
 Dieight的高级火柴盒plus：在方盒外形上增加层次的进阶小屋。|Dieight: a box-shaped home with extra architectural layers.
 Dieight的高级火柴盒pro：轮廓更丰富、立面更完整的火柴盒住宅。|Dieight: a matchbox home with a fuller facade and varied silhouette.

@@ -380,6 +380,7 @@ function unsignedLong(raw: unknown): bigint {
 function mapBlock(entry: PaletteEntry): { materialId: MaterialId; placeholder: boolean } {
   const [namespace, path = ""] = entry.name.split(":", 2);
   if (namespace !== "minecraft") return { materialId: "accent", placeholder: true };
+  if (path === "snow_block") return { materialId: "accent", placeholder: false };
   if (/(?:^|_)(?:glass|glass_pane|ice|stained_glass)(?:$|_)/.test(path)) return { materialId: "glass", placeholder: false };
   if (/(?:log|wood|stem|hyphae|bamboo_block|fence|fence_gate)$/.test(path)) return { materialId: "wood", placeholder: false };
   if (/(?:stairs|slab|tile|terracotta|concrete|wool|copper|purpur|prismarine)$/.test(path)) return { materialId: "roof", placeholder: false };

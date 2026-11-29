@@ -1,6 +1,8 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android'; id 'org.jetbrains.kotlin.plugin.compose' }
 def diagnostics=providers.gradleProperty('nativeDiagnostics').getOrElse('false')=='true'
 def upgradeCandidate=providers.gradleProperty('nativeUpgradeCandidate').getOrElse('false')=='true'
+def externalSigning=providers.gradleProperty('nativeExternalSigning').getOrElse('false')=='true'
+if(externalSigning&&!upgradeCandidate)throw new GradleException('External signing requires the formal package configuration')
 def publicVersion=new groovy.json.JsonSlurper().parse(rootProject.file('../../version.json'))
 def beta=providers.gradleProperty('nativeBetaNumber').orNull
 def betaCode=providers.gradleProperty('nativeBetaVersionCode').orNull
@@ -47,7 +49,7 @@ android {
     }
     defaultConfig { buildConfigField 'boolean','NATIVE_DIAGNOSTICS',diagnostics.toString() }
     defaultConfig { manifestPlaceholders = [nativeLargeHeap:largeHeap, nativeAppLabel:upgradeCandidate?'方块钟':'blockcolc · native preview'] }
-    if(upgradeCandidate) signingConfigs.create('formalUpgrade') {
+    if(upgradeCandidate&&!externalSigning) signingConfigs.create('formalUpgrade') {
         def required={ name ->
             def value=providers.environmentVariable(name).orNull
             if(!value) throw new GradleException('Formal upgrade signing needs '+name)
@@ -60,7 +62,12 @@ android {
     }
     buildTypes {
         debug { minifyEnabled !diagnostics; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),'user-preview.pro' }
-        release { signingConfig(upgradeCandidate?signingConfigs.formalUpgrade:signingConfigs.debug); debuggable false; minifyEnabled !diagnostics; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),'user-preview.pro' }
+        release {
+            if(!externalSigning) signingConfig(upgradeCandidate?signingConfigs.formalUpgrade:signingConfigs.debug)
+            debuggable false
+            minifyEnabled !diagnostics
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),'user-preview.pro'
+        }
         // Same isolated identity and signing as the user preview, with the
         // production optimizer and runtime flags. Never benchmark Debug as if
         // it were the release application.
@@ -285,7 +292,7 @@ tasks.register('verifyUserPreviewPackage',Exec){
     commandLine 'node','tools/check-user-preview-package.mjs',project.layout.buildDirectory.file('outputs/apk/release/app-release.apk').get().asFile.absolutePath
 }
 
-if(upgradeCandidate) {
+if(upgradeCandidate&&!externalSigning) {
     tasks.register('verifyUpgradeCandidate',Exec){
         dependsOn 'assembleRelease'
         workingDir rootProject.projectDir

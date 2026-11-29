@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "converter": "packages/litematic/scripts/package-local-builtins.ts",
   "metadata": "packages/voxel/src/local-blueprint-sources.ts",
-  "sourceSnapshot": "artifacts/blueprints/supplemental-sources-20261128",
+  "sourceSnapshot": "artifacts/blueprints/supplemental-sources-20261129-collections",
   "assets": [
     {
       "source": "Dieight的圣诞树.litematic",
@@ -399,6 +399,656 @@
       "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-zdrcgubjo4-iron-golem.json",
       "assetBytes": 4441,
       "assetSha256": "5abc4cfac9c4b0faf9154b56f43554d7ff9cf3fd47e5f6701f4c49d41b9c7dc3"
+    },
+    {
+      "source": "林间工艺村·叶影书台.litematic",
+      "sourceBytes": 562,
+      "sourceSha256": "23abc92e02bde87ad66f34ecb385aaf3396cf6e32115c92b8abace5e78f039a7",
+      "id": "builtin-local-woodland-craft-trail-lectern",
+      "category": "daily-reward",
+      "title": "林间工艺村·叶影书台",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 3,
+        "height": 3,
+        "depth": 2
+      },
+      "nonAirBlocks": 10,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-woodland-craft-trail-lectern.json",
+      "assetBytes": 1396,
+      "assetSha256": "f1c1a01c16c368141a0d64abe43a4c6df63e34bda502ff4dad444f10882940bf"
+    },
+    {
+      "source": "林间工艺村·喂鸟台.litematic",
+      "sourceBytes": 672,
+      "sourceSha256": "c56e5159eca68b5b8e2bacdb7a573fa7b2da2d0e4a528258d5e93ee35a02c951",
+      "id": "builtin-local-woodland-craft-bird-feeder",
+      "category": "daily-reward",
+      "title": "林间工艺村·喂鸟台",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 3,
+        "height": 5,
+        "depth": 3
+      },
+      "nonAirBlocks": 16,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-woodland-craft-bird-feeder.json",
+      "assetBytes": 2418,
+      "assetSha256": "19b472814202226a43258e3fd437ab4bc6102b89b3d702bfbdb89b7b4e5029cb"
+    },
+    {
+      "source": "林间工艺村·染布作坊.litematic",
+      "sourceBytes": 1760,
+      "sourceSha256": "384ad5205f8dd49e68888f3b9b86bc15bbdbd4df9a57b4a3eee391b86add82cf",
+      "id": "builtin-local-woodland-craft-dye-works",
+      "category": "building",
+      "title": "林间工艺村·染布作坊",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 19,
+        "height": 13,
+        "depth": 19
+      },
+      "nonAirBlocks": 1104,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-woodland-craft-dye-works.json",
+      "assetBytes": 127902,
+      "assetSha256": "c3745d47914c34bd68327285f5702511b219bab40a07870a827710dc37f172f5"
+    },
+    {
+      "source": "林间工艺村·树冠书屋.litematic",
+      "sourceBytes": 1888,
+      "sourceSha256": "9a881dba77ca0547690d3ddcfb04fb1d794b331f583378a2fd1bd7bef8cba84a",
+      "id": "builtin-local-woodland-craft-canopy-library",
+      "category": "building",
+      "title": "林间工艺村·树冠书屋",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 19,
+        "height": 17,
+        "depth": 19
+      },
+      "nonAirBlocks": 1310,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-woodland-craft-canopy-library.json",
+      "assetBytes": 160034,
+      "assetSha256": "52d4fa0813b71be710a269e1471c4cbbd97f3d5a9e12331eb07d63d912fad9d7"
+    },
+    {
+      "source": "林间工艺村·榫卯木作坊.litematic",
+      "sourceBytes": 1813,
+      "sourceSha256": "c910fa80b2237f8fa71e7a2828c3f464931b7903ead8ae65382a6b274bf99504",
+      "id": "builtin-local-woodland-craft-joinery",
+      "category": "building",
+      "title": "林间工艺村·榫卯木作坊",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 19,
+        "height": 11,
+        "depth": 19
+      },
+      "nonAirBlocks": 1130,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-woodland-craft-joinery.json",
+      "assetBytes": 130246,
+      "assetSha256": "6a5ca0bad79f7eca78352f0531f49190a49e5a1345d66787a69a908d5bcc5a87"
+    },
+    {
+      "source": "林间工艺村·萤灯乐亭.litematic",
+      "sourceBytes": 1699,
+      "sourceSha256": "c7aa3ae1e28e4a6cbc49a110b172dd37b450d1a89fd71a25bdbc46af8d37f27a",
+      "id": "builtin-local-woodland-craft-lantern-stage",
+      "category": "building",
+      "title": "林间工艺村·萤灯乐亭",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 21,
+        "height": 12,
+        "depth": 21
+      },
+      "nonAirBlocks": 1281,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-woodland-craft-lantern-stage.json",
+      "assetBytes": 151452,
+      "assetSha256": "80107e8eeb83d7bdb047b91bd06430b3874afb7c5fd5c979196f8c0b313376ed"
+    },
+    {
+      "source": "林间工艺村·蜂蜜小架.litematic",
+      "sourceBytes": 580,
+      "sourceSha256": "b089f2cdb2975e9f6a753d9c284167c545e7b7f0694e921bc4d18670c6c7107a",
+      "id": "builtin-local-woodland-craft-honey-rack",
+      "category": "daily-reward",
+      "title": "林间工艺村·蜂蜜小架",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 3,
+        "height": 4,
+        "depth": 2
+      },
+      "nonAirBlocks": 17,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-woodland-craft-honey-rack.json",
+      "assetBytes": 2217,
+      "assetSha256": "e5c48a10fdffc8f021da2c60af4ed0c5f6457855c99b4109c721edb5a5aaa8f0"
+    },
+    {
+      "source": "林间工艺村·蜂语小屋.litematic",
+      "sourceBytes": 1774,
+      "sourceSha256": "5e1e5be8ff637cff7faacd4c5577df927c8dcf5808c224c9d7400e549622f182",
+      "id": "builtin-local-woodland-craft-apiary",
+      "category": "building",
+      "title": "林间工艺村·蜂语小屋",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 19,
+        "height": 10,
+        "depth": 19
+      },
+      "nonAirBlocks": 1078,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-woodland-craft-apiary.json",
+      "assetBytes": 122290,
+      "assetSha256": "164c6040a3c9d45a840ba40076c96d44ec52f4e81779da88cac8254e8eadbce4"
+    },
+    {
+      "source": "潮汐港·修船坞.litematic",
+      "sourceBytes": 1950,
+      "sourceSha256": "90c685c8c9b4c9870f13011db48a76aaf37e26bbe14b1cbbc4eff231d75285a8",
+      "id": "builtin-local-tidal-harbor-drydock",
+      "category": "building",
+      "title": "潮汐港·修船坞",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 26,
+        "height": 12,
+        "depth": 19
+      },
+      "nonAirBlocks": 1602,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-tidal-harbor-drydock.json",
+      "assetBytes": 187249,
+      "assetSha256": "ee97ab74853568c3e1310a46f1bde90ece15b054eedaf3d5f15bcf445d725d15"
+    },
+    {
+      "source": "潮汐港·吊机货栈.litematic",
+      "sourceBytes": 2298,
+      "sourceSha256": "77d96847fcdf9363280375b74fba1adc3d1e65f6437817fa86805a3c554986c4",
+      "id": "builtin-local-tidal-harbor-warehouse",
+      "category": "building",
+      "title": "潮汐港·吊机货栈",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 15,
+        "depth": 18
+      },
+      "nonAirBlocks": 1790,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-tidal-harbor-warehouse.json",
+      "assetBytes": 223227,
+      "assetSha256": "7e9a2c8416394a137cee6a73f8d237fa26d4e9abaedd21fc4e9032d3162b8811"
+    },
+    {
+      "source": "潮汐港·引航所.litematic",
+      "sourceBytes": 1922,
+      "sourceSha256": "5333a7fe42919c422b533f83e6a6adf9dd2883eb0002cbbc447203c90ae2ece5",
+      "id": "builtin-local-tidal-harbor-pilot-station",
+      "category": "building",
+      "title": "潮汐港·引航所",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 18,
+        "height": 19,
+        "depth": 16
+      },
+      "nonAirBlocks": 1295,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-tidal-harbor-pilot-station.json",
+      "assetBytes": 152391,
+      "assetSha256": "c1c553b38b449d92e9da3fb05e3398caeb9a3660e87760e0a13ba72bad65e588"
+    },
+    {
+      "source": "潮汐港·海运会馆.litematic",
+      "sourceBytes": 2629,
+      "sourceSha256": "2339f846791910c6003ffc9269a6af357abf610062ec453d4c83e4279b85a6cb",
+      "id": "builtin-local-tidal-harbor-exchange",
+      "category": "building",
+      "title": "潮汐港·海运会馆",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 14,
+        "depth": 24
+      },
+      "nonAirBlocks": 2593,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-tidal-harbor-exchange.json",
+      "assetBytes": 304413,
+      "assetSha256": "255963008ee760af0874f830d2f070e8c904213db8ef914542a9884f8d2b80ec"
+    },
+    {
+      "source": "潮汐港·海雾温室.litematic",
+      "sourceBytes": 1957,
+      "sourceSha256": "d4c93f304779164a28b1602e552879bcb99428d06b34eed880b7a7f97fb2c7ff",
+      "id": "builtin-local-tidal-harbor-conservatory",
+      "category": "building",
+      "title": "潮汐港·海雾温室",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 21,
+        "height": 12,
+        "depth": 20
+      },
+      "nonAirBlocks": 1527,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-tidal-harbor-conservatory.json",
+      "assetBytes": 172289,
+      "assetSha256": "3af55f6d60c1a7437b1f7d324da3e449b46ba430225807d8dfae6eb29f67d535"
+    },
+    {
+      "source": "潮汐港·渔灯茶馆.litematic",
+      "sourceBytes": 2025,
+      "sourceSha256": "da22325327dea6e462599646f1a875f992b4343b6e2087098ebc23d2786a0966",
+      "id": "builtin-local-tidal-harbor-teahouse",
+      "category": "building",
+      "title": "潮汐港·渔灯茶馆",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 22,
+        "height": 17,
+        "depth": 18
+      },
+      "nonAirBlocks": 1661,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-tidal-harbor-teahouse.json",
+      "assetBytes": 195769,
+      "assetSha256": "5591c9922010ad09105d2eda52f7e24774500d97bc09874510130556891459f2"
+    },
+    {
+      "source": "潮汐港·渔获市集.litematic",
+      "sourceBytes": 1773,
+      "sourceSha256": "51d49e88c19137bc4934892711497a8060082cc913791043dcc0f7f341e5a4b0",
+      "id": "builtin-local-tidal-harbor-market",
+      "category": "building",
+      "title": "潮汐港·渔获市集",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 22,
+        "height": 8,
+        "depth": 19
+      },
+      "nonAirBlocks": 1371,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-tidal-harbor-market.json",
+      "assetBytes": 149600,
+      "assetSha256": "8cb47f9187ffdfab501494290df22848f919663e1dad6bbbbf5411c9cf84d178"
+    },
+    {
+      "source": "潮汐港·渡船驿站.litematic",
+      "sourceBytes": 1671,
+      "sourceSha256": "bb39534d06a6100e0e914a35a796064b883013ed75bcae1b9b2b6c8ba4300d1b",
+      "id": "builtin-local-tidal-harbor-ferry",
+      "category": "building",
+      "title": "潮汐港·渡船驿站",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 9,
+        "depth": 19
+      },
+      "nonAirBlocks": 1294,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-tidal-harbor-ferry.json",
+      "assetBytes": 154935,
+      "assetSha256": "5441ed3a1d59e58fb5e4ff3ccb399aef6fa09ce4d1d23a9b76ea6249187101d6"
+    },
+    {
+      "source": "潮汐港·港湾钟楼.litematic",
+      "sourceBytes": 2082,
+      "sourceSha256": "1b86ec4cebed874ab119538e8d18cd318c3b6ea9221df73d229fd27ded2bd67b",
+      "id": "builtin-local-tidal-harbor-clocktower",
+      "category": "building",
+      "title": "潮汐港·港湾钟楼",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 17,
+        "height": 26,
+        "depth": 15
+      },
+      "nonAirBlocks": 1764,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-tidal-harbor-clocktower.json",
+      "assetBytes": 193460,
+      "assetSha256": "19dad31ef4b03c20ee25b26ee544569d3ff9ea2166e133af24df0b8f60e7a082"
+    },
+    {
+      "source": "潮汐港·潮汐磨坊.litematic",
+      "sourceBytes": 2010,
+      "sourceSha256": "1b51ba58083bb3945d3d65af01cf9b4d623507c1f11bc3c64d52a4aefdd1a5bd",
+      "id": "builtin-local-tidal-harbor-tide-mill",
+      "category": "building",
+      "title": "潮汐港·潮汐磨坊",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 21,
+        "height": 11,
+        "depth": 19
+      },
+      "nonAirBlocks": 1465,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-tidal-harbor-tide-mill.json",
+      "assetBytes": 168756,
+      "assetSha256": "9a37d75b6ac9d2f20a67d00b9097e0ec06359239aed606ae1609d786629f2627"
+    },
+    {
+      "source": "潮汐港·白岬灯塔.litematic",
+      "sourceBytes": 1832,
+      "sourceSha256": "6127f5ad46cf6dfd91292bd48c47be3d2550dab89b9b00ac442322c150bab255",
+      "id": "builtin-local-tidal-harbor-lighthouse",
+      "category": "building",
+      "title": "潮汐港·白岬灯塔",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 16,
+        "height": 24,
+        "depth": 16
+      },
+      "nonAirBlocks": 1158,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-tidal-harbor-lighthouse.json",
+      "assetBytes": 131311,
+      "assetSha256": "ec0026195a6acfce4d3d8847be38becf1e2c87e51fcb80bf1fe2c8a293753652"
+    },
+    {
+      "source": "潮汐港·观潮书亭.litematic",
+      "sourceBytes": 1427,
+      "sourceSha256": "ce2cf9724c426dcaeacae2510f751e5fa52e73afaf1bf0b74062aff8f3d83a0b",
+      "id": "builtin-local-tidal-harbor-pavilion",
+      "category": "building",
+      "title": "潮汐港·观潮书亭",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 17,
+        "height": 13,
+        "depth": 17
+      },
+      "nonAirBlocks": 888,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-tidal-harbor-pavilion.json",
+      "assetBytes": 97222,
+      "assetSha256": "5574269194521c138af204c2cbf69b9aac87f6febb79cb0f271f6bb43f1fae53"
+    },
+    {
+      "source": "赤岩绿洲·层岩商旅院.litematic",
+      "sourceBytes": 2145,
+      "sourceSha256": "f4d5568d2924641bba590712a22472b663b5cba167a2e57c4e0699874b587f03",
+      "id": "builtin-local-redrock-oasis-caravan-court",
+      "category": "building",
+      "title": "赤岩绿洲·层岩商旅院",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 9,
+        "depth": 23
+      },
+      "nonAirBlocks": 2259,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-redrock-oasis-caravan-court.json",
+      "assetBytes": 250903,
+      "assetSha256": "cbff161719c599a4001d68b4317cfeb35b49868637f0ca1dc68aaabb2520fed6"
+    },
+    {
+      "source": "赤岩绿洲·星井观测台.litematic",
+      "sourceBytes": 1675,
+      "sourceSha256": "dd9693f2b2515b811ba3471fa707bde0aa0db1d328204217efbe244ad504dce0",
+      "id": "builtin-local-redrock-oasis-starwell",
+      "category": "building",
+      "title": "赤岩绿洲·星井观测台",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 21,
+        "height": 13,
+        "depth": 21
+      },
+      "nonAirBlocks": 1581,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-redrock-oasis-starwell.json",
+      "assetBytes": 171547,
+      "assetSha256": "7ea614cf6121e9b323d49dea37eae0762675986cdc7dc17d5792c30177a96e35"
+    },
+    {
+      "source": "赤岩绿洲·棕榈渠园.litematic",
+      "sourceBytes": 1724,
+      "sourceSha256": "beab0ee16f39f4407efae67d02219dee645e16ede70367fa88e636c20be727ea",
+      "id": "builtin-local-redrock-oasis-palm-garden",
+      "category": "building",
+      "title": "赤岩绿洲·棕榈渠园",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 10,
+        "depth": 21
+      },
+      "nonAirBlocks": 1541,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-redrock-oasis-palm-garden.json",
+      "assetBytes": 181116,
+      "assetSha256": "e9da6457a98c9505d07d28b4b48eca20ad310a8029450aa54c786bd70c5a1f75"
+    },
+    {
+      "source": "赤岩绿洲·砂窑陶坊.litematic",
+      "sourceBytes": 1560,
+      "sourceSha256": "3761f9839202ab88895d4955554c377985004fc1eb5973370042c5b2f6a902a8",
+      "id": "builtin-local-redrock-oasis-pottery",
+      "category": "building",
+      "title": "赤岩绿洲·砂窑陶坊",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 24,
+        "height": 13,
+        "depth": 20
+      },
+      "nonAirBlocks": 1629,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-redrock-oasis-pottery.json",
+      "assetBytes": 178138,
+      "assetSha256": "9ea879255b6b929d19975773b7c1267fa0cbcbf121065b3816db646b5660e6d7"
+    },
+    {
+      "source": "赤岩绿洲·绿洲矮凳.litematic",
+      "sourceBytes": 563,
+      "sourceSha256": "7f6e80c850a247200163a1b72ec20d339275c5803a213b62e6980e1b4edb39fd",
+      "id": "builtin-local-redrock-oasis-shaded-stool",
+      "category": "daily-reward",
+      "title": "赤岩绿洲·绿洲矮凳",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 3,
+        "height": 5,
+        "depth": 3
+      },
+      "nonAirBlocks": 23,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-redrock-oasis-shaded-stool.json",
+      "assetBytes": 3034,
+      "assetSha256": "af56643c329fe93d45e943b839d2a816da875a221e556c5af7282577a45dc301"
+    },
+    {
+      "source": "赤岩绿洲·绿釉水钵.litematic",
+      "sourceBytes": 541,
+      "sourceSha256": "5672a1511dcb8451a963c9ae237fbf6e482f4d0282ffa115b255efe2d921724b",
+      "id": "builtin-local-redrock-oasis-glazed-bowl",
+      "category": "daily-reward",
+      "title": "赤岩绿洲·绿釉水钵",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 3,
+        "height": 3,
+        "depth": 3
+      },
+      "nonAirBlocks": 21,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-redrock-oasis-glazed-bowl.json",
+      "assetBytes": 2472,
+      "assetSha256": "366e9fb0f139b8fd917b6793d9654c7620fc48492ba9aed052dec7da2b6eef26"
+    },
+    {
+      "source": "赤岩绿洲·陶罐托架.litematic",
+      "sourceBytes": 545,
+      "sourceSha256": "9ec91b12eae27549d4ffa74fb8353df56851eb1c8d6d424999f2a8cee6f9d348",
+      "id": "builtin-local-redrock-oasis-pot-stand",
+      "category": "daily-reward",
+      "title": "赤岩绿洲·陶罐托架",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 4,
+        "height": 5,
+        "depth": 2
+      },
+      "nonAirBlocks": 25,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-redrock-oasis-pot-stand.json",
+      "assetBytes": 3319,
+      "assetSha256": "e244efe7cdf220630cfdb9d0703e73c325b032e0f5d7829c5ccad05a6f1f187d"
+    },
+    {
+      "source": "赤岩绿洲·风塔茶院.litematic",
+      "sourceBytes": 1945,
+      "sourceSha256": "3482cbe672322914a762698bb7961a68c8975f786da84636d73090c5683d496a",
+      "id": "builtin-local-redrock-oasis-windcatcher",
+      "category": "building",
+      "title": "赤岩绿洲·风塔茶院",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 21,
+        "height": 19,
+        "depth": 18
+      },
+      "nonAirBlocks": 1511,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-redrock-oasis-windcatcher.json",
+      "assetBytes": 171766,
+      "assetSha256": "36dfdcf6de4df4abb92a6abd41ba4a8a03c279cd8df9b8a17fd9cd34180a3be3"
+    },
+    {
+      "source": "霜岭山站·冰湖廊桥.litematic",
+      "sourceBytes": 1652,
+      "sourceSha256": "caf96e73a1dbc4231c42976dfc28f494528ce819eb9ccedc5c917e61a0b63bb8",
+      "id": "builtin-local-snowline-ice-bridge",
+      "category": "building",
+      "title": "霜岭山站·冰湖廊桥",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 13,
+        "depth": 17
+      },
+      "nonAirBlocks": 1498,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-snowline-ice-bridge.json",
+      "assetBytes": 178541,
+      "assetSha256": "440769d7b786f1a0ddf72dfe18fb0024a577eee4157ac248fafb3bddd21f1518"
+    },
+    {
+      "source": "霜岭山站·暖手雪灯.litematic",
+      "sourceBytes": 629,
+      "sourceSha256": "499cc2787d241247a9d28af5e332be9999bc170e78665eec454e821e2d425ed0",
+      "id": "builtin-local-snowline-handwarmer",
+      "category": "daily-reward",
+      "title": "霜岭山站·暖手雪灯",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 3,
+        "height": 5,
+        "depth": 3
+      },
+      "nonAirBlocks": 17,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-snowline-handwarmer.json",
+      "assetBytes": 2441,
+      "assetSha256": "06cda101c02c202b7c9fccbef52dd3f5f7c61e28c22b9e945a34e52ddf5c9aa1"
+    },
+    {
+      "source": "霜岭山站·松脊索道站.litematic",
+      "sourceBytes": 1965,
+      "sourceSha256": "1beb872960d07778469746eecabcc344a15d663767b894fb98675e73c32f98c1",
+      "id": "builtin-local-snowline-ropeway",
+      "category": "building",
+      "title": "霜岭山站·松脊索道站",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 15,
+        "depth": 20
+      },
+      "nonAirBlocks": 2039,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-snowline-ropeway.json",
+      "assetBytes": 238086,
+      "assetSha256": "9912be57802218cff04eaffe048b38377b7ed0002475937cf40f59c069ccb3b3"
+    },
+    {
+      "source": "霜岭山站·炉火旅舍.litematic",
+      "sourceBytes": 2290,
+      "sourceSha256": "15357b877e007cfcbe7ae0d8b5cb7eb95b41bd2abb097d63a5ae09859dc399c9",
+      "id": "builtin-local-snowline-lodge",
+      "category": "building",
+      "title": "霜岭山站·炉火旅舍",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 23,
+        "height": 17,
+        "depth": 19
+      },
+      "nonAirBlocks": 1847,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-snowline-lodge.json",
+      "assetBytes": 220856,
+      "assetSha256": "652f977231d4ce36542fe564490786d665d70b38ce0dd249fdbdc6b9b6c80d6b"
+    },
+    {
+      "source": "霜岭山站·雪地木橇.litematic",
+      "sourceBytes": 620,
+      "sourceSha256": "1132cdbb4506212fdabf8a885f2d4a0eab7b91219429cac5f0786608cbc34f85",
+      "id": "builtin-local-snowline-pocket-sled",
+      "category": "daily-reward",
+      "title": "霜岭山站·雪地木橇",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 3,
+        "height": 4,
+        "depth": 5
+      },
+      "nonAirBlocks": 27,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-snowline-pocket-sled.json",
+      "assetBytes": 4316,
+      "assetSha256": "b495bab18aec2be571de17ffdea7aaa3c884488f1b18dd1dbe07896b012e4d32"
+    },
+    {
+      "source": "霜岭山站·雪橇工坊.litematic",
+      "sourceBytes": 1774,
+      "sourceSha256": "dfca397773e7b91098da7442cc92442cd752713e31a70a7ca297e524a204c5fd",
+      "id": "builtin-local-snowline-sled-workshop",
+      "category": "building",
+      "title": "霜岭山站·雪橇工坊",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 21,
+        "height": 13,
+        "depth": 17
+      },
+      "nonAirBlocks": 1311,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-snowline-sled-workshop.json",
+      "assetBytes": 157069,
+      "assetSha256": "c56198989c1dab5e4028326c27134223f67b22de3b47c304b6e1ac3261b6ccef"
+    },
+    {
+      "source": "霜岭山站·雪线指路牌.litematic",
+      "sourceBytes": 561,
+      "sourceSha256": "828bf97bf737d1a156529faad443a94ce9a9f3047925384dfd61878f93cd826a",
+      "id": "builtin-local-snowline-trailpost",
+      "category": "daily-reward",
+      "title": "霜岭山站·雪线指路牌",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 3,
+        "height": 5,
+        "depth": 2
+      },
+      "nonAirBlocks": 15,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-snowline-trailpost.json",
+      "assetBytes": 1947,
+      "assetSha256": "944f4c37b6a8b21082923a5dfe56f22cdbe7ef91ce494ce9816547de24a88bcd"
+    },
+    {
+      "source": "霜岭山站·雪线气象台.litematic",
+      "sourceBytes": 1706,
+      "sourceSha256": "c6b81ec74a7e0eb289ae1830fda5f805a33e15478b475fbc291bd321da64fd1d",
+      "id": "builtin-local-snowline-observatory",
+      "category": "building",
+      "title": "霜岭山站·雪线气象台",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 19,
+        "height": 18,
+        "depth": 19
+      },
+      "nonAirBlocks": 1317,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-snowline-observatory.json",
+      "assetBytes": 141126,
+      "assetSha256": "ffbc147df9f412b01750c5bd87956b0fb869fe589c8e915748bd4e07265b3ea6"
     }
-  ]
+  ],
+  "ciAssetArchive": "apps/native-android/ci-assets/local-blueprints.zip",
+  "ciAssetArchiveSha256": "c41c0d3a5626251c1eb79cadab278f10a3df4dfdce5cb26392bec62ebfc288e9"
 }

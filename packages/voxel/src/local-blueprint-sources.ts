@@ -97,4 +97,148 @@ export const LOCAL_BUILTIN_SOURCES: Readonly<Record<string, LocalBuiltinSource>>
     category: "building", id: "builtin-local-zdrcgubjo4-small-fountain",
     description: "zdrcgubjo4的小喷泉：围绕中央水景展开的小型喷泉，池边构件形成整齐轮廓。",
   },
+  "潮汐港·港湾钟楼.litematic": {
+    category: "building", id: "builtin-local-tidal-harbor-clocktower",
+    description: "可穿行的石拱上立着双面钟，铜瓦尖顶是港口的路标。",
+  },
+  "潮汐港·海雾温室.litematic": {
+    category: "building", id: "builtin-local-tidal-harbor-conservatory",
+    description: "层层玻璃架在铜肋下，细窄步道从几畦海边苗圃中穿过。",
+  },
+  "潮汐港·修船坞.litematic": {
+    category: "building", id: "builtin-local-tidal-harbor-drydock",
+    description: "木制门吊跨过船台，托架上停着一艘尚未封舱的木船。",
+  },
+  "潮汐港·海运会馆.litematic": {
+    category: "building", id: "builtin-local-tidal-harbor-exchange",
+    description: "两翼廊房抱住罗盘庭院，高窗大厅留给海商议事与查阅账册。",
+  },
+  "潮汐港·渡船驿站.litematic": {
+    category: "building", id: "builtin-local-tidal-harbor-ferry",
+    description: "候船棚靠着石岸，一艘白色短渡船用跳板连到木栈道。",
+  },
+  "潮汐港·白岬灯塔.litematic": {
+    category: "building", id: "builtin-local-tidal-harbor-lighthouse",
+    description: "赭色腰线环绕石灰岩灯塔，铜顶下的玻璃灯室俯瞰码头。",
+  },
+  "潮汐港·渔获市集.litematic": {
+    category: "building", id: "builtin-local-tidal-harbor-market",
+    description: "三座条纹棚围绕取水泵，小冷藏间接住从摊位送来的货箱。",
+  },
+  "潮汐港·观潮书亭.litematic": {
+    category: "building", id: "builtin-local-tidal-harbor-pavilion",
+    description: "八角铜檐下是敞开的书架与阅览桌，阶台四面都能看潮。",
+  },
+  "潮汐港·引航所.litematic": {
+    category: "building", id: "builtin-local-tidal-harbor-pilot-station",
+    description: "窗边是海图桌，偏置的瞭望塔顶挂着醒目的引航信号旗。",
+  },
+  "潮汐港·渔灯茶馆.litematic": {
+    category: "building", id: "builtin-local-tidal-harbor-teahouse",
+    description: "暖铜凸窗和二楼木阳台错开，灯光落在临海的长凳上。",
+  },
+  "潮汐港·潮汐磨坊.litematic": {
+    category: "building", id: "builtin-local-tidal-harbor-tide-mill",
+    description: "水道绕过石基磨房，两道木轮辐和闸桥一起跨在水面上。",
+  },
+  "潮汐港·吊机货栈.litematic": {
+    category: "building", id: "builtin-local-tidal-harbor-warehouse",
+    description: "三开间货门通向木码头，吊臂悬着一桶待装的货物。",
+  },
+  "霜岭山站·松脊索道站.litematic": {
+    category: "building", id: "builtin-local-snowline-ropeway",
+    description: "红色吊厢停在松脊站的架空索道上，检票台和山线图设在木梁下。",
+  },
+  "霜岭山站·雪线气象台.litematic": {
+    category: "building", id: "builtin-local-snowline-observatory",
+    description: "雪线上的石台托起铜制观测筒，塔内藏着记录云况和风向的桌案。",
+  },
+  "霜岭山站·炉火旅舍.litematic": {
+    category: "building", id: "builtin-local-snowline-lodge",
+    description: "沿宽檐进屋能看见石砌炉火，楼上朝雪坡的窗旁摆着几张暖色卧铺。",
+  },
+  "霜岭山站·冰湖廊桥.litematic": {
+    category: "building", id: "builtin-local-snowline-ice-bridge",
+    description: "木廊桥跨在冰蓝水道上，走到中段便有开窗的座席可以歇脚。",
+  },
+  "霜岭山站·雪橇工坊.litematic": {
+    category: "building", id: "builtin-local-snowline-sled-workshop",
+    description: "橙色雪橇停在工坊外的木轨上，侧间留下了修整滑板的工作台。",
+  },
+  "霜岭山站·暖手雪灯.litematic": {
+    category: "daily-reward", id: "builtin-local-snowline-handwarmer",
+    description: "深石包住暖橙灯芯，灯座落在一小片雪地上。",
+  },
+  "霜岭山站·雪地木橇.litematic": {
+    category: "daily-reward", id: "builtin-local-snowline-pocket-sled",
+    description: "小木橇的两根滑板向上翘起，上面铺一块橙色坐垫。",
+  },
+  "霜岭山站·雪线指路牌.litematic": {
+    category: "daily-reward", id: "builtin-local-snowline-trailpost",
+    description: "两块错开的彩色路标挂在雪线木柱上。",
+  },
+  "赤岩绿洲·层岩商旅院.litematic": {
+    category: "building", id: "builtin-local-redrock-oasis-caravan-court",
+    description: "砂岩房间和布棚围着取水的小院，靠墙的梯子把行旅带到屋顶。",
+  },
+  "赤岩绿洲·风塔茶院.litematic": {
+    category: "building", id: "builtin-local-redrock-oasis-windcatcher",
+    description: "高处四向的风口耸在绿釉屋顶之上，阴凉的院里摆着茶桌。",
+  },
+  "赤岩绿洲·砂窑陶坊.litematic": {
+    category: "building", id: "builtin-local-redrock-oasis-pottery",
+    description: "赤砂岩的圆窑和烟道连着陶坊，坯架与上釉长台面对同一处晒场。",
+  },
+  "赤岩绿洲·星井观测台.litematic": {
+    category: "building", id: "builtin-local-redrock-oasis-starwell",
+    description: "星形铺砖围住中央的露天井孔，浅色石梯通往环形观星台。",
+  },
+  "赤岩绿洲·棕榈渠园.litematic": {
+    category: "building", id: "builtin-local-redrock-oasis-palm-garden",
+    description: "两道浅渠分开棕榈与花畦，绿釉亭的座席朝向池水。",
+  },
+  "赤岩绿洲·绿釉水钵.litematic": {
+    category: "daily-reward", id: "builtin-local-redrock-oasis-glazed-bowl",
+    description: "绿釉围着一格清水，角上搁一只小陶盆。",
+  },
+  "赤岩绿洲·陶罐托架.litematic": {
+    category: "daily-reward", id: "builtin-local-redrock-oasis-pot-stand",
+    description: "深木矮架晾晒几只深浅不同的陶罐。",
+  },
+  "赤岩绿洲·绿洲矮凳.litematic": {
+    category: "daily-reward", id: "builtin-local-redrock-oasis-shaded-stool",
+    description: "窄小的凉棚刚好给一张铺绿垫的砂岩矮凳遮阴。",
+  },
+  "林间工艺村·树冠书屋.litematic": {
+    category: "building", id: "builtin-local-woodland-craft-canopy-library",
+    description: "带绿檐的小书屋架在橡树枝干上，木梯连着树下和树冠两处书架。",
+  },
+  "林间工艺村·蜂语小屋.litematic": {
+    category: "building", id: "builtin-local-woodland-craft-apiary",
+    description: "蜂蜜色窗子和屋外的一排蜂箱相对，室内有试蜜桌和储桶。",
+  },
+  "林间工艺村·染布作坊.litematic": {
+    category: "building", id: "builtin-local-woodland-craft-dye-works",
+    description: "三色布样在院里晾晒，半敞棚里摆着染槽、织机和配色台。",
+  },
+  "林间工艺村·榫卯木作坊.litematic": {
+    category: "building", id: "builtin-local-woodland-craft-joinery",
+    description: "原木在侧廊分好长短，木作台上方悬着手锯与三角尺。",
+  },
+  "林间工艺村·萤灯乐亭.litematic": {
+    category: "building", id: "builtin-local-woodland-craft-lantern-stage",
+    description: "弧形座席围着一座绿檐小台，台上立着高低错落的木制音管。",
+  },
+  "林间工艺村·蜂蜜小架.litematic": {
+    category: "daily-reward", id: "builtin-local-woodland-craft-honey-rack",
+    description: "暖黄色蜜罐夹在两根木柱之间，旁边摆着一盆蕨。",
+  },
+  "林间工艺村·叶影书台.litematic": {
+    category: "daily-reward", id: "builtin-local-woodland-craft-trail-lectern",
+    description: "苔边石座托着一张小书台，旁边的灯照着翻阅处。",
+  },
+  "林间工艺村·喂鸟台.litematic": {
+    category: "daily-reward", id: "builtin-local-woodland-craft-bird-feeder",
+    description: "绿瓦小檐下伸出两只落脚板，给林间小鸟留一个食槽。",
+  },
 });

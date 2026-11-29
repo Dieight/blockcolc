@@ -1,10 +1,10 @@
 # 补充蓝图来源
 
-蓝图由用户提供。原始文件名作为展示名称；说明沿用“作者与名称：一句视觉描述。”的格式，`byMC烤河马` 标注保留在名称和说明中。文件名和 NBT 作者字段只是来源线索，不据此推断素材许可。
+蓝图包括用户提供的作品和方块钟原创套系。文件名作为展示名称。用户提供的作品沿用已有作者说明，`byMC烤河马` 标注保留在名称和说明中。原创套系分别是潮汐港、霜岭山站、赤岩绿洲和林间工艺村，方块结构与内饰均为本地建模。
 
 ## 当前封装
 
-当前共 22 张：16 张普通补充蓝图、6 张每日奖励。v2.3.0 新增的 12 张见下表；v2.4.0 修正负尺寸选区的坐标解释，重新转换仪式剑和昔涟 Q 版手办。本轮清理了 7 张普通补充蓝图的选区残留。稳定 ID、分类和名称保留。完整文件与派生摘要见 [资源清单](local-blueprints-manifest.json)，运行时名称、分类和描述由 [目录元数据](../../packages/voxel/src/local-blueprint-sources.ts)统一维护。
+当前共 58 张，其中 43 张普通补充蓝图和 15 张每日奖励。潮汐港含 12 座建筑，另三套各含 5 座建筑和 3 件每日奖励。新增奖励底面最大 3×5 格。v2.3.0 新增的 12 张见下表；v2.4.0 修正负尺寸选区的坐标解释，重新转换仪式剑和昔涟 Q 版手办。此前清理了 7 张普通补充蓝图的选区残留。稳定 ID、分类和名称保留。完整文件与派生摘要见 [资源清单](local-blueprints-manifest.json)，运行时名称、分类和描述由 [目录元数据](../../packages/voxel/src/local-blueprint-sources.ts)统一维护。
 
 坐标依据 [Litematica 的容器写入实现](https://github.com/maruohon/litematica/blob/ornithe/1.12.2/src/main/java/litematica/scheduler/task/LocalCreateSchematicTask.java)：选区可以反向选择，方块与方块实体始终相对最小角保存。用户提供的“月湾画廊”仅用于本地回归，不加入内置目录。
 
@@ -25,12 +25,12 @@
 
 ## 原件与再转换
 
-当前维护快照位于 `artifacts/blueprints/supplemental-sources-20261128/`，包含清理后的 7 张图纸和其他 15 份原件副本。原始导出保存在主工作树的 `artifacts/v2.3.0/build-inputs/local-builtins-01/`。App 构建读取 `packages/voxel/src/local-blueprints/` 中的 JSON。
+当前维护快照位于 `artifacts/blueprints/supplemental-sources-20261129-collections/`，包含 58 份封装源图纸及原创建模脚本 `build_tidal_harbor.py` 和 `build_blueprint_collections.py`。原始导出保存在主工作树的 `artifacts/v2.3.0/build-inputs/local-builtins-01/`。App 构建读取 `packages/voxel/src/local-blueprints/` 中的 JSON。 GitHub 构建从 [素材包](../../apps/native-android/ci-assets/local-blueprints.zip) 恢复这 58 份 JSON，并核对清单里的摘要。
 
-新增时先登记元数据，再显式运行：
+新增时先登记元数据，再从仓库根目录运行转换命令。
 
 ```powershell
-npm run package:local-builtins -w @blockcolc/litematic -- ".\artifacts\blueprints\supplemental-sources-20261128"
+npm run package:local-builtins -w @blockcolc/litematic -- ".\artifacts\blueprints\supplemental-sources-20261129-collections"
 ```
 
 转换器在任何文件、ID、分类或尺寸检查失败时不写资产；成功报告包含原件与 JSON 摘要。按报告更新资源清单，核对旧资产摘要，并检查新增目录、预览和奖励注册。原件与 JSON 留在本机资产目录，两种构筑使用同一份输入；不把 MC 客户端 JAR 作为 App 内置素材。
