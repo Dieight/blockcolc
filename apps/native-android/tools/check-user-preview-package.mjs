@@ -13,14 +13,19 @@ const cloudCaAsset = 'assets/blockcolc-cloud-ca.pem';
 assert.ok(apk.names.includes(cloudCaAsset), 'Missing account service CA certificate in APK');
 const cloudCa = apk.read(cloudCaAsset);
 const sourceCa = fs.readFileSync(new URL('../platform-cloud/src/main/assets/blockcolc-cloud-ca.pem', import.meta.url));
-assert.ok(cloudCa.equals(sourceCa), 'Packaged account service CA differs from source');
 assert.match(cloudCa.toString('ascii'), /^-----BEGIN CERTIFICATE-----\r?\n(?:[A-Za-z0-9+/=]+\r?\n)+-----END CERTIFICATE-----\r?\n?$/,
     'Account service CA asset must contain a single public PEM certificate');
 const certificate = new X509Certificate(cloudCa);
+assert.ok(certificate.raw.equals(new X509Certificate(sourceCa).raw), 'Packaged account service CA differs from source');
 assert.ok(certificate.ca && certificate.verify(certificate.publicKey), 'Invalid account service root CA');
 const sdk=process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT||(process.env.LOCALAPPDATA&&path.join(process.env.LOCALAPPDATA,'Android','Sdk'));
 assert.ok(sdk,'Android SDK required to verify the delivery configuration');
-const buildTools=path.join(sdk,'build-tools');const versions=fs.readdirSync(buildTools).filter(name=>fs.statSync(path.join(buildTools,name)).isDirectory()).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}));
+const buildTools=path.join(sdk,'build-tools');
+const configuredTools=process.env.BLOCKCOLC_ANDROID_BUILD_TOOLS_VERSION;
+if(configuredTools)assert.match(configuredTools,/^\d+\.\d+\.\d+$/,'Invalid Android Build Tools version');
+const versions=configuredTools?[configuredTools]:fs.readdirSync(buildTools)
+ .filter(name=>fs.statSync(path.join(buildTools,name)).isDirectory())
+ .sort((a,b)=>b.localeCompare(a,'en',{numeric:true}));
 const executableSuffix=process.platform==='win32'?'.exe':'';
 const findBuildTool=name=>versions.map(version=>path.join(buildTools,version,name)).find(file=>fs.existsSync(file));
 const apkPath=path.resolve(process.argv[2]);
