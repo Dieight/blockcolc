@@ -110,7 +110,7 @@ import kotlinx.coroutines.withContext
                 moving->ui.text(if(status?.phase==UpdatePhase.PAUSED)"等待网络后继续下载 {0}" else "正在下载 {0}",version)
                 release!=null&&release.asset==null->ui.text("新版暂未提供可验证的安装包。")
                 release!=null->ui.text("发现新版本 {0}。",release.version)
-                view.checked&&view.feed==UpdateFeed.BETA->ui.text("测试通道没有较新的版本。")
+                view.checked&&view.feed!=UpdateFeed.STABLE->ui.text("测试通道没有较新的版本。")
                 view.checked->ui.text("当前已是最新公开版本 {0}。",BuildConfig.PUBLIC_RELEASE_VERSION)
                 else->ui.text("等待手动检查更新")
             }

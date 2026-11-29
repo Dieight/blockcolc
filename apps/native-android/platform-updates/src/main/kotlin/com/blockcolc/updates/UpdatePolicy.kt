@@ -10,19 +10,31 @@ class UpdateFailure(val problem:UpdateProblem):java.io.IOException(problem.name)
 data class UpdateAsset(val version:String,val url:String,val size:Long,val sha256:String)
 data class AppRelease(val version:String,val url:String,val asset:UpdateAsset?)
 enum class UpdateChannel { STANDARD, PRIVATE, PREVIEW }
-enum class UpdateFeed { STABLE, BETA }
+enum class UpdateFeed(val preference:String) {
+    STABLE("stable"), BETA("beta"), IRIS_RENDERING("iris-rendering");
+
+    fun includes(releaseFeed:UpdateFeed)=when(this){
+        STABLE->releaseFeed==STABLE
+        BETA->releaseFeed==STABLE||releaseFeed==BETA
+        IRIS_RENDERING->releaseFeed==IRIS_RENDERING
+    }
+}
 data class AppIdentity(val packageName:String,val version:String,val code:Long,val signers:List<String>,val privateBuild:Boolean=false)
 
-/** Public releases share a package and signing identity across both feeds.
+/** Public releases share a package and signing identity across update feeds.
  * An independent gate prevents a preview or private installation from fetching
  * the public APK even when a caller bypasses the About UI. */
 object UpdatePolicy {
     const val REPOSITORY="https://github.com/Dieight/blockcolc"
     const val API="https://api.github.com/repos/Dieight/blockcolc/releases/latest"
-    const val BETA_API="https://api.github.com/repos/Dieight/blockcolc/releases?per_page=30"
+    const val TEST_API="https://api.github.com/repos/Dieight/blockcolc/releases?per_page=30"
     const val MAX_BYTES=100L*1024*1024
+    private const val IRIS_MAX_BYTES=512L*1024*1024
+    private const val IRIS_TAG_PREFIX="test-iris-rendering-v"
+    private const val DOWNLOAD_PREFIX="$REPOSITORY/releases/download/"
     private const val number="(0|[1-9][0-9]{0,5})"
     private val version=Regex("$number\\.$number\\.$number(?:-beta\\.([1-9][0-9]{0,5}))?")
+    private data class ReleaseTag(val version:String,val feed:UpdateFeed)
     fun isVersion(value:String)=version.matches(value)
     fun isBeta(value:String)=version.matchEntire(value)?.groups?.get(4)!=null
     fun compare(a:String,b:String):Int {
@@ -37,10 +49,26 @@ object UpdatePolicy {
     }
     fun channel(installed:AppIdentity)=when {installed.privateBuild->UpdateChannel.PRIVATE;installed.packageName!="com.blockcolc.app"->UpdateChannel.PREVIEW;else->UpdateChannel.STANDARD}
     fun requireDownload(installed:AppIdentity){if(channel(installed)!=UpdateChannel.STANDARD)throw UpdateFailure(UpdateProblem.CHANNEL)}
-    fun validate(asset:UpdateAsset){
-        if(!isVersion(asset.version)||asset.size !in 1..MAX_BYTES||!Regex("[a-fA-F0-9]{64}").matches(asset.sha256))throw UpdateFailure(UpdateProblem.DESCRIPTOR)
+    private fun tag(value:String):ReleaseTag? {
+        if(value.startsWith(IRIS_TAG_PREFIX)){
+            val releaseVersion=value.removePrefix(IRIS_TAG_PREFIX)
+            return if(isBeta(releaseVersion))ReleaseTag(releaseVersion,UpdateFeed.IRIS_RENDERING)else null
+        }
+        val releaseVersion=value.removePrefix("v")
+        if(!isVersion(releaseVersion))return null
+        return ReleaseTag(releaseVersion,if(isBeta(releaseVersion))UpdateFeed.BETA else UpdateFeed.STABLE)
+    }
+    private fun assetTag(asset:UpdateAsset):ReleaseTag? {
         val suffix="/Blockcolc-v${asset.version}.apk"
-        if(asset.url!="$REPOSITORY/releases/download/v${asset.version}$suffix"&&asset.url!="$REPOSITORY/releases/download/${asset.version}$suffix")throw UpdateFailure(UpdateProblem.DESCRIPTOR)
+        if(!asset.url.startsWith(DOWNLOAD_PREFIX)||!asset.url.endsWith(suffix))return null
+        val rawTag=asset.url.removePrefix(DOWNLOAD_PREFIX).removeSuffix(suffix)
+        return tag(rawTag)?.takeIf{it.version==asset.version}
+    }
+    fun accepts(feed:UpdateFeed,asset:UpdateAsset)=assetTag(asset)?.let{feed.includes(it.feed)}==true
+    fun validate(asset:UpdateAsset){
+        val release=assetTag(asset)?:throw UpdateFailure(UpdateProblem.DESCRIPTOR)
+        val maximum=if(release.feed==UpdateFeed.IRIS_RENDERING)IRIS_MAX_BYTES else MAX_BYTES
+        if(asset.size !in 1..maximum||!Regex("[a-fA-F0-9]{64}").matches(asset.sha256))throw UpdateFailure(UpdateProblem.DESCRIPTOR)
     }
     fun release(body:String):AppRelease {
         try {
@@ -48,25 +76,28 @@ object UpdatePolicy {
             return parseRelease(JSONObject(body),UpdateFeed.STABLE)?:throw UpdateFailure(UpdateProblem.CHECK)
         }catch(e:Exception){throw UpdateFailure(UpdateProblem.CHECK)}
     }
-    fun betaFeed(body:String):AppRelease? {
+    fun testFeed(body:String,feed:UpdateFeed):AppRelease? {
         try {
             val rows=JSONArray(body)
-            return (0 until rows.length()).mapNotNull{index->rows.optJSONObject(index)?.let{parseRelease(it,UpdateFeed.BETA)}}
+            return (0 until rows.length()).mapNotNull{index->rows.optJSONObject(index)?.let{parseRelease(it,feed)}}
                 .maxWithOrNull{a,b->compare(a.version,b.version)}
         }catch(e:Exception){throw UpdateFailure(UpdateProblem.CHECK)}
     }
     private fun parseRelease(json:JSONObject,feed:UpdateFeed):AppRelease? {
-            val tag=json.opt("tag_name") as? String?:return null
-            val v=tag.removePrefix("v")
-            if(!isVersion(v)||json.opt("draft")!=false||json.opt("prerelease")!=isBeta(v)||feed==UpdateFeed.STABLE&&isBeta(v))return null
+            val rawTag=json.opt("tag_name") as? String?:return null
+            val release=tag(rawTag)?:return null
+            if(!feed.includes(release.feed)||json.opt("draft")!=false||json.opt("prerelease")!=(release.feed!=UpdateFeed.STABLE))return null
+            val v=release.version
             val assets=json.optJSONArray("assets")
             val matching=if(assets==null)emptyList()else(0 until assets.length()).mapNotNull{assets.optJSONObject(it)}.filter{it.opt("name")=="Blockcolc-v$v.apk"}
             val asset=matching.singleOrNull()?.let{a->
                 val size=a.opt("size") as? Number;val digest=a.opt("digest") as? String
                 if(a.opt("state")!="uploaded"||size==null||size.toDouble()!=size.toLong().toDouble()||digest==null||!Regex("sha256:[a-fA-F0-9]{64}").matches(digest))null
-                else UpdateAsset(v,a.optString("browser_download_url"),size.toLong(),digest.substring(7).lowercase()).takeIf{runCatching{validate(it)}.isSuccess}
+                else UpdateAsset(v,a.optString("browser_download_url"),size.toLong(),digest.substring(7).lowercase()).takeIf{
+                    it.url=="$DOWNLOAD_PREFIX$rawTag/Blockcolc-v$v.apk"&&runCatching{validate(it)}.isSuccess
+                }
             }
-            return AppRelease(v,"$REPOSITORY/releases/tag/$tag",asset)
+            return AppRelease(v,"$REPOSITORY/releases/tag/$rawTag",asset)
     }
     fun identity(candidate:AppIdentity,installed:AppIdentity,expected:UpdateAsset){
         requireDownload(installed);validate(expected)

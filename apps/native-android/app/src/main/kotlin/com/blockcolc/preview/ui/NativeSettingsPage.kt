@@ -314,7 +314,7 @@ import com.blockcolc.preview.world.automaticQuality
             NativeSeparator()
             NativeSettingAnchor("自动检查并下载更新"){NativeToggle(ui.text("自动检查并下载更新"),value=prefs.autoCheckUpdates,enabled=!s.preferencesReadFailed){v->update{it.copy(autoCheckUpdates=v)}}}
             NativeSeparator()
-            NativeSettingAnchor("加入 Beta 测试"){updateSettings()}
+            NativeSettingAnchor("更新渠道"){updateSettings()}
             NativeSeparator()
             NativeSettingAnchor("关于"){NativeSettingLink(ui.text("关于"),onAbout)}
         }

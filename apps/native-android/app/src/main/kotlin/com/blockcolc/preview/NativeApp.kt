@@ -47,6 +47,7 @@ import com.blockcolc.preview.environment.NativeRealWeatherController
 import com.blockcolc.world.NativeWorldDebug
 import com.blockcolc.preview.resources.NativeResourceController
 import com.blockcolc.preview.updates.NativeUpdateController
+import com.blockcolc.updates.UpdateFeed
 import com.blockcolc.updates.UpdateView
 import com.blockcolc.preview.blueprints.NativeBlueprintImport
 import kotlinx.coroutines.delay
@@ -618,10 +619,13 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                                 "tasks"->NativeTasksPage(held,runtime,{projectEditor=ProjectEditor()},{goal=true},{titleEditor=it},{_,task->selectedTask=task;page="timer"},{projectEditor=ProjectEditor(nextHabit=true)},onView={worldInteraction.pick(it);page="timer"},onFriends={friendsOpen=true},friendsEnabled=cloudView.account?.optBoolean("friendsEnabled")==true,friendsFocusing=friendsFocusing)
                                 "statistics"->NativeStatisticsPage(held,runtime)
                                 "settings"->NativeSettingsPage(held,runtime,{tutorial=true},{about=true},onImport,onExport,audioSettings,weatherSettings,debugSettings,resourceSettings,notificationSettings,blueprintSettings,cloudSettings={NativeCloudSettings(cloudView){accountOpen=true}},updateSettings={
-                                    var beta by remember(updates){mutableStateOf(updates.betaEnabled())}
-                                    NativeToggle(ui.text("加入 Beta 测试"),value=beta,trailing={
-                                        NativeInfoAction(ui.text("加入 Beta 测试"),ui.text("检查更新时包含测试版。退出后只检查正式版，已安装的版本会保留。"))
-                                    }){beta=it;updates.selectBeta(it)}
+                                    var feed by remember(updates){mutableStateOf(updates.selectedFeed())}
+                                    NativeSettingsOptionTitle(ui.text("更新渠道"))
+                                    NativeSegments(listOf(
+                                        UpdateFeed.STABLE to ui.text("正式版"),
+                                        UpdateFeed.BETA to "Beta",
+                                        UpdateFeed.IRIS_RENDERING to "Iris Rendering",
+                                    ),feed,{feed=it;updates.selectFeed(it)})
                                 })
                             }}}}
                         }

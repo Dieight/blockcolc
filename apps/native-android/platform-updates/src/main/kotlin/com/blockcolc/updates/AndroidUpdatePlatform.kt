@@ -22,8 +22,9 @@ import javax.net.ssl.HttpsURLConnection
 class PublicReleaseSource(private val feed:UpdateFeed=UpdateFeed.STABLE):ReleaseSource {
     override fun latest(cancel:UpdateCancellation):AppRelease? {
         cancel.check()
-        val maximumBytes=if(feed==UpdateFeed.BETA)4*1024*1024 else 1024*1024
-        val connection=URL(if(feed==UpdateFeed.BETA)UpdatePolicy.BETA_API else UpdatePolicy.API).openConnection() as HttpsURLConnection
+        val stable=feed==UpdateFeed.STABLE
+        val maximumBytes=if(stable)1024*1024 else 4*1024*1024
+        val connection=URL(if(stable)UpdatePolicy.API else UpdatePolicy.TEST_API).openConnection() as HttpsURLConnection
         cancel.connection(connection::disconnect)
         // Read timeout is per socket read. A total deadline also covers a
         // slow trickle of bytes and time spent waiting for response headers.
@@ -38,7 +39,7 @@ class PublicReleaseSource(private val feed:UpdateFeed=UpdateFeed.STABLE):Release
                 while(true){cancel.check();val n=input.read(buffer);if(n<0)break;if(out.size()+n>maximumBytes)throw UpdateFailure(UpdateProblem.CHECK);out.write(buffer,0,n)};out.toByteArray()}
             cancel.check()
             val body=Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
-            return if(feed==UpdateFeed.BETA)UpdatePolicy.betaFeed(body) else UpdatePolicy.release(body)
+            return if(stable)UpdatePolicy.release(body) else UpdatePolicy.testFeed(body,feed)
         }finally{timeout.cancel(false);cancel.connection(null);connection.disconnect()}
     }
     companion object {

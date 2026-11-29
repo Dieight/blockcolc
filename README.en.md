@@ -19,7 +19,7 @@ Blockcolc is a local-first Android focus timer that turns time spent into a bloc
 
 ## Install and run
 
-Download the Android APK from [GitHub Releases](https://github.com/Dieight/blockcolc/releases). Existing users can export a JSON backup before upgrading in place with the same signing certificate. To receive previews, turn on **Join beta testing** in **Settings → Advanced & data**.
+Download the Android APK from [GitHub Releases](https://github.com/Dieight/blockcolc/releases). Existing users can export a JSON backup before upgrading in place with the same signing certificate. From v3.2.0, choose **Stable**, **Beta**, or **Iris Rendering** under **Settings → Advanced & data → Update channel**.
 
 Local builds use Node.js 24, JDK 21, Android SDK 35 and Filament 1.56.0's `matc`.
 

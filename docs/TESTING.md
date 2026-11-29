@@ -125,11 +125,11 @@ UI 方案和公共组件交回前，按 DESIGN 的五档视口核对受影响页
 
 ## GitHub 原生构建
 
-`test/**` 推送后运行快速检查和原生测试，在 Actions 的 Artifacts 提供隔离 APK。仓库素材包随源码构建，干净检出可用 `node apps/native-android/tools/restore-ci-blueprints.mjs` 恢复。
+`test/**` 和 `issue-1-iris-rendering` 推送后运行快速检查和原生测试，在 Actions 的 Artifacts 提供隔离 APK。仓库素材包随源码构建，干净检出可用 `node apps/native-android/tools/restore-ci-blueprints.mjs` 恢复。
 
 正式构建在 Actions 运行完整原生门禁，材质特殊形状用合成样本。另用本机五份真实材质归档跑像素对照。需要指定归档时，给 `BLOCKCOLC_RESOURCE_ORACLE_ARCHIVES` 传文件路径的 JSON 数组。
 
-签名构建在 Actions 的 **Native Android signed candidate** 选择工作流分支 `main`，在 `source_branch` 填源码分支。当前 `codex/native-beta` 发布到 App 的 Beta 通道。其他协作分支由仓库管理员把确切分支名和唯一通道名加入 Actions 变量 `BLOCKCOLC_SIGNED_SOURCE_BRANCHES`，例如 `{"codex/native-beta":"beta","test/world":"world"}`。协作版用 `test-world-vX.Y.Z-beta.N` 这样的预发布标签，可从 GitHub Releases 下载。
+签名构建在 Actions 的 **Native Android signed candidate** 选择工作流分支 `main`，在 `source_branch` 填源码分支。仓库变量 `BLOCKCOLC_SIGNED_SOURCE_BRANCHES` 中，`codex/native-beta` 对应 Beta，`issue-1-iris-rendering` 对应 Iris Rendering，后者使用 `test-iris-rendering-vX.Y.Z-beta.N` 标签。App 以更新渠道筛选这些发布。切换渠道后，目标版本和构建号都须高于当前安装包。
 
 填写跨通道递增的 Android `version_code`。测试版还须填 `beta_number`，版本线不同时再填 `beta_target`。Actions 固定源码提交，构建后核对签名、包名、构建号、蓝图和 16 KiB 对齐，上传草稿并回下载核对摘要。勾选 `publish_test_release` 时，已验签的测试版会公开为预发布。正式版仍走发布验收。
 

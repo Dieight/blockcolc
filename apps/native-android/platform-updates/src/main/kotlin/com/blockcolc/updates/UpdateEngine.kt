@@ -27,7 +27,7 @@ class UpdateEngine(
     private val token:()->String={java.util.UUID.randomUUID().toString().replace("-","")},
 ) {
     val channel get()=UpdatePolicy.channel(installed)
-    fun accepts(asset:UpdateAsset)=feed==UpdateFeed.BETA||!UpdatePolicy.isBeta(asset.version)
+    fun accepts(asset:UpdateAsset)=UpdatePolicy.accepts(feed,asset)
     private fun record():DownloadRecord?=jobs.read()?.also{
         UpdatePolicy.validate(it.asset)
         if(it.id<=0||!it.token.matches(Regex("[a-f0-9]{32}")))throw UpdateFailure(UpdateProblem.STORAGE)

@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
@@ -348,56 +349,43 @@ import kotlin.math.*
     val rings=6
     val perRing=26
     val totalDots=rings*perRing
-    val targetFraction by rememberUpdatedState(fraction.coerceIn(0f,1f))
-
-    val ox=remember{FloatArray(totalDots)}
-    val oy=remember{FloatArray(totalDots)}
+    val targetFraction=fraction.coerceIn(0f,1f)
+    val radialDirections=remember{
+        List(perRing){i->
+            val angle=-PI/2.0+2.0*PI*i/perRing
+            Offset(cos(angle).toFloat(),sin(angle).toFloat())
+        }
+    }
+    var offsets by remember{mutableStateOf(FloatArray(totalDots*2),neverEqualPolicy())}
     var entrance by remember{mutableFloatStateOf(if(ui.reduceMotion)1f else 0f)}
-    var hasEntered by remember{mutableStateOf(false)}
-    var displayProgress by remember{mutableFloatStateOf(if(ui.reduceMotion)fraction.coerceIn(0f,1f)else 0f)}
+    var displayProgress by remember{mutableFloatStateOf(if(ui.reduceMotion)targetFraction else 0f)}
     var ripple by remember{mutableFloatStateOf(0f)}
+    var pulseRequest by remember{mutableIntStateOf(0)}
+    var lastPulseRequest by remember{mutableIntStateOf(0)}
+    var lastProject by remember{mutableStateOf<String?>(null)}
+    var lastFraction by remember{mutableFloatStateOf(0f)}
     var pointerPos by remember{mutableStateOf<Offset?>(null)}
+    val pointerActive by remember{derivedStateOf{pointerPos!=null}}
     var canvasPx by remember{mutableFloatStateOf(0f)}
-    var frameTick by remember{mutableLongStateOf(0L)}
 
-    // Trigger first-view radial bloom + progress sweep only when the Tasks page
-    // actually becomes active (NativeApp preloads Tasks offscreen while activePage == false).
-    LaunchedEffect(activePage,ui.reduceMotion){
-        if(!activePage)return@LaunchedEffect
-        if(!hasEntered){
-            hasEntered=true
-            if(ui.reduceMotion){
+    LaunchedEffect(activePage,ui.reduceMotion,projectId,targetFraction,pulseRequest,pointerActive){
+        if(!activePage||ui.reduceMotion){
+            if(activePage){
                 entrance=1f
                 displayProgress=targetFraction
-                ripple=0f
-            }else{
-                entrance=0f
-                displayProgress=0f
-                ripple=1f
+                lastProject=projectId
+                lastFraction=targetFraction
             }
-        }
-    }
-
-    // Emit gentle ripple when switching project or when progress advances while visible!
-    LaunchedEffect(projectId,fraction){
-        if(!hasEntered)return@LaunchedEffect
-        if(!ui.reduceMotion)ripple=1f else displayProgress=fraction.coerceIn(0f,1f)
-    }
-
-    // Only animate frames while entering, pointer is active, ripple is running, progress is settling, or dots are springing back!
-    LaunchedEffect(activePage,ui.reduceMotion,pointerPos,ripple,fraction,hasEntered){
-        if(!activePage){
             ripple=0f
-            ox.fill(0f);oy.fill(0f)
+            offsets=offsets.apply{fill(0f)}
             return@LaunchedEffect
         }
-        if(ui.reduceMotion){
-            entrance=1f
-            displayProgress=targetFraction
-            ripple=0f
-            ox.fill(0f);oy.fill(0f)
-            return@LaunchedEffect
-        }
+        if(lastProject!=projectId||lastFraction!=targetFraction||lastPulseRequest!=pulseRequest)ripple=1f
+        lastProject=projectId
+        lastFraction=targetFraction
+        lastPulseRequest=pulseRequest
+        val displacement=offsets
+        var springMoving=displacement.any{it!=0f}
         var lastNs=withFrameNanos{it}
         while(true){
             val nowNs=withFrameNanos{it}
@@ -408,8 +396,9 @@ import kotlin.math.*
             if(ripple>0f)ripple=(ripple-dt*1.15f).coerceAtLeast(0f)
             val sizePx=canvasPx
             val ptr=pointerPos
-            var maxOffset=0f
-            if(sizePx>0f){
+            if(sizePx>0f&&(ptr!=null||springMoving)){
+                var maxOffset=0f
+                val springStep=minOf(1f,dt*14f)
                 val cx=sizePx/2f;val cy=sizePx/2f
                 val innerR=sizePx*0.15f;val ringStep=sizePx*0.064f
                 val influence=sizePx*0.24f
@@ -417,10 +406,9 @@ import kotlin.math.*
                 var idx=0
                 for(r in 0 until rings){
                     val rad=innerR+r*ringStep
-                    for(i in 0 until perRing){
-                        val a=-PI/2.0+2.0*PI*i/perRing
-                        val bx=cx+(rad*cos(a)).toFloat()
-                        val by=cy+(rad*sin(a)).toFloat()
+                    for(direction in radialDirections){
+                        val bx=cx+rad*direction.x
+                        val by=cy+rad*direction.y
                         var tx=0f;var ty=0f
                         if(ptr!=null){
                             val dx=bx-ptr.x;val dy=by-ptr.y
@@ -431,20 +419,24 @@ import kotlin.math.*
                                 ty=(dy/dist)*f*pushMax
                             }
                         }
-                        val nextX=ox[idx]+(tx-ox[idx])*minOf(1f,dt*14f)
-                        val nextY=oy[idx]+(ty-oy[idx])*minOf(1f,dt*14f)
-                        ox[idx]=nextX;oy[idx]=nextY
+                        val nextX=displacement[idx]+(tx-displacement[idx])*springStep
+                        val nextY=displacement[idx+1]+(ty-displacement[idx+1])*springStep
+                        displacement[idx]=nextX;displacement[idx+1]=nextY
                         val mag=abs(nextX)+abs(nextY)
                         if(mag>maxOffset)maxOffset=mag
-                        idx++
+                        idx+=2
                     }
                 }
+                springMoving=ptr!=null||maxOffset>=0.08f
+                if(!springMoving)displacement.fill(0f)
+                offsets=displacement
             }
-            frameTick=nowNs
             val settling=abs(targetFraction-displayProgress)>0.002f
-            val entering=entrance<0.999f
-            val needsBreathing=displayProgress>0f&&displayProgress<1f
-            if(ptr==null&&ripple<=0f&&!settling&&!entering&&maxOffset<0.08f&&!needsBreathing)break
+            if(ptr==null&&ripple<=0f&&!settling&&entrance>=0.999f&&!springMoving){
+                displayProgress=targetFraction
+                entrance=1f
+                break
+            }
         }
     }
 
@@ -452,6 +444,7 @@ import kotlin.math.*
         Canvas(
             Modifier
                 .fillMaxSize()
+                .onSizeChanged{canvasPx=minOf(it.width,it.height).toFloat()}
                 .pointerInput(ui.reduceMotion){
                     awaitEachGesture{
                         val down=awaitFirstDown(requireUnconsumed=false)
@@ -461,7 +454,7 @@ import kotlin.math.*
                         down.consume()
                         pointerPos=down.position
                         if(!ui.reduceMotion){
-                            ripple=1f
+                            pulseRequest++
                             onTapRipple()
                         }
                         try{
@@ -478,10 +471,8 @@ import kotlin.math.*
                     }
                 },
         ){
-            // Read frameTick so Canvas invalidates at 60fps during entrance / spring / ripple / breathing motion.
-            val nowMs=(frameTick/1_000_000L)
+            val displacement=offsets
             val sPx=minOf(size.width,size.height)
-            if(canvasPx!=sPx)canvasPx=sPx
             val cx=size.width/2f;val cy=size.height/2f
             val innerR=sPx*0.16f;val ringStep=sPx*0.062f
             val influence=sPx*0.26f
@@ -501,10 +492,9 @@ import kotlin.math.*
                 val ringRaw=((entrance-ringWindowStart)/(1f-ringWindowStart).coerceAtLeast(0.1f)).coerceIn(0f,1f)
                 val ringEase=1f-(1f-ringRaw)*(1f-ringRaw)*(1f-ringRaw)
                 val rad=(innerR+r*ringStep)*(0.28f+0.72f*ringEase)
-                for(i in 0 until perRing){
-                    val a=-PI/2.0+2.0*PI*i/perRing
-                    val bx=cx+(rad*cos(a)).toFloat()
-                    val by=cy+(rad*sin(a)).toFloat()
+                for(direction in radialDirections){
+                    val bx=cx+rad*direction.x
+                    val by=cy+rad*direction.y
                     val lit=idx<activeCount
                     val lead=idx==activeCount-1&&activeCount>0
                     val hb=if(ptr!=null){
@@ -514,8 +504,7 @@ import kotlin.math.*
                     val pb=if(ripple>0f){
                         (1f-abs(rad-waveR)/waveBand).coerceIn(0f,1f)*ripple
                     }else 0f
-                    val breathe=if(lead&&!ui.reduceMotion)(0.5f+0.5f*sin(nowMs*0.005f))*0.85.dp.toPx() else 0f
-                    val dotR=((if(lit)baseLit else baseDim)+hb*1.05.dp.toPx()+pb*1.15.dp.toPx()+breathe)*(0.35f+0.65f*ringEase)
+                    val dotR=((if(lit)baseLit else baseDim)+hb*1.05.dp.toPx()+pb*1.15.dp.toPx())*(0.35f+0.65f*ringEase)
                     val usePine=lead||pb>0.32f||(lit&&r==activeRing)
                     val dotColor=if(usePine)colors.primary else colors.onBackground
                     val dotAlpha=(if(lit)0.92f else (dimAlphaBase+hb*0.42f+pb*0.46f).coerceIn(0f,1f))*ringEase
@@ -523,7 +512,7 @@ import kotlin.math.*
                         drawCircle(
                             color=dotColor.copy(alpha=dotAlpha),
                             radius=dotR,
-                            center=Offset(bx+ox[idx],by+oy[idx]),
+                            center=Offset(bx+displacement[idx*2],by+displacement[idx*2+1]),
                         )
                     }
                     idx++

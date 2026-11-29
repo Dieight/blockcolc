@@ -106,7 +106,14 @@ private val TIME_QUOTES = listOf(
     val context=LocalContext.current
     var now by remember(timer.planId,timer.surface,timer.deadline){mutableLongStateOf(clockNow())}
     val currentClock by rememberUpdatedState(clockNow)
-    LaunchedEffect(active,timer.planId,timer.surface,timer.deadline){while(active&&isActive){now=currentClock();delay(250)}}
+    LaunchedEffect(active,timer.planId,timer.surface,timer.deadline,timer.extensionStartedAt){
+        val secondOrigin=(timer.deadline?:timer.extensionStartedAt)?.let(DomainTime::millis)?:0L
+        while(active&&isActive){
+            val instant=currentClock()
+            now=instant
+            delay(1000L-Math.floorMod(instant-secondOrigin,1000L))
+        }
+    }
     val countdown=LocalDateCountdownPreference.current?.value
     val project=s.choices.find{it.id==timer.projectId}?:s.choices.find{it.id==s.activeProject}
     // Stable creation/document order for project switcher (never re-shuffles active item to top)

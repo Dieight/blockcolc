@@ -19,7 +19,7 @@ Blockcolc 是本地优先的 Android 专注计时应用。普通任务按汇报�
 
 ## 安装与运行
 
-从 [GitHub Releases](https://github.com/Dieight/blockcolc/releases) 下载 Android APK。现有用户可以先导出一份 JSON，再用同签名 APK 覆盖升级。想体验测试版，可以在「设置 → 高级与数据 → 加入 Beta 测试」开启测试版更新通道。
+从 [GitHub Releases](https://github.com/Dieight/blockcolc/releases) 下载 Android APK。现有用户可以先导出一份 JSON，再用同签名 APK 覆盖升级。v3.2.0 起可在「设置 → 高级与数据 → 更新渠道」选择正式版、Beta 或 Iris Rendering。
 
 本地构建使用 Node.js 24、JDK 21、Android SDK 35 和 Filament 1.56.0 的 `matc`。
 
