@@ -56,7 +56,9 @@ class NativeResourceSpecialsTest {
   }
  }
  @Test fun realArchivePixelsMatchFormalDecodeWithoutBundlingAnyOriginalArchive(){
-  val archives=oracle.getJSONArray("real");assertEquals(5,archives.length());var count=0
+  val archives=oracle.getJSONArray("real")
+  org.junit.Assume.assumeTrue("The five local resource archives are optional on hosted CI",archives.length()>0)
+  assertEquals(5,archives.length());var count=0
   repeat(archives.length()){i->val row=archives.getJSONObject(i);val file=File(row.getString("file"));assertTrue(file.isFile);assertEquals(row.getString("sha256"),sha(file.readBytes()))
    NativeResourceArchive.open(file).use{archive->val expected=row.getJSONArray("textures");repeat(expected.length()){j->val e=expected.getJSONObject(j);val decoded=ResourcePng.decode(archive.read(e.getString("path")),ResourcePngLimits(1024,1024));assertEquals(e.getInt("width"),decoded.width);assertEquals(e.getInt("height"),decoded.height);val bytes=decoded.rgba().let{b->ByteArray(b.remaining()){b.get()}};assertEquals("$i:${e.getString("path")}",e.getString("rgbaSha256"),sha(bytes));count++}}
   };assertTrue(count>100)
