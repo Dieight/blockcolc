@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.blockcolc.presentation.ClockSelection
+import com.blockcolc.presentation.EndTimeSchedule
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -109,7 +110,9 @@ import kotlin.math.sign
                 color=if(detentActive)colors.primary else LocalContentColor.current,
             )
             if(doubleConfirm&&value!=null){
-                val caption=if(matchedDetent!=null)ui.rounds(matchedDetent)+" · "+ui.text("{0}结束 · 双击确认",day) else ui.text("{0}结束 · 双击确认",day)
+                val endLabel = ui.text("{0}结束 · 双击确认",day)
+                val rounds = EndTimeSchedule.forDuration(value - now,focusMinutes,breakMinutes,25)?.rounds
+                val caption = if (rounds != null && rounds <= 24) ui.rounds(rounds) + " · " + endLabel else endLabel
                 Text(caption,Modifier.align(Alignment.BottomCenter).offset(y=25.dp),style=MaterialTheme.typography.bodySmall,color=if(detentActive)colors.primary else LocalContentColor.current)
             }
         }
