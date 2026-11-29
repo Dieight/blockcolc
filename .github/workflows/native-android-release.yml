@@ -24,6 +24,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: native-android-candidate-${{ github.ref }}
   cancel-in-progress: false
@@ -36,7 +40,7 @@ jobs:
     timeout-minutes: 30
     environment: ${{ github.event_name == 'push' && 'native-ci-rehearsal' || 'native-release-build' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-native-android
@@ -87,11 +91,12 @@ jobs:
             --arg betaNumber "$BETA_NUMBER" --arg betaTarget "$BETA_TARGET" --arg sha "$sha" \
             '{commit:$commit, version:$version, versionCode:$code, betaNumber:$betaNumber, betaTarget:$betaTarget, unsignedSha256:$sha}' \
             > "$RUNNER_TEMP/unsigned/candidate.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-unsigned-candidate
           path: ${{ runner.temp }}/unsigned/
           if-no-files-found: error
+          overwrite: true
           retention-days: 1
 
   sign:
@@ -101,13 +106,13 @@ jobs:
     timeout-minutes: 10
     environment: ${{ github.event_name == 'push' && 'native-ci-rehearsal' || 'native-release-signing' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: native-unsigned-candidate
           path: ${{ runner.temp }}/unsigned
@@ -139,9 +144,10 @@ jobs:
           java -jar "$tools/lib/apksigner.jar" sign \
             --ks "$directory/keystore" --ks-key-alias "$KEYSTORE_ALIAS" \
             --ks-pass env:KEYSTORE_PASS --key-pass env:ANDROID_KEY_PASS \
-            --out "$RUNNER_TEMP/signed/signed.apk" "$directory/aligned.apk"
+            --v4-signing-enabled false --out "$RUNNER_TEMP/signed/signed.apk" "$directory/aligned.apk"
       - name: Check package, signer, version, assets and alignment
         env:
+          BLOCKCOLC_ANDROID_BUILD_TOOLS_VERSION: '35.0.0'
           REHEARSAL_SIGNER: ${{ vars.BLOCKCOLC_REHEARSAL_SIGNER_SHA256 }}
         run: |
           receipt="$RUNNER_TEMP/unsigned/candidate.json"
@@ -162,15 +168,17 @@ jobs:
           fi
           mv -- "$RUNNER_TEMP/signed/signed.apk" "$RUNNER_TEMP/signed/$apk_name"
           node apps/native-android/tools/check-user-preview-package.mjs "$RUNNER_TEMP/signed/$apk_name" "${args[@]}" \
-            | tee "$RUNNER_TEMP/signed/verification.json"
+            > "$RUNNER_TEMP/signed/verification.json"
+          cat "$RUNNER_TEMP/signed/verification.json"
           sha=$(sha256sum "$RUNNER_TEMP/signed/$apk_name" | cut -d ' ' -f 1)
           jq --arg file "$apk_name" --arg sha "$sha" '. + {apk:$file, apkSha256:$sha}' "$receipt" \
             > "$RUNNER_TEMP/signed/candidate.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-signed-candidate
           path: ${{ runner.temp }}/signed/
           if-no-files-found: error
+          overwrite: true
           retention-days: 7
 
   draft:
@@ -181,10 +189,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: native-signed-candidate
           path: ${{ runner.temp }}/signed
@@ -193,9 +201,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           node apps/native-android/tools/verify-native-release-draft.mjs "$RUNNER_TEMP/signed"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-draft-verification
           path: ${{ runner.temp }}/signed/draft-verification.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 7
