@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - codex/native-beta
+      - issue-1-iris-rendering
       - 'test/**'
       - codex/native-actions
     paths-ignore:
