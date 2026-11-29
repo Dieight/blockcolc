@@ -5,6 +5,7 @@ package com.blockcolc.presentation
  * through this lookup. This temporary development copy is not a feature flag. */
 internal object NativeCopy {
     val english=mapOf(
+        "Iris 光影渲染可选包" to "Optional Iris renderer",
         "纸雕" to "Paper",
         "{0}说明" to "About {0}",
         "任务、记录与蓝图默认保存在本机。" to "Tasks, records and blueprints are saved on this device by default.",

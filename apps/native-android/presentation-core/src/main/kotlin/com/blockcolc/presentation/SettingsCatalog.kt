@@ -31,6 +31,7 @@ object SettingsCatalog {
         SettingsEntry("同步现实天气","world","同步现实天气","Real weather",keywords="位置 天文 location astronomy"),
         SettingsEntry("蓝图库","world","蓝图库","Blueprint library",keywords="原生 补充 奖励 导入 native rewards litematic"),
         SettingsEntry("方块材质包","world","方块材质包","Resource packs",keywords="导入 import textures"),
+        SettingsEntry("Iris 光影渲染可选包","world","Iris 光影渲染可选包","Optional Iris renderer",keywords="光影包 着色器 shaders shaderpacks"),
         SettingsEntry("普通任务","timing","普通任务","Regular tasks",keywords="专注时长 focus duration"),
         SettingsEntry("习惯任务","timing","习惯任务","Habit tasks",keywords="专注时长 建筑轮次 duration rounds"),
         SettingsEntry("休息时长","timing","休息时长","Break duration",keywords="分钟 minutes"),
