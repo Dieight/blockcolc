@@ -19,7 +19,7 @@ import { restoreWorldSceneCache, sceneryGenerationInputKey, WORLD_SCENE_CACHE_RE
 import type { WorldColorAdjustment } from './world-color-adjustment';
 import { cloudDisplacement, patchCloudMotion } from './cloud-motion';
 import { cloudDrawCountForQuality, cloudGroupsForBudget, type CloudGroup } from './cloud-layout';
-import { cloudVoxels } from './cloud-shape';
+import { CLOUD_CELL_STEP, cloudVoxels } from './cloud-shape';
 import { patchWeatherWaterMaterial } from './water-weather';
 import { FrameRequestScheduler, PointerOwnership, type ReleasedPointer } from "./input-frame-scheduler";
 import { cameraZoomBounds, clampCameraDistance, openingZoomDistance, settlementOpeningDistance } from "./camera-zoom";
@@ -3921,7 +3921,8 @@ export function createVoxelRenderer(
       const speed = cloudAdvectionSpeed(currentWeather) * (previewMode ? .25 : 1)
         * (group.region === 'far' ? .62 : .8 + random() * .5);
       const windAngle = Math.PI / 5 + (random() - .5) * .44;
-      const blockSize = 1.2 * cloudBudget.blockScale * horizontalScale;
+      const nearbyScale = !previewMode && group.region === 'near' ? 0.9 : 1;
+      const blockSize = 1.2 * CLOUD_CELL_STEP * cloudBudget.blockScale * horizontalScale * nearbyScale;
       for (const voxel of cloudShapes[groupIndex]!) {
         const gx = voxel.x * blockSize, gz = voxel.z * blockSize, gy = voxel.y * blockSize;
         matrix.compose(

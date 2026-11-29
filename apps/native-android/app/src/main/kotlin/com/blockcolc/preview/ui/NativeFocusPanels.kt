@@ -280,7 +280,8 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
         return
     }
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)){
-        NativeText("${pool.totalRounds} "+ui.text("轮专注已结束"),NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.primary)
+        val rounds=if(pool.totalRounds==1)ui.text("本轮已记录")else "${pool.totalRounds} ${ui.text("轮专注已结束")}"
+        NativeText(rounds,NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.primary)
         val duration=if(pool.partialExtensionMs>0)formalClock(pool.totalDurationMs,countUp=true)else formatDuration(pool.totalDurationMs)
         NativeText(duration,NativeTextRole.NUMBER,accent=true)
     }

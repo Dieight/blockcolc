@@ -33,7 +33,8 @@ class NativeCloudLayoutTest {
         repeat(shapes.length()){i->val c=shapes.getJSONObject(i);val kind=NativeCloudKind.entries.single{it.wire==c.getString("kind")};val cells=c.getJSONArray("voxels")
             val expected=(0 until cells.length()).map{j->val v=cells.getJSONObject(j);NativeCloudVoxel(v.getInt("x"),v.getInt("y"),v.getInt("z"))}
             val actual=NativeCloudLayout.voxels(kind,c.getInt("variant"));assertEquals("${kind.wire} ${c.getInt("variant")}",expected,actual)
-            assertTrue(actual.isNotEmpty());assertTrue(actual.any{it.y<=0});assertTrue(actual.any{it.y>1})
+            assertTrue(actual.any { it.y == 0 })
+            assertTrue("Cloud $kind should have a crown above the base",actual.any { it.y > 0 })
         }
     }
     @Test fun clearSkiesDoNotGainLargeBanksAndFarTerrainKeepsARealCloudShare(){
