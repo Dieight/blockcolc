@@ -8,9 +8,13 @@ on:
       - '**/*.md'
   workflow_dispatch:
     inputs:
+      verify_credentials:
+        description: Verify the configured release credentials without building an APK
+        default: false
+        type: boolean
       version_code:
-        description: Android versionCode for the candidate
-        required: true
+        description: Android versionCode (required when building a candidate)
+        required: false
         type: string
       beta_number:
         description: Beta number (leave empty for a stable candidate)
@@ -33,9 +37,63 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-weather:
+    name: Verify weather credentials are available
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_credentials && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    environment: native-release-build
+    steps:
+      - name: Check weather credential format
+        env:
+          WEATHER_HOST: ${{ secrets.BLOCKCOLC_WEATHER_HOST }}
+          WEATHER_KEY: ${{ secrets.BLOCKCOLC_WEATHER_KEY }}
+        run: |
+          if [[ ! "$WEATHER_HOST" =~ ^[a-zA-Z0-9.-]+\.qweatherapi\.com$ || ! "$WEATHER_KEY" =~ ^[0-9a-fA-F]{32}$ ]]; then
+            echo "::error::The weather host or key is missing or invalid."
+            exit 1
+          fi
+          echo "Weather credentials are configured."
+
+  verify-signing:
+    name: Verify the official signing key
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_credentials && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    environment: native-release-signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Match the certificate and sign a test request
+        env:
+          KEYSTORE_BASE64: ${{ secrets.BLOCKCOLC_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.BLOCKCOLC_STORE_PASSWORD }}
+          KEYSTORE_ALIAS: ${{ secrets.BLOCKCOLC_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.BLOCKCOLC_KEY_PASSWORD }}
+        run: |
+          umask 077
+          directory=$(mktemp -d "$RUNNER_TEMP/blockcolc-signing-check.XXXXXX")
+          trap 'rm -f -- "$directory/keystore" "$directory/certificate.der" "$directory/request.csr"; rmdir -- "$directory"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$directory/keystore"
+          keytool -exportcert -keystore "$directory/keystore" -alias "$KEYSTORE_ALIAS" \
+            -storepass:env KEYSTORE_PASS -file "$directory/certificate.der"
+          expected=$(jq -er .signerSha256 tools/release-config.json)
+          fingerprint=$(sha256sum "$directory/certificate.der" | cut -d ' ' -f 1)
+          if [[ "$fingerprint" != "$expected" ]]; then
+            echo "::error::The keystore certificate differs from the official release certificate."
+            exit 1
+          fi
+          keytool -certreq -keystore "$directory/keystore" -alias "$KEYSTORE_ALIAS" \
+            -storepass:env KEYSTORE_PASS -keypass:env ANDROID_KEY_PASS -file "$directory/request.csr"
+          openssl req -in "$directory/request.csr" -verify -noout
+          echo "Official certificate and private key verified."
+
   compile:
     name: Test and build unsigned candidate
-    if: github.event_name == 'push' || github.ref_protected
+    if: >-
+      github.event_name == 'push' ||
+      (github.ref == 'refs/heads/main' && github.ref_protected && !inputs.verify_credentials)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: ${{ github.event_name == 'push' && 'native-ci-rehearsal' || 'native-release-build' }}
