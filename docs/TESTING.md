@@ -125,11 +125,13 @@ UI 方案和公共组件交回前，按 DESIGN 的五档视口核对受影响页
 
 ## GitHub 原生构建
 
-协作分支用 `test/**`。推送后跑快速检查、原生定点测试并上传隔离 APK；在 Actions 的 Artifacts 下载。干净检出用 `node apps/native-android/tools/restore-ci-blueprints.mjs` 从仓库素材包恢复蓝图。
+`test/**` 推送后运行快速检查和原生测试，在 Actions 的 Artifacts 提供隔离 APK。仓库素材包随源码构建，干净检出可用 `node apps/native-android/tools/restore-ci-blueprints.mjs` 恢复。
 
-原生签名候选在受保护的 `main` 上运行 **Native Android signed candidate**，填写 APK 构建号。构建 Beta 时再填 Beta 序号，版本线不同时也填目标版本。构建作业从 `native-release-build` 读取 `BLOCKCOLC_WEATHER_HOST` 和 `BLOCKCOLC_WEATHER_KEY`。签名作业从 `native-release-signing` 读取 `BLOCKCOLC_KEYSTORE_B64`、`BLOCKCOLC_STORE_PASSWORD`、`BLOCKCOLC_KEY_ALIAS` 和 `BLOCKCOLC_KEY_PASSWORD`。两个环境仅允许 `main`。勾选 `verify_credentials` 可以核对天气配置、正式证书和私钥密码，无需构建或上传 APK。签名后核对证书、包名、构建号、素材和 16 KiB 对齐，再上传 Release 草稿并下载比较 APK 摘要。正式发布沿用下面的验收流程。
+签名构建在 Actions 的 **Native Android signed candidate** 选择工作流分支 `main`，在 `source_branch` 填源码分支。当前 `codex/native-beta` 发布到 App 的 Beta 通道。其他协作分支由仓库管理员把确切分支名和唯一通道名加入 Actions 变量 `BLOCKCOLC_SIGNED_SOURCE_BRANCHES`，例如 `{"codex/native-beta":"beta","test/world":"world"}`。协作版用 `test-world-vX.Y.Z-beta.N` 这样的预发布标签，可从 GitHub Releases 下载。
 
-`codex/native-actions` 的 Push 用独立的 `native-ci-rehearsal` 环境和演练证书走同一路径。演练草稿核对后清除，APK 和摘要留在 Actions。
+填写跨通道递增的 Android `version_code`。测试版还须填 `beta_number`，版本线不同时再填 `beta_target`。Actions 固定源码提交，构建后核对签名、包名、构建号、蓝图和 16 KiB 对齐，上传草稿并回下载核对摘要。勾选 `publish_test_release` 时，已验签的测试版会公开为预发布。正式版仍走发布验收。
+
+构建从 `native-release-build` 读取和风天气配置。独立签名作业从 `native-release-signing` 读取正式签名密钥。两个环境只允许 `main` 上的工作流。勾选 `verify_credentials` 可单独检查凭据，勾选 `rehearse` 可用演练证书验证同一条流程，临时 Release 草稿会在核验后清除。
 
 ## Beta 发布
 

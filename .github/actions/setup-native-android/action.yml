@@ -1,17 +1,25 @@
 name: Set up the native Android build
 description: Restore the SDK, shader compiler, JavaScript dependencies and bundled blueprints
+inputs:
+  working_directory:
+    description: Source checkout to build
+    default: '.'
+  cache_dependencies:
+    description: Use dependency caches in this workflow
+    default: 'true'
 runs:
   using: composite
   steps:
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: '24'
-        cache: npm
+        package-manager-cache: ${{ inputs.cache_dependencies }}
+        cache: ${{ inputs.cache_dependencies == 'true' && 'npm' || '' }}
     - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: temurin
         java-version: '21'
-        cache: gradle
+        cache: ${{ inputs.cache_dependencies == 'true' && 'gradle' || '' }}
     - name: Install Android SDK 35
       shell: bash
       run: |
@@ -32,6 +40,7 @@ runs:
         echo "BLOCKCOLC_MATC=$RUNNER_TEMP/filament/bin/matc" >> "$GITHUB_ENV"
     - name: Restore app build inputs
       shell: bash
+      working-directory: ${{ inputs.working_directory }}
       run: |
         npm ci
         node apps/native-android/tools/restore-ci-blueprints.mjs

@@ -8,6 +8,18 @@ on:
       - '**/*.md'
   workflow_dispatch:
     inputs:
+      source_branch:
+        description: Approved source branch (leave empty to build main)
+        required: false
+        type: string
+      publish_test_release:
+        description: Publish the verified prerelease to its test channel
+        default: false
+        type: boolean
+      rehearse:
+        description: Rehearse with test credentials and remove the temporary draft
+        default: false
+        type: boolean
       verify_credentials:
         description: Verify the configured release credentials without building an APK
         default: false
@@ -89,55 +101,88 @@ jobs:
           openssl req -in "$directory/request.csr" -verify -noout
           echo "Official certificate and private key verified."
 
-  compile:
-    name: Test and build unsigned candidate
+  plan:
+    name: Select the source commit and release channel
     if: >-
       github.event_name == 'push' ||
       (github.ref == 'refs/heads/main' && github.ref_protected && !inputs.verify_credentials)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    environment: ${{ github.event_name == 'push' && 'native-ci-rehearsal' || 'native-release-build' }}
+    timeout-minutes: 5
+    outputs:
+      source_branch: ${{ steps.plan.outputs.source_branch }}
+      source_sha: ${{ steps.plan.outputs.source_sha }}
+      version: ${{ steps.plan.outputs.version }}
+      version_code: ${{ steps.plan.outputs.version_code }}
+      beta_number: ${{ steps.plan.outputs.beta_number }}
+      beta_target: ${{ steps.plan.outputs.beta_target }}
+      tag: ${{ steps.plan.outputs.tag }}
+      rehearsal: ${{ steps.plan.outputs.rehearsal }}
+      publish: ${{ steps.plan.outputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-native-android
-      - name: Run checkpoint tests
-        run: npm run test:fast
-      - name: Build and test the candidate
+      - id: plan
         env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          RELEASE_BRANCHES: ${{ vars.BLOCKCOLC_SIGNED_SOURCE_BRANCHES }}
           VERSION_CODE: ${{ inputs.version_code }}
           BETA_NUMBER: ${{ inputs.beta_number }}
           BETA_TARGET: ${{ inputs.beta_target }}
+          REHEARSE: ${{ inputs.rehearse }}
+          PUBLISH_TEST: ${{ inputs.publish_test_release }}
+        run: node apps/native-android/tools/plan-native-release.mjs
+
+  compile:
+    name: Test and build unsigned candidate
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: ${{ needs.plan.outputs.rehearsal == 'true' && 'native-ci-rehearsal' || 'native-release-build' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          path: release-source
+          persist-credentials: false
+      - uses: ./.github/actions/setup-native-android
+        with:
+          working_directory: release-source
+          cache_dependencies: 'false'
+      - name: Run checkpoint tests
+        working-directory: release-source
+        run: npm run test:fast
+      - name: Build and test the candidate
+        working-directory: release-source
+        env:
+          SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          VERSION_CODE: ${{ needs.plan.outputs.version_code }}
+          BETA_NUMBER: ${{ needs.plan.outputs.beta_number }}
+          BETA_TARGET: ${{ needs.plan.outputs.beta_target }}
+          REHEARSAL: ${{ needs.plan.outputs.rehearsal }}
           WEATHER_HOST: ${{ secrets.BLOCKCOLC_WEATHER_HOST }}
           WEATHER_KEY: ${{ secrets.BLOCKCOLC_WEATHER_KEY }}
         run: |
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          umask 077
           weather_file=$(mktemp "$RUNNER_TEMP/blockcolc-weather.XXXXXX")
           trap 'rm -f -- "$weather_file"' EXIT
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            # This package exercises the same formal build without operational credentials.
-            VERSION_CODE=900001
-            BETA_NUMBER=900001
-            BETA_TARGET=3.1.0
+          if [[ "$REHEARSAL" == true ]]; then
             WEATHER_HOST=ci-rehearsal.qweatherapi.com
             WEATHER_KEY=00000000000000000000000000000000
           fi
-          [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,8}$ ]]
           [[ "$WEATHER_HOST" =~ ^[a-zA-Z0-9.-]+\.qweatherapi\.com$ && "$WEATHER_KEY" =~ ^[0-9a-fA-F]{32}$ ]]
-          echo "API HOST: $WEATHER_HOST" >> "$weather_file"
-          echo "API KEY: $WEATHER_KEY" >> "$weather_file"
+          printf 'API HOST: %s\nAPI KEY: %s\n' "$WEATHER_HOST" "$WEATHER_KEY" > "$weather_file"
           args=(-PnativeUpgradeCandidate=true -PnativeExternalSigning=true "-PnativeWeatherConfigFile=$weather_file")
-          base_version=$(jq -er .versionName version.json)
           if [[ -n "$BETA_NUMBER" ]]; then
-            [[ "$BETA_NUMBER" =~ ^[1-9][0-9]{0,5}$ ]]
-            BETA_TARGET=${BETA_TARGET:-$base_version}
-            [[ "$BETA_TARGET" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
             args+=("-PnativeBetaNumber=$BETA_NUMBER" "-PnativeBetaVersionCode=$VERSION_CODE" "-PnativeBetaTargetVersion=$BETA_TARGET")
-            version="$BETA_TARGET-beta.$BETA_NUMBER"
           else
-            [[ -z "$BETA_TARGET" ]]
             args+=("-PnativeReleaseVersionCode=$VERSION_CODE")
-            version=$base_version
           fi
           bash apps/android/android/gradlew -p apps/native-android --no-daemon --max-workers=2 \
             -PmatcPath="$BLOCKCOLC_MATC" "${args[@]}" \
@@ -145,9 +190,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/unsigned"
           cp apps/native-android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned/unsigned.apk"
           sha=$(sha256sum "$RUNNER_TEMP/unsigned/unsigned.apk" | cut -d ' ' -f 1)
-          jq -n --arg commit "$GITHUB_SHA" --arg version "$version" --arg code "$VERSION_CODE" \
-            --arg betaNumber "$BETA_NUMBER" --arg betaTarget "$BETA_TARGET" --arg sha "$sha" \
-            '{commit:$commit, version:$version, versionCode:$code, betaNumber:$betaNumber, betaTarget:$betaTarget, unsignedSha256:$sha}' \
+          jq -n --arg commit "$SOURCE_SHA" --arg version "$VERSION" --arg code "$VERSION_CODE" \
+            '{commit:$commit, version:$version, versionCode:$code, unsignedSha256:$sha}' \
             > "$RUNNER_TEMP/unsigned/candidate.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -159,10 +203,10 @@ jobs:
 
   sign:
     name: Sign and verify the APK
-    needs: compile
+    needs: [plan, compile]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: ${{ github.event_name == 'push' && 'native-ci-rehearsal' || 'native-release-signing' }}
+    environment: ${{ needs.plan.outputs.rehearsal == 'true' && 'native-ci-rehearsal' || 'native-release-signing' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -176,6 +220,9 @@ jobs:
           path: ${{ runner.temp }}/unsigned
       - name: Sign candidate with the selected environment key
         env:
+          SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          VERSION_CODE: ${{ needs.plan.outputs.version_code }}
           KEYSTORE_BASE64: ${{ secrets.BLOCKCOLC_KEYSTORE_B64 }}
           KEYSTORE_PASS: ${{ secrets.BLOCKCOLC_STORE_PASSWORD }}
           KEYSTORE_ALIAS: ${{ secrets.BLOCKCOLC_KEY_ALIAS }}
@@ -190,8 +237,9 @@ jobs:
           fi
           tools="$ANDROID_HOME/build-tools/35.0.0"
           receipt="$RUNNER_TEMP/unsigned/candidate.json"
-          jq -e --arg sha "$GITHUB_SHA" '.commit == $sha' "$receipt" >/dev/null
-          source_sha=$(jq -er .unsignedSha256 "$receipt")
+          jq -e --arg sha "$SOURCE_SHA" --arg version "$VERSION" --arg code "$VERSION_CODE" \
+            '.commit == $sha and .version == $version and .versionCode == $code' "$receipt" >/dev/null
+          source_sha=$(jq -er '.unsignedSha256 | select(test("^[0-9a-f]{64}$"))' "$receipt")
           echo "$source_sha  $RUNNER_TEMP/unsigned/unsigned.apk" | sha256sum -c -
           directory=$(mktemp -d "$RUNNER_TEMP/blockcolc-signing.XXXXXX")
           trap 'rm -f -- "$directory/keystore" "$directory/aligned.apk"' EXIT
@@ -206,20 +254,29 @@ jobs:
       - name: Check package, signer, version, assets and alignment
         env:
           BLOCKCOLC_ANDROID_BUILD_TOOLS_VERSION: '35.0.0'
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          VERSION_CODE: ${{ needs.plan.outputs.version_code }}
+          BETA_NUMBER: ${{ needs.plan.outputs.beta_number }}
+          BETA_TARGET: ${{ needs.plan.outputs.beta_target }}
+          REHEARSAL: ${{ needs.plan.outputs.rehearsal }}
           REHEARSAL_SIGNER: ${{ vars.BLOCKCOLC_REHEARSAL_SIGNER_SHA256 }}
         run: |
           receipt="$RUNNER_TEMP/unsigned/candidate.json"
-          version=$(jq -er .version "$receipt")
-          version_code=$(jq -er .versionCode "$receipt")
-          beta=$(jq -r .betaNumber "$receipt")
-          args=(--upgrade-candidate)
-          if [[ -n "$beta" ]]; then
-            args+=("--beta=$beta" "--beta-code=$version_code" "--beta-target=$(jq -er .betaTarget "$receipt")")
-          else
-            args+=("--release-code=$version_code")
+          if [[ "$SOURCE_SHA" != "$GITHUB_SHA" ]]; then
+            export BLOCKCOLC_BLUEPRINT_MANIFEST="$RUNNER_TEMP/source-blueprints.json"
+            gh api "repos/$GITHUB_REPOSITORY/contents/docs/assets/local-blueprints-manifest.json?ref=$SOURCE_SHA" --jq .content \
+              | base64 --decode > "$BLOCKCOLC_BLUEPRINT_MANIFEST"
           fi
-          apk_name="Blockcolc-v$version.apk"
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+          args=(--upgrade-candidate)
+          if [[ -n "$BETA_NUMBER" ]]; then
+            args+=("--beta=$BETA_NUMBER" "--beta-code=$VERSION_CODE" "--beta-target=$BETA_TARGET")
+          else
+            args+=("--release-code=$VERSION_CODE")
+          fi
+          apk_name="Blockcolc-v$VERSION.apk"
+          if [[ "$REHEARSAL" == true ]]; then
             [[ "$REHEARSAL_SIGNER" =~ ^[0-9a-f]{64}$ ]]
             args+=("--rehearsal-signer=$REHEARSAL_SIGNER")
             apk_name="Blockcolc-Actions-Rehearsal.apk"
@@ -241,7 +298,7 @@ jobs:
 
   draft:
     name: Upload and verify a GitHub Release draft
-    needs: sign
+    needs: [plan, sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -257,6 +314,11 @@ jobs:
       - name: Upload, download and compare the release asset
         env:
           GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SOURCE_BRANCH: ${{ needs.plan.outputs.source_branch }}
+          CANDIDATE_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+          CANDIDATE_RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+          CANDIDATE_REHEARSAL: ${{ needs.plan.outputs.rehearsal }}
+          CANDIDATE_PUBLISH: ${{ needs.plan.outputs.publish }}
         run: |
           node apps/native-android/tools/verify-native-release-draft.mjs "$RUNNER_TEMP/signed"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
