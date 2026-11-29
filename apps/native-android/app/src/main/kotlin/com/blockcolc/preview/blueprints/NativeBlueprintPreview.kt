@@ -44,8 +44,10 @@ import java.util.concurrent.*
     }
     Box(modifier.fillMaxWidth().height(280.dp).background(MaterialTheme.colorScheme.background).onSizeChanged{measuredSize=it}
         .semantics{contentDescription=ui.text("{0}完整建筑预览，可拖动旋转",if(source.localized)ui.text(source.displayName)else source.displayName)}){
-        owner.scene?.let{scene->key(owner.version){AndroidView(factory={owner.createView(it,scene)},modifier=Modifier.fillMaxSize())}}
-        if(owner.loading||owner.failed)Column(Modifier.align(Alignment.Center),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
+        if(!owner.failed)owner.scene?.let{scene->key(owner.version){AndroidView(factory={owner.createView(it,scene)},modifier=Modifier.fillMaxSize())}}
+        if(owner.loading||owner.failed)Column(
+            Modifier.align(Alignment.Center).background(MaterialTheme.colorScheme.surface).padding(16.dp),
+            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
             if(owner.failed){Text(ui.text("蓝图预览暂不可用"));NativeAction(ui.text("重试"),owner::retry,primary=false,icon="reset")}
             else {NativeBusy();Text(ui.text("正在准备建筑预览"),style=MaterialTheme.typography.bodySmall)}
         }

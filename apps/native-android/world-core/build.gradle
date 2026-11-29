@@ -547,10 +547,20 @@ tasks.register('exportResourceSpecialModels',Exec){
 sourceSets.main.resources.srcDir layout.buildDirectory.dir('generated/resource-special-models')
 tasks.named('processResources').configure {dependsOn 'exportResourceSpecialModels'}
 
+def explicitSpecialArchives = providers.environmentVariable('BLOCKCOLC_RESOURCE_ORACLE_ARCHIVES').orNull
+def localAppData = providers.environmentVariable('APPDATA').orNull
+def localClient = localAppData ? new File(localAppData, '.minecraft/versions/26.3/26.3.jar') : null
+def localPacks = rootProject.fileTree('../../artifacts/resourcepacks_test') { include '*.zip' }.files.sort { it.name }
+def specialArchives = explicitSpecialArchives != null
+    ? new groovy.json.JsonSlurper().parseText(explicitSpecialArchives).collect { rootProject.file(it) }
+    : (localClient?.isFile() && localPacks.size() == 4 ? [localClient] + localPacks : [])
 tasks.register('exportResourceSpecialOracle',Exec){
     dependsOn 'exportResourceSpecialModels'
     workingDir rootProject.projectDir
-    commandLine 'node','tools/export-resource-special-oracle.mjs',layout.buildDirectory.dir('generated/resource-special-oracle').get().asFile.absolutePath
+    inputs.files specialArchives
+    commandLine(['node','tools/export-resource-special-oracle.mjs',
+        layout.buildDirectory.dir('generated/resource-special-oracle').get().asFile.absolutePath] +
+        specialArchives.collect { it.absolutePath })
     inputs.files '../tools/export-resource-special-oracle.mjs','../tools/export-resource-special-models.mjs','../tools/atlas-source.mjs'
     inputs.files fileTree('../../../packages/voxel/src'){include 'resource-special-*.ts','resource-fluids.ts','resource-textures.ts'}
     inputs.files fileTree('../../../packages/resource-pack/src'){include '**/*.ts'}
