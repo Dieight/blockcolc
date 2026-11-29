@@ -1,15 +1,20 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android'; id 'org.jetbrains.kotlin.plugin.compose' }
 def diagnostics=providers.gradleProperty('nativeDiagnostics').getOrElse('false')=='true'
 def upgradeCandidate=providers.gradleProperty('nativeUpgradeCandidate').getOrElse('false')=='true'
+def externalSigning=providers.gradleProperty('nativeExternalSigning').getOrElse('false')=='true'
+if(externalSigning&&!upgradeCandidate)throw new GradleException('External signing requires the formal package configuration')
 def publicVersion=new groovy.json.JsonSlurper().parse(rootProject.file('../../version.json'))
 def beta=providers.gradleProperty('nativeBetaNumber').orNull
 def betaCode=providers.gradleProperty('nativeBetaVersionCode').orNull
+def betaBase=providers.gradleProperty('nativeBetaTargetVersion').getOrElse(publicVersion.versionName.toString())
 def stableCode=providers.gradleProperty('nativeReleaseVersionCode').orNull
 if(beta!=null||betaCode!=null){
     if(!upgradeCandidate||!(beta==~ /[1-9][0-9]{0,5}/)||!(betaCode==~ /[1-9][0-9]{0,8}/)||betaCode.toInteger()<=publicVersion.versionCode.toInteger())
         throw new GradleException('Beta requires formal signing, a positive beta number and a versionCode above the public release')
+    if(!(betaBase==~ /(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)/))
+        throw new GradleException('Beta target version must use MAJOR.MINOR.PATCH')
 }
-def currentReleaseVersion=upgradeCandidate?(beta==null?'3.0.0':"3.0.0-beta.${beta}".toString()):publicVersion.versionName
+def currentReleaseVersion=beta==null?publicVersion.versionName:"${betaBase}-beta.${beta}".toString()
 if(upgradeCandidate&&beta==null&&stableCode==null)
     throw new GradleException('Set -PnativeReleaseVersionCode explicitly using the delivered APK history')
 def minStableCode=publicVersion.versionCode.toInteger()+(publicVersion.versionName==currentReleaseVersion?0:1)
@@ -44,7 +49,7 @@ android {
     }
     defaultConfig { buildConfigField 'boolean','NATIVE_DIAGNOSTICS',diagnostics.toString() }
     defaultConfig { manifestPlaceholders = [nativeLargeHeap:largeHeap, nativeAppLabel:upgradeCandidate?'方块钟':'blockcolc · native preview'] }
-    if(upgradeCandidate) signingConfigs.create('formalUpgrade') {
+    if(upgradeCandidate&&!externalSigning) signingConfigs.create('formalUpgrade') {
         def required={ name ->
             def value=providers.environmentVariable(name).orNull
             if(!value) throw new GradleException('Formal upgrade signing needs '+name)
@@ -57,7 +62,12 @@ android {
     }
     buildTypes {
         debug { minifyEnabled !diagnostics; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),'user-preview.pro' }
-        release { signingConfig(upgradeCandidate?signingConfigs.formalUpgrade:signingConfigs.debug); debuggable false; minifyEnabled !diagnostics; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),'user-preview.pro' }
+        release {
+            if(!externalSigning) signingConfig(upgradeCandidate?signingConfigs.formalUpgrade:signingConfigs.debug)
+            debuggable false
+            minifyEnabled !diagnostics
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),'user-preview.pro'
+        }
         // Same isolated identity and signing as the user preview, with the
         // production optimizer and runtime flags. Never benchmark Debug as if
         // it were the release application.
@@ -282,7 +292,7 @@ tasks.register('verifyUserPreviewPackage',Exec){
     commandLine 'node','tools/check-user-preview-package.mjs',project.layout.buildDirectory.file('outputs/apk/release/app-release.apk').get().asFile.absolutePath
 }
 
-if(upgradeCandidate) {
+if(upgradeCandidate&&!externalSigning) {
     tasks.register('verifyUpgradeCandidate',Exec){
         dependsOn 'assembleRelease'
         workingDir rootProject.projectDir

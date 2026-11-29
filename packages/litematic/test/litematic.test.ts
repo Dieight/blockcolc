@@ -64,6 +64,16 @@ describe("Litematic decoding boundaries", () => {
     );
   });
 
+  it("recognizes solid snow while preserving its material and source block", async () => {
+    const input = makeLitematic({ regions: { snowy: makeRegion({
+      position: { x: 0, y: 0, z: 0 }, size: { x: 1, y: 1, z: 1 },
+      palette: ["minecraft:snow_block"], values: [0],
+    }) } });
+    const { blueprint, preview } = await parseLitematic(input);
+    expect(preview.compatibility.placeholderBlockNames).toEqual([]);
+    expect(blueprint.voxels[0]).toMatchObject({ sourceBlockId: "minecraft:snow_block", materialId: "accent" });
+  });
+
   it("preserves source block IDs and Minecraft light emission semantics", async () => {
     const lights: Array<{ state: PaletteInput; kind: string; level: number }> = [
       { state: "minecraft:torch", kind: "torch", level: 14 },

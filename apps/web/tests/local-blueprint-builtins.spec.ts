@@ -14,9 +14,36 @@ const LOCAL_BUILDINGS = [
   { id: 'builtin-local-gyp-ritual-sword', title: 'GYPpro的昔涟-仪式剑' },
   { id: 'builtin-local-gyp-simple-warehouse', title: 'GYPpro的简易小仓库' },
   { id: 'builtin-local-momo-mysterious-house', title: 'm0m0kA_QWQ的神秘小房子' },
+  { id: 'builtin-local-redrock-oasis-caravan-court', title: '赤岩绿洲·层岩商旅院' },
+  { id: 'builtin-local-redrock-oasis-palm-garden', title: '赤岩绿洲·棕榈渠园' },
+  { id: 'builtin-local-redrock-oasis-pottery', title: '赤岩绿洲·砂窑陶坊' },
+  { id: 'builtin-local-redrock-oasis-starwell', title: '赤岩绿洲·星井观测台' },
+  { id: 'builtin-local-redrock-oasis-windcatcher', title: '赤岩绿洲·风塔茶院' },
   { id: 'builtin-local-small-villa', title: 'Dieight的小别墅' },
+  { id: 'builtin-local-snowline-ice-bridge', title: '霜岭山站·冰湖廊桥' },
+  { id: 'builtin-local-snowline-lodge', title: '霜岭山站·炉火旅舍' },
+  { id: 'builtin-local-snowline-observatory', title: '霜岭山站·雪线气象台' },
+  { id: 'builtin-local-snowline-ropeway', title: '霜岭山站·松脊索道站' },
+  { id: 'builtin-local-snowline-sled-workshop', title: '霜岭山站·雪橇工坊' },
+  { id: 'builtin-local-tidal-harbor-clocktower', title: '潮汐港·港湾钟楼' },
+  { id: 'builtin-local-tidal-harbor-conservatory', title: '潮汐港·海雾温室' },
+  { id: 'builtin-local-tidal-harbor-drydock', title: '潮汐港·修船坞' },
+  { id: 'builtin-local-tidal-harbor-exchange', title: '潮汐港·海运会馆' },
+  { id: 'builtin-local-tidal-harbor-ferry', title: '潮汐港·渡船驿站' },
+  { id: 'builtin-local-tidal-harbor-lighthouse', title: '潮汐港·白岬灯塔' },
+  { id: 'builtin-local-tidal-harbor-market', title: '潮汐港·渔获市集' },
+  { id: 'builtin-local-tidal-harbor-pavilion', title: '潮汐港·观潮书亭' },
+  { id: 'builtin-local-tidal-harbor-pilot-station', title: '潮汐港·引航所' },
+  { id: 'builtin-local-tidal-harbor-teahouse', title: '潮汐港·渔灯茶馆' },
+  { id: 'builtin-local-tidal-harbor-tide-mill', title: '潮汐港·潮汐磨坊' },
+  { id: 'builtin-local-tidal-harbor-warehouse', title: '潮汐港·吊机货栈' },
   { id: 'builtin-local-togawa-iron-farm', title: 'Togawa15akiko的刷铁机' },
   { id: 'builtin-local-togawa-mansion', title: 'Togawa15akiko的豪宅' },
+  { id: 'builtin-local-woodland-craft-apiary', title: '林间工艺村·蜂语小屋' },
+  { id: 'builtin-local-woodland-craft-canopy-library', title: '林间工艺村·树冠书屋' },
+  { id: 'builtin-local-woodland-craft-dye-works', title: '林间工艺村·染布作坊' },
+  { id: 'builtin-local-woodland-craft-joinery', title: '林间工艺村·榫卯木作坊' },
+  { id: 'builtin-local-woodland-craft-lantern-stage', title: '林间工艺村·萤灯乐亭' },
   { id: 'builtin-local-zdrcgubjo4-small-fountain', title: 'zdrcgubjo4的小喷泉' },
 ] as const;
 
@@ -24,7 +51,16 @@ const LOCAL_REWARDS = [
   { id: 'builtin-local-dieight-afk-pool', title: 'Dieight的挂机池' },
   { id: 'builtin-local-gyp-afk-spot', title: 'GYPpro的挂机点' },
   { id: 'builtin-local-mysterious-enchanting-table', title: 'Dieight的神秘附魔台' },
+  { id: 'builtin-local-redrock-oasis-glazed-bowl', title: '赤岩绿洲·绿釉水钵' },
+  { id: 'builtin-local-redrock-oasis-pot-stand', title: '赤岩绿洲·陶罐托架' },
+  { id: 'builtin-local-redrock-oasis-shaded-stool', title: '赤岩绿洲·绿洲矮凳' },
   { id: 'builtin-local-small-water-tank', title: 'Dieight的小水箱' },
+  { id: 'builtin-local-snowline-handwarmer', title: '霜岭山站·暖手雪灯' },
+  { id: 'builtin-local-snowline-pocket-sled', title: '霜岭山站·雪地木橇' },
+  { id: 'builtin-local-snowline-trailpost', title: '霜岭山站·雪线指路牌' },
+  { id: 'builtin-local-woodland-craft-bird-feeder', title: '林间工艺村·喂鸟台' },
+  { id: 'builtin-local-woodland-craft-honey-rack', title: '林间工艺村·蜂蜜小架' },
+  { id: 'builtin-local-woodland-craft-trail-lectern', title: '林间工艺村·叶影书台' },
   { id: 'builtin-local-wqh-yellow-duck', title: 'm0m0kA_QWQ的小黄鸭' },
   { id: 'builtin-local-zdrcgubjo4-iron-golem', title: 'zdrcgubjo4的铁傀儡' },
 ] as const;
@@ -55,7 +91,7 @@ async function readRewardResources(page: Page): Promise<Array<{ id: string; titl
 }
 
 test.describe('packaged local blueprint catalog', () => {
-  test('renders every new ordinary blueprint with its credited description using the shared preview', async ({ page }, testInfo) => {
+  test('renders the earlier imported buildings with their credited descriptions using the shared preview', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -88,7 +124,7 @@ test.describe('packaged local blueprint catalog', () => {
     expect(errors).toEqual([]);
   });
 
-  test('shows sixteen supplemental building choices, excludes rewards, renders a large preview, and persists its full snapshot', async ({ page }) => {
+  test('shows all supplemental building choices, excludes rewards, renders a large preview, and persists its full snapshot', async ({ page }) => {
     test.setTimeout(90_000);
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('data-bootstrap-state', 'ready');

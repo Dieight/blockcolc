@@ -171,6 +171,7 @@ object NativeLitematic {
         val path=s.name.substringAfter(':');fun test(pattern:String)=Regex(pattern).containsMatchIn(path)
         return when{
             !s.name.startsWith("minecraft:")->"accent" to true
+            path=="snow_block"->"accent" to false
             test("(?:^|_)(?:glass|glass_pane|ice|stained_glass)(?:$|_)")->"glass" to false
             test("(?:log|wood|stem|hyphae|bamboo_block|fence|fence_gate)$")->"wood" to false
             test("(?:stairs|slab|tile|terracotta|concrete|wool|copper|purpur|prismarine)$")->"roof" to false

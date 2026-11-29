@@ -2,12 +2,30 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {X509Certificate} from 'node:crypto';
 import {apkIdentity,dexClassNames} from './native-apk-identity.mjs';
+import {LOCAL_BUILTIN_SOURCES} from '../../../packages/voxel/src/local-blueprint-sources.ts';
 const upgrade=process.argv.includes('--upgrade-candidate');
+const rehearsalSigner=process.argv.find(arg=>arg.startsWith('--rehearsal-signer='))?.split('=')[1];
+if(rehearsalSigner!==undefined) assert.ok(upgrade&&/^[0-9a-f]{64}$/.test(rehearsalSigner),'A rehearsal requires an explicit certificate SHA-256');
 const {apk,identity}=apkIdentity(process.argv[2]);assert.equal(identity.mode,upgrade?'upgrade-candidate':'user-preview');
+const cloudCaAsset = 'assets/blockcolc-cloud-ca.pem';
+assert.ok(apk.names.includes(cloudCaAsset), 'Missing account service CA certificate in APK');
+const cloudCa = apk.read(cloudCaAsset);
+const sourceCa = fs.readFileSync(new URL('../platform-cloud/src/main/assets/blockcolc-cloud-ca.pem', import.meta.url));
+assert.match(cloudCa.toString('ascii'), /^-----BEGIN CERTIFICATE-----\r?\n(?:[A-Za-z0-9+/=]+\r?\n)+-----END CERTIFICATE-----\r?\n?$/,
+    'Account service CA asset must contain a single public PEM certificate');
+const certificate = new X509Certificate(cloudCa);
+assert.ok(certificate.raw.equals(new X509Certificate(sourceCa).raw), 'Packaged account service CA differs from source');
+assert.ok(certificate.ca && certificate.verify(certificate.publicKey), 'Invalid account service root CA');
 const sdk=process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT||(process.env.LOCALAPPDATA&&path.join(process.env.LOCALAPPDATA,'Android','Sdk'));
 assert.ok(sdk,'Android SDK required to verify the delivery configuration');
-const buildTools=path.join(sdk,'build-tools');const versions=fs.readdirSync(buildTools).filter(name=>fs.statSync(path.join(buildTools,name)).isDirectory()).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}));
+const buildTools=path.join(sdk,'build-tools');
+const configuredTools=process.env.BLOCKCOLC_ANDROID_BUILD_TOOLS_VERSION;
+if(configuredTools)assert.match(configuredTools,/^\d+\.\d+\.\d+$/,'Invalid Android Build Tools version');
+const versions=configuredTools?[configuredTools]:fs.readdirSync(buildTools)
+ .filter(name=>fs.statSync(path.join(buildTools,name)).isDirectory())
+ .sort((a,b)=>b.localeCompare(a,'en',{numeric:true}));
 const executableSuffix=process.platform==='win32'?'.exe':'';
 const findBuildTool=name=>versions.map(version=>path.join(buildTools,version,name)).find(file=>fs.existsSync(file));
 const apkPath=path.resolve(process.argv[2]);
@@ -26,16 +44,18 @@ if(upgrade){
   const configuredCode=process.argv.find(arg=>arg.startsWith('--release-code='))?.slice(15);
   assert.match(configuredCode??'',/^[1-9][0-9]{0,8}$/,'Specify the formal Android versionCode with --release-code');
   const code=Number(configuredCode);
-  const minimum=version.versionCode+(version.versionName==='3.0.0'?0:1);
+  const minimum=version.versionCode;
   assert.ok(Number.isSafeInteger(code)&&code>=minimum);
   assert.equal(manifestCode,code);
-  assert.equal(manifestName,'3.0.0');
+  assert.equal(manifestName,version.versionName);
  }else{
   assert.match(beta,/^[1-9][0-9]{0,5}$/);
   const code=Number(process.argv.find(arg=>arg.startsWith('--beta-code='))?.slice(12));
   assert.ok(Number.isSafeInteger(code)&&code>version.versionCode);
   assert.equal(manifestCode,code);
-  assert.equal(manifestName,`3.0.0-beta.${beta}`);
+  const target=process.argv.find(arg=>arg.startsWith('--beta-target='))?.slice(14)??version.versionName;
+  assert.match(target,/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/);
+  assert.equal(manifestName,`${target}-beta.${beta}`);
  }
 }
 const debuggable=/^application-debuggable\s*$/m.test(badging);
@@ -64,7 +84,12 @@ if(!launcherNames.every(name=>apk.names.some(n=>new RegExp('^res/mipmap-[^/]+/'+
  }
  for(const [name,files]of resolved){assert.equal(files.length,5,'Missing density variants: '+name);for(const file of files)assert.ok(apk.names.includes(file),'Missing resolved launcher bitmap: '+file);}
 }
-const catalog=JSON.parse(apk.read('native-blueprints/catalog.json'));const entries=catalog.entries;assert.equal(entries.length,47,'Bundled catalog must remain intact');
+const catalog=JSON.parse(apk.read('native-blueprints/catalog.json'));const entries=catalog.entries;const supplemental=Object.values(LOCAL_BUILTIN_SOURCES);
+assert.equal(entries.length,25+supplemental.length,'Bundled catalog must remain intact');
+for(const source of supplemental){
+ const category=source.category==='building'?'supplemental':'daily';
+ assert.ok(entries.some(entry=>entry.id===source.id&&entry.category===category),'Missing registered blueprint: '+source.id);
+}
 assert.ok(apk.names.some(n=>n.endsWith('.filamat')),'Runtime shaders missing');assert.ok(apk.names.includes('native-original-materials/materials.json'),'Original materials missing');assert.ok(apk.names.some(n=>n.includes('licenses/fusion-pixel/')),'Font licenses missing');assert.ok(apk.names.some(n=>n.endsWith('.ogg')),'Recordings missing');
 for(const marker of ['NativeWorldView','NativeApp'])assert.ok(dex.includes(Buffer.from(marker)),'Real application/runtime missing');
 assert.equal(dex.includes(Buffer.from('legacyWorkspaceSha')),upgrade,'Missing or unexpected first-start upgrade path');
@@ -79,9 +104,9 @@ if(upgrade){
  const signing=execFileSync(java,['-jar',apksigner,'verify','--print-certs',apkPath],{encoding:'utf8'});
  const signers=[...signing.matchAll(/^Signer #\d+ certificate SHA-256 digest:\s*([0-9a-f]{64})\s*$/gim)]
      .map(match=>match[1].toLowerCase());
- assert.deepEqual(signers,[releaseConfig.signerSha256],'APK is not signed with the configured public release certificate');
+ assert.deepEqual(signers,[rehearsalSigner??releaseConfig.signerSha256],'APK signing certificate does not match the expected certificate');
  execFileSync(zipalign,['-c','-P','16','4',apkPath]);
  signingEvidence.signerSha256=signers[0];
  signingEvidence.alignedFor16KiB=true;
 }
-console.log(JSON.stringify({userPreviewPackageVerified:!upgrade,upgradeCandidateVerified:upgrade,configuration:identity,debuggable,deliveryEligible:!debuggable&&!upgrade,bundledBlueprints:entries.length,entries:apk.names.length,diagnosticAssets:0,diagnosticImplementations:0,...signingEvidence}));
+console.log(JSON.stringify({userPreviewPackageVerified:!upgrade,upgradeCandidateVerified:upgrade&&rehearsalSigner===undefined,rehearsalVerified:rehearsalSigner!==undefined,configuration:identity,debuggable,deliveryEligible:!debuggable&&!upgrade,bundledBlueprints:entries.length,entries:apk.names.length,diagnosticAssets:0,diagnosticImplementations:0,cloudCaFingerprint:certificate.fingerprint256,...signingEvidence}));

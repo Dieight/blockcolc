@@ -123,6 +123,14 @@ UI 方案和公共组件交回前，按 DESIGN 的五档视口核对受影响页
 
 补充蓝图从工作区 `packages/voxel/src/local-blueprints/` 构建。新增或更新时显式运行 `npm run package:local-builtins -w @blockcolc/litematic -- <输入目录>`，核对稳定 ID、普通/奖励类别和摘要；保留原件，两通道用同一份资产。
 
+## GitHub 原生构建
+
+协作分支用 `test/**`。推送后跑快速检查、原生定点测试并上传隔离 APK；在 Actions 的 Artifacts 下载。干净检出用 `node apps/native-android/tools/restore-ci-blueprints.mjs` 从仓库素材包恢复蓝图。
+
+原生签名候选在受保护的 `main` 上运行 **Native Android signed candidate**，填写 APK 构建号。构建 Beta 时再填 Beta 序号，版本线不同时也填目标版本。构建作业从 `native-release-build` 读取 `BLOCKCOLC_WEATHER_HOST` 和 `BLOCKCOLC_WEATHER_KEY`。签名作业从 `native-release-signing` 读取 `BLOCKCOLC_KEYSTORE_B64`、`BLOCKCOLC_STORE_PASSWORD`、`BLOCKCOLC_KEY_ALIAS` 和 `BLOCKCOLC_KEY_PASSWORD`。两个环境仅允许 `main`。勾选 `verify_credentials` 可以核对天气配置、正式证书和私钥密码，无需构建或上传 APK。签名后核对证书、包名、构建号、素材和 16 KiB 对齐，再上传 Release 草稿并下载比较 APK 摘要。正式发布沿用下面的验收流程。
+
+`codex/native-actions` 的 Push 用独立的 `native-ci-rehearsal` 环境和演练证书走同一路径。演练草稿核对后清除，APK 和摘要留在 Actions。
+
 ## Beta 发布
 
 从 v3.0.0 起，面向用户的预览统一从 [blockcolc 的 GitHub Releases](https://github.com/Dieight/blockcolc/releases) 交付。预发布标签按 `v3.0.0-beta.1`、`v3.0.0-beta.2` 递增，下一条正式版本线从 `beta.1` 开始。Android `versionCode` 跨 Beta 与正式版递增，取大于已交付同包名 APK 的整数。内部诊断与隔离预览使用各自的构建号。
