@@ -26,7 +26,7 @@ class NativeCloudCompiler {
     companion object {
         fun key(context:NativeCloudContext,weather:NativeWeather,density:Double,paper:Boolean=false):NativeCloudKey {
             require(density.isFinite()&&density in 0.0..1.0)
-            val text="native-cloud-v1:$context:$weather:$density:$paper"
+            val text="native-cloud-v2:$context:$weather:$density:$paper"
             return NativeCloudKey(MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 255)})
         }
     }
@@ -51,7 +51,10 @@ class NativeCloudCompiler {
                 else when(group.kind){NativeCloudKind.CIRRUS->5+random()*6;NativeCloudKind.STRATUS,NativeCloudKind.BANK-> -2+random()*2;else->0.0}
             val x=context.centerX+group.x;val y=context.baseY+altitude+random()*1.5;val z=context.centerZ+group.z
             val speed=NativeCloudLayout.speed(weather)*(if(context.view.preview).25 else 1.0)*(if(group.region==NativeCloudRegion.FAR).62 else .8+random()*.5)
-            val angle=PI/5+(random()-.5)*.44;val size=1.2*budget.blockScale*group.horizontalScale
+            val angle=PI/5+(random()-.5)*.44
+            val cloudScale=if(paper)1.0 else NativeCloudLayout.CELL_STEP *
+                if(!context.view.preview && group.region==NativeCloudRegion.NEAR) .9 else 1.0
+            val size=1.2*budget.blockScale*group.horizontalScale*cloudScale
             fun append(dx:Double,dy:Double,dz:Double,width:Double,height:Double,depth:Double) {
                 if(at%128==0)checkpoint()
                 val m=at*16;matrices[m]=(size*width).toFloat();matrices[m+5]=(size*height).toFloat();matrices[m+10]=(size*depth).toFloat();matrices[m+15]=1f

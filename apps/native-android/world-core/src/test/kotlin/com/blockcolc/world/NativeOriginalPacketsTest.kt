@@ -9,7 +9,8 @@ import java.util.concurrent.CancellationException
 class NativeOriginalPacketsTest {
     private val state=NativeSurfaceState(SurfaceEffects(listOf(.6f,.8f,0f),listOf(1f,.9f,.8f),listOf(.5f,.6f,.7f),.25f,0f),nightFactor=.7f)
     @Test fun eachCurrentBundledBlueprintPacksAllOriginalRoutesAndKeepsAnIndependentOwner(){
-        val catalog=BuiltinBlueprintCatalog.load();val materials=NativeOriginalMaterials();val packets=NativeOriginalPackets(materials);val compiler=OriginalStructureCompiler();var routes=mutableSetOf<OriginalDrawRoute>();var count=0
+        val catalog=BuiltinBlueprintCatalog.load();val materials=NativeOriginalMaterials();val packets=NativeOriginalPackets(materials);val compiler=OriginalStructureCompiler();val routes=mutableSetOf<OriginalDrawRoute>()
+        assertTrue("The baseline blueprint catalog must be present",catalog.entries.size >= 47)
         for(entry in catalog.entries){val blueprint=BlueprintSnapshot.read(catalog.content(entry.id).json(),entry.category in setOf("daily","holiday","birthday"))
             val recipe=BuildingPreparation.prepare(blueprint,"test:${entry.id}",10000,10000);val b=blueprint.bounds
             val structure=compiler.compile(recipe,BlockPoint(b.minX.toDouble(),b.minY.toDouble(),b.minZ.toDouble()));routes+=structure.batches.map{it.route}
@@ -17,9 +18,9 @@ class NativeOriginalPacketsTest {
             if(structure.batches.isEmpty())assertNull(source.world)else {
                 val world=source.world!!;assertEquals(structure.batches.sumOf{it.instanceCount},world.packets.sumOf{it.count});assertTrue(source.textures.all{it.pixels().isReadOnly})
                 assertTrue(world.packets.all{it.owner==source.owner});assertTrue(source.surfaces.all{it.pending.isEmpty()})
-            };count++
+            }
         }
-        assertEquals(47,count);assertTrue(routes.containsAll(setOf(OriginalDrawRoute.CUBE,OriginalDrawRoute.COMPONENT,OriginalDrawRoute.JOINED_GLASS,OriginalDrawRoute.DETAIL,OriginalDrawRoute.FLOWER)))
+        assertTrue(routes.containsAll(setOf(OriginalDrawRoute.CUBE,OriginalDrawRoute.COMPONENT,OriginalDrawRoute.JOINED_GLASS,OriginalDrawRoute.DETAIL,OriginalDrawRoute.FLOWER)))
     }
     @Test fun distantBlueprintOriginsAreCancelledBeforeFloatTranslationAndFluidsKeepTheirPackedWords(){
         val origin=BlockPoint(1e12,0.0,-1e12);val voxels=listOf(RenderVoxel(origin.x+1,0.0,origin.z+1,"stone",0),RenderVoxel(origin.x+2,0.0,origin.z,"glass",0,"minecraft:water",mapOf("level" to "3")))

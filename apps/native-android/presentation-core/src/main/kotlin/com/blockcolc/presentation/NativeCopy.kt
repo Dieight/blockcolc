@@ -162,6 +162,7 @@ internal object NativeCopy {
         "开始 1 轮" to "Start 1 round",
         "共 {0} · 预计 {1} 结束" to "{0} in total · ends {1}",
         "还差 {0} · 约 {1}" to "{0} to go · about {1}",
+        "每日专注 {0} · 约 {1}" to "Daily focus {0} · about {1}",
         "今日目标已达成" to "Daily goal reached",
         "第 {0} 座 · {1} / {2} 轮" to "Building {0} · {1} / {2} rounds",
         "待删除“{0}”" to "Removing “{0}”",

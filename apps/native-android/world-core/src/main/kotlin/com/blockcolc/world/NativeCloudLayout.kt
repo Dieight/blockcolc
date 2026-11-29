@@ -82,25 +82,106 @@ object NativeCloudLayout {
         }
         return Collections.unmodifiableList(result)
     }
-    fun voxels(kind:NativeCloudKind,variant:Int):List<NativeCloudVoxel>{
-        var seed=variant;fun random():Double{seed=seed*1664525+1013904223;return(seed.toLong() and 0xffffffffL)/4294967296.0}
-        val lobes=ArrayList<DoubleArray>()
-        fun lobe(x:Double,y:Double,z:Double,rx:Double,ry:Double,rz:Double){lobes+=doubleArrayOf(x,y,z,rx,ry,rz)}
-        when(kind){
-            NativeCloudKind.CIRRUS->for(i in 0..4)lobe(-5+i*2.5,1+i*.2,sin(i*.9)*.8,2.5,1.05,1.25)
-            NativeCloudKind.STRATUS,NativeCloudKind.BANK->{val columns=if(kind==NativeCloudKind.BANK)5 else 3
-                for(x in 0 until columns)for(z in 0..2)lobe((x-(columns-1)/2.0)*3,1+random()*.4,(z-1)*2.2,3.2,1.2+random()*.6,2.7)}
-            NativeCloudKind.ALTOCUMULUS->for(x in 0..3)for(z in 0..1)lobe((x-1.5)*3.1,1+random(),(z-.5)*3,2.4,1.7+random(),2.1)
-            else->{lobe(0.0,1.2,0.0,5.1,1.8,3.6)
-                for(i in 0..4)lobe((i-2)*1.8,2+random()*1.3,(random()-.5)*3,2.6+random(),2.3+random()*1.4,2.5)
-                if(kind==NativeCloudKind.STORM){lobe(.5,4.0,0.0,3.4,4.1,3.1);lobe(1.5,7.2,.4,5.6,1.4,3.8)}}
+    const val CELL_STEP = 0.75
+
+    private data class Lobe(val x: Double, val y: Double, val z: Double, val rx: Double, val ry: Double, val rz: Double)
+
+    fun voxels(kind: NativeCloudKind, variant: Int): List<NativeCloudVoxel> {
+        var seed = variant
+        fun random(): Double {
+            seed = seed * 1664525 + 1013904223
+            return (seed.toLong() and 0xffffffffL) / 4294967296.0
         }
-        val occupied=BooleanArray(23*13*12)
-        fun index(x:Int,y:Int,z:Int)=((y+1)*13+(z+6))*23+x+11
-        fun has(x:Int,y:Int,z:Int)=x in -11..11&&y in -1..10&&z in -6..6&&occupied[index(x,y,z)]
-        for(y in -1..10)for(z in -6..6)for(x in -11..11)if(lobes.any{l->val dx=(x-l[0])/l[3];val dy=(y-l[1])/l[4];val dz=(z-l[2])/l[5];dx*dx+dy*dy+dz*dz<=1})occupied[index(x,y,z)]=true
-        val result=ArrayList<NativeCloudVoxel>()
-        for(y in -1..10)for(z in -6..6)for(x in -11..11)if(has(x,y,z)&&(!has(x+1,y,z)||!has(x-1,y,z)||!has(x,y+1,z)||!has(x,y-1,z)||!has(x,y,z+1)||!has(x,y,z-1)))result+=NativeCloudVoxel(x,y,z)
+        val lobes = ArrayList<Lobe>()
+        fun lobe(x: Double, y: Double, z: Double, rx: Double, ry: Double, rz: Double) {
+            lobes += Lobe(x, y, z, rx, ry, rz)
+        }
+        when (kind) {
+            NativeCloudKind.CIRRUS -> {
+                for (i in 0..8) {
+                    val tip = max(0, i - 5)
+                    lobe(-5.6 + i * 1.3, .25 + i * .07 + tip * tip * .08, sin(i * .38) * .85 - .6,
+                        1.9 - i * .1, .7 - i * .025, 1 - i * .04)
+                }
+                for (i in 0..3) {
+                    lobe(-2 + i * 1.2, .15 + i * .04, .65 + i * .45, 1.45, .56, .72)
+                }
+            }
+            NativeCloudKind.ALTOCUMULUS -> {
+                for (row in 0..1) {
+                    val count = 4 - row
+                    for (i in 0 until count) {
+                        val x = (i - (count - 1) / 2.0) * 3.2 + (random() - .5) * .4
+                        val z = (row - .5) * 3.4 + (random() - .5) * .55
+                        val radius = .95 + random() * .45
+                        lobe(x, .45, z, radius + .25, .64, radius)
+                        lobe(x - .3, 1.0 + random() * .45, z - .18, radius, .7 + random() * .45, radius)
+                    }
+                }
+            }
+            NativeCloudKind.STRATUS, NativeCloudKind.BANK -> {
+                val bank = kind == NativeCloudKind.BANK
+                val count = if (bank) 7 else 5
+                for (i in 0 until count) {
+                    val x = (i - (count - 1) / 2.0) * if (bank) 2.55 else 2.0
+                    val z = sin(i * .82) * if (bank) 1.45 else .75
+                    lobe(x, .4 + random() * .35, z, 2.05 + random() * .45, .67 + random() * .45, if (bank) 1.75 else 2.45)
+                    lobe(x + .6, .18 + random() * .45, z + if (i % 2 == 0) 1.45 else -1.55,
+                        1.7, .58 + random() * .3, 1.35)
+                }
+                if (bank) lobe(-3.75, .2, -3.75, 3.2, .47, .68)
+            }
+            NativeCloudKind.CUMULUS, NativeCloudKind.STORM -> {
+                lobe(-.25, .42, .1, 4.55, .82, 2.65)
+                for (i in 0..4) {
+                    val height = 1.25 + (2 - abs(i - 2)) * .52 + random() * .6
+                    lobe((i - 2) * 1.62, height, (random() - .5) * 1.9, 1.45 + random() * .55, 1.35 + random() * .7, 1.75)
+                }
+                if (kind == NativeCloudKind.STORM) {
+                    lobe(-1.15, 4.05, -.2, 2.5, 3.55, 2.12)
+                    lobe(-.32, 6.25, 0.0, 2.6, 1.7, 2.5)
+                    lobe(1.5, 6.75, .17, 3.25, 1.12, 2.12)
+                    lobe(3.85, 6.53, .45, 2.3, .79, 1.52)
+                }
+            }
+        }
+
+        val step = CELL_STEP
+        val minX = ceil(lobes.minOf { it.x - it.rx } / step).toInt()
+        val maxX = floor(lobes.maxOf { it.x + it.rx } / step).toInt()
+        val minY = ceil(lobes.minOf { it.y - it.ry } / step).toInt()
+        val maxY = floor(lobes.maxOf { it.y + it.ry } / step).toInt()
+        val minZ = ceil(lobes.minOf { it.z - it.rz } / step).toInt()
+        val maxZ = floor(lobes.maxOf { it.z + it.rz } / step).toInt()
+        val width = maxX - minX + 1
+        val depth = maxZ - minZ + 1
+        val occupied = BooleanArray(width * depth * (maxY - minY + 1))
+        fun index(x: Int, y: Int, z: Int) = ((y - minY) * depth + z - minZ) * width + x - minX
+        for ((cx, cy, cz, rx, ry, rz) in lobes) {
+            for (y in ceil((cy - ry) / step).toInt()..floor((cy + ry) / step).toInt()) {
+                val dy = (y * step - cy) / ry
+                for (z in ceil((cz - rz) / step).toInt()..floor((cz + rz) / step).toInt()) {
+                    val dz = (z * step - cz) / rz
+                    for (x in ceil((cx - rx) / step).toInt()..floor((cx + rx) / step).toInt()) {
+                        val dx = (x * step - cx) / rx
+                        if (dx * dx + dy * dy + dz * dz <= 1) occupied[index(x, y, z)] = true
+                    }
+                }
+            }
+        }
+        fun has(x: Int, y: Int, z: Int) =
+            x in minX..maxX && y in minY..maxY && z in minZ..maxZ && occupied[index(x, y, z)]
+        val result = ArrayList<NativeCloudVoxel>()
+        for (y in minY..maxY) {
+            for (z in minZ..maxZ) {
+                for (x in minX..maxX) {
+                    if (has(x, y, z) && (!has(x + 1, y, z) || !has(x - 1, y, z)
+                        || !has(x, y + 1, z) || !has(x, y - 1, z) || !has(x, y, z + 1) || !has(x, y, z - 1))) {
+                        result += NativeCloudVoxel(x, y, z)
+                    }
+                }
+            }
+        }
         return Collections.unmodifiableList(result)
     }
     fun drawCount(groupEnds:List<Int>,density:Double):Int{

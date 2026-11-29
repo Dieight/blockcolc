@@ -33,7 +33,7 @@ const smoothStart=rendererText.indexOf('function smoothstep01('),smoothEnd=rende
 assert(smoothStart>=0&&smoothEnd>smoothStart,'Formal sky smoothstep entry changed');
 const entry=`import * as THREE from 'three';
  import {cloudGroupsForBudget} from ${JSON.stringify(path.join(root,'packages/voxel/src/cloud-layout.ts'))};
- import {cloudVoxels} from ${JSON.stringify(path.join(root,'packages/voxel/src/cloud-shape.ts'))};
+ import {CLOUD_CELL_STEP,cloudVoxels} from ${JSON.stringify(path.join(root,'packages/voxel/src/cloud-shape.ts'))};
  import {cloudAdvectionSpeed} from ${JSON.stringify(path.join(root,'packages/voxel/src/environment.ts'))};
  import {weatherVisualForWeather} from ${JSON.stringify(path.join(root,'packages/voxel/src/environment.ts'))};
  export * from ${JSON.stringify(path.join(root,'packages/voxel/src/lighting.ts'))};
