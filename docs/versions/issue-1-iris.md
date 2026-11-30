@@ -13,6 +13,18 @@
 
 ## 复现入口
 
+### 独立启动选项与模拟器量测
+
+设置入口位于「Iris 光影渲染可选包」。四个开关默认关闭，下一次启动光影进程时读取。优先检测图形驱动时，首次展开先校验并写入本 ABI 的原生库，接着用包内 Mesa 实测桌面 GL 4.3 和计算着色器读回，再展开 JRE。中断的展开在下次准备时重新开始。已有完整运行时仍会检测当前驱动。
+
+一级即时编译传入 `-XX:TieredStopAtLevel=1`。JVM 基础类归档只使用本机拆分包的 JDK，在已呈现当前世界第一张新缓冲后尝试生成并严格验证；后续使用 HotSpot 的自动回退模式。提前解码在 Fabric 初始化时预读经过哈希校验的可视区块，世界修订或视距改变、读取中断或校验失败均重新走常规加载。
+
+模拟器可以通过 `emulator -avd <专用AVD> -no-snapshot -shell` 的访客终端操作。基础版从 `am force-stop com.blockcolc.preview` 后的 MAIN/LAUNCHER 启动测量系统首次显示和 `Fully drawn`。记录测前的主机 CPU/GPU、可用内存及其他模拟器的 CPU。真实 Iris 首帧另以当前世界回执和后续 Surface 缓冲为准。
+
+2026-11-30 的 Android 15 x86_64 串口测试在专属 AVD 的临时只读覆盖层中运行。开启 Iris 前，连续三次全杀应用进程，首次 Activity 显示分别为 3.738、4.042、4.875 秒，工作区可交互分别为 6.402、8.995、8.233 秒。测前整机 CPU 平均占用 91.08%，可用内存 2.97 GiB，另外两台运行中的模拟器共占整机 CPU 18.28%。该组记录用于描述高竞争条件下的基础版表现。
+
+同签名预览包、拆分包、探针与个人测试素材准备好后，在专用模拟器用 `am instrument -w -r -e fixtureId <32位标识> -e expectUnsupported true -e freshRuntime true -e earlyGraphics true com.blockcolc.iris.test/.RenderProbe` 测量不兼容驱动的首次展开。将 `earlyGraphics` 在 false 和 true 之间交错切换。探针报告从准备显示控件到收到能力错误的时间与最近一次展开进度，freshRuntime 只重建测试专用的派生运行时。JVM 级的独立串口测试脚本可用 `python apps/iris-runtime/tools/smoke_android_vm.py --guest-script` 生成。
+
 ### 四种聚落与进程冷启动
 
 八个项目共用真实工作区生成器，其中一个建筑施工进度为 50%。原生测试验证了施工推进、书房进入和退出、天气更新及损坏区块重建。[CI 结果与程序化聚落样本](https://github.com/Dieight/blockcolc/actions/runs/46350640366)
@@ -99,6 +111,7 @@ python apps/iris-runtime/tools/smoke_desktop.py --minecraft-root MC_ROOT --insta
 ### 构建和检查命令
 
 - `apps/iris-runtime/build_bridge.py --help` 列出使用本机合法 MC 26.2 实例编译桥接模组的参数。`tools/smoke_desktop.py` 位于同一目录，使用隔离的官方 demo 配置验证桌面光影。
+- 桌面启动对照可运行 `python apps/iris-runtime/tools/smoke_desktop.py --minecraft-root <游戏根目录> --instance <26.2实例目录> --shader <光影ZIP> --towns <四聚落样本目录> --work <新的输出目录> --startup-suite 4`。四轮共 16 次，每次从同一份已保存的聚落启动新 JVM，交错测试基线、提前解码、一级即时编译和两项同时启用。输出目录中的 `desktop-result.json` 记录桌面进程启动到当前世界与光影的回执时间、首次镜头转动确认时间，以及提前解码的命中情况。单测一档可传 `--startup-mode early-decode`、`quick-jit`、`both` 或 `baseline`。
 - `apps/iris-runtime/android/build_pack.py --help` 列出构建参数。固定输入为 Amethyst 1.1.7 APK、对应架构 Android OpenJDK 25 压缩包、上游 LICENSE 和本项目桥接 JAR。脚本验证上游输入摘要，使用 Android NDK（已测 r29）编译本项目的能力探测器，输出已对齐的拆分 APK。通过 Android 官方签名工具使用基础包的同一证书完成签名。仅本地隔离测试可使用同一测试证书重签基础包副本与拆分包。
 - `apps/iris-runtime/tools/smoke_android_split.py --help` 列出系统安装往返测试参数，要求新的隔离设备。它核验基础包身份、增装路径和卸载路径，并输出 JSON。
 - 桌面运行脚本的 `--second-shader` 和 `--verify-invalid` 可复现热切换和损坏包检查。使用 `apps/iris-runtime/tools/smoke_android_render.py build --help` 编译测试 APK，使用 `run --help` 对指定 AVD 上同一测试签名的预览包、拆分包及用户本地输入运行测试。只有收到当前 MC 世界光影回执、随后观察到 TextureView 缓冲更新，才会记录呈现成功。测试报告和含个人路径的日志保存在本机。

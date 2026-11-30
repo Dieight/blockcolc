@@ -20,7 +20,7 @@ runs:
       with:
         distribution: temurin
         java-version: '25'
-    - name: Build aligned splits
+    - name: Verify the Fabric bridge and build aligned splits
       shell: bash
       working-directory: ${{ inputs.source }}
       env:

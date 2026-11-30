@@ -42,6 +42,11 @@ public final class IrisRenderService extends Service {
 
     private boolean message(Message msg) {
         if (msg.what == 2) { exit(); return true; }
+        if (msg.what == 4) {
+            // The foreground view matched the current revision and received a new buffer.
+            if (useClassCache && classCache != null) classCache.trainAfterFrame();
+            return true;
+        }
         if (msg.what == 3) {
             width = msg.arg1; height = msg.arg2;
             if (nativeReady && width>0 && height>0) CallbackBridge.nativeSendScreenSize(width,height);
@@ -127,7 +132,6 @@ public final class IrisRenderService extends Service {
                     previous = "";
                 } else if (!data.equals(previous) && currentFrame) {
                     Bundle b = new Bundle(); b.putString("frame",data); report(11,b);
-                    if (classCache != null) classCache.trainAfterFrame();
                     previous = data;
                 }
             } else if(!previous.isEmpty()) {

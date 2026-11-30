@@ -430,8 +430,9 @@ def main():
     classpath=os.pathsep.join(str(p) for p in [*libs, client])
     bridge = profile / "bridge"
     if args.towns:
-        towns=[stage_town(bridge,args.towns/name) for name in ("natural-valley","mosaic-coast","ocean-island","classic-island")]
-        phases=[*towns,towns[0]]
+        names = ("natural-valley",) if args.startup_suite else ("natural-valley","mosaic-coast","ocean-island","classic-island")
+        towns=[stage_town(bridge,args.towns/name) for name in names]
+        phases=towns if args.startup_suite else [*towns,towns[0]]
         if args.verify_study_weather:
             room=stage_study(bridge,args.towns/"natural-valley",towns[0])
             phases[1:1]=[room,towns[0]]
@@ -458,8 +459,6 @@ def main():
         print(json.dumps(data),flush=True)
     for run in range(1+args.cold_runs):
         scenes=phases if run==0 else [phases[0]]
-        if args.startup_suite:
-            scenes = [phases[0]]
         if args.verify_journal_repair and run==1:
             (bridge/"recovered-section-count").unlink(missing_ok=True)
             (bridge/"owned.json").write_text("corrupt fixture","utf8")

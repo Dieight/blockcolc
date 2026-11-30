@@ -147,6 +147,7 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
         latestBuffer=SystemClock.uptimeMillis()
         if (!presentationPending || closed) return
+        val firstPresentation = starting
         presentationPending=false
         starting=false
         alpha=1f
@@ -158,6 +159,9 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
         try { android.util.Log.i("BlockcolcIris","Presented live MC surface revision="+receipt+" elapsedNanos="+SystemClock.elapsedRealtimeNanos()) }
         finally { android.os.Trace.endSection() }
         status(null)
+        if (firstPresentation) {
+            try { remote?.send(Message.obtain(null,4)) } catch (_: RemoteException) {}
+        }
     }
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean { close(); return true }
 
