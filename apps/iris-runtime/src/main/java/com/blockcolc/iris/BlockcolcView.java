@@ -32,6 +32,13 @@ public final class BlockcolcView implements ClientModInitializer {
     private Path control;
     private ViewWorld world;
     private boolean opening;
+    private int lastStartupStage;
+
+    private void startupStage(int stage) throws IOException {
+        if (stage <= lastStartupStage) return;
+        publish(control.resolve("startup-stage"),Integer.toString(stage));
+        lastStartupStage = stage;
+    }
     private volatile boolean failed;
     private String frameRevision = "";
     private long lastPoll;
@@ -47,6 +54,7 @@ public final class BlockcolcView implements ClientModInitializer {
             Files.createDirectories(control);
             Files.deleteIfExists(control.resolve("frame.json"));
             Files.deleteIfExists(control.resolve("failure.txt"));
+            startupStage(1);
         } catch (IOException e) { throw new IllegalStateException(e); }
         world = new ViewWorld(control);
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
@@ -66,6 +74,7 @@ public final class BlockcolcView implements ClientModInitializer {
                 // Graphics capability comes from the live desktop GL context.
                 var caps = org.lwjgl.opengl.GL.getCapabilities();
                 if (!caps.OpenGL43) throw new IOException("OpenGL 4.3 required for Iris compute shaders");
+                startupStage(2);
                 var flows = mc.createWorldOpenFlows();
                 if (Files.isRegularFile(game.resolve("saves/" + LEVEL + "/level.dat"))) {
                     flows.openWorld(LEVEL, () -> fail(new IOException("Opening the render world was cancelled")));
@@ -84,6 +93,7 @@ public final class BlockcolcView implements ClientModInitializer {
                 return;
             }
             if (mc.level == null || mc.player == null) return;
+            startupStage(3);
             // The host owns foreground/background transitions and camera input in this dedicated view.
             if (mc.gui.screen() instanceof net.minecraft.client.gui.screens.PauseScreen) mc.gui.setScreen(null);
             long now = System.nanoTime();
@@ -106,6 +116,7 @@ public final class BlockcolcView implements ClientModInitializer {
                 } else if (!Files.exists(control.resolve("demo-welcome"))) {
                     publish(control.resolve("demo-welcome"),popup.getTitle().getString());
                 }
+                if (mc.gui.screen() == popup) return;
             }
             Path config = game.resolve("config/iris.properties");
             if (now-lastConfigPoll > 250_000_000L && Files.isRegularFile(config)) {
@@ -124,6 +135,7 @@ public final class BlockcolcView implements ClientModInitializer {
                 shaderRequest = next;
             }
             var ready = world.applied;
+            if (ready != null) startupStage(4);
             int roomParts = ready == null ? 0 : furnishings.synchronize(mc.level,ready);
             if(ready!=null && Boolean.getBoolean("blockcolc.iris.diagnostics") && Files.exists(control.resolve("sample-camera"))) {
                 var actual=new ViewWorld.Camera(mc.player.getX(),mc.player.getY(),mc.player.getZ(),mc.player.getYRot(),mc.player.getXRot());
@@ -136,11 +148,22 @@ public final class BlockcolcView implements ClientModInitializer {
                     sampledRevision=ready.revision();
                 }
             }
+            if (ready!=null && Boolean.getBoolean("blockcolc.iris.diagnostics") && Files.deleteIfExists(control.resolve("sample-sky"))) {
+                net.minecraft.client.Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(),image->{
+                    try(image) {
+                        var staged=control.resolve("sample-sky.part");
+                        image.writeToFile(staged);
+                        Files.move(staged,control.resolve("sample-sky.png"),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
+                    } catch(IOException error) { fail(error); }
+                });
+            }
             if (ready!=null && Boolean.getBoolean("blockcolc.iris.diagnostics") && Files.exists(control.resolve("sample-weather"))) {
                 var sample=new com.google.gson.JsonObject();
                 sample.addProperty("source",ready.source());
                 sample.addProperty("ticks",Math.floorMod(mc.level.getOverworldClockTime(),24000));
                 sample.addProperty("rain",mc.level.getRainLevel(1));
+                sample.addProperty("lunarDay",Math.floorMod(mc.level.getOverworldClockTime()/24000,8));
+                sample.addProperty("nightPasses",SkyField.draws());
                 sample.addProperty("precipitation",mc.level.getPrecipitationAt(ready.witness()).name());
                 String report=sample.toString();
                 if(!report.equals(lastWeather)) {

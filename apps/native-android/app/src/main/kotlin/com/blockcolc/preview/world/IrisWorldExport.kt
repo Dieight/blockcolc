@@ -4,6 +4,10 @@ import com.blockcolc.world.generation.*
 import com.blockcolc.world.NativeWeatherKind
 import com.blockcolc.world.NativeInteriorBlocks
 import com.blockcolc.world.NativeInteriorScene
+import com.blockcolc.world.NativeSky
+import com.blockcolc.world.NativeSkyOptions
+import com.blockcolc.world.NativeSkyState
+import com.blockcolc.world.NativeLightingQuality
 import com.blockcolc.world.NativeAtmosphereFacts
 import java.io.DataInputStream
 import org.json.JSONArray
@@ -25,6 +29,8 @@ internal class IrisWorldExport(private val bridge: File, private val onPublished
     private val digestFormat=Regex("[0-9a-f]{64}")
     private val objects get() = File(bridge,"objects")
     private var baseManifest: JSONObject? = null
+    private var skyOptions = NativeSkyOptions()
+    private var skyQuality = NativeLightingQuality.HIGH
     private data class Study(val source: String, val tag: String, val scene: NativeInteriorScene)
     private var study: Study? = null
     private class Section {
@@ -272,6 +278,10 @@ internal class IrisWorldExport(private val bridge: File, private val onPublished
             .put("witnessY",geometry.getInt("witnessY")).put("witnessZ",geometry.getInt("witnessZ"))
         synchronized(this) {
             checkpoint()
+            frame.environment.sky?.let { manifest.put("sky",nightSky(it)) }
+            skyOptions=NativeSkyOptions(world.input.spatial.environment==WorldEnvironment.FLOATING,
+                world.input.spatial.environment==WorldEnvironment.COAST)
+            skyQuality=options.quality
             baseManifest=manifest
             return publishView(manifest)
         }
@@ -292,6 +302,16 @@ internal class IrisWorldExport(private val bridge: File, private val onPublished
         return revision
     }
 
+    private fun nightSky(sky:NativeSkyState):JSONObject {
+        val night=sky.night
+        val age=(acos(2.0*sky.moonPhase.illumination.coerceIn(0f,1f)-1.0)*4/PI).roundToInt()
+        val phase=Math.floorMod(if(sky.moonPhase.waxing>0) -age else age,8)
+        return JSONObject().put("phase",phase).put("stars",night.stars.toDouble())
+            .put("galaxy",night.galaxy.toDouble()).put("aurora",night.aurora.toDouble())
+            .put("density",night.density.toDouble()).put("gain",night.gain.toDouble()).put("floating",sky.floating)
+            .put("normal",JSONArray(night.galaxyNormal)).put("cold",JSONArray(night.coldDirection))
+    }
+
     private fun dayTicks(zone:String,time:Long):Int {
         val calendar=Calendar.getInstance(java.util.TimeZone.getTimeZone(zone)).apply { timeInMillis=time }
         return Math.floorMod((calendar[Calendar.HOUR_OF_DAY]-6)*1000+calendar[Calendar.MINUTE]*1000/60,24000)
@@ -304,6 +324,7 @@ internal class IrisWorldExport(private val bridge: File, private val onPublished
         val state=JSONObject().put("source",source).put("dayTicks",dayTicks(facts.inputs.zone,facts.visualTime))
             .put("raining",kind==NativeWeatherKind.RAIN || kind==NativeWeatherKind.SNOW)
             .put("snowing",kind==NativeWeatherKind.SNOW).put("thundering",facts.weather.thunderstorm)
+        state.put("sky",nightSky(NativeSky.state(facts.sun,facts.weather,skyQuality,skyOptions)))
         val file=File(bridge,"atmosphere.json")
         val text=state.toString()
         if(!file.isFile || file.length()>4096 || file.readText()!=text) replace(file,text.toByteArray(Charsets.UTF_8))

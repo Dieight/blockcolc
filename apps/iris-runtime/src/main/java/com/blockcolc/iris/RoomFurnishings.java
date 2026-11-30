@@ -34,6 +34,7 @@ final class RoomFurnishings {
         var parts = scene.furnishings();
         if (parts != null) {
             if (parts.length > 1024) throw new IOException("Too many study display parts");
+            int nextClientId = -1;
             for (var part : parts) {
                 if (part == null || part.block == null || !part.block.matches("minecraft:[a-z0-9_]+")
                     || !Double.isFinite(part.x) || Math.abs(part.x)>32768
@@ -47,7 +48,12 @@ final class RoomFurnishings {
                 ((DisplayTransform)entity).blockcolcTransform(new Transformation(null, null,
                     new Vector3f(part.width,part.height,part.depth), null));
                 entity.snapTo(part.x,part.y,part.z,0,0);
+                // The integrated server assigns positive network IDs. Client-only
+                // displays need their own ID before ClientLevel indexes them.
+                while (level.getEntity(nextClientId) != null) nextClientId--;
+                entity.setId(nextClientId--);
                 level.addEntity(entity);
+                if (level.getEntity(entity.getId()) != entity) throw new IOException("Study display registration failed");
                 visible.add(entity);
             }
         }

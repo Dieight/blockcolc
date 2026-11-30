@@ -42,6 +42,14 @@
 
 在另一次桌面山谷运行中，分别从 MC 客户端的实际玩家坐标与角度确认了旋转、缩放、复位，命令发出至观测值匹配耗时 125、94、109 毫秒。向桌面复现命令增加 `--verify-camera` 可复核这三项。
 
+### 世界呈现与下载复测
+
+在同一山谷的原生场景中加入地球仪与扶手椅后，MC 客户端实际注册了 17 个展示实体。切入书房耗时 781 ms，退出也耗时 781 ms，室外的陈设实体数恢复为零。实测暴露了 MC 26.2 要求先给客户端展示实体分配 ID 的问题，修正后才取得上述结果。宿主控制世界时钟和天气。客户端观测到雨夜 18,000 ticks、月相 3；切换为中午雪天后读到 SNOW，随后在 12,000 ticks 读到雨量低于 0.05。
+
+使用 Bliss、固定午夜和镜头，对成品光影画面执行「关、开、关」三次取样。星河与极光切换产生的天空区域平均 RGB 差分别为 3.025、3.024（8 位色阶），恢复原状态后为 1.081，相邻两帧的自然差异为 1.072。这里复用经典渲染器的程序夜空，在 Iris 完成光影合成后、MC 清除世界深度前绘制。深度测试保留前景遮挡。可用桌面脚本的 `--verify-night --verify-study-weather` 复现，需安装 Pillow。
+
+Android 15 的系统下载测试实际读到 73,520 字节后执行取消，检查暂存清理，触发 HTTP 404，随后重试并校验了完整的 12,582,912 字节。此测试以隔离的 HTTP 数据源覆盖系统下载状态；正式资源沿用 GitHub HTTPS 发布渠道。[DownloadManager 验收日志](https://github.com/Dieight/blockcolc/actions/runs/46360002665/job/141652789578)
+
 ### 基础版冷启动对照
 
 同一台 API 35 x86_64 AVD 使用同一份已恢复的真实工作区，移除可选包。按基线、候选、候选、基线顺序安装，每组测三次。每次先彻底停止应用进程，再从 Android 的 MAIN/LAUNCHER 入口启动。首个 Activity 显示采用系统 TotalTime，工作区可交互采用应用的 reportFullyDrawn 事件。磁盘缓存保留。两版各有六个样本。
@@ -59,6 +67,12 @@
 
 分支 CI 单独构建、检查并保留两个未签名测试拆分。正式分发需要受保护的发布工作流用基础包证书签署两个 ABI，再从 GitHub 草稿逐个下载并校验摘要。公共发布渠道以该流程通过并实际发布的记录为准。[完整原生发布门禁、静态质量检查和基础包构建](https://github.com/Dieight/blockcolc/actions/runs/46356474578)
 
+### 隔离设备测试包
+
+分支 CI 的 `iris-device-preview-arm64-v8a` 和 `iris-device-preview-x86_64` 各包含基础包 `base.apk`、可离线导入的 `iris.apk`、仪器测试包 `probe.apk` 和 APK 的 SHA-256 清单。同一次运行中的三个 APK 使用同一临时测试证书，包名为 `com.blockcolc.preview`。请使用独立的测试设备或干净的测试用户配置文件。不同运行的测试签名可能不同，保留已有工作区及其安装。
+
+先安装基础包，再在设置的 Iris 管理页选择本架构的 `iris.apk`。游戏与光影由测试者从本机导入。测试已授权的 arm64 真机可使用 `smoke_android_render.py run --physical --serial <设备序列号>`，通过 `--probe`、`--game`、`--shader`、`--scene` 和 `--report` 指定同签名测量包、本机输入和报告位置。探针检查已有可选包数据的所有者。日常设置流程不依赖探针。
+
 ### 构建和检查命令
 
 - `apps/iris-runtime/build_bridge.py --help` 列出使用本机合法 MC 26.2 实例编译桥接模组的参数。`tools/smoke_desktop.py` 位于同一目录，使用隔离的官方 demo 配置验证桌面光影。
@@ -67,4 +81,4 @@
 - 桌面运行脚本的 `--second-shader` 和 `--verify-invalid` 可复现热切换和损坏包检查。使用 `apps/iris-runtime/tools/smoke_android_render.py build --help` 编译测试 APK，使用 `run --help` 对指定 AVD 上同一测试签名的预览包、拆分包及用户本地输入运行测试。只有收到当前 MC 世界光影回执、随后观察到 TextureView 缓冲更新，才会记录呈现成功。测试报告和含个人路径的日志保存在本机。
 - `apps/iris-runtime/tools/prepare_android_game.py --help` 列出个人游戏导入包的生成参数。使用本人已有的 MC 26.2 客户端、资源和相符的 Fabric 组件，生成的 ZIP 仅供本机导入。启动器刷新过编号 32 的资源索引时，可用 `--index` 指定该版本的精确元数据。[Mojang 26.2 资源索引](https://piston-meta.mojang.com/v1/packages/a7b53da5fa967c3e8196712f1b734bbc9df44bb6/32.json)
 
-Android 光影世界可交互时间、真实聚落实测、缓存失效用例、正式预发布和整体验收仍在进行。
+支持 GL 的 Android 真机上仍需测量从点击图标到可交互界面及真实 Iris 世界的时间，并复核该设备上的聚落、光影热换和缓存失效。桌面实测已超过 0.5 秒目标；正式签名 Beta 与整体验收尚待完成。

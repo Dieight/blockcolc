@@ -38,7 +38,7 @@ NATIVE = {
 def verify_bridge(path):
     root=Path(__file__).resolve().parents[1]
     sys.path.insert(0,str(root))
-    from poplar_assets import write_resources
+    from bridge_assets import write_resources
     resources=root/"src/main/resources"
     allowed={p.relative_to(resources).as_posix():p.read_bytes() for p in resources.rglob("*") if p.is_file()}
     generated=io.BytesIO()

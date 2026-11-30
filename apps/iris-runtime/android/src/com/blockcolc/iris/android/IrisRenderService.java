@@ -25,6 +25,7 @@ public final class IrisRenderService extends Service {
     private volatile boolean nativeReady;
     private int width, height;
     private boolean demoRequested;
+    private int lastStartupStage;
     private Handler main;
     private Messenger binder;
 
@@ -94,6 +95,18 @@ public final class IrisRenderService extends Service {
             File failure = new File(bridge,"failure.txt");
             if (failure.isFile()) throw new IOException(read(failure,8192));
             if (new File(bridge,"jvm-crash.log").isFile()) throw new IOException("Iris graphics runtime crashed");
+            if (lastStartupStage < 4) {
+                File stage = new File(bridge,"startup-stage");
+                if (stage.isFile()) {
+                    int next = Integer.parseInt(read(stage,8));
+                    if (next > lastStartupStage && next <= 4) {
+                        Bundle b = new Bundle();
+                        b.putInt("stage",next);
+                        report(18,b);
+                        lastStartupStage = next;
+                    }
+                }
+            }
             boolean welcome = new File(bridge,"demo-welcome").isFile();
             if (welcome && !demoRequested) report(15,new Bundle());
             demoRequested = welcome;
@@ -145,6 +158,7 @@ public final class IrisRenderService extends Service {
         Files.deleteIfExists(new File(bridge,"failure.txt").toPath());
         Files.deleteIfExists(new File(bridge,"demo-welcome").toPath());
         Files.deleteIfExists(new File(bridge,"demo-accept").toPath());
+        Files.deleteIfExists(new File(bridge,"startup-stage").toPath());
         Files.deleteIfExists(new File(bridge,"jvm-crash.log").toPath());
         JSONObject recipe = new JSONObject(read(new File(image,"game-lock.json"),65536));
         List<String> paths = new ArrayList<>();

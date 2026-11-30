@@ -11,7 +11,7 @@ import re
 import subprocess
 import tempfile
 import zipfile
-from poplar_assets import write_resources
+from bridge_assets import write_resources
 
 ROOT = Path(__file__).resolve().parent
 

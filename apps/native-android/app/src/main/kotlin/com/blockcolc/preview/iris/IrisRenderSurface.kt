@@ -25,6 +25,9 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
     private var expectedSource: String? = null
     private var expectedRevision: String? = null
     private var presentationPending = false
+    private var startupDeadline = 0L
+    private var welcomeSince: Long? = null
+    private var startupStage = 0
     private var latestBuffer=0L
     private val liveWatch:Runnable=object:Runnable {
         override fun run() {
@@ -46,7 +49,8 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
             }
             13 -> {
                 status("Iris · MC 26.2")
-                watchdog(if (pack.prefs.getBoolean("renderedBefore",false)) 30000 else 100000)
+                startupDeadline = SystemClock.uptimeMillis() + 100_000L
+                scheduleStartupTimeout(55_000L)
             }
             11 -> {
                 val frame = runCatching { JSONObject(msg.data.getString("frame") ?: "") }.getOrNull()
@@ -65,7 +69,21 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
                 watchdog(30000)
             }
             12 -> fallback(msg.data.getString("error") ?: "Iris 渲染失败 / Renderer failed")
-            15 -> { handler.removeCallbacks(timeout); status(DEMO) }
+            15 -> {
+                welcomeSince = SystemClock.uptimeMillis()
+                handler.removeCallbacks(timeout)
+                status(DEMO)
+            }
+            18 -> {
+                val stage = msg.data.getInt("stage")
+                if (starting && stage in (startupStage + 1)..4) {
+                    startupStage = stage
+                    if (welcomeSince == null) {
+                        status(stageText(stage))
+                        scheduleStartupTimeout(45_000L)
+                    }
+                }
+            }
             16 -> if (msg.sendingUid==android.os.Process.myUid()) renderPid=msg.data.getInt("pid",-1)
             17 -> pack.prefs.edit().putString("graphics",msg.data.getString("device")?.take(220)).apply()
         }
@@ -130,13 +148,26 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
         handler.removeCallbacks(timeout)
         handler.removeCallbacks(liveWatch)
         handler.postDelayed(liveWatch,6000)
-        pack.prefs.edit().remove("attemptOwner").putBoolean("renderedBefore",true).apply()
+        pack.prefs.edit().remove("attemptOwner").apply()
         android.os.Trace.beginSection("iris-world-presented")
         try { android.util.Log.i("BlockcolcIris","Presented live MC surface revision="+receipt+" elapsedNanos="+SystemClock.elapsedRealtimeNanos()) }
         finally { android.os.Trace.endSection() }
         status(null)
     }
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean { close(); return true }
+
+    private fun stageText(stage: Int) = when (stage) {
+        1 -> "Iris · 初始化客户端 / Initializing client"
+        2 -> "Iris · 打开世界 / Opening world"
+        3 -> "Iris · 同步聚落 / Synchronizing town"
+        4 -> "Iris · 准备光影画面 / Preparing shader frame"
+        else -> "Iris · MC 26.2"
+    }
+
+    private fun scheduleStartupTimeout(stageLimit: Long) {
+        val remaining = startupDeadline - SystemClock.uptimeMillis()
+        watchdog(minOf(stageLimit, remaining.coerceAtLeast(0L)))
+    }
 
     private fun watchdog(timeoutMs: Long) {
         handler.removeCallbacks(timeout)
@@ -178,11 +209,13 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
     }
 
     fun acceptDemo() {
-        if (!closed) {
-            java.io.File(pack.root,"game/bridge/demo-accept").writeText("ack")
-            status("Iris · MC 26.2")
-            watchdog(30000)
-        }
+        val since = welcomeSince ?: return
+        if (closed) return
+        java.io.File(pack.root,"game/bridge/demo-accept").writeText("ack")
+        startupDeadline += SystemClock.uptimeMillis() - since
+        welcomeSince = null
+        status(stageText(startupStage))
+        scheduleStartupTimeout(45_000L)
     }
     companion object {
         const val DEMO = "Minecraft Demo Mode"

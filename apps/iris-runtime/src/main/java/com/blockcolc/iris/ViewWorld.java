@@ -30,7 +30,7 @@ final class ViewWorld {
     record Section(int x,int y,int z,String hash) { Tile tile() { return new Tile(x,y,z); } }
     record Camera(double x,double y,double z,float yaw,float pitch) {}
     record Manifest(int format, Section[] sections, Camera camera, long dayTicks, boolean raining, boolean thundering,
-                    int witnessX, int witnessY, int witnessZ, SettlementAnimals.Animal[] animals, String source, String[] resources, boolean snowing, RoomFurnishings.Part[] furnishings) {}
+                    int witnessX, int witnessY, int witnessZ, SettlementAnimals.Animal[] animals, String source, String[] resources, boolean snowing, RoomFurnishings.Part[] furnishings, SkyField.State sky) {}
     record Image(String[] palette, short[] indices) {}
     private record Catalog(String digest, Manifest scene, Map<Long,List<Section>> columns) {}
     private record Window(int x,int z,int radius) {
@@ -63,7 +63,7 @@ final class ViewWorld {
     private long lastPoll;
     private final Map<Long,Boolean> climate = new HashMap<>();
     private final ArrayDeque<Long> biomeUpdates = new ArrayDeque<>();
-    private record Atmosphere(String source,int dayTicks,boolean raining,boolean thundering,boolean snowing) {}
+    private record Atmosphere(String source,int dayTicks,boolean raining,boolean thundering,boolean snowing,SkyField.State sky) {}
     private Atmosphere lastAtmosphere;
     private boolean snow;
     private long lastAtmospherePoll;
@@ -303,7 +303,7 @@ final class ViewWorld {
                 || !(applied.source.equals(next.source) || applied.source.startsWith(next.source+"/study/"))
                 || next.equals(lastAtmosphere)) return;
         var clock=level.registryAccess().lookupOrThrow(Registries.WORLD_CLOCK).getOrThrow(WorldClocks.OVERWORLD);
-        level.clockManager().setTotalTicks(clock,next.dayTicks);
+        level.clockManager().setTotalTicks(clock,next.dayTicks+24000L*SkyField.select(next.sky));
         if(lastAtmosphere==null || lastAtmosphere.raining!=next.raining || lastAtmosphere.thundering!=next.thundering)
             server.setWeatherParameters(next.raining?0:12000,next.raining?12000:0,next.raining,next.thundering);
         if(snow!=next.snowing) {
@@ -329,7 +329,7 @@ final class ViewWorld {
         level.getGameRules().set(net.minecraft.world.level.gamerules.GameRules.ADVANCE_TIME,false,server);
         level.getGameRules().set(net.minecraft.world.level.gamerules.GameRules.ADVANCE_WEATHER,false,server);
         var clock=level.registryAccess().lookupOrThrow(Registries.WORLD_CLOCK).getOrThrow(WorldClocks.OVERWORLD);
-        level.clockManager().setTotalTicks(clock,scene.dayTicks);
+        level.clockManager().setTotalTicks(clock,scene.dayTicks+24000L*SkyField.select(scene.sky));
         server.setWeatherParameters(scene.raining?0:12000,scene.raining?12000:0,scene.raining,scene.thundering);
         animals.replace(level,scene.animals);
         var witness=new BlockPos(scene.witnessX,scene.witnessY,scene.witnessZ);

@@ -88,6 +88,11 @@ def verify_weather(bridge,scene):
     try:
         for label,ticks,rain in [("rain",18000,True),("snow",6000,True),("clear",12000,False)]:
             packet={"source":source,"dayTicks":ticks,"raining":rain,"thundering":False,"snowing":label=="snow"}
+            # A nonzero field for the night sample must reach the GPU sky pass.
+            # Clear the field for dawn/daylight. Production values come from NativeSky.
+            if label=="rain":
+                packet["sky"]={"phase":3,"stars":.12,"galaxy":.15,"aurora":.06,"density":1,"gain":.44,
+                               "floating":False,"normal":[.82,.22,-.52],"cold":[-1.,0.,0.]}
             temp=path.with_suffix(".tmp")
             temp.write_text(json.dumps(packet),"utf8")
             temp.replace(path)
@@ -98,6 +103,7 @@ def verify_weather(bridge,scene):
                 if report.is_file():
                     latest=json.loads(report.read_bytes())
                     if (latest["source"]==source and latest["ticks"]==ticks and
+                        (label!="rain" or (latest["lunarDay"]==3 and latest["nightPasses"]>0)) and
                         ((rain and latest["rain"]>.8 and latest["precipitation"]==label.upper())
                          or (not rain and latest["rain"]<.05))):
                         results.append({**latest,"case":label,"clientResponseMs":round((time.monotonic()-start)*1000)})
@@ -112,21 +118,87 @@ def verify_weather(bridge,scene):
     return results
 
 
+def write_camera(bridge,source_hash,x,y,z,yaw,pitch):
+    seq=time.monotonic_ns()
+    packet=struct.pack(">IIqdddffq",0x42435632,0,0,x,y,z,yaw,pitch,seq)+source_hash
+    path=bridge/"camera.bin"
+    with path.open("r+b" if path.exists() else "w+b") as stream:
+        stream.write(packet); stream.flush()
+        stream.seek(8); stream.write(struct.pack(">q",seq)); stream.flush()
+
+
+def verify_night(bridge,scene,output):
+    from PIL import Image, ImageChops, ImageStat
+    data=json.loads((bridge/"objects"/(scene["revision"]+".json")).read_bytes())
+    cam=data["camera"]
+    source=data["source"]
+    source_hash=hashlib.sha256(source.encode()).digest()
+    def aim(yaw,pitch):
+        write_camera(bridge,source_hash,cam["x"],cam["y"],cam["z"],yaw,pitch)
+    def capture(name):
+        path=bridge/"sample-sky.png"
+        path.unlink(missing_ok=True)
+        (bridge/"sample-sky").touch()
+        end=time.monotonic()+8
+        while time.monotonic()<end and not path.exists(): time.sleep(.05)
+        path.replace(output/(name+".png"))
+        with Image.open(output/(name+".png")) as image:
+            w,h=image.size
+            return image.convert("RGB").crop((w//8,h//8,w*7//8,h*5//8))
+    def difference(a,b):
+        return sum(ImageStat.Stat(ImageChops.difference(a,b)).mean)/3
+    atmo=bridge/"atmosphere.json"
+    previous=atmo.read_bytes() if atmo.exists() else None
+    images=[]
+    try:
+        aim(90,-22)
+        for index,enabled in enumerate([False,True,False]):
+            field={"phase":4,"stars":1.,"galaxy":float(enabled),"aurora":float(enabled),"density":1.,
+                   "gain":.44,"floating":False,"normal":[.82,.22,-.52],"cold":[-1.,0.,0.]}
+            packet={"source":source,"dayTicks":18000,"raining":False,"thundering":False,"snowing":False,"sky":field}
+            staged=atmo.with_suffix(".tmp")
+            staged.write_text(json.dumps(packet),"utf8"); staged.replace(atmo)
+            # Wait for shader exposure to settle after switching from daylight to midnight.
+            time.sleep(45 if index == 0 else 3)
+            images.append(capture("night-"+str(index)))
+            if index==0:
+                noise=difference(images[0],capture("night-repeat"))
+        on=difference(images[0],images[1])
+        off=difference(images[1],images[2])
+        restored=difference(images[0],images[2])
+        result={"enabledDifference":on,"disabledDifference":off,"restoredDifference":restored,"adjacentFrameNoise":noise}
+        if min(on,off)<=max(.5,noise*2,restored*1.25):
+            raise RuntimeError("No repeatable night-field difference in the rendered sky: "+str(result))
+        return result
+    finally:
+        aim(cam["yaw"],cam["pitch"])
+        if previous is None: atmo.unlink(missing_ok=True)
+        else: atmo.write_bytes(previous)
+
+
 def set_pointer(bridge,digest):
     temp=bridge/"next.tmp"
     temp.write_text(digest,"ascii")
     temp.replace(bridge/"current")
 
 
-def wait_frame(proc,bridge,revision,shader,started):
+def wait_frame(proc,bridge,revision,shader,started,*,startup=False):
+    stage_names={"1":"fabricClient","2":"openWorld","3":"clientJoined","4":"sceneApplied"}
+    milestones={}
+    stage_file=bridge/"startup-stage"
     while time.monotonic()-started<180:
         if proc.poll() is not None:
             raise RuntimeError(f"Minecraft exited {proc.returncode}")
         if (bridge/"failure.txt").is_file():
             raise RuntimeError((bridge/"failure.txt").read_text("utf-8"))
+        if startup and stage_file.is_file():
+            stage=stage_names.get(stage_file.read_text("ascii"))
+            if stage and stage not in milestones:
+                milestones[stage]=round((time.monotonic()-started)*1000)
         if (bridge/"frame.json").is_file():
             receipt=json.loads((bridge/"frame.json").read_bytes())
             if receipt["revision"]==revision and receipt["shader"]==shader:
+                if startup: receipt["startupMilestonesMs"]=milestones
                 return {**receipt,"clientReadyMs":round((time.monotonic()-started)*1000),"pid":proc.pid}
         time.sleep(.05)
     raise TimeoutError(f"No live chunk receipt for {revision}")
@@ -147,13 +219,8 @@ def verify_camera(bridge,scene):
             y=cam["y"] if scale==1 else data["witnessY"]+(cam["y"]-data["witnessY"])*scale
             yaw=cam["yaw"]-math.degrees(angle)
             pitch=cam["pitch"]
-            seq=time.monotonic_ns()
-            packet=struct.pack(">IIqdddffq",0x42435632,0,0,x,y,z,yaw,pitch,seq)+source
-            path=bridge/"camera.bin"
             started=time.monotonic()
-            with path.open("r+b" if path.exists() else "w+b") as f:
-                f.write(packet); f.flush()
-                f.seek(8); f.write(struct.pack(">q",seq)); f.flush()
+            write_camera(bridge,source,x,y,z,yaw,pitch)
             while time.monotonic()-started<12:
                 actual=bridge/"client-camera.json"
                 if actual.is_file():
@@ -179,12 +246,13 @@ def main():
     parser.add_argument("--verify-invalid", action="store_true", help="Require a failure receipt on a deliberately damaged final pack")
     parser.add_argument("--towns",type=Path,help="CI fixture directory containing all four procedural settlements")
     parser.add_argument("--cold-runs",type=int,default=0,help="Additional process starts using the built world cache")
+    parser.add_argument("--verify-night", action="store_true", help="Compare final client sky pixels with galaxy/aurora off/on/off (requires Pillow)")
     parser.add_argument("--verify-study-weather", action="store_true", help="Enter the native study and observe real client time, rain and snow")
     parser.add_argument("--verify-camera",action="store_true",help="Observe real client orbit, zoom and reset on the first town")
     args = parser.parse_args()
     if args.cold_runs<0:
         parser.error("--cold-runs cannot be negative")
-    if (args.verify_camera or args.verify_study_weather) and not args.towns:
+    if (args.verify_camera or args.verify_study_weather or args.verify_night) and not args.towns:
         parser.error("The camera, study and weather tests require source-tagged town fixtures")
     root, instance, shader, work = [p.resolve() for p in [args.minecraft_root, args.instance, args.shader, args.work]]
     work.mkdir(parents=True, exist_ok=False)
@@ -239,7 +307,7 @@ def main():
     for run in range(1+args.cold_runs):
         scenes=phases if run==0 else [phases[0]]
         set_pointer(bridge,scenes[0]["revision"])
-        for name in ["frame.json","failure.txt"]:
+        for name in ["frame.json","failure.txt","startup-stage"]:
             (bridge/name).unlink(missing_ok=True)
         with (work/("client.log" if run==0 else f"cold-{run}.log")).open("wb") as log:
             started=time.monotonic()
@@ -250,10 +318,12 @@ def main():
                     if index:
                         started=time.monotonic()
                         set_pointer(bridge,scene["revision"])
-                    receipt=wait_frame(proc,bridge,scene["revision"],selected,started)
+                    receipt=wait_frame(proc,bridge,scene["revision"],selected,started,startup=index==0)
                     if "expectedFurnishings" in scene and scene["expectedFurnishings"]!=receipt["furnishingParts"]:
                         raise ValueError("Client furnishing count differs from the native study")
                     record({**scene,**receipt,"operation":"world switch" if index else "process start","run":run})
+                    if args.verify_night and run==0 and index==0:
+                        record({"operation":"night framebuffer","shader":selected,"metrics":verify_night(bridge,scene,work)})
                     if args.verify_study_weather and run==0 and index==0:
                         record({"operation":"live weather","samples":verify_weather(bridge,scene)})
                     if args.verify_camera and run==0 and index==0:

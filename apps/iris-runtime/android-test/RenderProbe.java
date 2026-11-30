@@ -28,8 +28,13 @@ public final class RenderProbe extends Instrumentation implements ServiceConnect
     private Messenger remote,inbox;
     private boolean logsOnly, expectUnsupported;
 
+    private boolean physical;
+    private String fixturePrefix="blockcolc-probe-";
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        physical="true".equals(args.getString("physical"));
+        String fixtureId=args.getString("fixtureId","");
+        if(fixtureId.matches("[a-f0-9]{32}")) fixturePrefix="blockcolc-probe-"+fixtureId+"-";
         logsOnly="true".equals(args.getString("logsOnly"));
         expectUnsupported="true".equals(args.getString("expectUnsupported"));
         start();
@@ -51,14 +56,14 @@ public final class RenderProbe extends Instrumentation implements ServiceConnect
 
     private void stage(String text) { Bundle b=new Bundle(); b.putString("stream",text+"\n"); sendStatus(1,b); }
     private InputStream fixture(String name) {
-        return new ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand("cat /data/local/tmp/blockcolc-probe-"+name));
+        return new ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand("cat /data/local/tmp/"+fixturePrefix+name));
     }
     @Override public void onStart() {
         Bundle result=new Bundle();
         try {
             app=getTargetContext();
-            if(!"com.blockcolc.preview".equals(app.getPackageName()) || !Build.MODEL.contains("sdk_gphone"))
-                throw new IOException("Requires isolated emulator preview");
+            if(!"com.blockcolc.preview".equals(app.getPackageName()) || (!physical && !Build.MODEL.contains("sdk_gphone")))
+                throw new IOException("Requires the isolated preview on the named QA device");
             root=new File(app.getNoBackupFilesDir(),"iris");
             if(logsOnly) { logs(); result.putString("stream","Read the previous isolated runtime logs\n"); return; }
             if (!root.isDirectory() && !root.mkdirs()) throw new IOException("Cannot prepare test directory");

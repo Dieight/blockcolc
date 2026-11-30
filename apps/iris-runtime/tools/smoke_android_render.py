@@ -10,6 +10,7 @@ import re
 import subprocess
 import tempfile
 import zipfile
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 ANDROID = ROOT.parent / "native-android"
@@ -47,8 +48,12 @@ def run(args, temp):
     def adb(*command, timeout=240):
         return subprocess.check_output([args.adb, "-s", args.serial, *command], text=True,
                                        encoding="utf-8", errors="replace", timeout=timeout).strip()
-    if not re.fullmatch(r"emulator-\d+", args.serial) or adb("emu","avd","name").splitlines()[0] != args.avd:
-        raise ValueError("Choose the dedicated, named preview AVD")
+    emulator=bool(re.fullmatch(r"emulator-\d+",args.serial))
+    if emulator:
+        if args.physical or adb("emu","avd","name").splitlines()[0]!=args.avd:
+            raise ValueError("Specify the dedicated preview AVD by name")
+    elif not args.physical or "arm64-v8a" not in adb("shell","getprop","ro.product.cpu.abilist").split(","):
+        raise ValueError("Select the authorized arm64 device with --physical and --serial")
     if "split_blockcolc_iris.apk" not in adb("shell","pm","path","com.blockcolc.preview"):
         raise ValueError("Install the matching preview base and Iris split first")
     digest = (args.scene / "current").read_text("ascii").strip()
@@ -64,16 +69,18 @@ def run(args, temp):
     with zipfile.ZipFile(scene, "w") as z:
         for entry in [args.scene / "current", manifest, *(args.scene / "objects" / (h+".blocks") for h in sorted(hashes))]:
             z.write(entry,entry.relative_to(args.scene).as_posix())
+    fixture_id=uuid.uuid4().hex
     targets = []
     try:
         adb("install","--no-incremental","-r",args.probe)
         for name, path in [("game", args.game), ("shader", args.shader), ("scene", scene)]:
-            target="/data/local/tmp/blockcolc-probe-"+name+".zip"
+            target=f"/data/local/tmp/blockcolc-probe-{fixture_id}-{name}.zip"
             targets.append(target)
             adb("push",path,target)
         adb("shell","wm","dismiss-keyguard")
         extra=["-e","expectUnsupported","true"] if args.expect_unsupported else []
-        output=adb("shell","am","instrument","-w","-r",*extra,PROBE,timeout=360)
+        if args.physical: extra+=["-e","physical","true"]
+        output=adb("shell","am","instrument","-w","-r","-e","fixtureId",fixture_id,*extra,PROBE,timeout=360)
         args.report.write_text(output,encoding="utf-8")
         expected="GL capability rejected after " if args.expect_unsupported else "Presented live frame after "
         if "INSTRUMENTATION_CODE: -1" not in output or expected not in output:
@@ -93,7 +100,9 @@ if __name__=="__main__":
         for name in names:
             parser.add_argument("--"+name,required=True,type=lambda x:Path(x).resolve())
     r.add_argument("--serial",required=True)
-    r.add_argument("--avd",required=True)
+    target=r.add_mutually_exclusive_group(required=True)
+    target.add_argument("--avd",help="Exact name of the isolated emulator")
+    target.add_argument("--physical",action="store_true",help="Use the specified physical arm64 QA device and its isolated preview package")
     r.add_argument("--expect-unsupported",action="store_true",help="Verify explicit GPU rejection on a known unsupported device")
     args=p.parse_args()
     with tempfile.TemporaryDirectory() as folder:

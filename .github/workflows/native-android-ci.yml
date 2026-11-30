@@ -209,3 +209,63 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 7
+
+  iris-device-kit:
+    name: Assemble installable Iris device preview
+    if: github.ref == 'refs/heads/issue-1-iris-rendering'
+    needs: [preview, iris-packages]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: blockcolc-native-preview
+          path: inputs/base
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: iris-unsigned-preview-splits
+          path: inputs/splits
+      - name: Prepare matching preview base, split and optional measurement APK
+        run: |
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0"
+          key="$RUNNER_TEMP/iris-qa.jks"
+          keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias androiddebugkey \
+            -keyalg RSA -validity 90 -dname "CN=Blockcolc isolated device preview"
+          sign() {
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android \
+              --key-pass pass:android --v4-signing-enabled false --out "$2" "$1"
+          }
+          mapfile -t bases < <(find inputs/base -name app-release.apk)
+          test "${#bases[@]}" -eq 1
+          "$tools/aapt2" dump badging "${bases[0]}" > "$RUNNER_TEMP/base-badging"
+          head -1 "$RUNNER_TEMP/base-badging" | grep -F "package: name='com.blockcolc.preview' versionCode='19'"
+          sign "${bases[0]}" "$RUNNER_TEMP/base.apk"
+          signer=$("$tools/apksigner" verify --print-certs "$RUNNER_TEMP/base.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          test "${#signer}" -eq 64
+          python3 apps/iris-runtime/tools/smoke_android_render.py build --android-jar "$ANDROID_HOME/platforms/android-36/android.jar" \
+            --build-tools "$tools" --debug-keystore "$key" --output "$RUNNER_TEMP/probe.apk"
+          for abi in arm64-v8a x86_64; do
+            mkdir -p "kit/$abi"
+            cp "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/probe.apk" "kit/$abi/"
+            sign "inputs/splits/iris-$abi.apk" "kit/$abi/iris.apk"
+            python3 apps/iris-runtime/android/verify_split.py --tools "$tools" --package com.blockcolc.preview \
+              --code 19 --abi "$abi" --signer "$signer" "kit/$abi/iris.apk" > "kit/$abi/split.json"
+            cp docs/versions/issue-1-iris.md "kit/$abi/"
+            (cd "kit/$abi" && sha256sum *.apk > SHA256SUMS)
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: iris-device-preview-arm64-v8a
+          path: kit/arm64-v8a/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: iris-device-preview-x86_64
+          path: kit/x86_64/
+          if-no-files-found: error
+          retention-days: 14
