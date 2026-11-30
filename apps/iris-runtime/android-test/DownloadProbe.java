@@ -5,6 +5,9 @@ import android.app.DownloadManager;
 import android.app.Instrumentation;
 import android.content.Intent;
 import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Bundle;
 import android.os.SystemClock;
 import com.blockcolc.preview.iris.IrisDownloads;
@@ -26,8 +29,26 @@ public final class DownloadProbe extends Instrumentation {
         start();
     }
 
+    private void awaitValidatedWifi() throws IOException {
+        var networks=getTargetContext().getSystemService(ConnectivityManager.class);
+        long end=SystemClock.elapsedRealtime()+90000;
+        Network previous=null;
+        long since=0;
+        while(SystemClock.elapsedRealtime()<end) {
+            var active=networks.getActiveNetwork();
+            var caps=networks.getNetworkCapabilities(active);
+            if(caps!=null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                if(!active.equals(previous)) { previous=active; since=SystemClock.elapsedRealtime(); }
+                if(SystemClock.elapsedRealtime()-since>=8000) return;
+            } else previous=null;
+            SystemClock.sleep(250);
+        }
+        throw new IOException("The QA device has no stable validated Wi-Fi network");
+    }
+
     private long await(IrisDownloads downloads,int status,boolean partial) throws Exception {
-        long end=SystemClock.elapsedRealtime()+60000;
+        long end=SystemClock.elapsedRealtime()+(status==DownloadManager.STATUS_SUCCESSFUL?180000:60000);
         String last="missing";
         while(SystemClock.elapsedRealtime()<end) {
             var state=downloads.state();
@@ -62,6 +83,7 @@ public final class DownloadProbe extends Instrumentation {
             if (port<1024 || port>65535) throw new IOException("Missing host fixture port");
             String base="http://127.0.0.1:"+port;
             Uri good=Uri.parse(base+"/pack");
+            awaitValidatedWifi();
             downloads.start(good,BYTES,hash.toString());
             long partial=await(downloads,DownloadManager.STATUS_RUNNING,true);
             long firstId=downloads.id();

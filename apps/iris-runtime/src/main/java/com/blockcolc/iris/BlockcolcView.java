@@ -54,15 +54,21 @@ public final class BlockcolcView implements ClientModInitializer {
             Files.createDirectories(control);
             Files.deleteIfExists(control.resolve("frame.json"));
             Files.deleteIfExists(control.resolve("failure.txt"));
+            world = new ViewWorld(control,game.resolve("saves").resolve(LEVEL));
             startupStage(1);
         } catch (IOException e) { throw new IllegalStateException(e); }
-        world = new ViewWorld(control);
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             if (failed || !opening || !server.isSingleplayer()) return;
             Path root = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
             if (!root.equals(game.resolve("saves").resolve(LEVEL))) return;
-            try { world.tick(server); } catch (Exception failure) { fail(failure); }
+            try {
+                world.tick(server);
+                if (Boolean.getBoolean("blockcolc.iris.diagnostics") && Files.deleteIfExists(control.resolve("verify-region-save"))) {
+                    server.saveEverything(false,true,false);
+                    publish(control.resolve("verify-region-saved"),"ok");
+                }
+            } catch (Exception failure) { fail(failure); }
         });
     }
 

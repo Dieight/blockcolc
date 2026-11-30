@@ -51,14 +51,14 @@ final class ViewWorld {
     private final Path control;
     private final Gson gson = new Gson();
     private final Map<Tile,String> resident = new HashMap<>();
-    private final Set<Tile> owned = new LinkedHashSet<>();
-    private boolean recovered;
+    private final Set<Tile> owned;
     private CompletableFuture<Pending> reading;
     private Pending applying;
     private Iterator<Tile> tiles;
     private Tile tile;
     private int cursor;
     private BlockState[] palette;
+    private final Map<String,BlockState> resolvedStates = new HashMap<>();
     private net.minecraft.world.level.chunk.LevelChunkSection loadedSection;
     private long lastPoll;
     private final Map<Long,Boolean> climate = new HashMap<>();
@@ -68,7 +68,10 @@ final class ViewWorld {
     private boolean snow;
     private long lastAtmospherePoll;
 
-    ViewWorld(Path control) { this.control = control; }
+    ViewWorld(Path control, Path save) throws IOException {
+        this.control = control;
+        owned=ViewOwnership.restore(control.resolve("owned.json"),save.resolve("dimensions/minecraft/overworld/region"));
+    }
 
     private static byte[] read(Path path, int max) throws IOException {
         try (var in = Files.newInputStream(path)) {
@@ -171,7 +174,7 @@ final class ViewWorld {
                 lastAtmospherePoll=now;
                 updateAtmosphere(server,level);
             }
-            if(!biomeUpdates.isEmpty()) updateBiomes(level);
+            if(applying==null && !biomeUpdates.isEmpty()) updateBiomes(level);
         }
         if (applying == null && reading == null) {
             long now = System.nanoTime();
@@ -197,15 +200,18 @@ final class ViewWorld {
             reading=null;
             begin();
         }
-        if (!biomeUpdates.isEmpty()) {
-            updateBiomes(level);
-            return;
-        }
-        long deadline = System.nanoTime()+3_000_000L;
-        int budget=2048;
+        if (!biomeUpdates.isEmpty()) updateBiomes(level);
+        // During initial boot the foreground app still presents its interactive classic view.
+        // Bound server-thread work per tick, and retain the smaller budget for live updates.
+        boolean initial = currentCatalog == null;
+        long deadline = System.nanoTime() + (initial ? 12_000_000L : 3_000_000L);
+        int budget = initial ? 8192 : 2048;
         while (budget > 0 && System.nanoTime()<deadline) {
             if (tile==null) {
-                if (!tiles.hasNext()) { finish(server,level); return; }
+                if (!tiles.hasNext()) {
+                    if (biomeUpdates.isEmpty()) finish(server,level);
+                    return;
+                }
                 tile=tiles.next(); cursor=0;
                 var chunk=level.getChunk(tile.x,tile.z);
                 loadedSection=chunk.getSection(chunk.getSectionIndexFromSectionY(tile.y));
@@ -215,6 +221,8 @@ final class ViewWorld {
                     var registry=level.registryAccess().lookupOrThrow(Registries.BLOCK);
                     for (int i=0;i<palette.length;i++) {
                         String name=image.palette[i];
+                        BlockState known=resolvedStates.get(name);
+                        if (known!=null) { palette[i]=known; continue; }
                         int turn=name.lastIndexOf('|');
                         var state=BlockStateParser.parseForBlock(registry,PoplarBlocks.resolve(turn<0 ? name : name.substring(0,turn)),false).blockState();
                         if (turn>=0) state=state.rotate(switch(name.substring(turn+1)) {
@@ -223,6 +231,7 @@ final class ViewWorld {
                             case "3" -> net.minecraft.world.level.block.Rotation.CLOCKWISE_90;
                             default -> throw new IOException("unknown block rotation");
                         });
+                        resolvedStates.put(name,state);
                         palette[i]=state;
                     }
                 }
@@ -245,13 +254,7 @@ final class ViewWorld {
     }
 
     private void begin() throws IOException {
-        Path journal=control.resolve("owned.json");
-        if (!recovered && Files.isRegularFile(journal)) {
-            Tile[] stored = gson.fromJson(new String(read(journal,24<<20),java.nio.charset.StandardCharsets.UTF_8),Tile[].class);
-            if (stored.length>262144) throw new IOException("invalid owned section journal");
-            for (Tile t:stored) { t.validate(); owned.add(t); }
-        }
-        recovered=true;
+        resolvedStates.clear();
         var changes=new LinkedHashSet<Tile>();
         var window=applying.window;
         for(Tile old:owned) {
@@ -260,10 +263,7 @@ final class ViewWorld {
         changes.addAll(applying.changed.keySet());
         // Keep the union across regions and revisions. A killed server may have
         // saved any subset of the dirty chunks, including a retired building.
-        if (owned.addAll(applying.wanted.keySet())) {
-            if (owned.size()>262144) throw new IOException("Render world journal exceeds limit");
-            BlockcolcView.publish(journal,gson.toJson(owned));
-        }
+        if (owned.addAll(applying.wanted.keySet())) ViewOwnership.save(control.resolve("owned.json"),owned);
         var ordered=new ArrayList<>(changes);
         ordered.sort(Comparator.comparingDouble(t -> Math.pow(t.x-window.x,2)+Math.pow(t.z-window.z,2)));
         tiles=ordered.iterator();

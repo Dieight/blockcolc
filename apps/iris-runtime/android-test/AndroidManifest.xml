@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.blockcolc.iris.test" android:versionCode="1">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <instrumentation android:name=".DownloadProbe" android:targetPackage="com.blockcolc.iris.test" />
     <instrumentation android:name=".RenderProbe" android:targetPackage="com.blockcolc.preview" />
     <instrumentation android:name=".WorkspaceProbe" android:targetPackage="com.blockcolc.preview" />

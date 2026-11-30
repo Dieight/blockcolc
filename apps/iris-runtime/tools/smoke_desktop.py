@@ -284,11 +284,13 @@ def main():
     parser.add_argument("--verify-invalid", action="store_true", help="Require a failure receipt on a deliberately damaged final pack")
     parser.add_argument("--towns",type=Path,help="CI fixture directory containing all four procedural settlements")
     parser.add_argument("--cold-runs",type=int,default=0,help="Additional process starts using the built world cache")
+    parser.add_argument("--verify-journal-repair",action="store_true",help="Corrupt the derived ownership journal before a cold restart and verify its repair")
     parser.add_argument("--verify-resources",type=Path,help="Exercise the two layers from the native CI resource-stack fixture")
     parser.add_argument("--verify-night", action="store_true", help="Compare final client sky pixels with galaxy/aurora off/on/off (requires Pillow)")
     parser.add_argument("--verify-study-weather", action="store_true", help="Enter the native study and observe real client time, rain and snow")
     parser.add_argument("--verify-camera",action="store_true",help="Observe real client orbit, zoom and reset on the first town")
     args = parser.parse_args()
+    if args.verify_journal_repair and args.cold_runs<1: parser.error("Journal recovery requires a cold restart")
     if args.cold_runs<0:
         parser.error("--cold-runs cannot be negative")
     if (args.verify_camera or args.verify_study_weather or args.verify_night or args.verify_resources) and not args.towns:
@@ -346,6 +348,9 @@ def main():
         print(json.dumps(data),flush=True)
     for run in range(1+args.cold_runs):
         scenes=phases if run==0 else [phases[0]]
+        if args.verify_journal_repair and run==1:
+            (bridge/"recovered-section-count").unlink(missing_ok=True)
+            (bridge/"owned.json").write_text("corrupt fixture","utf8")
         set_pointer(bridge,scenes[0]["revision"])
         for name in ["frame.json","failure.txt","startup-stage"]:
             (bridge/name).unlink(missing_ok=True)
@@ -375,6 +380,18 @@ def main():
                     started=time.monotonic()
                     select_shader(selected)
                     record({**scenes[-1],**wait_frame(proc,bridge,scenes[-1]["revision"],selected,started),"operation":"shader switch","run":run})
+                if args.verify_journal_repair and run==0:
+                    (bridge/"verify-region-save").touch()
+                    end=time.monotonic()+60
+                    while not (bridge/"verify-region-saved").exists():
+                        if time.monotonic()>=end or proc.poll() is not None: raise RuntimeError("MC region save did not complete")
+                        time.sleep(.1)
+                if args.verify_journal_repair and run==1:
+                    repaired=json.loads((bridge/"owned.json").read_bytes())
+                    recovered=int((bridge/"recovered-section-count").read_text())
+                    if not 0<recovered<=len(repaired["tiles"]) or not repaired["sha256"]:
+                        raise RuntimeError("Ownership index was not restored from saved MC regions")
+                    record({"operation":"repaired ownership index","recoveredSections":recovered,"sections":len(repaired["tiles"])})
                 if run==args.cold_runs and args.verify_invalid:
                     (profile/"shaderpacks/broken.zip").write_bytes(b"not a zip")
                     select_shader("broken.zip")

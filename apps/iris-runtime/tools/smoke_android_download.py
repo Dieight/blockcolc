@@ -71,7 +71,7 @@ def run(a):
             bound=True
             timer.start()
             result=adb("shell","am","instrument","-w","-r","-e","port",str(a.port),
-                       "com.blockcolc.iris.test/.DownloadProbe",timeout=205)
+                       "com.blockcolc.iris.test/.DownloadProbe",timeout=420)
             a.report.write_text(result,"utf8")
             print(result)
             if "INSTRUMENTATION_CODE: -1" not in result or "retry, cancel, cleanup and checksum passed" not in result:

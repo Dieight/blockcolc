@@ -145,6 +145,8 @@ jobs:
             sleep 2
           done
           test "$("$adb" -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" = 1
+          "$adb" -s "$serial" shell svc wifi enable
+          "$adb" -s "$serial" shell svc data disable
           "$adb" -s "$serial" shell wm dismiss-keyguard
           python3 apps/iris-runtime/tools/smoke_android_download.py --adb "$adb" --serial "$serial" --avd "$avd" \
             --probe "$RUNNER_TEMP/probe.apk" --report "$RUNNER_TEMP/download-result.txt"
