@@ -428,6 +428,35 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
             .put("previousClock",firstReading).put("clock",nativeClock?.text?.toString()).put("sessionId",sessionId)
             .put("image",test.screenshot("same-focus-deadline").name))
         evidence.database("classic-focus-returned")
+        val startedClassicWorld = SystemClock.elapsedRealtime()
+        val savedProject = checkNotNull(readWorldWorkspace(test).recovery.plan).projectId
+        var classicFrame: JSONObject? = null
+        try {
+            waitForFact("classic settlement presented under the running native timer", 150_000) {
+                classicFrame = runCatching { readWorldFrame(test) }.getOrNull()
+                val f = classicFrame
+                val loading = test.find("准备世界…","正在建造世界…","世界暂未准备好","世界载入失败")?.isVisibleToUser == true
+                f != null && !loading && f.optBoolean("active") && !f.optBoolean("failed") &&
+                    f.optBoolean("surfaceValid") && f.optBoolean("swapReady") && f.optLong("gpuReadyFrames") > 0 &&
+                    f.optLong("firstGpuFenceElapsedNs") > 0 && f.optInt("surfaceWidth") > 0 && f.optInt("surfaceHeight") > 0 &&
+                    f.optJSONObject("ownerIdentities")?.has("building:$savedProject") == true &&
+                    f.isNull("interfaceShot") && f.isNull("pendingPresentation") && !f.optBoolean("fencePending") &&
+                    findClock(test)?.isVisibleToUser == true && test.find("专注操作区")?.isVisibleToUser == true
+            }
+        } catch (problem: Throwable) {
+            evidence.observation("classic-settlement-missing", JSONObject().put("frame", shotReceipt(classicFrame))
+                .put("window", focusWindowReceipt(test)).put("labels", JSONArray(test.labelsOnScreen()))
+                .put("image", test.screenshot("classic-settlement-missing").name))
+            evidence.database("classic-settlement-missing")
+            throw problem
+        }
+        check(runtime.latest.planId==id && runtime.latest.timer?.deadline==deadline &&
+            facts(test).activeFocusSession()?.getString("id")==sessionId)
+        evidence.observation("classic-settlement-returned", JSONObject().put("frame", shotReceipt(classicFrame))
+            .put("owner",savedProject).put("nativeClock",findClock(test)?.text?.toString()).put("sessionId",sessionId)
+            .put("deadline",deadline).put("afterNativeClockMs",SystemClock.elapsedRealtime()-startedClassicWorld)
+            .put("image", test.screenshot("classic-settlement-returned").name))
+        evidence.database("classic-settlement-returned")
         evidence.finish()
         return
     }

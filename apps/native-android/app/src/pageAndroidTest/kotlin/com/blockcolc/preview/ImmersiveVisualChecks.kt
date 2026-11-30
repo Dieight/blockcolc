@@ -50,7 +50,12 @@ internal fun prepareImmersiveVisuals(test: ImmersivePageInstrumentation) {
         interfaceStyle = style, themeMode = test.arguments.getString("visualTheme", "light"),
         reduceMotion = test.arguments.getString("visualMotion", "normal") == "reduced", fontStyle = "mixed", lightingQuality = quality,
         focusGlassTransparency = 100, quickNotesEnabled = true,
-    ))
+    )) { coordinator ->
+        if (test.arguments.getString("visualProfile") == "world-fit-business") {
+            val project = test.arguments.getString("visualProject", "glass-work")
+            coordinator.confirm("fit-plan", fitPlan(test, project), System.currentTimeMillis())
+        }
+    }
 }
 
 internal fun waitForVisual(label: String, timeout: Long = 60_000, predicate: () -> Boolean) {
@@ -86,7 +91,11 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
     val profile = test.arguments.getString("visualProfile", "matrix")
     val group = test.arguments.getString("visualGroup", "visuals")
     val readability = profile == "world-readability"
-    require(group.matches(Regex("[a-z0-9-]{1,56}")) && profile in setOf("smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour", "world-readability", "world-fonts", "world-gallery", "world-gallery-entry"))
+    require(group.matches(Regex("[a-z0-9-]{1,56}")) && profile in setOf("smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour", "world-readability", "world-fonts", "world-gallery", "world-gallery-entry", "world-fit-pages", "world-fit-business"))
+    if (profile in setOf("world-fit-pages", "world-fit-business")) {
+        checkWorldFit(test, group, business = profile == "world-fit-business")
+        return
+    }
     if (profile.startsWith("world-") && !readability) {
         checkWorldTour(test, group, profile)
         return
@@ -96,12 +105,14 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
     val directory = File(ctx.filesDir, "page-instrumentation").apply { mkdirs() }
     val manifestFile = File(directory, "$group-manifest.json")
     val rows = JSONArray()
+    val missingControls = JSONArray()
     val animationScale = android.provider.Settings.Global.getFloat(ctx.contentResolver,
         android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
     val powerSaving = ctx.getSystemService(android.os.PowerManager::class.java).isPowerSaveMode
     val manifest = JSONObject().put("schema", 1).put("group", group).put("orientation", orientation)
         .put("profile", profile).put("environment", "mosaic-coast").put("samples", rows).put("complete", false)
         .put("animatorDurationScale", animationScale).put("powerSaveMode", powerSaving)
+        .put("missingControls", missingControls)
     fun record() { manifestFile.writeText(manifest.toString(2)) }
     record()
     lateinit var environment: NativeEnvironmentSession
@@ -113,7 +124,7 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
             receipt = readWorldFrame(test)
             receipt?.let { it.optBoolean("active") && !it.optBoolean("failed") && it.optBoolean("swapReady")
                 && it.optLong("gpuReadyFrames") > 0 && it.isNull("pendingPresentation") && !it.optBoolean("fencePending")
-                && it.optJSONObject("navigation")?.optBoolean("opening") == false } == true
+                && it.optJSONObject("navigation")?.optBoolean("opening") == false && worldTravelSettled(it) } == true
         }
         return checkNotNull(receipt)
     }
@@ -122,12 +133,25 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
         val mode = if (prefs.reduceMotion) "reduced" else "motion"
         val label = "$group-${prefs.lightingQuality}-${prefs.themeMode}-$mode-${weather.label}-$page$variant"
         test.screenshot(label)
+        val objects = projectedWorldObjects(test)
+        val ids = objects.map { it.id }.toSet()
+        val required = when(page) {
+            "statistics" -> setOf("display", "day/range", "gallery/open", "nav/timer")
+            "timer", "quick" -> if(frame.optString("interfaceShot") == "QUICK") setOf("clock/idle","clock/scale","clock/info") else emptySet()
+            else -> emptySet()
+        }
+        if (!ids.containsAll(required)) missingControls.put(JSONObject().put("file","$label.png")
+            .put("missing",JSONArray((required-ids).toList())))
         val image = File(directory, "$label.png")
         val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(image.path, size)
         check(size.outWidth > 0 && size.outHeight > 0 && (size.outWidth > size.outHeight) == (actualDirection == "landscape"))
         rows.put(JSONObject().put("file", image.name).put("page", page)
             .put("orientation", actualDirection).put("shot", frame.optString("interfaceShot"))
+            .put("targets", JSONArray(objects.map { obj -> JSONObject().put("id",obj.id).put("action",obj.action).put("text",obj.text)
+                .put("bounds", JSONArray(listOf(obj.left,obj.top,obj.right,obj.bottom))) }))
+            .put("datedCells",ids.count { it.matches(Regex("day/[0-9]{4}-[0-9]{2}-[0-9]{2}")) })
+            .put("travelSettled",worldTravelSettled(frame)).put("missingControls",JSONArray((required-ids).toList()))
             .put("owner", frame.optString("interfaceBuilding")).put("sceneMotionEnabled", frame.optBoolean("sceneMotionEnabled"))
             .put("colorConfig", frame.optJSONObject("colorPipeline")?.optJSONObject("config"))
             .put("nativeUniforms", frame.optJSONObject("resources")?.optJSONObject("nativeUniforms"))
@@ -184,7 +208,16 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
         objectReady(action)
         val point = checkNotNull(objectPoint(action))
         test.tap(point.first, point.second)
-        objectReady(marker)
+        if(marker == "statistics") {
+            waitForVisual("saved calendar and settled statistics", 120_000) {
+                val objects = projectedWorldObjects(test)
+                objects.any { it.id.matches(Regex("day/[0-9]{4}-[0-9]{2}-[0-9]{2}")) } &&
+                    readWorldFrame(test)?.let { it.optString("interfaceShot")=="STANDARD" && worldTravelSettled(it) } == true
+            }
+        } else objectReady(marker)
+    }
+    fun requireCollectedControls() {
+        check(missingControls.length()==0) { "Physical controls were missing from the captured scenes: $missingControls" }
     }
     try {
         waitForVisual("live workspace", 180_000) { runtime.latest.ready && !runtime.latest.setupRequired }
@@ -229,6 +262,7 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
                     }
                 }
             }
+            requireCollectedControls()
             manifest.put("complete", true)
             return
         }
@@ -248,10 +282,11 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
                 setWeather(case.sky)
                 objectReady("clock/scale")
                 capture("timer", case.sky, prefs, "-" + case.settlement)
-                travel("nav/statistics", "day/range")
+                travel("nav/statistics", "statistics")
                 capture("statistics", case.sky, prefs, "-" + case.settlement)
                 travel("nav/timer", "clock/scale")
             }
+            requireCollectedControls()
             manifest.put("complete", true)
             return
         }
@@ -267,7 +302,7 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
                     objectReady("clock/scale")
                     SystemClock.sleep(if (reduced) 180 else 900)
                     capture("timer", weather, prefs)
-                    travel("nav/statistics", "day/range")
+                    travel("nav/statistics", "statistics")
                     SystemClock.sleep(if (reduced) 180 else 1800)
                     capture("statistics", weather, prefs)
                     travel("nav/timer", "clock/scale")
@@ -294,6 +329,7 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
         try { touch.begin(); touch.end(false) } finally { touch.end(true) }
         objectReady("timer/start")
         capture("armed", sample, fallback)
+        requireCollectedControls()
         manifest.put("complete", true)
     } finally {
         test.worldUi { environment.debug(NativeWorldDebug()) }
