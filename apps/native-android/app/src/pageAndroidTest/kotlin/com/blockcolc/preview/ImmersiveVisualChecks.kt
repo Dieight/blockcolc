@@ -86,7 +86,7 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
     val profile = test.arguments.getString("visualProfile", "matrix")
     val group = test.arguments.getString("visualGroup", "visuals")
     val readability = profile == "world-readability"
-    require(group.matches(Regex("[a-z0-9-]{1,56}")) && profile in setOf("smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour", "world-readability", "world-fonts", "world-gallery"))
+    require(group.matches(Regex("[a-z0-9-]{1,56}")) && profile in setOf("smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour", "world-readability", "world-fonts", "world-gallery", "world-gallery-entry"))
     if (profile.startsWith("world-") && !readability) {
         checkWorldTour(test, group, profile)
         return

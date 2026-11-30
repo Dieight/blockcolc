@@ -6,8 +6,9 @@ import java.nio.FloatBuffer
 import kotlin.math.*
 
 fun interface WorldLetterRasterizer { fun lettering(text:String):NativePixelTexture }
+data class WorldInterfaceCost(val placeNs:Long=0,val shapeNs:Long=0,val surveyNs:Long=0,val queueNs:Long=0,val reused:Boolean=false)
 data class WorldInterfacePackets(val layout:WorldInterfaceLayout,val structures:NativePacketSource,val readout:NativePacketSource,
-                                 val occlusion:WorldInterfaceOcclusion=WorldInterfaceOcclusion(),val contourSource:NativePacketSource?=null)
+                                 val occlusion:WorldInterfaceOcclusion=WorldInterfaceOcclusion(),val contourSource:NativePacketSource?=null,val cost:WorldInterfaceCost=WorldInterfaceCost())
 
 /** Every glyph keeps a world-space centre. The GPU faces its thin edge toward the camera,
  * so orbiting and countdown updates do not re-upload any building or the static labels. */
@@ -23,6 +24,7 @@ class WorldInterfaceCompiler(private val rasterizer:WorldLetterRasterizer) {
     private var structure=emptyStructure
     private var readout=emptyReadout
     fun prepare(scene:WorldInterfaceScene,placement:WorldInterfaceAnchor,paper:Boolean,ground:NativePrecipitationGround?=null,inkPlacement:WorldInkPlacement?=null):WorldInterfacePackets {
+        val started=System.nanoTime()
         val raw=WorldInterfaceArchitecture.layout(scene,placement)
         val last=original
         val retained=placed
@@ -37,11 +39,12 @@ class WorldInterfaceCompiler(private val rasterizer:WorldLetterRasterizer) {
             val updated=raw.lettering.mapIndexed{i,word->val geometry=completed.lettering[i];word.copy(center=geometry.center,width=geometry.width,height=geometry.height)}
             WorldInterfaceLayout(raw.scene,raw.framing,updated,raw.objects.mapIndexed{i,item->completed.objects[i].copy(obj=item.obj)},completed.arrival)
         }else inkPlacement?.place(raw)?:raw
+        val positioned=System.nanoTime()
         previousInk=inkPlacement;original=raw;placed=layout
         val (dynamic,stable)=layout.lettering.partition{it.live}
         if(stable!=staticKey){structure=compile(PacketOwners.INTERFACE,stable);staticKey=stable}
         if(dynamic!=dynamicKey){readout=compile(PacketOwners.INTERFACE_READOUT,dynamic);dynamicKey=dynamic}
-        return WorldInterfacePackets(layout,structure,readout,WorldInterfaceOcclusion(ground))
+        return WorldInterfacePackets(layout,structure,readout,WorldInterfaceOcclusion(ground),cost=WorldInterfaceCost(positioned-started,System.nanoTime()-positioned,reused=sameShape))
     }
     private fun compile(owner:String,words:List<SiteLettering>):NativePacketSource {
         val builder=NativePacketBuilder(owner)

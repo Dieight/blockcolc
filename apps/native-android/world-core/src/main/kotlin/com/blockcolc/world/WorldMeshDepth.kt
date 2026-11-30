@@ -80,7 +80,7 @@ class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int){
             val coordinates=DoubleArray(geometry.vertexCount*5)
             for(instance in 0 until packet.count){
                 if(instance%32==0 && Thread.currentThread().isInterrupted)throw CancellationException()
-                transforms.get(matrix)
+                transforms.position(instance*20);transforms.get(matrix)
                 for(i in 0 until geometry.vertexCount){
                     val pos=i*geometry.vertexStride
                     val px=vertices.getFloat(pos).toDouble();val py=vertices.getFloat(pos+4).toDouble();val pz=vertices.getFloat(pos+8).toDouble()

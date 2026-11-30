@@ -80,8 +80,8 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
         }
         val sites = stations.keys.toList()
         evidence.still("quick")
-        if (profile == "world-gallery") {
-            checkWorldGallery(test, evidence)
+        if (profile in setOf("world-gallery", "world-gallery-entry")) {
+            checkWorldGallery(test, evidence, selectedRange = profile == "world-gallery")
             evidence.finish()
             return
         }

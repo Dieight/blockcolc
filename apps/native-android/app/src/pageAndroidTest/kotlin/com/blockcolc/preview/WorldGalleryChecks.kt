@@ -8,7 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** The tours use the selected real building and previously saved contributions. */
-internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence) {
+internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, selectedRange: Boolean) {
     fun has(id: String) = evidence.targets().any { it.id == id }
     fun aligned(shot: String, project: String? = null): Boolean {
         val f = readWorldFrame(test) ?: return false
@@ -54,21 +54,27 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
     }
     route("quick", "overview", "overview/open") { has("nav/statistics") }
     route("overview", "statistics", "nav/statistics") { has("gallery/open") && has("day/range") }
-    evidence.tap("week/prev")
-    waitForVisual("earlier calendar week") { has("week/next") }
-    val days = evidence.targets().map { it.id }.filter { it.matches(Regex("""day/\d{4}-\d{2}-\d{2}""")) }.sorted()
-    check(days.size >= 6)
-    val from = days[1]
-    val to = days[days.lastIndex - 1]
-    evidence.tap(from)
-    waitForVisual("first selected date") { expect("display").contains(from.takeLast(5)) }
-    evidence.tap("day/range")
-    waitForVisual("range selection enabled") { expect("day/range").contains("✓") }
-    evidence.tap(to)
-    waitForVisual("selected dates visible") { expect("display").contains(from.takeLast(5)) && expect("display").contains(to.takeLast(5)) }
+    fun shownDates() = evidence.targets().map { it.id }.filter { it.matches(Regex("""day/\d{4}-\d{2}-\d{2}""")) }.sorted()
+    if (selectedRange) {
+        evidence.tap("week/prev")
+        waitForVisual("earlier calendar week") { has("week/next") }
+        val days = shownDates()
+        check(days.size >= 6)
+        val from = days[1]
+        val to = days[days.lastIndex - 1]
+        evidence.tap(from)
+        waitForVisual("first selected date") { expect("display").contains(from.takeLast(5)) }
+        evidence.tap("day/range")
+        waitForVisual("range selection enabled") { expect("day/range").contains("✓") }
+        evidence.tap(to)
+        waitForVisual("selected dates visible") { expect("display").contains(from.takeLast(5)) && expect("display").contains(to.takeLast(5)) }
+    }
+    val beforeDays = shownDates()
+    check(beforeDays.isNotEmpty())
     val dates = expect("display")
-    evidence.still("calendar-range-before-gallery")
-    route("calendar-range", "gallery-first", "gallery/open") { buildingState(0) }
+    val calendar = if (selectedRange) "calendar-range" else "calendar"
+    evidence.still("$calendar-before-gallery")
+    route(calendar, "gallery-first", "gallery/open") { buildingState(0) }
     buildingProof(0, "gallery-first")
     route("gallery-first", "gallery-second", "gallery/next") { buildingState(1) }
     buildingProof(1, "gallery-second")
@@ -93,10 +99,12 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
     buildingProof(2, "gallery-third")
     route("gallery-third", "gallery-second-return", "gallery/previous") { buildingState(1) }
     buildingProof(1, "gallery-second-return")
-    route("gallery-second-return", "calendar-range-restored", "gallery/exit") {
-        aligned("STANDARD") && has("gallery/open") && has("week/next") && has(from) && has(to) && expect("display") == dates
+    route("gallery-second-return", "$calendar-restored", "gallery/exit") {
+        aligned("STANDARD") && has("gallery/open") && has("display") && (!selectedRange || has("week/next")) &&
+            shownDates() == beforeDays && expect("display") == dates
     }
-    evidence.still("calendar-range-restored")
-    check(evidence.database("calendar-range-restored").getString("domainSha256") == baseline.domain.sha256)
-    evidence.observation("calendar-range-restored", JSONObject().put("firstDate", from).put("lastDate", to).put("display", dates))
+    evidence.still("$calendar-restored")
+    check(evidence.database("$calendar-restored").getString("domainSha256") == baseline.domain.sha256)
+    evidence.observation("$calendar-restored", JSONObject().put("changedRange", selectedRange)
+        .put("firstVisibleDate", beforeDays.first()).put("lastVisibleDate", beforeDays.last()).put("display", dates))
 }

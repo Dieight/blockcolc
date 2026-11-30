@@ -118,7 +118,7 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--round", type=int, default=1)
-    parser.add_argument("--profile", choices=["smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour", "world-readability", "world-fonts", "world-gallery"], default="world-smoke")
+    parser.add_argument("--profile", choices=["smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour", "world-readability", "world-fonts", "world-gallery", "world-gallery-entry"], default="world-smoke")
     parser.add_argument("--quality", choices=["paper", "cinematic", "both"], default="paper")
     parser.add_argument("--orientation", choices=["portrait", "landscape", "both"], default="both")
     parser.add_argument("--collect-only", action="store_true", help="Retrieve the existing run with the same parameters.")

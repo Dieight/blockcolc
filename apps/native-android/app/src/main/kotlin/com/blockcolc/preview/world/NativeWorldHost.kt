@@ -365,7 +365,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private var placedPick:com.blockcolc.world.NativeWorldPickIndex?=null
     private var districtLivestock=listOf<com.blockcolc.world.AnimalPoint>()
     private data class FacadeSurvey(val index:com.blockcolc.world.NativeWorldPickIndex,val building:String,val aspect:Double)
-    private var cachedFacade:Pair<FacadeSurvey,Double>?=null
+    @Volatile private var cachedFacade:Pair<FacadeSurvey,Double>?=null
     private var districtSun:com.blockcolc.world.generation.BlockPoint?=null
     private var districtMeshes=listOf<com.blockcolc.world.NativePacketSource>()
     private data class InkPreparation(val camera:com.blockcolc.world.NativeSceneCamera,val width:Int,val height:Int,
@@ -434,24 +434,35 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         placedViewport=viewport;placedPick=realWorld
         districtGround=ground;districtRoom=roomSource
         districtAnchor=anchor;districtPaper=camera.paper
+        if(districtPackets!=null){
+            val ratio=viewport.first.toDouble()/viewport.second.coerceAtLeast(1)
+            val known=building?.let{b->cachedFacade?.takeIf{it.first==FacadeSurvey(realWorld,b.id,ratio)}?.second}
+            val preview=if(manual==null && value.site==WorldInterfaceSite.CLOCK && known!=null)
+                com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,town,pose,value.shot,known) else anchor
+            view?.aimInterface(com.blockcolc.world.WorldInterfaceArchitecture.layout(value,preview).framing)
+        }
         val ticket=++districtEpoch
         districtTask?.cancel(true)
         placingDistrict=true;pendingReadout=false
         val sun=districtSun
+        val queuedAt=System.nanoTime()
         districtTask=districtWorker.submit{
+            val started=System.nanoTime()
             runCatching{
                 val roomPick=roomSource?.let{roomPickCompiler.prepare(listOf(it),true)}?:com.blockcolc.world.NativeWorldPickIndex.EMPTY
                 val occlusion=com.blockcolc.world.WorldInterfaceOcclusion(ground,roomPick)
                 val preparation=InkPreparation(camera,viewport.first,viewport.second,realWorld,roomSource,pose,ground)
                 val ink=cachedInk?.takeIf{it.first==preparation}?.second?:com.blockcolc.world.WorldInkPlacement(camera,town,pose,viewport.first,viewport.second,realWorld,occlusion,if(roomSource==null)meshes else listOf(roomSource)).also{cachedInk=preparation to it}
+                val beforeSurvey=System.nanoTime()
                 val address=if(manual==null && building!=null && value.site==WorldInterfaceSite.CLOCK && viewport.first>0 && viewport.second>0){
                     val ratio=viewport.first.toDouble()/viewport.second
                     val key=FacadeSurvey(realWorld,building.id,ratio)
                     val heading=cachedFacade?.takeIf{it.first==key}?.second?:com.blockcolc.world.WorldDistrictTour.facadeBearing(camera,building,town,realWorld,grazers,ratio,occlusion,sun,meshes).also{cachedFacade=key to it}
                     com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,town,pose,value.shot,heading)
                 }else anchor
+                val surveyNs=System.nanoTime()-beforeSurvey
                 val compiler=cachedLabelCompiler?.takeIf{it.first==font}?.second?:WorldInterfaceCompiler(AndroidWorldLettering(appContext,font)).also{cachedLabelCompiler=font to it}
-                compiler.prepare(value,address,camera.paper,ground,ink).copy(occlusion=occlusion,contourSource=meshes.find{it.owner=="building:"+building?.id})
+                compiler.prepare(value,address,camera.paper,ground,ink).let{built->built.copy(occlusion=occlusion,contourSource=meshes.find{it.owner=="building:"+building?.id},cost=built.cost.copy(queueNs=started-queuedAt,surveyNs=surveyNs))}
             }.onSuccess{result->main.post{
                 if(!closed&&ticket==districtEpoch){
                     districtPackets=result;view?.worldInterface(result)

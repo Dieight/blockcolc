@@ -197,9 +197,19 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private var interfaceAnnounced=false
     private var revealingDestination=false
     private var awaitingInterfacePlacement=false
+    private var travellingToAddress=false
+    private var fullInterfaceCost:com.blockcolc.world.WorldInterfaceCost?=null
+    private var interfaceUploadNs=0L
+    @Volatile private var contourBuildNs=0L
+    fun aimInterface(address:com.blockcolc.world.WorldInterfaceFraming){render.post{
+        if(closed || failed || !awaitingInterfacePlacement)return@post
+        travellingToAddress=true
+        navigation?.interfaceFraming(address)
+        cameraDirty=true;requestFrame()
+    }}
     fun beginInterfaceTravel(){render.post{
         if(closed || failed)return@post
-        awaitingInterfacePlacement=true
+        awaitingInterfacePlacement=true;travellingToAddress=false
         projectedInterface=emptyList();visibleInk=null;interfaceAnnounced=false
         packets?.revealWorldInk(0f);clearContour();invalidatePicks();cameraDirty=true;requestFrame()
     }}
@@ -214,7 +224,11 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         val sources=listOf(value?.structures?:WorldInterfaceCompiler.emptyStructure,value?.readout?:WorldInterfaceCompiler.emptyReadout)
         val next=sources.map{it.uploadIdentity}
         val changed=sources.filterIndexed{index,source->force || installedInterface.getOrNull(index)!=source.uploadIdentity}
-        if(changed.isNotEmpty())check(active.replaceGeneratedMany(changed,changed.associate{it.owner to checkNotNull(active.ownerToken(it.owner))}).accepted)
+        if(changed.isNotEmpty()){
+            val started=System.nanoTime()
+            check(active.replaceGeneratedMany(changed,changed.associate{it.owner to checkNotNull(active.ownerToken(it.owner))}).accepted)
+            interfaceUploadNs=System.nanoTime()-started
+        }
         installedInterface=next
         navigation?.interfaceFraming(value?.layout?.framing)
         if(revealingDestination && navigation?.transitionActive==true)active.revealWorldInk(0f)
@@ -230,7 +244,8 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         val next=value?.layout?.framing
         val switched=prior?.site!=next?.site || prior?.shot!=next?.shot || prior?.anchor!=next?.anchor
         if(switched || awaitingInterfacePlacement)revealingDestination=value!=null
-        awaitingInterfacePlacement=false
+        awaitingInterfacePlacement=false;travellingToAddress=false
+        if(value!=null && !value.cost.reused)fullInterfaceCost=value.cost
         if(switched || value==null){visibleInk=null;projectedInterface=emptyList();interfaceAnnounced=false}
         interfacePackets=value
         if(value==null){clearContour();outdoorUserBearing=null}
@@ -264,7 +279,9 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         val source=interfacePackets?.contourSource
         contourTask=contourWorker.schedule({
             try{
+                val start=System.nanoTime()
                 val outline=com.blockcolc.world.WorldBuildingContour.trace(key.index,key.id,capture,source)
+                contourBuildNs=System.nanoTime()-start
                 render.post{if(!closed&&active&&!failed&&contourKey==key)setContour(outline)}
             }catch(interrupted:java.util.concurrent.CancellationException){
                 // A new view or camera pose superseded the captured geometry.
@@ -774,6 +791,9 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             .put("interfaceOutline",contourDrawn)
             .put("interfaceShot",interfacePackets?.layout?.scene?.shot?.name)
             .put("interfaceBuilding",interfacePackets?.layout?.framing?.anchor?.subject?.id?:JSONObject.NULL)
+            .put("interfacePlacementMs",fullInterfaceCost?.placeNs?.div(1e6)).put("interfaceShapingMs",fullInterfaceCost?.shapeNs?.div(1e6))
+            .put("interfaceSurveyMs",fullInterfaceCost?.surveyNs?.div(1e6)).put("interfaceQueueMs",fullInterfaceCost?.queueNs?.div(1e6))
+            .put("interfaceUploadMs",interfaceUploadNs/1e6).put("interfaceContourMs",contourBuildNs/1e6)
             .put("interfaceNoon",interfacePackets?.layout?.scene?.shot==com.blockcolc.world.WorldInterfaceShot.OVERVIEW)
             .put("interfaceCameraRadius",navigation?.frame?.distance).put("interfaceCameraPitch",navigation?.frame?.pitch)
             .put("interfaceCameraAzimuth",navigation?.frame?.azimuth)
@@ -1017,7 +1037,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         val surfaceTicket=surfaceLease.frameTicket()?:return
         val c=camera?:return;val r=renderer?:return;val chain=swap?:return;val v=view?:return
         try {
-            if(awaitingInterfacePlacement)navigation?.pauseOpening()
+            if(awaitingInterfacePlacement && !travellingToAddress)navigation?.pauseOpening()
             else if((openingPlaying||navigation?.transitionActive==true)&&navigation?.advanceOpening(timestamp)==true)cameraDirty=true
             if(departingInterior!=null && navigation?.crossingRoom!=true){
                 val activePackets=checkNotNull(packets)
@@ -1085,7 +1105,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                     File(context.filesDir,"p2-construction-$fixture.json").writeText(result.toString());pendingBusinessReport=null
                 }
             }else requestFrame()
-            if(animated || !awaitingInterfacePlacement && navigation?.transitionActive==true)requestFrame()
+            if(animated || (!awaitingInterfacePlacement || travellingToAddress) && navigation?.transitionActive==true)requestFrame()
             if(measure!=null&&!measure.completed)requestFrame()
         } catch(error:Throwable){
             android.util.Log.e("BlockcolcWorld","World frame failed",error)
