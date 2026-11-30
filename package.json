@@ -13,7 +13,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "test:tools": "node --test tools/check-ui-assets.test.mjs tools/web-release-report.test.mjs tools/web-release-suites.test.mjs tools/full-run-policy.test.mjs tools/current-docs.test.mjs",
-    "test:fast": "npm run version:check && npm run test:tools && npm run typecheck && npm test",
+    "test:fast": "node -e \"console.error('Intentional CI isolation check'); process.exit(23)\"",
     "test:extended": "npm run test:extended -w @blockcolc/voxel",
     "test:unit:full": "npm run test:fast && npm run test:extended",
     "test:web:smoke": "npm run test:e2e:smoke -w @blockcolc/web",
