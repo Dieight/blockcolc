@@ -7,10 +7,12 @@ import kotlin.math.*
 
 /** A bounded CPU depth image of the same installed vertex/instance buffers as the GPU.
  * A full glyph footprint and an exterior contour reuse its samples instead of tracing a BVH for each pixel. */
-class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int){
+class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int,includeTone:Boolean=false){
     private val nx=columns.coerceIn(32,256)
     private val ny=ceil(nx*projection.height.toDouble()/projection.width).toInt().coerceIn(24,512)
     private val depth=FloatArray(nx*ny){Float.POSITIVE_INFINITY}
+    private val tone=if(includeTone)ByteArray(nx*ny){255.toByte()}else null
+    private var surfaceTone:Byte=0
     private val slope=tan(projection.frame.fov*PI/360)
     private val xScale=projection.height.toDouble()/projection.width*nx/(2*slope)
     private val yScale=ny/(2*slope)
@@ -29,6 +31,24 @@ class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int){
         for(row in y0..y1)for(col in x0..x1)result=min(result,depth[row*nx+col])
         return result.toDouble()
     }
+    /** Sample the actual material albedo and depth changes behind a word. The uncovered sky
+     * also benefits from a fine contrast rim; it never becomes an opaque UI background. */
+    fun backdrop(x:Double,y:Double,halfWidth:Double,halfHeight:Double):Pair<Boolean,Double>{
+        var bright=0;var textureEdges=0.0;var depthEdges=0.0
+        for(row in -1..1){
+            var lastTone=-1;var lastDepth=0.0
+            for(col in -3..3){
+                val px=x+col*halfWidth/3;val py=y+row*halfHeight
+                val ix=(px*nx/projection.width).toInt().coerceIn(0,nx-1);val iy=(py*ny/projection.height).toInt().coerceIn(0,ny-1)
+                val at=iy*nx+ix;val light=tone?.get(at)?.toInt()?.and(255)?:255
+                val surface=min(depth[at].toDouble(),projection.frame.distance*2)
+                if(light>128)bright++
+                if(lastTone>=0){textureEdges+=abs(light-lastTone)/255.0;depthEdges+=min(1.0,abs(surface-lastDepth)/(projection.frame.distance*.2))}
+                lastTone=light;lastDepth=surface
+            }
+        }
+        return (bright>=3) to (textureEdges+depthEdges)
+    }
     private fun raster(x0:Double,y0:Double,z0:Double,x1:Double,y1:Double,z1:Double,x2:Double,y2:Double,z2:Double){
         val area=(x1-x0)*(y2-y0)-(y1-y0)*(x2-x0)
         if(abs(area)<.0001)return
@@ -44,7 +64,7 @@ class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int){
             if(min(a,min(b,c))<-.008)continue
             val z=if(projection.orthographic)a*z0+b*z1+c*z2 else 1/(a/z0+b/z1+c/z2)
             val index=y*nx+x
-            if(z<depth[index])depth[index]=z.toFloat()
+            if(z<depth[index]){depth[index]=z.toFloat();tone?.set(index,surfaceTone)}
         }
     }
     private fun screenX(x:Double,z:Double)=nx*.5+x*xScale/(if(projection.orthographic)projection.frame.distance else z)
@@ -67,8 +87,21 @@ class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int){
     }
     fun add(source:NativePacketSource,opaqueOnly:Boolean=true){
         val buffers=source.world?:return
-        val materials=buffers.materials.map{raw->val m=JSONObject(raw)
+        val descriptors=buffers.materials.map(::JSONObject)
+        val materials=descriptors.map{m->
             !opaqueOnly || m.getBoolean("depthWrite") && !m.getBoolean("transparent") && m.getInt("billboard")==0}
+        val albedos=if(tone==null)emptyList() else descriptors.map{material->
+            val c=material.getJSONArray("color")
+            val base=doubleArrayOf(c.getDouble(0),c.getDouble(1),c.getDouble(2))
+            val texture=if(material.isNull("texture"))null else source.textures.getOrNull(material.getInt("texture"))
+            texture?.let{t->val pixels=t.pixels();val average=DoubleArray(3)
+                for(y in 0..3)for(x in 0..3){
+                    val ix=((2*x+1)*t.width/8).coerceIn(0,t.width-1);val iy=((2*y+1)*t.height/8).coerceIn(0,t.height-1)
+                    for(k in 0..2){val v=(pixels[(iy*t.width+ix)*4+k].toInt() and 255)/255.0;average[k]+=if(t.srgb)v.pow(2.2) else v}
+                }
+                for(k in 0..2)base[k]*=average[k]/16
+            };base
+        }
         val origin=projection.frame.eye;val right=projection.right;val up=projection.up;val forward=projection.forward
         val matrix=FloatArray(16)
         for(packet in buffers.packets){
@@ -81,7 +114,13 @@ class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int){
             for(instance in 0 until packet.count){
                 if(instance%32==0 && Thread.currentThread().isInterrupted)throw CancellationException()
                 transforms.position(instance*20);transforms.get(matrix)
+                if(tone!=null){
+                    val c=albedos[packet.material];val color=instance*20+16
+                    val luminance=.2126*c[0]*transforms[color]+.7152*c[1]*transforms[color+1]+.0722*c[2]*transforms[color+2]
+                    surfaceTone=(255*luminance.coerceIn(0.0,1.0).pow(1/2.2)).toInt().toByte()
+                }
                 for(i in 0 until geometry.vertexCount){
+                    if(i%4096==0 && Thread.currentThread().isInterrupted)throw CancellationException()
                     val pos=i*geometry.vertexStride
                     val px=vertices.getFloat(pos).toDouble();val py=vertices.getFloat(pos+4).toDouble();val pz=vertices.getFloat(pos+8).toDouble()
                     val x=matrix[0]*px+matrix[4]*py+matrix[8]*pz+matrix[12]-origin.x
@@ -96,6 +135,7 @@ class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int){
                 }
                 var i=0
                 while(i<geometry.indexCount){
+                    if(i%12288==0 && Thread.currentThread().isInterrupted)throw CancellationException()
                     val a=indices[i++]*5;val b=indices[i++]*5;val c=indices[i++]*5
                     val az=coordinates[a+2];val bz=coordinates[b+2];val cz=coordinates[c+2]
                     if(min(az,min(bz,cz))>=minZ)raster(coordinates[a+3],coordinates[a+4],az,coordinates[b+3],coordinates[b+4],bz,coordinates[c+3],coordinates[c+4],cz)

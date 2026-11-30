@@ -1,6 +1,6 @@
 # 安卓世界内界面的独立实图验收
 
-打开项目后，用户先认出自己保存的建筑和它所在的地形，再读到靠近画面的像素数字和信息。快速计时、时长松手、进入专注、飞向正午总览及返回都从同一聚落取景。概念图右侧的折线是一种可选表达。评审关注信息与建筑的空间关系、镜头经过的过程和操作结果。
+打开项目后，用户先认出自己保存的建筑和它所在的地形，再读到悬浮在前景中的白色计时数字与交互入口。全像素模式使用原像素字，系统与混合模式在世界中使用原系统无衬线字。调时、进入专注、飞向正午总览和返回都从同一聚落取景。评审逐项核对建筑是否可辨、文字的细发光边缘在亮暗背景是否清晰、镜头经过哪些实体，以及操作后的存档状态。
 
 ## 逐页核对
 
@@ -28,6 +28,7 @@ python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --ou
 python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output round-3 --round 3 --profile world-focus --project archive-house --orientation portrait --quality cinematic --start-minutes 1050 --video
 python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output fonts --round 3 --profile world-fonts --orientation portrait --quality paper --start-minutes 1050 --video
 python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output gallery --round 4 --profile world-gallery --orientation portrait --quality cinematic --start-minutes 720 --video
+python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output gallery-entry --round 5 --profile world-gallery-entry --orientation portrait --quality cinematic --start-minutes 720 --video
 python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output round-2 --collect-group flow-regular
 python apps/native-android/tools/review-immersive-world.py round-2 --out round-2-review --require-tour --require-flows
 ```
@@ -51,6 +52,6 @@ python apps/native-android/tools/review-quick-matrix.py readability --out readab
 
 每段 MP4 最长 165 秒，设备单调时间可对应动作与录像的秒数。工具会额外生成实截窗口序列和联络图，便于逐帧查看时间、遮挡与镜头。红色残差表示合成屏幕像素无法由前后两帧世界图解释，需与阴影变化、角色运动和系统输入法逐处核实。入口、原始图或途中录像缺失时记录“未实测”，保留空分。
 
-独立评分分三个维度，各 0–3 分。像素美学看建筑、字形与留白是否协调。空间结合看是否保持真实建筑、信息是否有厚度与相对位移、镜头轨迹是否可辨。可读与操作性看能否读到关键数值、发现场景入口并完成真实操作。0 表示相应表现缺失，1 表示会阻碍使用，2 表示可用且有明确瑕疵，3 表示对应观察在所列帧中成立。每个分数留下针对截图或帧号的一句观察。
+独立评分分三个维度，各 0–3 分。画面美学看原建筑、现代字形与留白是否协调。空间结合看真实建筑、文字深度与相对位移，以及镜头轨迹是否可辨。可读与操作性看能否读到关键数值、发现场景入口并完成真实操作。0 表示相应表现缺失，1 表示会阻碍使用，2 表示可用且有明确瑕疵，3 表示对应观察在所列帧中成立。每个分数留下针对截图或帧号的一句观察。
 
 `review.json` 包含每个定帧、每条转场、运行内每个截止时间或操作对应的 SQLite 事实、各方向缺失路线与待人工评分的行。可传入 `--scores` 合并人工结论。每条记录包含 `pixelArt`、`worldIntegration`、`readability` 和 `observation`，转场另填写 `departure`、`inTransit`、`arrival`。

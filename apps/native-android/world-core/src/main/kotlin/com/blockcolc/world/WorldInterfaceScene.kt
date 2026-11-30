@@ -63,7 +63,7 @@ data class WorldInterfaceAnchor(val origin:BlockPoint, val bearing:Double, val s
 data class WorldInterfaceFraming(val site:WorldInterfaceSite,val anchor:WorldInterfaceAnchor,val pivot:BlockPoint,
                                  val width:Double,val height:Double,val nearDepth:Double,val shot:WorldInterfaceShot)
 data class SiteLettering(val text:String,val center:BlockPoint,val width:Double,val height:Double,
-                         val live:Boolean=false,val tint:Int=0xffffff,val graphic:WorldTimeTicks?=null)
+                         val live:Boolean=false,val tint:Int=0xffffff,val graphic:WorldTimeTicks?=null,val brightBackground:Boolean=false)
 data class SiteObject(val obj:WorldInterfaceObject,val center:BlockPoint,val width:Double,val height:Double)
 
 /** These axes match the GPU material. The small yaw keeps the translucent world glyphs on their physical plane. */

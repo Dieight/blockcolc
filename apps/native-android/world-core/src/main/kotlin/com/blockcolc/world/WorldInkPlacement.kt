@@ -17,7 +17,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
         orbit.interfaceFraming(layout.framing)
         orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,layout.framing.anchor.subject?.id),true)
         val projection=orbit.projection(width,height)
-        val depth=if(meshes.isEmpty())null else WorldMeshDepth(projection,144).apply{for(mesh in meshes)add(mesh)}
+        val depth=if(meshes.isEmpty())null else WorldMeshDepth(projection,144,includeTone=true).apply{for(mesh in meshes)add(mesh)}
         val framing=layout.framing
         val shot=framing.shot
         val short=min(width,height).toDouble()
@@ -50,12 +50,19 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             }
             if(shot==WorldInterfaceShot.GALLERY){
                 return when(o.id){
-                    "gallery/subject" -> Mark(if(wide).27 else .4,.17,if(wide).41 else .70,.185,.83)
+                    "gallery/subject" -> {
+                        val x=if(wide).30 else .43;val y=if(wide).22 else .25
+                        val base=Mark(x,y,if(wide).43 else .66,.168,.80)
+                        val raster=depth?:return base
+                        listOf(base,base.copy(x=x+.08),base.copy(x=x-.05,y=y+.025),base.copy(y=y-.026))
+                            .minBy{m->raster.backdrop(m.x*width,m.y*height,m.w*width*.43,m.h*short*.46).second+
+                                9.0*(abs(m.x-x)+abs(m.y-y))}
+                    }
                     "gallery/previous" -> Mark(.17,.79,if(wide).16 else .28,.15,.73)
                     "gallery/next" -> Mark(.82,.79,if(wide).16 else .28,.15,.73)
                     "gallery/track" -> Mark(.5,.805,if(wide).31 else .39,.12,.74)
                     "gallery/exit" -> Mark(.50,.915,.37,.103,.69)
-                    else -> actions(ordinary,o,.61,.73)
+                    else -> actions(ordinary.filterNot{it.id in setOf("gallery/previous","gallery/next","gallery/track","gallery/exit")},o,.65,.705)
                 }
             }
             if(shot==WorldInterfaceShot.OVERVIEW){
@@ -69,7 +76,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                     val top=min(3,routes.size)
                     val second=routes.size-top
                     val x=if(i<top)(i+.5)/top else (i-top+.5)/second
-                    return Mark(x,if(i<top).665 else .765,if(i<top).30 else .39,.163,.77+i*.012)
+                    return Mark(x,if(i<top).625+abs(x-.5)*.08 else .755-abs(x-.5)*.04,if(i<top).29 else .37,.148,.77+i*.012)
                 }
                 val links=ordinary.filterNot{it in routes || it.id in setOf("overview/goal","overview/buildings")}
                 return if(routes.isNotEmpty())actions(links,o,.86,.93) else actions(links,o,.68,.86)
@@ -83,7 +90,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             }
             return actions(ordinary,o,if(wide).65 else .661,if(wide).90 else .892)
         }
-        data class Position(val center:BlockPoint,val width:Double,val height:Double)
+        data class Position(val center:BlockPoint,val width:Double,val height:Double,val bright:Boolean)
         fun position(m:Mark):Position{
             val x=m.x*width;val y=m.y*height
             fun frontAt(px:Double,py:Double):Double {
@@ -121,7 +128,8 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 }
             }
             val units=(if(projection.orthographic)projection.frame.distance else safe)*viewportSlope
-            return Position(projection.at(x,y,safe),m.w*width*units,m.h*short*units)
+            val bright=shot==WorldInterfaceShot.OVERVIEW || depth?.backdrop(x,y,m.w*width*.48,m.h*short*.48)?.first==true
+            return Position(projection.at(x,y,safe),m.w*width*units,m.h*short*units,bright)
         }
         val close=room==null && shot in setOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS,WorldInterfaceShot.REST)
         val readoutOffset=if(close && depth!=null){
@@ -138,7 +146,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
         val letters=layout.lettering.map{word->
             val item=byOriginal[word.center]
             val p=if(item!=null)marks.getValue(item.obj.id) else position(offset(Mark(if(wide).24 else .27,.542,if(wide).35 else .48,.067,.67)))
-            word.copy(center=p.center,width=p.width,height=p.height)
+            word.copy(center=p.center,width=p.width,height=p.height,brightBackground=p.bright)
         }
         return WorldInterfaceLayout(layout.scene,framing,letters,objects,projection)
     }

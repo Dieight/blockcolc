@@ -24,25 +24,27 @@ internal class AndroidWorldLettering(context:Context,style:String):WorldLetterRa
     private val cache=object:LruCache<String,NativePixelTexture>(3*1024*1024){
         override fun sizeOf(key:String,value:NativePixelTexture)=value.width*value.height*4
     }
-    override fun lettering(text:String):NativePixelTexture{
-        cache.get(text)?.let{return it}
+    override fun lettering(text:String):NativePixelTexture=lettering(text,false)
+    override fun lettering(text:String,brightBackground:Boolean):NativePixelTexture{
+        val key=(if(brightBackground)"bright/" else "normal/")+text
+        cache.get(key)?.let{return it}
         val clock=text.matches(Regex("[0-9]{1,4}:[0-9]{2}"))
         val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply{
             typeface=font
             if(clock && !pixel)fontFeatureSettings="tnum"
-            textSize=if(clock)48f else 36f
+            textSize=if(clock)84f else 60f
             textAlign=Paint.Align.CENTER
         }
         val lines=ArrayList<String>()
         for(raw in text.take(512).split('\n')){
             var start=0
             while(start<raw.length){
-                val count=paint.breakText(raw,start,raw.length,true,520f,null).coerceAtLeast(1)
+                val count=paint.breakText(raw,start,raw.length,true,850f,null).coerceAtLeast(1)
                 lines+=raw.substring(start,start+count);start+=count
             }
         }
         if(lines.isEmpty())lines+=""
-        val pad=7
+        val pad=8
         val width=max(4,ceil(lines.maxOf{paint.measureText(it)}).toInt()+pad*2)
         val metrics=paint.fontMetrics
         val lineHeight=ceil(metrics.descent-metrics.ascent).toInt()
@@ -53,10 +55,10 @@ internal class AndroidWorldLettering(context:Context,style:String):WorldLetterRa
             for((row,line)in lines.withIndex()){
                 val y=pad-metrics.ascent+row*lineHeight
                 val x=width*.5f
-                paint.style=Paint.Style.FILL;paint.color=Color.argb(78,243,250,254);paint.maskFilter=glow
+                paint.style=Paint.Style.FILL;paint.color=Color.argb(if(brightBackground)44 else 62,244,250,255);paint.maskFilter=glow
                 canvas.drawText(line,x,y,paint)
-                paint.maskFilter=null;paint.style=Paint.Style.STROKE;paint.strokeWidth=1.12f
-                paint.strokeJoin=Paint.Join.ROUND;paint.color=Color.argb(148,40,56,68)
+                paint.maskFilter=null;paint.style=Paint.Style.STROKE;paint.strokeWidth=if(brightBackground)3.05f else 1.9f
+                paint.strokeJoin=Paint.Join.ROUND;paint.color=Color.argb(if(brightBackground)211 else 151,33,49,60)
                 canvas.drawText(line,x,y,paint)
                 paint.style=Paint.Style.FILL;paint.color=Color.WHITE
                 canvas.drawText(line,x,y,paint)
@@ -68,8 +70,8 @@ internal class AndroidWorldLettering(context:Context,style:String):WorldLetterRa
                 pixels.put(Color.blue(c).toByte());pixels.put(Color.alpha(c).toByte())
             }
             pixels.flip()
-            return NativePixelTexture(width,height,pixels,mipmaps=false,wrapS=1001,wrapT=1001,minFilter=1006,magFilter=1006,anisotropy=1f)
-                .also{cache.put(text,it)}
+            return NativePixelTexture(width,height,pixels,mipmaps=true,wrapS=1001,wrapT=1001,minFilter=1008,magFilter=1006,anisotropy=1f)
+                .also{cache.put(key,it)}
         }finally{bitmap.recycle()}
     }
 }

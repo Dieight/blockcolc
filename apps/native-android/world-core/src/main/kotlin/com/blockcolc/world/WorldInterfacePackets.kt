@@ -5,7 +5,10 @@ import java.nio.ByteBuffer
 import java.nio.FloatBuffer
 import kotlin.math.*
 
-fun interface WorldLetterRasterizer { fun lettering(text:String):NativePixelTexture }
+fun interface WorldLetterRasterizer {
+    fun lettering(text:String):NativePixelTexture
+    fun lettering(text:String,brightBackground:Boolean):NativePixelTexture=lettering(text)
+}
 data class WorldInterfaceCost(val placeNs:Long=0,val shapeNs:Long=0,val surveyNs:Long=0,val queueNs:Long=0,val reused:Boolean=false)
 data class WorldInterfacePackets(val layout:WorldInterfaceLayout,val structures:NativePacketSource,val readout:NativePacketSource,
                                  val occlusion:WorldInterfaceOcclusion=WorldInterfaceOcclusion(),val contourSource:NativePacketSource?=null,val cost:WorldInterfaceCost=WorldInterfaceCost())
@@ -36,7 +39,7 @@ class WorldInterfaceCompiler(private val rasterizer:WorldLetterRasterizer) {
                 a.center==b.center && a.width==b.width && a.height==b.height}
         val layout=if(sameShape){
             val completed=checkNotNull(retained)
-            val updated=raw.lettering.mapIndexed{i,word->val geometry=completed.lettering[i];word.copy(center=geometry.center,width=geometry.width,height=geometry.height)}
+            val updated=raw.lettering.mapIndexed{i,word->val geometry=completed.lettering[i];word.copy(center=geometry.center,width=geometry.width,height=geometry.height,brightBackground=geometry.brightBackground)}
             WorldInterfaceLayout(raw.scene,raw.framing,updated,raw.objects.mapIndexed{i,item->completed.objects[i].copy(obj=item.obj)},completed.arrival)
         }else inkPlacement?.place(raw)?:raw
         val positioned=System.nanoTime()
@@ -48,9 +51,10 @@ class WorldInterfaceCompiler(private val rasterizer:WorldLetterRasterizer) {
     }
     private fun compile(owner:String,words:List<SiteLettering>):NativePacketSource {
         val builder=NativePacketBuilder(owner)
-        for((style,items) in words.groupBy{Triple(it.text,it.tint,it.graphic)}){
-            if(style.first.isBlank() && style.third==null)continue
-            val texture=style.third?.texture()?:rasterizer.lettering(style.first)
+        data class Style(val text:String,val tint:Int,val ruler:WorldTimeTicks?,val bright:Boolean)
+        for((style,items) in words.groupBy{Style(it.text,it.tint,it.graphic,it.brightBackground)}){
+            if(style.text.isBlank() && style.ruler==null)continue
+            val texture=style.ruler?.texture(style.bright)?:rasterizer.lettering(style.text,style.bright)
             val matrices=FloatBuffer.allocate(16*items.size)
             for(word in items){
                 val h=min(word.height,word.width*texture.height/texture.width)
@@ -59,7 +63,7 @@ class WorldInterfaceCompiler(private val rasterizer:WorldLetterRasterizer) {
                     word.center.x.toFloat(),word.center.y.toFloat(),word.center.z.toFloat(),1f))
             }
             matrices.flip()
-            val ink=NativeRenderMaterial(color=LinearRgb.fromSrgb(style.second),texture=texture,unlit=true,
+            val ink=NativeRenderMaterial(color=LinearRgb.fromSrgb(style.tint),texture=texture,unlit=true,
                 transparent=true,depthWrite=false,depthTest=true,alphaCutoff=.004f,flipY=true,fog=false,toneMapped=false,billboardMode=3)
             builder.add(face,ink,matrices,castShadow=false,receiveShadow=false)
         }

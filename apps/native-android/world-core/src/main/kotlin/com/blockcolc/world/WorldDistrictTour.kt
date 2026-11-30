@@ -38,14 +38,17 @@ object WorldDistrictTour {
         val buildings=sources.filter{it.owner.startsWith("building:") || it.owner.startsWith("reward:")}
         val selected=buildings.find{it.owner=="building:"+building.id}
         var best=nominal;var bestScore=Double.NEGATIVE_INFINITY
-        for(delta in listOf(-150,-112,-67,-32,0,34,69,112,150)){
+        // Both lit faces remain legible from a three-quarter angle. Preserve straight-on
+        // fallback directions when every oblique route is blocked by neighboring houses.
+        for(delta in listOf(-159,-123,-92,-33,0,40,82,129,175,110)){
             val angle=nominal+Math.toRadians(delta.toDouble())
             val anchor=WorldInterfaceAnchor.place(scene.site,camera,building,null,angle)
             val framing=WorldInterfaceArchitecture.layout(scene,anchor).framing
             val orbit=NativeWorldNavigation(camera,town,aspect)
             orbit.interfaceFraming(framing);orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,building.id),true)
             val projection=orbit.projection(width,height)
-            var score=-abs(delta)*.007
+            val offAxis=abs(sin(2*(angle-nominal-Math.toRadians(18.0))))
+            var score=-abs(delta)*.007 - (1.0-offAxis).pow(2)*15
             val eye=projection.frame.eye
             val beside=town.any{t->t.id!=building.id && world.owner(t.id)?.extent()?.let{extent->
                 eye.x in extent.low[0]-2.0..extent.high[0]+2.0 && eye.z in extent.low[2]-2.0..extent.high[2]+2.0 &&
