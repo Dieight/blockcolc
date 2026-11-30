@@ -30,7 +30,7 @@ final class ViewWorld {
     record Section(int x,int y,int z,String hash) { Tile tile() { return new Tile(x,y,z); } }
     record Camera(double x,double y,double z,float yaw,float pitch) {}
     record Manifest(int format, Section[] sections, Camera camera, long dayTicks, boolean raining, boolean thundering,
-                    int witnessX, int witnessY, int witnessZ, SettlementAnimals.Animal[] animals, String source, String[] resources, boolean snowing) {}
+                    int witnessX, int witnessY, int witnessZ, SettlementAnimals.Animal[] animals, String source, String[] resources, boolean snowing, RoomFurnishings.Part[] furnishings) {}
     record Image(String[] palette, short[] indices) {}
     private record Catalog(String digest, Manifest scene, Map<Long,List<Section>> columns) {}
     private record Window(int x,int z,int radius) {
@@ -46,7 +46,7 @@ final class ViewWorld {
     private Catalog currentCatalog;
     private Window currentWindow;
     private final Set<Tile> erased = new HashSet<>();
-    record Receipt(String revision, BlockPos witness, BlockState state, String source, List<String> resources) {}
+    record Receipt(String revision, BlockPos witness, BlockState state, String source, List<String> resources, RoomFurnishings.Part[] furnishings) {}
     volatile Receipt applied;
     private final Path control;
     private final Gson gson = new Gson();
@@ -323,6 +323,11 @@ final class ViewWorld {
         var player=server.getPlayerList().getPlayers().getFirst();
         player.teleportTo(level,cam.x,cam.y,cam.z,Set.of(),cam.yaw,cam.pitch,false);
         hostCamera.reset();
+        // The focus workspace supplies the clock and weather. Keep normal entity
+        // and server ticks, but prevent the vanilla 20-minute day from drifting
+        // between host samples or rolling its own rain during long sessions.
+        level.getGameRules().set(net.minecraft.world.level.gamerules.GameRules.ADVANCE_TIME,false,server);
+        level.getGameRules().set(net.minecraft.world.level.gamerules.GameRules.ADVANCE_WEATHER,false,server);
         var clock=level.registryAccess().lookupOrThrow(Registries.WORLD_CLOCK).getOrThrow(WorldClocks.OVERWORLD);
         level.clockManager().setTotalTicks(clock,scene.dayTicks);
         server.setWeatherParameters(scene.raining?0:12000,scene.raining?12000:0,scene.raining,scene.thundering);
@@ -333,7 +338,7 @@ final class ViewWorld {
         var resources=scene.resources==null ? List.<String>of() : List.of(scene.resources);
         if(resources.size()>512 || resources.stream().anyMatch(r -> !r.matches("file/blockcolc-[0-9a-f]{64}\\.zip")))
             throw new IOException("Invalid world resource selection");
-        applied=new Receipt(currentCatalog.digest,witness,state,scene.source,resources);
+        applied=new Receipt(currentCatalog.digest,witness,state,scene.source,resources,scene.furnishings);
         lastAtmosphere=null;
         applying=null;
     }

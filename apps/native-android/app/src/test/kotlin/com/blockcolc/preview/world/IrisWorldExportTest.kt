@@ -65,9 +65,11 @@ class IrisWorldExportTest {
                     assertEquals(initial,exporter.publish(plan,frame,options){false})
                 }
                 assertEquals(frame.scene.animals?.initial?.agents?.size?:0,scene.getJSONArray("animals").length())
-                val study=NativeInteriorCompiler().prepare(frame.scene.camera,frame.scene.orbitTargets,emptyList())
+                val furnishings=listOf(NativeInteriorItem("globe",1.0,1.0,-3.5),NativeInteriorItem("armchair",-2.5,0.0,2.0,quarterTurns=1))
+                val study=NativeInteriorCompiler().prepare(frame.scene.camera,frame.scene.orbitTargets,furnishings,exportFurnishings=true)
                 exporter.interior(identity.irisSource(),"/study/test",study)
                 assertNotEquals(initial,current())
+                assertTrue(manifest().getJSONArray("furnishings").length()>4)
                 assertEquals(identity.irisSource()+"/study/test",manifest().getString("source"))
                 exporter.interior(identity.irisSource(),"",null)
                 assertEquals(initial,current())

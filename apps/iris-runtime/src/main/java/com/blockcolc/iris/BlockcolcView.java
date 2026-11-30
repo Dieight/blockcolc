@@ -27,6 +27,7 @@ import org.lwjgl.opengl.GL11;
 /** Fabric entrypoint in the optional Java 25 VM. The Android host owns focus and domain storage. */
 public final class BlockcolcView implements ClientModInitializer {
     private static final String LEVEL = "blockcolc-view";
+    private final RoomFurnishings furnishings = new RoomFurnishings();
     private Path game;
     private Path control;
     private ViewWorld world;
@@ -123,6 +124,7 @@ public final class BlockcolcView implements ClientModInitializer {
                 shaderRequest = next;
             }
             var ready = world.applied;
+            int roomParts = ready == null ? 0 : furnishings.synchronize(mc.level,ready);
             if(ready!=null && Boolean.getBoolean("blockcolc.iris.diagnostics") && Files.exists(control.resolve("sample-camera"))) {
                 var actual=new ViewWorld.Camera(mc.player.getX(),mc.player.getY(),mc.player.getZ(),mc.player.getYRot(),mc.player.getXRot());
                 if(!actual.equals(lastSample) || !ready.revision().equals(sampledRevision)) {
@@ -132,6 +134,18 @@ public final class BlockcolcView implements ClientModInitializer {
                     publish(control.resolve("client-camera.json"),pose.toString());
                     lastSample=actual;
                     sampledRevision=ready.revision();
+                }
+            }
+            if (ready!=null && Boolean.getBoolean("blockcolc.iris.diagnostics") && Files.exists(control.resolve("sample-weather"))) {
+                var sample=new com.google.gson.JsonObject();
+                sample.addProperty("source",ready.source());
+                sample.addProperty("ticks",Math.floorMod(mc.level.getOverworldClockTime(),24000));
+                sample.addProperty("rain",mc.level.getRainLevel(1));
+                sample.addProperty("precipitation",mc.level.getPrecipitationAt(ready.witness()).name());
+                String report=sample.toString();
+                if(!report.equals(lastWeather)) {
+                    publish(control.resolve("client-weather.json"),report);
+                    lastWeather=report;
                 }
             }
             if (ready == null || ready.revision().equals(frameRevision) || mc.gui.overlay() != null) return;
@@ -158,6 +172,7 @@ public final class BlockcolcView implements ClientModInitializer {
             var info = new com.google.gson.JsonObject();
             info.addProperty("revision", ready.revision());
             info.addProperty("source",ready.source());
+            info.addProperty("furnishingParts",roomParts);
             info.addProperty("shader", Iris.getCurrentPackName());
             info.addProperty("renderer", GL11.glGetString(GL11.GL_RENDERER));
             info.addProperty("gl", GL11.glGetString(GL11.GL_VERSION));
@@ -167,6 +182,7 @@ public final class BlockcolcView implements ClientModInitializer {
         } catch (Exception failure) { fail(failure); }
     }
 
+    private String lastWeather = "";
     private String lastScreen = "";
     private ViewWorld.Camera lastSample;
     private String sampledRevision;

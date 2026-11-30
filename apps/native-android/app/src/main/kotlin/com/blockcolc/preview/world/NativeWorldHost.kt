@@ -283,7 +283,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private val roomCompiler by lazy{NativeInteriorCompiler()}
     private val roomResources=com.blockcolc.preview.resources.NativeWorldResourcePreparation(com.blockcolc.preview.resources.NativeResourceController.get(context.applicationContext),com.blockcolc.world.NativeInteriorBlocks.blockIds)
     private var roomTask:java.util.concurrent.Future<*>?=null;private var roomEpoch=0L;private var roomScene:NativeInteriorScene?=null
-    private data class StudyInputs(val camera:NativeSceneCamera,val targets:List<NativeOrbitTarget>,val items:List<NativeInteriorItem>,val selection:ResourceWorldSelection?,val aspect:Double)
+    private data class StudyInputs(val camera:NativeSceneCamera,val targets:List<NativeOrbitTarget>,val items:List<NativeInteriorItem>,val selection:ResourceWorldSelection?,val aspect:Double,val exportFurnishings:Boolean)
     private var preparedStudy:Pair<StudyInputs,NativeInteriorScene>?=null
     var roomLoading by mutableStateOf(false);private set
     var roomError by mutableStateOf(false);private set
@@ -305,7 +305,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         }
         val camera=roomCamera?:return;val targets=roomTargets.toList();val items=furniture.toList();roomLoading=true
         val roomAspect=if(width>0&&projectionHeight>0)width.toDouble()/projectionHeight else camera.aspect
-        val inputs=StudyInputs(camera,targets,items,resourceSelection,roomAspect)
+        val inputs=StudyInputs(camera,targets,items,resourceSelection,roomAspect,irisIdentity!=null)
         fun adopt(candidate:NativeInteriorScene){
             if(closed||!indoors||roomEpoch!=ticket)return
             preparedStudy=inputs to candidate
@@ -318,7 +318,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         if(retained?.first==inputs){adopt(retained.second);return}
         roomTask=roomWorker.submit{runCatching{
             val cancelled={Thread.currentThread().isInterrupted}
-            roomCompiler.prepare(camera,targets,items,roomResources.prepare(inputs.selection,cancelled),cancelled,aspect=roomAspect)
+            roomCompiler.prepare(camera,targets,items,roomResources.prepare(inputs.selection,cancelled),cancelled,aspect=roomAspect,exportFurnishings=inputs.exportFurnishings)
         }.onSuccess{candidate->main.post{adopt(candidate)}}.onFailure{failure->main.post{if(!closed&&roomEpoch==ticket){roomLoading=false;roomError=true;android.util.Log.w("BlockcolcWorld","Study preparation failed",failure)}}}}
     }
     fun retryRoom(){if(!closed)prepareRoom()}

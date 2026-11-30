@@ -351,6 +351,7 @@ internal class IrisWorldExport(private val bridge: File, private val onPublished
         }
         val witness=room.scene.blocks.first()
         return manifest.put("source",room.source+room.tag)
+            .put("furnishings",irisFurnishings(room.scene.furnishings))
             .put("camera",JSONObject().put("x",eye.x+.5).put("y",eye.y+.5-NativeInteriorBlocks.EYE_HEIGHT)
                 .put("z",eye.z+.5).put("pitch",Math.toDegrees(room.scene.pose.pitch)).put("yaw",180))
             .put("witnessX",(origin.x+witness.x).roundToInt()).put("witnessY",(origin.y+witness.y).roundToInt())

@@ -44,8 +44,8 @@ def publish_scene(bridge, block):
     return digest
 
 
-def stage_town(bridge, folder):
-    digest = (folder / "current").read_text("ascii").strip()
+def stage_town(bridge, folder, digest=None):
+    digest = digest or (folder / "current").read_text("ascii").strip()
     manifest = folder / "objects" / (digest + ".json")
     import re
     if not re.fullmatch("[a-f0-9]{64}", digest) or hashlib.sha256(manifest.read_bytes()).hexdigest() != digest:
@@ -65,7 +65,51 @@ def stage_town(bridge, folder):
         if not destination.exists():
             try: os.link(source,destination)
             except OSError: shutil.copyfile(source,destination)
-    return {"name":folder.name,"revision":digest,"sections":len(sections),"animals":len(scene.get("animals",[]))}
+    return {"name":folder.name,"revision":digest,"sections":len(sections),"animals":len(scene.get("animals",[])),
+            "expectedFurnishings":len(scene.get("furnishings",[]))}
+
+
+def stage_study(bridge, folder, parent):
+    parent_source=json.loads((folder/"objects"/(parent["revision"]+".json")).read_bytes())["source"]
+    matches=[p for p in (folder/"objects").glob("*.json")
+             if json.loads(p.read_bytes())["source"].startswith(parent_source+"/study/")]
+    if len(matches)!=1:
+        raise ValueError("Expected one native study fixture for the selected world")
+    return {**stage_town(bridge,folder,matches[0].stem),"name":folder.name+" study"}
+
+
+def verify_weather(bridge,scene):
+    source=json.loads((bridge/"objects"/(scene["revision"]+".json")).read_bytes())["source"]
+    path=bridge/"atmosphere.json"
+    previous=path.read_bytes() if path.exists() else None
+    marker=bridge/"sample-weather"
+    marker.touch()
+    results=[]
+    try:
+        for label,ticks,rain in [("rain",18000,True),("snow",6000,True),("clear",12000,False)]:
+            packet={"source":source,"dayTicks":ticks,"raining":rain,"thundering":False,"snowing":label=="snow"}
+            temp=path.with_suffix(".tmp")
+            temp.write_text(json.dumps(packet),"utf8")
+            temp.replace(path)
+            start=time.monotonic()
+            latest=None
+            while time.monotonic()-start<30:
+                report=bridge/"client-weather.json"
+                if report.is_file():
+                    latest=json.loads(report.read_bytes())
+                    if (latest["source"]==source and latest["ticks"]==ticks and
+                        ((rain and latest["rain"]>.8 and latest["precipitation"]==label.upper())
+                         or (not rain and latest["rain"]<.05))):
+                        results.append({**latest,"case":label,"clientResponseMs":round((time.monotonic()-start)*1000)})
+                        break
+                time.sleep(.1)
+            else:
+                raise TimeoutError(f"Client did not apply {label}: {latest}")
+    finally:
+        marker.unlink(missing_ok=True)
+        if previous is None: path.unlink(missing_ok=True)
+        else: path.write_bytes(previous)
+    return results
 
 
 def set_pointer(bridge,digest):
@@ -135,12 +179,13 @@ def main():
     parser.add_argument("--verify-invalid", action="store_true", help="Require a failure receipt on a deliberately damaged final pack")
     parser.add_argument("--towns",type=Path,help="CI fixture directory containing all four procedural settlements")
     parser.add_argument("--cold-runs",type=int,default=0,help="Additional process starts using the built world cache")
+    parser.add_argument("--verify-study-weather", action="store_true", help="Enter the native study and observe real client time, rain and snow")
     parser.add_argument("--verify-camera",action="store_true",help="Observe real client orbit, zoom and reset on the first town")
     args = parser.parse_args()
     if args.cold_runs<0:
         parser.error("--cold-runs cannot be negative")
-    if args.verify_camera and not args.towns:
-        parser.error("--verify-camera requires source-tagged town fixtures")
+    if (args.verify_camera or args.verify_study_weather) and not args.towns:
+        parser.error("The camera, study and weather tests require source-tagged town fixtures")
     root, instance, shader, work = [p.resolve() for p in [args.minecraft_root, args.instance, args.shader, args.work]]
     work.mkdir(parents=True, exist_ok=False)
     profile = work / "game"
@@ -167,6 +212,9 @@ def main():
     if args.towns:
         towns=[stage_town(bridge,args.towns/name) for name in ("natural-valley","mosaic-coast","ocean-island","classic-island")]
         phases=[*towns,towns[0]]
+        if args.verify_study_weather:
+            room=stage_study(bridge,args.towns/"natural-valley",towns[0])
+            phases[1:1]=[room,towns[0]]
     else:
         phases=[{"name":"grass","revision":publish_scene(bridge,"minecraft:grass_block")},
                 {"name":"gold","revision":publish_scene(bridge,"minecraft:gold_block")}]
@@ -203,7 +251,11 @@ def main():
                         started=time.monotonic()
                         set_pointer(bridge,scene["revision"])
                     receipt=wait_frame(proc,bridge,scene["revision"],selected,started)
+                    if "expectedFurnishings" in scene and scene["expectedFurnishings"]!=receipt["furnishingParts"]:
+                        raise ValueError("Client furnishing count differs from the native study")
                     record({**scene,**receipt,"operation":"world switch" if index else "process start","run":run})
+                    if args.verify_study_weather and run==0 and index==0:
+                        record({"operation":"live weather","samples":verify_weather(bridge,scene)})
                     if args.verify_camera and run==0 and index==0:
                         record({"operation":"host camera","revision":scene["revision"],"poses":verify_camera(bridge,scene)})
                 if run==0 and args.second_shader:

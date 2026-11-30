@@ -105,6 +105,9 @@ jobs:
       - name: Test a real system transfer on an isolated Android 15 device
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "system-images;android-35;google_apis;x86_64" "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          df -h "$RUNNER_TEMP"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/iris-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           avd=BlockcolcIrisDownloadQA
           serial=emulator-5586
@@ -117,9 +120,10 @@ jobs:
             --debug-keystore "$RUNNER_TEMP/qa.jks" --output "$RUNNER_TEMP/probe.apk"
           "$adb" start-server
           setsid "$ANDROID_HOME/emulator/emulator" -avd "$avd" -port 5586 -no-window -no-audio -no-snapshot \
-            -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+            -no-boot-anim -gpu software -memory 2048 -cores 2 -partition-size 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           pid=$!
           cleanup() {
+            tail -40 "$RUNNER_TEMP/emulator.log" || true
             ps -o pid,pgid,args -g "$pid" || true
             if [[ "$("$adb" -s "$serial" emu avd name 2>/dev/null | head -1 | tr -d '\r')" == "$avd" ]]; then
               "$adb" -s "$serial" emu kill || true
@@ -130,7 +134,12 @@ jobs:
             ! ps -o args= -g "$pid" | grep -E "qemu-system|/emulator "
           }
           trap cleanup EXIT
-          timeout 120 "$adb" -s "$serial" wait-for-device
+          for i in {1..90}; do
+            kill -0 "$pid" || { echo "Emulator exited before ADB attached"; exit 1; }
+            if "$adb" devices | grep -q "^$serial[[:space:]]"; then break; fi
+            sleep 2
+          done
+          timeout 30 "$adb" -s "$serial" wait-for-device
           for i in {1..90}; do
             if [[ "$("$adb" -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
             sleep 2
@@ -143,7 +152,9 @@ jobs:
         if: always()
         with:
           name: iris-download-device-result
-          path: ${{ runner.temp }}/download-result.*
+          path: |
+            ${{ runner.temp }}/download-result.*
+            ${{ runner.temp }}/emulator.log
           if-no-files-found: ignore
           retention-days: 7
 

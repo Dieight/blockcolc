@@ -11,7 +11,8 @@ data class NativeInteriorItem(val id:String,val x:Double,val y:Double,val z:Doub
     init{require(id.length in 1..64&&listOf(x,y,z).all{it.isFinite()&&abs(it)<=5}&&quarterTurns in 0..3)}
 }
 data class NativeInteriorPose(val eye:BlockPoint,val pitch:Double,val fov:Double=55.0,val sceneDistance:Double=1.0)
-class NativeInteriorScene(val source:NativePacketSource,val pose:NativeInteriorPose,val items:List<NativeInteriorItem>,val lamp:BlockPoint,val blocks:List<RenderVoxel>){
+data class NativeStudyPart(val transform:BlockTransform,val color:LinearRgb,val block:String?)
+class NativeInteriorScene(val source:NativePacketSource,val pose:NativeInteriorPose,val items:List<NativeInteriorItem>,val lamp:BlockPoint,val blocks:List<RenderVoxel>,val furnishings:List<NativeStudyPart> = emptyList()){
     init{require(source.owner==PacketOwners.INTERIOR)}
 }
 
@@ -27,7 +28,7 @@ class NativeInteriorCompiler {
     private val light=NativeRenderMaterial(color=LinearRgb.fromSrgb(0xffe8ac),emission=LinearRgb.fromSrgb(0xffc56b),emissionStrength=2.5f,fog=false)
     private fun colour(hex:Int,pattern:OriginalPattern=OriginalPattern.SMOOTH)=NativeRenderMaterial(color=LinearRgb.fromSrgb(hex),texture=materials.pattern(pattern),
         emission=LinearRgb.fromSrgb(hex),emissionStrength=.10f,fog=false)
-    fun prepare(camera:NativeSceneCamera,targets:List<NativeOrbitTarget>,items:List<NativeInteriorItem>,resources:NativeResourceWorldAssets?=null,cancelled:()->Boolean={false},aspect:Double=camera.aspect):NativeInteriorScene {
+    fun prepare(camera:NativeSceneCamera,targets:List<NativeOrbitTarget>,items:List<NativeInteriorItem>,resources:NativeResourceWorldAssets?=null,cancelled:()->Boolean={false},aspect:Double=camera.aspect, exportFurnishings:Boolean=false):NativeInteriorScene {
         require(items.size<=20&&items.map{it.id}.distinct().size==items.size)
         require(aspect.isFinite()&&aspect>0)
         // Distant rewards need not make the desk retreat from the whole town.
@@ -48,11 +49,20 @@ class NativeInteriorCompiler {
         val eye=BlockPoint(target.x,target.y+distance*tan(pitch),target.z+distance)
         val origin=BlockPoint(eye.x,eye.y-NativeInteriorBlocks.EYE_HEIGHT,eye.z-NativeInteriorBlocks.VIEW_Z)
         val rows=LinkedHashMap<NativeRenderMaterial,MutableList<BlockTransform>>()
+        val furnishings=if(exportFurnishings) ArrayList<NativeStudyPart>() else null
         var objectTransform=BlockTransform.IDENTITY
         fun box(x:Double,y:Double,z:Double,w:Double,h:Double,d:Double,m:NativeRenderMaterial){
             require(w>0&&h>0&&d>0)
             val scale=BlockTransform.fromElements(doubleArrayOf(w,0.0,0.0,0.0,0.0,h,0.0,0.0,0.0,0.0,d,0.0,0.0,0.0,0.0,1.0))
-            rows.getOrPut(m){ArrayList()}+=BlockTransform.translation(origin.x,origin.y,origin.z)*objectTransform*BlockTransform.translation(x,y,z)*scale
+            val transform=BlockTransform.translation(origin.x,origin.y,origin.z)*objectTransform*BlockTransform.translation(x,y,z)*scale
+            rows.getOrPut(m){ArrayList()}+=transform
+            furnishings?.add(NativeStudyPart(transform,m.color,when(m) {
+                wood->"minecraft:spruce_planks"
+                trim->"minecraft:dark_oak_planks"
+                brass->"minecraft:cut_copper"
+                light->"minecraft:sea_lantern"
+                else->null
+            }))
         }
         val blocks=NativeInteriorBlocks.layout(items)
         val recipe=BuildingPreparation.staticStructure(blocks,"study-blocks-v4",cancelled=cancelled)
@@ -107,7 +117,8 @@ class NativeInteriorCompiler {
         }
         for((material,transforms) in rows){val data=FloatArray(transforms.size*16);transforms.forEachIndexed{i,m->repeat(16){data[i*16+it]=m[it].toFloat()}}
             builder.add(cube,material,FloatBuffer.wrap(data),castShadow=!material.transparent,receiveShadow=true,priority=if(material.transparent)5 else 4)}
-        return NativeInteriorScene(builder.build(),NativeInteriorPose(eye,pitch,sceneDistance=distance/cos(pitch)),Collections.unmodifiableList(items.toList()),BlockPoint(origin.x+2.35,origin.y+1.4,origin.z-3.35),blocks)
+        return NativeInteriorScene(builder.build(),NativeInteriorPose(eye,pitch,sceneDistance=distance/cos(pitch)),Collections.unmodifiableList(items.toList()),BlockPoint(origin.x+2.35,origin.y+1.4,origin.z-3.35),blocks,
+            furnishings?.let { Collections.unmodifiableList(it) } ?: emptyList())
     }
     companion object {private val absent by lazy{NativePacketBuilder(PacketOwners.INTERIOR).build()};fun empty()=absent}
 }
