@@ -125,7 +125,7 @@ UI 方案和公共组件交回前，按 DESIGN 的五档视口核对受影响页
 
 ## GitHub 原生构建
 
-`test/**` 和 `issue-1-iris-rendering` 推送后运行快速检查和原生测试，在 Actions 的 Artifacts 提供隔离 APK。仓库素材包随源码构建，干净检出可用 `node apps/native-android/tools/restore-ci-blueprints.mjs` 恢复。
+**Native Android CI** 独立运行快速检查、原生测试和隔离 APK 构建。测试失败时仍可从同次运行的 Artifacts 下载成功构建的隔离包。所有 PR 都会上报 `main` 要求的 `Fast quality gate`，包括纯文档改动。Beta、Iris、`test/**` 及 `release/**` 的推送也会触发检查。仓库素材包随源码构建，干净检出可用 `node apps/native-android/tools/restore-ci-blueprints.mjs` 恢复。
 
 正式构建在 Actions 运行完整原生门禁，材质特殊形状用合成样本。另用本机五份真实材质归档跑像素对照。需要指定归档时，给 `BLOCKCOLC_RESOURCE_ORACLE_ARCHIVES` 传文件路径的 JSON 数组。
 
