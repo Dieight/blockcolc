@@ -52,6 +52,8 @@ def run(a):
             a.report.write_text(result,"utf8")
             print(result)
             if "INSTRUMENTATION_CODE: -1" not in result or "retry, cancel, cleanup and checksum passed" not in result:
+                log=adb("logcat","-d","-s","DownloadManager","DownloadThread","DownloadJobService","ConnectivityService")
+                a.report.with_suffix(".log").write_text(log,"utf8")
                 raise RuntimeError("Download test did not pass")
         finally:
             if bound: adb("reverse","--remove",remote)

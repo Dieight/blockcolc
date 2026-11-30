@@ -53,7 +53,7 @@ internal class IrisFileImports {
                     try { library.install(input,name) }
                     catch (e:IOException) {
                         if (pack.enabled) pack.prefs.edit().putBoolean("enabled",false)
-                            .putString("error","光影包无法读取 / Invalid shader pack").commit()
+                            .putString("error","invalidShader").commit()
                         throw e
                     }
                     Unit

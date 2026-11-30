@@ -27,14 +27,22 @@ public final class DownloadProbe extends Instrumentation {
 
     private long await(IrisDownloads downloads,int status,boolean partial) throws Exception {
         long end=SystemClock.elapsedRealtime()+60000;
+        String last="missing";
         while(SystemClock.elapsedRealtime()<end) {
             var state=downloads.state();
+            if(state!=null) {
+                var manager=getTargetContext().getSystemService(DownloadManager.class);
+                try(var c=manager.query(new DownloadManager.Query().setFilterById(downloads.id()))) {
+                    if(c!=null && c.moveToFirst()) last="status "+state.status+", reason "+
+                        c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))+", bytes "+state.bytes;
+                }
+            }
             if(state!=null && state.status==status && (!partial || state.bytes>0 && state.bytes<BYTES)) return state.bytes;
             if(state!=null && state.status==DownloadManager.STATUS_FAILED && status!=state.status)
-                throw new IOException("System download failed unexpectedly");
+                throw new IOException("System download failed: "+last);
             SystemClock.sleep(65);
         }
-        throw new IOException("DownloadManager did not reach state "+status);
+        throw new IOException("DownloadManager did not reach state "+status+" ("+last+")");
     }
     @Override public void onStart() {
         Bundle result=new Bundle();

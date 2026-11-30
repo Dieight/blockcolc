@@ -13,10 +13,9 @@ import kotlin.coroutines.coroutineContext
 
 @Composable
 internal fun IrisPackControls() {
-    val en = LocalNativeUi.current.language == "en"
-    fun label(zh: String, english: String) = if (en) english else zh
+    val ui = LocalNativeUi.current
     if (Build.VERSION.SDK_INT < 26) {
-        Text(label("可选包需要 Android 8 或更高版本。", "The optional pack requires Android 8 or later."))
+        Text(ui.text("可选包需要 Android 8 或更高版本。"))
         return
     }
     val context = LocalContext.current.applicationContext
@@ -37,7 +36,7 @@ internal fun IrisPackControls() {
     var gameReady by remember { mutableStateOf(false) }
     val imports = LocalIrisImports.current
     val ready = task == null && imports.job == null && !pending
-    val failure = label("操作失败，请检查包版本、设备架构、签名、网络及可用空间。", "Check the pack version, ABI, signature, network and free space.")
+    val failure = ui.text("操作失败，请检查包版本、设备架构、签名、网络及可用空间。")
     fun runTask(action: suspend () -> Unit) {
         if (task != null) return
         error = null
@@ -86,93 +85,90 @@ internal fun IrisPackControls() {
         }
     }
     Text(when {
-        pending -> label("等待系统安装器确认", "Waiting for the system installer")
-        enabled -> label("已安装 · 已启用", "Installed · enabled")
-        installed -> label("已安装 · 当前使用原渲染", "Installed · using the original renderer")
-        image != null -> label("已校验 · 待安装", "Verified · ready to install")
-        else -> label("尚未安装", "Not installed")
+        pending -> ui.text("等待系统安装器确认")
+        enabled -> ui.text("已安装 · 已启用")
+        installed -> ui.text("已安装 · 当前使用原渲染")
+        image != null -> ui.text("已校验 · 待安装")
+        else -> ui.text("尚未安装")
     })
-    Text((pack.abi ?: label("不支持的 CPU", "Unsupported CPU")) + " · " + if (vk)
-        label("检测到 Vulkan，GL 4.3 在启动 Iris 时实测。", "Vulkan detected. GL 4.3 is tested when Iris starts.")
-        else label("设备未声明 Vulkan，Zink 可能无法启动。", "Vulkan is unavailable or unreported. Zink may be unsupported."))
+    Text((pack.abi ?: ui.text("不支持的 CPU")) + " · " + if (vk)
+        ui.text("检测到 Vulkan，GL 4.3 在启动 Iris 时实测。")
+        else ui.text("设备未声明 Vulkan，Zink 可能无法启动。"))
     val shownImage=if(installed) installedImage else image
     val bytes = shownImage?.bytes ?: asset?.bytes
     if(installed) pack.prefs.getString("graphics",null)?.let { Text(it) }
-    Text(if (bytes == null) label("下载前检查本版本大小。首次初始化还需要本机合法导入的 MC 26.2 文件。",
-        "Check this version's download size below. First setup also requires locally imported Minecraft 26.2 files.")
-        else label("下载包 ${bytes} 字节。", "Download: ${bytes} bytes."))
+    Text(if (bytes == null) ui.text("下载前检查本版本大小。首次初始化还需要本机合法导入的 MC 26.2 文件。")
+        else ui.text("下载包 {0} 字节。", bytes))
     val disk = shownImage?.disk
-    if (disk != null) Text(label("安装及展开运行时至少需要 ${disk} 字节，游戏文件另计。",
-        "At least ${disk} bytes for installation and runtime files, plus game data."))
-    else Text(label("预计需约 350 MB 安装及展开运行时，下载暂存和游戏文件另计。",
-        "Allow about 350 MB for the installed runtime, plus download staging and game files."))
-    Text(label("启用光影会增加 GPU 负载、耗电和发热。", "Shaders increase GPU load, battery use and heat."))
+    if (disk != null) Text(ui.text("安装及展开运行时至少需要 {0} 字节，游戏文件另计。", disk))
+    else Text(ui.text("预计需约 350 MB 安装及展开运行时，下载暂存和游戏文件另计。"))
+    Text(ui.text("启用光影会增加 GPU 负载、耗电和发热。"))
 
     if (!installed && !pending) {
         if (transfer == null && pack.abi != null) {
             if (asset == null) TextButton(enabled = ready, onClick = { runTask {
                 asset = withContext(Dispatchers.IO) { pack.catalog() }
-            } }) { Text(label("查看可下载版本及大小", "Check available download and size")) }
+            } }) { Text(ui.text("查看可下载版本及大小")) }
             else TextButton(enabled = ready, onClick = { val selected = asset!!; runTask {
                 withContext(Dispatchers.IO) { pack.download(selected) }
-            } }) { Text(label("下载可选包", "Download optional pack")) }
+            } }) { Text(ui.text("下载可选包")) }
             TextButton(enabled = ready, onClick = { imports.choose(IrisFileKind.PACK) }) {
-                Text(label("离线导入可选包 APK", "Import optional pack APK"))
+                Text(ui.text("离线导入可选包 APK"))
             }
         }
         if (image != null) TextButton(enabled = ready, onClick = {
             if (!authorized) pack.authorize() else runTask { withContext(Dispatchers.IO) { pack.requestChange(false) } }
-        }) { Text(if (authorized) label("安装已校验的可选包", "Install verified pack") else label("允许系统安装可选包", "Authorize package installation")) }
+        }) { Text(if (authorized) ui.text("安装已校验的可选包") else ui.text("允许系统安装可选包")) }
         if (image!=null) TextButton(enabled=ready,onClick={ runTask {
             withContext(Dispatchers.IO) { pack.discardStaged() }
             image=null
-        } }) { Text(label("清理待安装文件","Clear staged package")) }
+        } }) { Text(ui.text("清理待安装文件")) }
     }
     if (pending) TextButton(enabled=task==null,onClick={
         runTask { withContext(Dispatchers.IO) { pack.cancelChange() } }
-    }) { Text(label("取消系统安装请求","Cancel installer request")) }
+    }) { Text(ui.text("取消系统安装请求")) }
     val progress = transfer
     if (progress != null) {
         Text("${progress.bytes} / ${progress.total} B")
         if (progress.total > 0) LinearProgressIndicator(progress = { (progress.bytes.toFloat()/progress.total).coerceIn(0f,1f) })
         if (progress.status == DownloadManager.STATUS_FAILED || error != null) {
-            Text(label("下载或校验失败，可清理后重新下载。", "Download or verification failed. Clear it and retry."))
+            Text(ui.text("下载或校验失败，可清理后重新下载。"))
         }
         TextButton(enabled = ready, onClick = { runTask {
             withContext(Dispatchers.IO) { pack.cancelDownload() }; transfer = null
-        } }) { Text(label("取消并清理下载", "Cancel and clear download")) }
+        } }) { Text(ui.text("取消并清理下载")) }
     }
     if (task != null || imports.job != null) {
         LinearProgressIndicator()
-        TextButton(onClick = { task?.cancel(); imports.job?.cancel() }) { Text(label("取消当前操作", "Cancel operation")) }
+        TextButton(onClick = { task?.cancel(); imports.job?.cancel() }) { Text(ui.text("取消当前操作")) }
     }
     if (installed) {
-        Text(if (gameReady) label("MC 26.2 本机游戏文件已就绪。", "Local Minecraft 26.2 files are ready.")
-            else label("导入由 prepare_android_game.py 从你的 MC 26.2 实例生成的个人 ZIP。", "Import the personal ZIP prepared from your MC 26.2 installation with prepare_android_game.py."))
+        Text(if (gameReady) ui.text("MC 26.2 本机游戏文件已就绪。")
+            else ui.text("导入由 prepare_android_game.py 从你的 MC 26.2 实例生成的个人 ZIP。"))
         TextButton(enabled = ready && !enabled, onClick = { imports.choose(IrisFileKind.GAME) }) {
-            Text(label("导入本机 MC 26.2 游戏文件", "Import local Minecraft 26.2 files"))
+            Text(ui.text("导入本机 MC 26.2 游戏文件"))
         }
         imports.progress?.let { (done,total) -> Text("${done} / ${total} B") }
         TextButton(enabled = ready && (gameReady || enabled), onClick = { runTask {
             withContext(Dispatchers.IO) { pack.setEnabled(!enabled) }; enabled = pack.enabled
-        } }) { Text(if (enabled) label("切回原渲染", "Use original renderer") else label("启用 Iris 渲染", "Enable Iris rendering")) }
+        } }) { Text(if (enabled) ui.text("切回原渲染") else ui.text("启用 Iris 渲染")) }
         TextButton(enabled = ready, onClick = { if (authorized) remove = true else pack.authorize() }) {
-            Text(label("卸载可选包并释放空间", "Uninstall pack and free storage"))
+            Text(ui.text("卸载可选包并释放空间"))
         }
     }
     imports.error?.let { Text("$failure $it", color = MaterialTheme.colorScheme.error) }
     val runtimeError = pack.prefs.getString("error", null)
     if (error != null || runtimeError != null) Text(error ?: when (runtimeError) {
-        "installer" -> label("系统取消或拒绝了可选包变更。", "The system cancelled or rejected the package change.")
-        else -> label("光影渲染已回退：", "Shader renderer fallback: ") + runtimeError
+        "invalidShader" -> ui.text("光影包无法读取。")
+        "installer" -> ui.text("系统取消或拒绝了可选包变更。")
+        else -> ui.text("光影渲染已回退：") + runtimeError
     }, color = MaterialTheme.colorScheme.error)
     if (remove) AlertDialog(onDismissRequest = { remove = false },
-        title = { Text(label("卸载 Iris 可选包？", "Uninstall Iris pack?")) },
-        text = { Text(label("移除运行时、导入的光影和渲染缓存。任务、专注记录、蓝图和备份保留。",
-            "Remove the runtime, imported shaders and renderer cache. Tasks, focus history, blueprints and backups are kept.")) },
+        title = { Text(ui.text("卸载 Iris 可选包？")) },
+        text = { Text(ui.text("移除运行时、导入的光影和渲染缓存。任务、专注记录、蓝图和备份保留。")) },
         confirmButton = { TextButton(onClick = {
             remove = false
             runTask { withContext(Dispatchers.IO) { pack.requestChange(true) } }
-        }) { Text(label("卸载", "Uninstall")) } },
-        dismissButton = { TextButton(onClick = { remove = false }) { Text(label("取消", "Cancel")) } })
+        }) { Text(ui.text("卸载")) } },
+        dismissButton = { TextButton(onClick = { remove = false }) { Text(ui.text("取消")) } })
 }
