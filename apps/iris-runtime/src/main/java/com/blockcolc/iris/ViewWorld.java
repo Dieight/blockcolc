@@ -58,6 +58,7 @@ final class ViewWorld {
     private final Set<Tile> owned;
     private CompletableFuture<Pending> reading;
     private FutureTask<Pending> earlyDecode;
+    private boolean retryEarlyDistance;
     private Pending applying;
     private Iterator<Tile> tiles;
     private Tile tile;
@@ -102,6 +103,7 @@ final class ViewWorld {
     }
 
     synchronized void cancelEarlyDecode() {
+        retryEarlyDistance = false;
         if (earlyDecode != null) {
             earlyDecode.cancel(true);
             earlyDecode = null;
@@ -111,12 +113,20 @@ final class ViewWorld {
     synchronized Pending takeEarlyDecode(String digest, int distance) {
         if (earlyDecode == null) return null;
         boolean reused = false;
+        boolean retry = false;
         try {
             if (!earlyDecode.isDone() || currentCatalog != null || !resident.isEmpty()) return null;
             Pending result = earlyDecode.get();
             if (result == null || !result.catalog.digest.equals(digest)) return null;
             Camera camera = result.catalog.scene.camera;
             reused = result.window.equals(Window.at(camera.x, camera.z, distance));
+            // At first join the integrated server can still report its default
+            // view distance until the end of this tick. Never adopt a partial
+            // window. Allow one more tick to confirm the actual server setting.
+            if (!reused && !retryEarlyDistance) {
+                retry = true;
+                retryEarlyDistance = true;
+            }
             return reused ? result : null;
         } catch (CancellationException | ExecutionException miss) {
             // Normal loading retries with the current pointer and reports real errors.
@@ -125,11 +135,15 @@ final class ViewWorld {
             Thread.currentThread().interrupt();
             return null;
         } finally {
-            cancelEarlyDecode();
-            if (Boolean.getBoolean("blockcolc.iris.diagnostics"))
-                System.out.println("Blockcolc early scene decode " + (reused ? "reused" : "missed"));
+            if (!retry) {
+                cancelEarlyDecode();
+                if (Boolean.getBoolean("blockcolc.iris.diagnostics"))
+                    System.out.println("Blockcolc early scene decode " + (reused ? "reused" : "missed"));
+            }
         }
     }
+
+    synchronized boolean waitingForEarlyDistance() { return retryEarlyDistance; }
 
     private String currentDigest() throws IOException {
         return new String(read(control.resolve("current"), 80), java.nio.charset.StandardCharsets.US_ASCII).trim();
@@ -261,6 +275,9 @@ final class ViewWorld {
             applying = takeEarlyDecode(digest, distance);
             if (applying != null) {
                 begin();
+            } else if (waitingForEarlyDistance()) {
+                lastPoll = 0;
+                return;
             } else {
                 var cached=currentCatalog;
                 var previous = Map.copyOf(resident);

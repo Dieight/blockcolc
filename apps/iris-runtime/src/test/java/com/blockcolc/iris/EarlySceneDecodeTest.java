@@ -51,8 +51,16 @@ public final class EarlySceneDecodeTest {
 
         world.startEarlyDecode().get(10, TimeUnit.SECONDS);
         check(world.takeEarlyDecode("0".repeat(64), 4) == null, "accepted superseded manifest");
+        check(!world.waitingForEarlyDistance(), "superseded manifest caused a delay");
+        world.startEarlyDecode().get(10, TimeUnit.SECONDS);
+        check(world.takeEarlyDecode(revision, 10) == null && world.waitingForEarlyDistance(), "provisional radius used");
+        check(world.takeEarlyDecode(revision, 4) != null && !world.waitingForEarlyDistance(), "settled view missed");
         world.startEarlyDecode().get(10, TimeUnit.SECONDS);
         check(world.takeEarlyDecode(revision, 8) == null, "accepted another server view distance");
+        check(world.takeEarlyDecode(revision, 8) == null && !world.waitingForEarlyDistance(), "stable mismatch retried twice");
+        world.startEarlyDecode().get(10, TimeUnit.SECONDS);
+        check(world.takeEarlyDecode(revision, 10) == null && world.waitingForEarlyDistance(), "expected initial retry");
+        check(world.takeEarlyDecode("0".repeat(64), 4) == null && !world.waitingForEarlyDistance(), "reused changed pointer after retry");
         world.startEarlyDecode();
         world.cancelEarlyDecode();
         check(world.takeEarlyDecode(revision, 4) == null, "cancelled result was available");
@@ -64,6 +72,7 @@ public final class EarlySceneDecodeTest {
             check(expected.getCause().getMessage().contains("checksum"), "unexpected decode error");
         }
         check(world.takeEarlyDecode(revision, 4) == null, "corrupt result was available");
+        check(!world.waitingForEarlyDistance(), "corrupt result delayed authoritative loading");
         check(ownership.equals(Files.readString(control.resolve("owned.json"))) && !Files.exists(profile.resolve("save")),
             "read-only preparation modified world ownership or save files");
         System.out.println("Early scene decode checks passed");

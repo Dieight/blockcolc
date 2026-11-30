@@ -315,25 +315,30 @@ def save_seed(proc, bridge):
         time.sleep(.1)
 
 
-def startup_order(rounds):
+def startup_order(rounds, compare_with=None):
     # A Williams design balances positions and preceding modes in four rounds.
     modes = tuple(STARTUP_OPTIONS)
     for cycle in range(rounds):
-        for index in (0, 1, 3, 2):
-            yield cycle + 1, modes[(index + cycle) % len(modes)]
+        if compare_with:
+            pair = ("baseline", compare_with)
+            order = pair if cycle % 2 == 0 else reversed(pair)
+        else:
+            order = [modes[(index + cycle) % len(modes)] for index in (0, 1, 3, 2)]
+        for mode in order:
+            yield cycle + 1, mode
 
 
-def run_startup_suite(work, seed, scene, shader, vm, rounds, record):
+def run_startup_suite(work, seed, scene, shader, vm, rounds, record, compare_with=None):
     failed_runs = []
     def fingerprint(path):
         with path.open("rb") as file:
             return hashlib.file_digest(file, "sha256").hexdigest()
     version = subprocess.run(["java", "-version"], capture_output=True, text=True, check=True)
-    record({"operation":"suite configuration", "rounds":rounds, "sceneRevision":scene["revision"],
+    record({"operation":"suite configuration", "rounds":rounds, "compareWith":compare_with, "sceneRevision":scene["revision"],
             "java":(version.stderr or version.stdout).splitlines()[0],
             "shaderSha256":fingerprint(seed / "shaderpacks" / shader),
             "bridgeSha256":fingerprint(seed / "mods/blockcolc-view.jar")})
-    for run, (cycle, mode) in enumerate(startup_order(rounds), start=1):
+    for run, (cycle, mode) in enumerate(startup_order(rounds, compare_with), start=1):
         name = f"suite-{run:03d}-{mode}"
         log_path = work / (name + ".log")
         sample = {**scene, "operation":"desktop cold process", "cycle":cycle, "run":run,
@@ -387,6 +392,8 @@ def main():
                         help="JVM startup options for a single smoke run and its cold restarts")
     parser.add_argument("--startup-suite", type=int, default=0, metavar="ROUNDS",
                         help="Test all four JVM modes per round from an identical restored town; use 4 for balanced order")
+    parser.add_argument("--compare-with", choices=("early-decode","quick-jit","both"),
+                        help="Limit --startup-suite to baseline and this mode, alternating order each round")
     parser.add_argument("--verify-journal-repair",action="store_true",help="Corrupt the derived ownership journal before a cold restart and verify its repair")
     parser.add_argument("--verify-resources",type=Path,help="Exercise the two layers from the native CI resource-stack fixture")
     parser.add_argument("--verify-night", action="store_true", help="Compare final client sky pixels with galaxy/aurora off/on/off (requires Pillow)")
@@ -395,6 +402,8 @@ def main():
     args = parser.parse_args()
     if args.startup_suite < 0:
         parser.error("--startup-suite cannot be negative")
+    if args.compare_with and not args.startup_suite:
+        parser.error("--compare-with requires --startup-suite")
     if args.startup_suite:
         if not args.towns:
             parser.error("--startup-suite needs native --towns fixtures to verify actual camera motion")
@@ -512,7 +521,7 @@ def main():
             finally:
                 stop_client(proc)
     if args.startup_suite:
-        run_startup_suite(work, profile, phases[0], selected, vm, args.startup_suite, record)
+        run_startup_suite(work, profile, phases[0], selected, vm, args.startup_suite, record, args.compare_with)
 
 
 if __name__ == "__main__":
