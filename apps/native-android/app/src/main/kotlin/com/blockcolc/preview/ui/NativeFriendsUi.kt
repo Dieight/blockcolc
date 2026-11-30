@@ -41,6 +41,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -208,6 +211,17 @@ internal fun pastedFriendCode(raw:String):String?=friendCodeToken.findAll(raw)
     .map{normalizeFriendCode(it.value)}.filter(::isFriendCode).distinct().singleOrNull()
 internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
 
+@Composable internal fun NativeCopyFriendCode(code:String){
+    val clipboard=LocalClipboardManager.current
+    var receipt by remember(code){mutableIntStateOf(0)}
+    LaunchedEffect(code,receipt){if(receipt>0){delay(1100);receipt=0}}
+    val copied=cloudText("已复制","Copied")
+    NativeIconAction(cloudText("复制好友码","Copy friend code"),if(receipt>0)"check"else"copy",{
+        clipboard.setText(AnnotatedString(code))
+        receipt++
+    },Modifier.semantics{if(receipt>0){stateDescription=copied;liveRegion=LiveRegionMode.Polite}},enabled=code.isNotBlank())
+}
+
 @Composable internal fun NativeFriendsPanel(controller:NativeCloudController,view:CloudView,onRemove:(String)->Unit){
     val account=checkNotNull(view.account)
     val accountId=account.getString("id")
@@ -268,7 +282,7 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
                     Text(cloudText("我的好友码","My friend code"),style=MaterialTheme.typography.bodySmall)
                     Text(groupedFriendCode(code),style=MaterialTheme.typography.bodyLarge)
                 }
-                NativeIconAction(cloudText("复制好友码","Copy friend code"),"copy",{clipboard.setText(AnnotatedString(code))})
+                NativeCopyFriendCode(code)
                 NativeIconAction(cloudText("分享好友码","Share friend code"),"export",{shareFriendCode(context,code)})
             }
         }

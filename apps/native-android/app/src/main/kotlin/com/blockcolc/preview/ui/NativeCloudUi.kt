@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
@@ -21,7 +20,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
@@ -215,7 +213,6 @@ import java.util.concurrent.atomic.AtomicReference
     var passwordOpen by remember{mutableStateOf(false)}
     var passwordPending by remember{mutableStateOf(false)}
     var policyOpen by rememberSaveable{mutableStateOf(false)}
-    val clipboard=LocalClipboardManager.current
     val commitAccount=remember{AtomicReference<()->Unit>({})}
     NativeSheet(Unit.takeIf{accountOpen},{tr("账户与云同步","Account & cloud")},onCloseAccount,
         onHidden={commitAccount.getAndSet({}).invoke()},initiallyExpanded=true,
@@ -289,7 +286,7 @@ import java.util.concurrent.atomic.AtomicReference
                     CloudSharing(local.getJSONObject("sharing"),enabled,includeStatus=false){chosen=JSONObject(chosen).put("sharing",it).toString()}
                     if(enabled)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
                         Text(account.optString("friendCode"),Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
-                        NativeIconAction(tr("复制好友码","Copy friend code"),"copy",{clipboard.setText(AnnotatedString(account.optString("friendCode")))})
+                        NativeCopyFriendCode(account.optString("friendCode"))
                     }
                 }
             }else if(view.busy)Text(tr("正在读取账户设置","Loading account settings"),style=MaterialTheme.typography.bodySmall)

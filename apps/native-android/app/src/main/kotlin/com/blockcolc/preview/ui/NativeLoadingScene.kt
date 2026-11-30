@@ -12,6 +12,8 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.delay
@@ -138,6 +140,29 @@ private val FRUIT_FALL=CubicBezierEasing(.42f,0f,1f,1f)
 private val FRUIT_BOUNCE=CubicBezierEasing(0f,.65f,.35f,1f)
 private val FRUIT_LAND=CubicBezierEasing(.45f,0f,1f,1f)
 
+/** Keep the existing artwork over the first presented frame. Readiness and
+ * touch pass to the live world immediately, independently of this short fade. */
+@Composable internal fun NativeWorldLoadingCover(loading:Boolean,progress:Float,modifier:Modifier){
+    val ui=LocalNativeUi.current
+    val opacity=remember{Animatable(if(loading)1f else 0f)}
+    var mounted by remember{mutableStateOf(loading)}
+    LaunchedEffect(loading,ui.reduceMotion){
+        if(loading){
+            mounted=true
+            opacity.snapTo(1f)
+        }else if(mounted){
+            if(!ui.reduceMotion)opacity.animateTo(0f,tween(160,easing=LinearOutSlowInEasing))
+            mounted=false
+        }
+    }
+    if(loading||mounted&&!ui.reduceMotion){
+        val input=if(loading)Modifier.pointerInput(Unit){
+            awaitPointerEventScope{while(true)awaitPointerEvent().changes.forEach{it.consume()}}
+        }else Modifier.clearAndSetSemantics{}
+        NativeLoadingScene(ui.text("正在建造世界"),modifier.graphicsLayer{alpha=if(loading)1f else opacity.value}.then(input),embedded=true,progress=progress)
+    }
+}
+
 @Composable fun NativeLoadingScene(
     stage:String,
     modifier:Modifier=Modifier,
@@ -215,7 +240,7 @@ private val FRUIT_LAND=CubicBezierEasing(.45f,0f,1f,1f)
         else if(ui.reduceMotion||!choice.animate) 1f
         else ((choice.phase%3.6f)/2.4f).coerceIn(0f,1f)
 
-    Box(modifier.background(colors.background).clickable(interactionSource=remember{androidx.compose.foundation.interaction.MutableInteractionSource()},indication=null){},contentAlignment=Alignment.Center){
+    Box(modifier.background(colors.background),contentAlignment=Alignment.Center){
       Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(if(embedded)6.dp else 14.dp)){
         Canvas(Modifier.size(if(embedded)136.dp else 176.dp,if(embedded)120.dp else 156.dp).testTag("formal-loading-art")){
             val still=ui.reduceMotion||!choice.animate

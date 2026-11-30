@@ -24,6 +24,7 @@ import com.blockcolc.presentation.*
 import com.blockcolc.preview.WorkspaceUiState
 import java.time.LocalDate
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable fun NativeStatisticsPage(s:WorkspaceUiState,runtime:WorkspaceActions){
     val ui=LocalNativeUi.current;val workspace=s.workspace?:return
     val colors=MaterialTheme.colorScheme
@@ -116,17 +117,20 @@ import java.time.LocalDate
             NativeSeparator()
             Spacer(Modifier.height(10.dp))
             val monInteraction=remember{MutableInteractionSource()}
+            var knock by remember{mutableIntStateOf(0)}
             Row(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min=48.dp)
-                    .clickable(role=Role.Button,interactionSource=monInteraction,indication=null){monumentsOpen=true}
+                    .combinedClickable(role=Role.Button,interactionSource=monInteraction,indication=null,
+                        onLongClickLabel=if(ui.language=="en")"Knock on the chest"else"敲敲箱盖",
+                        onLongClick={knock++},onClick={monumentsOpen=true})
                     .nativePressMotion(monInteraction)
                     .padding(vertical=6.dp),
                 verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(10.dp),
             ){
-                PixelGlyph("chest",Modifier.size(20.dp),colors.primary)
+                NativeMonumentChest(knock,Modifier.size(20.dp),colors.primary)
                 NativeText(ui.text("纪念建筑"),NativeTextRole.SECTION,Modifier.weight(1f))
                 NativeText(ui.text("{0} 座已完成",workspace.memories.archives.size),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
                 PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)

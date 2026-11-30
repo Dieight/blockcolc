@@ -318,25 +318,21 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
             page="timer"
         }else if(minimalSelection.value==null)minimalSelection.value=s.preferences.minimalMode
     }
-    var settledPage by rememberSaveable{mutableStateOf(page)}
-    var motionPage by remember{mutableStateOf("timer")}
-    val pageTravel=remember{Animatable(1f)}
-    var swipeTarget by remember{mutableStateOf<String?>(null)}
-    val swipeOffset=remember{mutableFloatStateOf(0f)}
-    var swipeSettling by remember{mutableStateOf(false)}
+    val travel=remember{NativePageTravel(page)}
     val routeScope=rememberCoroutineScope()
-    var swipeJob by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
-    val pageMoving=page!=settledPage||swipeTarget!=null
-    fun clearSwipe(){swipeJob?.cancel();swipeJob=null;swipeSettling=false;swipeTarget=null;swipeOffset.floatValue=0f}
+    val pageMoving=page!=travel.origin||travel.target!=null
+    fun onRoute(key:String)=key==travel.origin||key==(travel.target?:page)
+    fun routeCompletion(): (String)->Unit {
+        val requested=page
+        return { settled->if(page==requested)page=settled }
+    }
     val showSyncIssue=page=="timer"&&cloudView.account!=null&&cloudView.syncIssue!=null
-    LaunchedEffect(showSyncIssue){if(showSyncIssue)clearSwipe()}
-    val pageOrder=listOf("timer","tasks","statistics","settings")
-    val pageDirection=if(pageOrder.indexOf(page)>=pageOrder.indexOf(settledPage))1f else -1f
+    LaunchedEffect(showSyncIssue){if(showSyncIssue)travel.reset(page)}
     val pageFocus=androidx.compose.ui.platform.LocalFocusManager.current
     val pageKeyboard=androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     LaunchedEffect(page){pageFocus.clearFocus();pageKeyboard?.hide()}
     LaunchedEffect(page,ui.reduceMotion){
-        if(page!=settledPage){clearSwipe();pageTravel.snapTo(0f);motionPage=page;pageTravel.animateTo(1f,tween(if(ui.reduceMotion)0 else 280,easing=FastOutSlowInEasing));settledPage=page}
+        if(page!=travel.origin||travel.target!=null)travel.settle(page,routeScope,ui.reduceMotion,onSettled=routeCompletion())
     }
 
     var selectedTask by rememberSaveable(s.activeProject){mutableStateOf<String?>(null)}
@@ -363,7 +359,7 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
     val pool=heldReport?:s.reportPool
     val ongoing=s.timer?.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST,TimerSurface.WAITING,TimerSurface.REPORT)||pool!=null
     val immersive=(minimal&&page=="timer")||ongoing
-    val worldVisible=s.ready&&s.error==null&&!s.refreshRequired&&projectEditor==null&&(immersive||page=="timer"||swipeTarget=="timer"||pageMoving&&settledPage=="timer")
+    val worldVisible=s.ready&&s.error==null&&!s.refreshRequired&&projectEditor==null&&(immersive||onRoute("timer"))
     // Readiness gates the first workspace only. After showing the workbench,
     // even retrying a failed first scene must not revoke the saved controls.
     // World replacements keep their own bounded loading/error surface.
@@ -434,32 +430,11 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
     val currentViewport by rememberUpdatedState(IntSize(viewportWidth,viewportHeight))
     val currentNavigationHeight by rememberUpdatedState(navigationHeight)
     fun routeX(key:String):Float {
-        val target=swipeTarget
-        if(target!=null&&!immersive){
-            val offset=swipeOffset.floatValue.roundToInt().toFloat()
-            return when(key){settledPage->offset;target->offset+if(pageOrder.indexOf(target)>pageOrder.indexOf(settledPage))viewportWidth.toFloat()else -viewportWidth.toFloat();else->0f}
-        }
-        if(!pageMoving||immersive||key!=page&&key!=settledPage)return 0f
-        // Read animation state inside graphicsLayer, rather than recomposing
-        // the retained pages on every navigation frame.
-        val progress=if(motionPage==page)pageTravel.value else 0f
-        val offset=(-pageDirection*viewportWidth*progress).roundToInt().toFloat()
-        return if(key==page)offset+pageDirection*viewportWidth else offset
+        if(immersive||!pageMoving)return 0f
+        return (travel.position(key,page)*viewportWidth).roundToInt().toFloat()
     }
 
-    fun finishSwipe(velocity:Float,cancel:Boolean=false){
-        val target=swipeTarget?:return
-        val direction=if(pageOrder.indexOf(target)>pageOrder.indexOf(settledPage))-1 else 1
-        val commit=!cancel&&(kotlin.math.abs(swipeOffset.floatValue)>viewportWidth*.24f||velocity*direction>700f)
-        swipeSettling=true
-        swipeJob=routeScope.launch{
-            val motion=Animatable(swipeOffset.floatValue)
-            motion.animateTo(if(commit)direction*viewportWidth.toFloat()else 0f,tween(if(ui.reduceMotion)0 else 200,easing=FastOutSlowInEasing)){swipeOffset.floatValue=value}
-            if(commit){page=target;settledPage=target;motionPage=target;pageTravel.snapTo(1f)}
-            swipeTarget=null;swipeOffset.floatValue=0f;swipeSettling=false;swipeJob=null
-        }
-    }
-    LaunchedEffect(foreground,immersive){if(!foreground||immersive){clearSwipe();settledPage=page;motionPage=page;pageTravel.snapTo(1f)}}
+    LaunchedEffect(foreground,immersive){if(!foreground||immersive)travel.reset(page)}
 
     val wideTimer=viewportWidth>viewportHeight||with(density){viewportWidth.toDp()}>=720.dp
     val safeSides=WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
@@ -545,13 +520,20 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
           awaitPointerEventScope{while(true){val event=awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
               if(pagesPrepared.size<4){pageTouchActive=event.changes.any{it.pressed};lastPageInteraction=android.os.SystemClock.uptimeMillis()}
           }}
-      }.nativePageSwipe(enabled=foreground&&startupOpen&&!immersive&&!showSyncIssue&&!modeMotion&&!s.busy&&projectEditor==null&&editor==null&&!goal&&!manual&&!tutorial&&!about&&!accountOpen&&!friendsOpen&&s.importSummary==null&&s.backupImportIssue==null&&page==settledPage&&!swipeSettling,
-          excluded={point->point.x<with(density){24.dp.toPx()}||point.x>viewportWidth-with(density){24.dp.toPx()}||point.y>=viewportHeight-navigationHeight||page=="timer"&&(if(wideTimer)point.x<swipeWorldEdge else point.y<normalReferenceHeight)},
-          onStart={dx->
-              val target=pageOrder.getOrNull(pageOrder.indexOf(settledPage)+if(dx<0)1 else -1)
-              if(target==null)false else{swipeTarget=target;pagesPrepared=pagesPrepared+target;true}
-          },onDrag={dx->swipeTarget?.let{target->swipeOffset.floatValue=if(pageOrder.indexOf(target)>pageOrder.indexOf(settledPage))dx.coerceIn(-viewportWidth.toFloat(),0f)else dx.coerceIn(0f,viewportWidth.toFloat())}},
-          onEnd={finishSwipe(it)},onCancel={if(!swipeSettling)finishSwipe(0f,true)})
+      }.nativePageSwipe(enabled=foreground&&startupOpen&&!immersive&&!showSyncIssue&&!modeMotion&&!s.busy&&projectEditor==null&&editor==null&&!goal&&!manual&&!tutorial&&!about&&!accountOpen&&!friendsOpen&&s.importSummary==null&&s.backupImportIssue==null,
+          excluded={point->
+              val timerX=point.x-routeX("timer")
+              point.x<with(density){24.dp.toPx()}||point.x>viewportWidth-with(density){24.dp.toPx()}||point.y>=viewportHeight-navigationHeight||
+                  onRoute("timer")&&timerX in 0f..(if(wideTimer)swipeWorldEdge else viewportWidth.toFloat())&&(wideTimer||point.y<normalReferenceHeight)
+          },
+          catchMotion=travel::catchMotion,resumeMotion={travel.settle(travel.destination,routeScope,ui.reduceMotion,onSettled=routeCompletion())},
+          onStart=travel::beginDrag,onDrag={dx->travel.drag(dx/viewportWidth.coerceAtLeast(1))?.let{if(it !in pagesPrepared)pagesPrepared=pagesPrepared+it}},
+          onEnd={pxPerSecond->
+              val width=viewportWidth.coerceAtLeast(1)
+              val speed=pxPerSecond/width
+              val target=travel.releaseDestination(speed,with(density){400.dp.toPx()}/width)
+              travel.settle(target,routeScope,ui.reduceMotion,speed,routeCompletion())
+          },onCancel={travel.settle(page,routeScope,ui.reduceMotion,onSettled=routeCompletion())})
         .onSizeChanged{viewportHeight=it.height;viewportWidth=it.width}){
                  val wideWorld=wideWorldWidth(maxWidth)
                  if(corePresented)worldHost(worldVisible&&!pageMoving,s.ready&&s.error==null&&!s.refreshRequired&&projectEditor==null&&!immersive&&(page!="timer"||pageMoving),
@@ -604,7 +586,7 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
                     NativeAction(ui.text("恢复备份"),onImport,pending=s.busy)
                     s.message?.let{Text(it,color=MaterialTheme.colorScheme.error)}
                 }else if(s.ready){
-                    val timerVisible=projectEditor==null&&(immersive||page=="timer"||swipeTarget=="timer"||pageMoving&&settledPage=="timer")
+                    val timerVisible=projectEditor==null&&(immersive||onRoute("timer"))
                     val timerActive=timerVisible&&(page=="timer"||immersive)&&startupOpen&&foreground&&!pageMoving
                     val hasRoom=s.workspace?.takeIf{it.details==WorkspaceDetails.READY}?.achievements!=null
                     val friendsFocusing=remember(cloudView.friends){cloudView.friends.any{it.optString("status")=="accepted"&&friendLiveStatus(it,runtime.focusNow()).focusing}}
@@ -617,7 +599,7 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
                         val activePage=projectEditor==null&&!immersive&&page==preparedPage&&startupOpen&&foreground&&!pageMoving
                         var held by remember{mutableStateOf(s)}
                         if(activePage&&held!==s)held=s
-                        val placedPage=projectEditor==null&&!immersive&&(page==preparedPage||swipeTarget==preparedPage||pageMoving&&settledPage==preparedPage)
+                        val placedPage=projectEditor==null&&!immersive&&onRoute(preparedPage)
                         Box(Modifier.fillMaxSize().graphicsLayer{alpha=if(placedPage)1f else 0f;translationX=routeX(preparedPage);clip=true}
                             .background(MaterialTheme.colorScheme.background).windowInsetsPadding(safeSides).statusBarsPadding()
                             .then(if(activePage)Modifier else Modifier.clearAndSetSemantics{}).retainedPageLayout(placedPage)){
@@ -654,7 +636,9 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
                     val interaction=remember{androidx.compose.foundation.interaction.MutableInteractionSource()}
                     Column(Modifier.weight(1f).height(68.dp).semantics{contentDescription=ui.text(label);selected=page==key;role=Role.Tab}.clickable(enabled=!s.busy,interactionSource=interaction,indication=null){
                         if(page!=key)NativeTactileAudio.tick(cloudContext,1120f)
-                        motion++;clearSwipe();projectEditor=null;pagesPrepared=pagesPrepared+key;page=key
+                        motion++;projectEditor=null;pagesPrepared=pagesPrepared+key
+                        if(page==key&&travel.target!=null)travel.settle(key,routeScope,ui.reduceMotion,onSettled=routeCompletion())
+                        page=key
                     }.nativePressMotion(interaction,!s.busy).drawWithContent{
                         drawContent();if(page==key)drawRect(tint,androidx.compose.ui.geometry.Offset(size.width/2-1.5.dp.toPx(),size.height-9.dp.toPx()),androidx.compose.ui.geometry.Size(3.dp.toPx(),3.dp.toPx()))
                     }.padding(vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp,Alignment.CenterVertically)){
@@ -726,7 +710,7 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
             tutorialReturnMinimal=minimalSelection.value
         }
         if(minimalSelection.value==true)minimalSelection.value=false
-        clearSwipe()
+        travel.reset(page)
         pagesPrepared=pagesPrepared+destination
         page=destination
     },onHidden={

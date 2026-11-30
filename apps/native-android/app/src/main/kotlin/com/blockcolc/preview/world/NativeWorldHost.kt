@@ -213,12 +213,16 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
         if(visible&&singleVeilAlpha>0.005f&&owner.hasScene&&!owner.loading&&appearanceReady){
             Box(Modifier.fillMaxWidth().padding(top=with(density){projectionTop.toDp()}).height(with(density){projectionHeight.coerceAtLeast(1).toDp()}).background(MaterialTheme.colorScheme.background.copy(alpha=singleVeilAlpha)))
         }
-        if(coverVisible&&(!appearanceReady||owner.loading||!owner.hasScene||owner.roomLoading&&slowRoomTransition||owner.roomError||owner.error))Box(Modifier.fillMaxWidth().padding(top=with(density){projectionTop.toDp()}).height(with(density){projectionHeight.coerceAtLeast(1).toDp()}).background(MaterialTheme.colorScheme.background.copy(alpha=if(owner.hasScene&&appearanceReady).88f else 1f)),contentAlignment=Alignment.Center){
-            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
-                if(owner.error){Text(ui.text("世界暂未准备好"));NativeAction(ui.text("重试"),owner::retry,primary=false,icon="reset")}
-                else if(owner.roomError){Text(ui.text("书房暂未准备好"));NativeAction(ui.text("重试"),owner::retryRoom,primary=false,icon="reset")}
-                else NativeLoadingScene(ui.text("正在建造世界"),Modifier.fillMaxSize(),embedded=true,progress=owner.loadProgress)
-            }
+        if(coverVisible&&foreground){
+            val bounds=Modifier.fillMaxWidth().padding(top=with(density){projectionTop.toDp()}).height(with(density){projectionHeight.coerceAtLeast(1).toDp()})
+            if(owner.error||owner.roomError){
+                Box(bounds.background(MaterialTheme.colorScheme.background.copy(alpha=if(owner.hasScene&&appearanceReady).88f else 1f)),contentAlignment=Alignment.Center){
+                    Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
+                        Text(ui.text(if(owner.error)"世界暂未准备好"else"书房暂未准备好"))
+                        NativeAction(ui.text("重试"),if(owner.error)owner::retry else owner::retryRoom,primary=false,icon="reset")
+                    }
+                }
+            }else NativeWorldLoadingCover(!appearanceReady||owner.loading||!owner.hasScene||owner.roomLoading&&slowRoomTransition,owner.loadProgress,bounds)
         }
         val hudReady=showBuiltinHud&&visible&&foreground&&owner.hasScene&&!owner.loading&&!owner.error&&appearanceReady
         val immersive=backdrop?.immersive==true

@@ -41,36 +41,34 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     val reduce=LocalNativeUi.current.reduceMotion
     val interaction=remember{MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()
+    val active=LocalNativePageActive.current
     val settings=LocalNativeSettingsActions.current
     var motion by remember{mutableIntStateOf(0)}
+    var acknowledged by remember{mutableIntStateOf(0)}
     val sweep=remember{Animatable(0f)}
     val lockedAccent=primary&&!danger&&(pending||holdAccent)
-    val currentLockedAccent by rememberUpdatedState(lockedAccent)
     val showSweep=primary&&!danger&&(enabled||lockedAccent)
-    LaunchedEffect(pressed,lockedAccent,showSweep,reduce){
-        if(lockedAccent){
-            if(reduce||sweep.value>=0.99f)sweep.snapTo(1f)
-            else sweep.animateTo(1f,tween(180,easing=CubicBezierEasing(0.16f,1f,0.3f,1f)))
-        }else if(!showSweep){
-            sweep.snapTo(0f)
-        }else if(pressed){
-            if(reduce)sweep.snapTo(1f)
-            else sweep.animateTo(1f,tween(280,easing=CubicBezierEasing(0.16f,1f,0.3f,1f)))
-        }else if(sweep.value>0f&&motion==0){
-            if(reduce)sweep.snapTo(0f)
-            else sweep.animateTo(0f,tween(260,easing=FastOutSlowInEasing))
-        }
-    }
-    LaunchedEffect(motion){
-        if(motion>0&&showSweep&&!reduce){
-            sweep.animateTo(1f,tween(220,easing=CubicBezierEasing(0.16f,1f,0.3f,1f)))
-            kotlinx.coroutines.delay(140)
-            if(!pressed&&!currentLockedAccent)sweep.animateTo(0f,tween(280,easing=FastOutSlowInEasing))
+    LaunchedEffect(pressed,motion,lockedAccent,showSweep,reduce,active){
+        val clicked=acknowledged!=motion
+        acknowledged=motion
+        when {
+            lockedAccent->sweep.snapTo(1f)
+            !showSweep||!active->sweep.snapTo(0f)
+            reduce->sweep.snapTo(if(pressed)1f else 0f)
+            pressed->sweep.animateTo(1f,tween(280,easing=CubicBezierEasing(.16f,1f,.3f,1f)))
+            else->{
+                if(clicked){
+                    sweep.animateTo(1f,tween(220,easing=CubicBezierEasing(.16f,1f,.3f,1f)))
+                    kotlinx.coroutines.delay(140)
+                }
+                if(sweep.value>0f)sweep.animateTo(0f,tween(260,easing=FastOutSlowInEasing))
+            }
         }
     }
     val visualEnabled=enabled||lockedAccent
     val baseInk=if(primary)if(danger)colors.onError else colors.inverseOnSurface else if(danger)colors.error else colors.onSurface
-    val ink=if(showSweep&&(lockedAccent||sweep.value>0.42f))colors.onPrimary else baseInk
+    val filled by remember(showSweep,lockedAccent){derivedStateOf{showSweep&&(lockedAccent||sweep.value>.42f)}}
+    val ink=if(filled)colors.onPrimary else baseInk
     val background=if(primary)if(danger)colors.error else colors.inverseSurface else androidx.compose.ui.graphics.Color.Transparent
     val sweepColor=colors.primary
     Box(
@@ -87,10 +85,10 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
             .background(if(visualEnabled)background else colors.surfaceVariant)
             .semantics{if(pending)stateDescription=label},
     ){
-        val sweepFraction=if(lockedAccent)maxOf(sweep.value,if(reduce)1f else 0.01f)else sweep.value
-        if(showSweep&&(lockedAccent||sweepFraction>0.001f)){
+        if(showSweep){
             Canvas(Modifier.matchParentSize()){
-                drawRect(sweepColor,Offset.Zero,Size(size.width*if(lockedAccent&&sweep.value==0f)1f else sweep.value,size.height))
+                val fraction=if(lockedAccent)1f else sweep.value
+                if(fraction>0f)drawRect(sweepColor,Offset.Zero,Size(size.width*fraction,size.height))
             }
         }
         Row(
