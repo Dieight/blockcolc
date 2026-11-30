@@ -86,8 +86,14 @@ internal val NativeOptionSpacing = 8.dp
     LaunchedEffect(expanded){if(previous!=expanded){turns++;previous=expanded}}
     val angle by animateFloatAsState(turns*180f,tween(if(ui.reduceMotion)0 else 165),label="disclosure")
     BoxWithConstraints(Modifier.fillMaxWidth()){
-      val density=LocalDensity.current;val measure=rememberTextMeasurer()
-      val stackValue=valueLabel!=null&&measure.measure(valueLabel,valueStyle,softWrap=false,maxLines=1).size.width>with(density){maxWidth.toPx()}*.4f
+      val stackValue=if(valueLabel==null)false else {
+          val density=LocalDensity.current
+          val measure=rememberTextMeasurer()
+          val valueWidth=remember(valueLabel,valueStyle,measure){
+              measure.measure(valueLabel,valueStyle,softWrap=false,maxLines=1).size.width
+          }
+          valueWidth>with(density){maxWidth.toPx()}*.4f
+      }
       Column(Modifier.fillMaxWidth()){
         Row(Modifier.fillMaxWidth().heightIn(min=rowHeight).clickable(enabled=enabled,role=Role.Button,interactionSource=interaction,indication=null){onExpandedChange(!expanded)}
             .nativePressMotion(interaction,enabled)
@@ -202,28 +208,32 @@ internal val NativeOptionSpacing = 8.dp
     val density=LocalDensity.current;val measure=rememberTextMeasurer();val style=textStyle
     BoxWithConstraints(Modifier.fillMaxWidth()){
         val available=with(density){maxWidth.roundToPx()}
-        val padding=with(density){16.dp.roundToPx()}
-        val iconSpace=with(density){24.dp.roundToPx()}
-        val widths=options.map{
-            val s=optionTextStyles[it.first]?:style
-            val annotated=optionAnnotatedLabels[it.first]
-            val textW=if(annotated!=null)measure.measure(annotated,s,softWrap=false,maxLines=1).size.width
-                else measure.measure(it.second,s,softWrap=false,maxLines=1).size.width
-            textW+padding+(if(it.first in icons)iconSpace else 0)
-        }
         // Labels that cannot share one row wrap into the fewest balanced rows
         // that keep every label whole (five options become 3 + 2); very
-        // large text still ends with one complete option per row.
-        val rows=nativeSegmentRows(options.size){perRow->widths.all{it<=available/perRow}}
-        val starts=rows.runningFold(0){start,count->start+count}
-        val textWidth=(available/rows.max()).minus(padding).minus(if(icons.isEmpty())0 else iconSpace).coerceAtLeast(1)
-        val lineHeight=options.maxOf{
-            val s=optionTextStyles[it.first]?:style
-            val annotated=optionAnnotatedLabels[it.first]
-            if(annotated!=null)measure.measure(annotated,s,constraints=Constraints(maxWidth=textWidth)).size.height
-            else measure.measure(it.second,s,constraints=Constraints(maxWidth=textWidth)).size.height
+        // large text still ends with one complete option per row. Navigation
+        // and selection updates can reuse sizing while labels and width agree.
+        val (rows,rowHeight)=remember(available,density,measure,options,icons,style,optionTextStyles,optionAnnotatedLabels){
+            val padding=with(density){16.dp.roundToPx()}
+            val iconSpace=with(density){24.dp.roundToPx()}
+            val widths=options.map{(id,label)->
+                val optionStyle=optionTextStyles[id]?:style
+                val annotated=optionAnnotatedLabels[id]
+                val textWidth=if(annotated!=null)measure.measure(annotated,optionStyle,softWrap=false,maxLines=1).size.width
+                    else measure.measure(label,optionStyle,softWrap=false,maxLines=1).size.width
+                textWidth+padding+(if(id in icons)iconSpace else 0)
+            }
+            val rowCounts=nativeSegmentRows(options.size){perRow->widths.all{it<=available/perRow}}
+            val textWidth=(available/rowCounts.max()).minus(padding).minus(if(icons.isEmpty())0 else iconSpace).coerceAtLeast(1)
+            val textConstraints=Constraints(maxWidth=textWidth)
+            val lineHeight=options.maxOf{(id,label)->
+                val optionStyle=optionTextStyles[id]?:style
+                val annotated=optionAnnotatedLabels[id]
+                if(annotated!=null)measure.measure(annotated,optionStyle,constraints=textConstraints).size.height
+                else measure.measure(label,optionStyle,constraints=textConstraints).size.height
+            }
+            rowCounts to maxOf(48.dp,with(density){lineHeight.toDp()}+24.dp)
         }
-        val rowHeight=maxOf(48.dp,with(density){lineHeight.toDp()}+24.dp)
+        val starts=rows.runningFold(0){start,count->start+count}
         val row=starts.indexOfLast{it<=index}.coerceIn(0,rows.lastIndex)
         val selectionX by animateFloatAsState((index-starts[row]).toFloat()/rows[row],tween(if(reduce)0 else 200),label="segmented-x")
         val selectionWidth by animateFloatAsState(1f/rows[row],tween(if(reduce)0 else 200),label="segmented-width")
