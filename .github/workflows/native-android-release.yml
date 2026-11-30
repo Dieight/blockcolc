@@ -141,6 +141,8 @@ jobs:
   compile:
     name: Test and build unsigned candidate
     needs: plan
+    outputs:
+      iris: ${{ steps.features.outputs.iris }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: ${{ needs.plan.outputs.rehearsal == 'true' && 'native-ci-rehearsal' || 'native-release-build' }}
@@ -153,6 +155,11 @@ jobs:
           ref: ${{ needs.plan.outputs.source_sha }}
           path: release-source
           persist-credentials: false
+      - id: features
+        run: |
+          if [[ -f release-source/apps/iris-runtime/android/build_candidate.py ]]; then
+            echo 'iris=true' >> "$GITHUB_OUTPUT"
+          fi
       - uses: ./.github/actions/setup-native-android
         with:
           working_directory: release-source
@@ -204,6 +211,13 @@ jobs:
           jq -n --arg commit "$SOURCE_SHA" --arg version "$VERSION" --arg code "$VERSION_CODE" --arg sha "$sha" \
             '{commit:$commit, version:$version, versionCode:$code, unsignedSha256:$sha}' \
             > "$RUNNER_TEMP/unsigned/candidate.json"
+      - uses: ./.github/actions/build-iris-packs
+        if: steps.features.outputs.iris == 'true'
+        with:
+          source: release-source
+          package: com.blockcolc.app
+          code: ${{ needs.plan.outputs.version_code }}
+          output: ${{ runner.temp }}/unsigned/iris
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-unsigned-candidate
@@ -231,6 +245,7 @@ jobs:
           path: ${{ runner.temp }}/unsigned
       - name: Sign candidate with the selected environment key
         env:
+          HAS_IRIS: ${{ needs.compile.outputs.iris }}
           SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
           VERSION: ${{ needs.plan.outputs.version }}
           VERSION_CODE: ${{ needs.plan.outputs.version_code }}
@@ -262,8 +277,19 @@ jobs:
             --ks "$directory/keystore" --ks-key-alias "$KEYSTORE_ALIAS" \
             --ks-pass env:KEYSTORE_PASS --key-pass env:ANDROID_KEY_PASS \
             --v4-signing-enabled false --out "$RUNNER_TEMP/signed/signed.apk" "$directory/aligned.apk"
+          if [[ "$HAS_IRIS" == true ]]; then
+            for abi in arm64-v8a x86_64; do
+              unsigned="$RUNNER_TEMP/unsigned/iris/iris-$abi.apk"
+              python3 apps/iris-runtime/android/verify_split.py --tools "$tools" --package com.blockcolc.app \
+                --code "$VERSION_CODE" --abi "$abi" "$unsigned"
+              java -jar "$tools/lib/apksigner.jar" sign --ks "$directory/keystore" --ks-key-alias "$KEYSTORE_ALIAS" \
+                --ks-pass env:KEYSTORE_PASS --key-pass env:ANDROID_KEY_PASS --v4-signing-enabled false \
+                --out "$RUNNER_TEMP/signed/Blockcolc-Iris-$VERSION-$abi.apk" "$unsigned"
+            done
+          fi
       - name: Check package, signer, version, assets and alignment
         env:
+          HAS_IRIS: ${{ needs.compile.outputs.iris }}
           BLOCKCOLC_ANDROID_BUILD_TOOLS_VERSION: '35.0.0'
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
@@ -299,6 +325,14 @@ jobs:
           sha=$(sha256sum "$RUNNER_TEMP/signed/$apk_name" | cut -d ' ' -f 1)
           jq --arg file "$apk_name" --arg sha "$sha" '. + {apk:$file, apkSha256:$sha}' "$receipt" \
             > "$RUNNER_TEMP/signed/candidate.json"
+          if [[ "$HAS_IRIS" == true ]]; then
+            signer=$(jq -er .signerSha256 "$RUNNER_TEMP/signed/verification.json")
+            tools="$ANDROID_HOME/build-tools/35.0.0"
+            for abi in arm64-v8a x86_64; do
+              python3 apps/iris-runtime/android/verify_split.py --tools "$tools" --package com.blockcolc.app \
+                --code "$VERSION_CODE" --abi "$abi" --signer "$signer" "$RUNNER_TEMP/signed/Blockcolc-Iris-$VERSION-$abi.apk"
+            done | jq -s . > "$RUNNER_TEMP/signed/iris-verification.json"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-signed-candidate
@@ -309,7 +343,7 @@ jobs:
 
   draft:
     name: Upload and verify a GitHub Release draft
-    needs: [plan, sign]
+    needs: [plan, compile, sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -325,6 +359,7 @@ jobs:
       - name: Upload, download and compare the release asset
         env:
           GH_TOKEN: ${{ github.token }}
+          CANDIDATE_HAS_IRIS: ${{ needs.compile.outputs.iris }}
           CANDIDATE_SOURCE_BRANCH: ${{ needs.plan.outputs.source_branch }}
           CANDIDATE_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
           CANDIDATE_RELEASE_TAG: ${{ needs.plan.outputs.tag }}

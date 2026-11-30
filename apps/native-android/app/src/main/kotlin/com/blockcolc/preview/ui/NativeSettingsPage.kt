@@ -213,6 +213,8 @@ import com.blockcolc.preview.world.automaticQuality
             blueprintSettings()
             NativeSeparator()
             resourceSettings()
+            NativeSeparator()
+            NativeIrisSettings()
         }
 
         // Group 3: Focus Rhythm & Protection

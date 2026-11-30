@@ -15,6 +15,11 @@ class NativeWorldSession(context:Context,deliver:(Runnable)->Unit,directory:File
     private var closed=false
     private var caches:CacheFiles?=null
     private val application=context.applicationContext
+    internal val irisFrames = if (android.os.Build.VERSION.SDK_INT >= 26 && application.applicationInfo.splitNames?.contains("blockcolc_iris") == true)
+        kotlinx.coroutines.flow.MutableStateFlow<Pair<String,String>?>(null) else null
+    private val iris = irisFrames?.let { frames ->
+        IrisWorldExport(File(application.noBackupFilesDir,"iris/game/bridge")) { source,digest -> frames.value=source to digest }
+    }
     private val packetAllocator=AndroidPacketBuffers(application)
     private val signRasterizer=AndroidSignRasterizer()
     private class CacheFiles(val terrain:AndroidTerrainCache,val scenery:AndroidSceneryCache,val blueprints:AndroidBlueprintCache,
@@ -40,12 +45,38 @@ class NativeWorldSession(context:Context,deliver:(Runnable)->Unit,directory:File
     },resourcePreparation=resources::prepare,closeResourcePreparation=resources::close,packetAllocator=packetAllocator,
         packetCompilerFactory={synchronized(gate){
             NativeWorldPacketCompiler(signRasterizer,packetAllocator,true,caches?.staticWorld,caches?.paperWorld,compactGeometry)
-        }})
+        }},publishIris=iris?.let { exporter -> { terrain,frame,options,cancelled ->
+            val prefs=application.getSharedPreferences("iris-renderer",Context.MODE_PRIVATE)
+            if (prefs.getBoolean("enabled",false)) {
+                try { exporter.publish(terrain,frame,options,cancelled) }
+                catch (e:CancellationException) { throw e }
+                catch (e:Exception) {
+                    prefs.edit().putBoolean("enabled",false).putString("error","world-export").apply()
+                    android.util.Log.w("BlockcolcWorld","Iris world export failed",e)
+                }
+            }
+        }},irisActive=::irisEnabled)
     fun request(identity:WorldRequestIdentity,document:DomainDocument,options:WorldTerrainOptions=WorldTerrainOptions(),
         onReady:(PreparedWorldRequest)->Unit,onFailure:(Exception)->Unit)=worker.request(identity,document,options,onReady,onFailure,null)
     fun request(identity:WorldRequestIdentity,document:DomainDocument,options:WorldTerrainOptions=WorldTerrainOptions(),
         onReady:(PreparedWorldRequest)->Unit,onFailure:(Exception)->Unit,onProgress:((Float)->Unit)?)=worker.request(identity,document,options,onReady,onFailure,onProgress)
     fun cancelPending()=worker.cancelPending()
+    internal fun requestIris(identity:WorldRequestIdentity,regenerate:()->Unit)=worker.requestIris(identity,regenerate)
+    internal fun releaseIris()=worker.releaseIris()
+    internal fun irisEnabled()=iris!=null && application.getSharedPreferences("iris-renderer",Context.MODE_PRIVATE).getBoolean("enabled",false)
+    internal fun irisAtmosphere(identity:WorldRequestIdentity,facts:com.blockcolc.world.NativeAtmosphereFacts) {
+        if (irisEnabled() && !synchronized(gate){closed}) runCatching { iris?.atmosphere(identity.irisSource(),facts) }
+            .onFailure { android.util.Log.w("BlockcolcWorld","Iris atmosphere update failed",it) }
+    }
+    internal fun irisInterior(identity:WorldRequestIdentity,tag:String,scene:com.blockcolc.world.NativeInteriorScene?) {
+        if (!irisEnabled() || synchronized(gate){closed}) return
+        try { iris?.interior(identity.irisSource(),tag,scene) }
+        catch (failure:Exception) {
+            application.getSharedPreferences("iris-renderer",Context.MODE_PRIVATE).edit()
+                .putBoolean("enabled",false).putString("error","Iris 书房同步失败 / Study export failed").apply()
+            android.util.Log.w("BlockcolcWorld","Iris study export failed",failure)
+        }
+    }
     internal fun paperCacheStatsForTest()=synchronized(gate){caches?.paperWorld?.stats}
     override fun close(){
         val files=synchronized(gate){if(closed)return;closed=true;caches}

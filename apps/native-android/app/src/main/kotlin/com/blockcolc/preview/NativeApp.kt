@@ -205,7 +205,8 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
     val blueprintImporter=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)blueprintImport.import(uri)}
     val exporter=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->if(uri!=null)runtime.export(uri)}
     val countdown=rememberCountdownPreference()
-    CompositionLocalProvider(LocalNativeBackdrop provides backdrop,LocalNativeAtmosphere provides atmosphere,LocalDateCountdownPreference provides countdown){
+    val irisFileImports=rememberIrisFileImports()
+    CompositionLocalProvider(LocalIrisImports provides irisFileImports,LocalNativeBackdrop provides backdrop,LocalNativeAtmosphere provides atmosphere,LocalDateCountdownPreference provides countdown){
         NativeWorkspace(snapshot,runtime,worldInteraction,updates,updateView,foreground,pageSelection,minimalSelection,onInteractive=onInteractive,
             onImport=onImport,
             onExport={exporter.launch("blockcolc-backup.json")},onConfirmImport=runtime::confirmImport,

@@ -205,6 +205,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
                     it.importantForAccessibility=if(visible)View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 })
         }}
+        IrisWorldLayer(owner,visible&&foreground&&appearanceReady,input?.sceneIdentity)
         val singleVeilAlpha by androidx.compose.animation.core.animateFloatAsState(
             targetValue=if(owner.singleSwitching&&narrative==WorldDisplayNarrative.SINGLE&&!ui.reduceMotion)0.76f else 0f,
             animationSpec=androidx.compose.animation.core.tween(if(owner.singleSwitching)110 else 280,easing=androidx.compose.animation.core.FastOutSlowInEasing),
@@ -276,12 +277,13 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private var openingConsumed=false
     var opening by mutableStateOf(true);private set
     private var indoors=false;private var furniture=emptyList<NativeInteriorItem>()
+    var irisRoomTag by mutableStateOf("");private set
     private var roomCamera:NativeSceneCamera?=null;private var roomTargets=emptyList<NativeOrbitTarget>()
     private val roomWorker=java.util.concurrent.Executors.newSingleThreadExecutor{work->Thread(work,"blockcolc-study-preparation")}
     private val roomCompiler by lazy{NativeInteriorCompiler()}
     private val roomResources=com.blockcolc.preview.resources.NativeWorldResourcePreparation(com.blockcolc.preview.resources.NativeResourceController.get(context.applicationContext),com.blockcolc.world.NativeInteriorBlocks.blockIds)
     private var roomTask:java.util.concurrent.Future<*>?=null;private var roomEpoch=0L;private var roomScene:NativeInteriorScene?=null
-    private data class StudyInputs(val camera:NativeSceneCamera,val targets:List<NativeOrbitTarget>,val items:List<NativeInteriorItem>,val selection:ResourceWorldSelection?,val aspect:Double)
+    private data class StudyInputs(val camera:NativeSceneCamera,val targets:List<NativeOrbitTarget>,val items:List<NativeInteriorItem>,val selection:ResourceWorldSelection?,val aspect:Double,val exportFurnishings:Boolean)
     private var preparedStudy:Pair<StudyInputs,NativeInteriorScene>?=null
     var roomLoading by mutableStateOf(false);private set
     var roomError by mutableStateOf(false);private set
@@ -291,19 +293,24 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     }
     private fun prepareRoom(){
         val ticket=++roomEpoch;roomTask?.cancel(true);roomTask=null
+        val irisIdentity=target?.sceneIdentity?.takeIf { session.irisEnabled() }
+        irisRoomTag=if(indoors && irisIdentity!=null) "/study/"+java.util.UUID.randomUUID() else ""
+        val tag=irisRoomTag
         roomError=false
         if(!indoors){
+            if(irisIdentity!=null) roomWorker.execute { session.irisInterior(irisIdentity,"",null) }
             val previous=roomScene;roomScene=null;val current=view
             if(previous!=null&&current!=null){roomLoading=true;current.interior(null,onPresented={if(!closed&&roomEpoch==ticket&&view===current)roomLoading=false})}else roomLoading=false
             return
         }
         val camera=roomCamera?:return;val targets=roomTargets.toList();val items=furniture.toList();roomLoading=true
         val roomAspect=if(width>0&&projectionHeight>0)width.toDouble()/projectionHeight else camera.aspect
-        val inputs=StudyInputs(camera,targets,items,resourceSelection,roomAspect)
+        val inputs=StudyInputs(camera,targets,items,resourceSelection,roomAspect,irisIdentity!=null)
         fun adopt(candidate:NativeInteriorScene){
             if(closed||!indoors||roomEpoch!=ticket)return
             preparedStudy=inputs to candidate
             roomScene=candidate
+            if(irisIdentity!=null) roomWorker.execute { session.irisInterior(irisIdentity,tag,candidate) }
             val current=view?:return
             current.interior(candidate,onPresented={if(!closed&&roomEpoch==ticket&&view===current)roomLoading=false})
         }
@@ -311,10 +318,20 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         if(retained?.first==inputs){adopt(retained.second);return}
         roomTask=roomWorker.submit{runCatching{
             val cancelled={Thread.currentThread().isInterrupted}
-            roomCompiler.prepare(camera,targets,items,roomResources.prepare(inputs.selection,cancelled),cancelled,aspect=roomAspect)
+            roomCompiler.prepare(camera,targets,items,roomResources.prepare(inputs.selection,cancelled),cancelled,aspect=roomAspect,exportFurnishings=inputs.exportFurnishings)
         }.onSuccess{candidate->main.post{adopt(candidate)}}.onFailure{failure->main.post{if(!closed&&roomEpoch==ticket){roomLoading=false;roomError=true;android.util.Log.w("BlockcolcWorld","Study preparation failed",failure)}}}}
     }
     fun retryRoom(){if(!closed)prepareRoom()}
+    val irisFrames get()=session.irisFrames
+    fun releaseIris()=session.releaseIris()
+    fun requestIris(identity:WorldRequestIdentity) {
+        if(!closed) session.requestIris(identity) {
+            if(!closed && active && target?.sceneIdentity==identity) {
+                pendingKey=null
+                retry()
+            }
+        }
+    }
     var targetIds by mutableStateOf<List<String>>(emptyList());private set
     private data class PreparationKey(val request:WorldRequestIdentity,val environment:String,val quality:String,val buildingCondition:Int?,val outlines:String,val resources:ResourceWorldSelection,val narrative:WorldDisplayNarrative=WorldDisplayNarrative.SETTLEMENT,val singleBackdrop:SingleBuildingBackdrop=SingleBuildingBackdrop.MAQUETTE,val singleOwnerId:String?=null,val darkSurface:Boolean=false)
     private var buildingCondition:Int?=null
@@ -392,6 +409,12 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         if(firstSize&&width>0&&height>0)main.post{if(!closed&&active&&queued==null)request(target,visible,quality)}
         if(!firstSize&&widthChanged&&indoors)prepareRoom()
     }
+    private var irisCamera: ((DoubleArray,DoubleArray)->Unit)? = null
+    fun observeIrisCamera(observer: ((DoubleArray,DoubleArray)->Unit)?) {
+        irisCamera=observer
+        view?.cameraObserver=observer
+    }
+    fun irisTouch(event:android.view.MotionEvent):Boolean = view?.dispatchTouchEvent(event) == true
     fun createView(context:Context,key:Long):NativeWorldView {
         return com.blockcolc.preview.NativeStartupTrace.measure("world-view-create",benchmark=true){createViewNow(context,key)}
     }
@@ -424,6 +447,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 else{interaction.pick(id);onBuildingPicked(id)}
             }
         }, optimizeRendering = !stockShadows, onCameraMoved = { main.post { if(!closed)interaction.markCameraMoved() } }, onWorldTap = { main.post { if(!closed)interaction.recordWorldTap() } })
+        next.cameraObserver=irisCamera
         view=next;roomScene?.let{candidate->val ticket=roomEpoch;next.interior(candidate,onPresented={if(!closed&&roomEpoch==ticket&&view===next)roomLoading=false})}
         presentProjection();next.visibleRegion(clipBottom);pendingView=null;next.navigate(selected);if(!openingConsumed)next.prepareOpening(openingTarget);next.worldColor(worldColor);if(active)next.resume();return next
     }
@@ -502,7 +526,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 targetIds=frame.scene.orbitTargets.map{it.id}
                 val roomChanged=roomCamera?.target!=frame.scene.camera.target||roomTargets!=frame.scene.orbitTargets
                 roomCamera=frame.scene.camera;roomTargets=frame.scene.orbitTargets
-                if(indoors&&roomChanged)prepareRoom()
+                if(indoors&&(roomChanged||session.irisEnabled()))prepareRoom()
                 environmentContext=frame.environmentContext
                 cloudContext=frame.cloudContext;cloudKey=frame.clouds.key
                 cloudRandomTail=frame.clouds.randomTail;precipitationContext=frame.precipitationContext;precipitationKey=frame.precipitation.key
@@ -528,6 +552,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         val cloudSampling=cloudContext?:return;val rainSampling=precipitationContext?:return;val epoch=environmentEpoch
         val beforeCloud=cloudKey;val beforeRain=precipitationKey;val beforeRandom=cloudRandomTail
         val darkForMaquette=darkTheme
+        val irisIdentity=residentKey?.request
         environmentTask=environmentWorker.schedule({
                 val result=runCatching{
                     val rawSample=sampling.project(facts);val paper=sampling.quality==NativeLightingQuality.PAPER
@@ -539,6 +564,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                     val tail=cloud?.randomTail?:beforeRandom
                     val rainKey=NativePrecipitationCompiler.key(rainSampling,sample.weather,sampling.quality.cloudDensity,tail,paper)
                     val rain=if(rainKey==beforeRain){environmentPrecipitation.clear();null}else environmentPrecipitation.prepare(rainSampling,sample.weather,sampling.quality.cloudDensity,tail,paper=paper)
+                    if(irisIdentity!=null) session.irisAtmosphere(irisIdentity,facts)
                     SampledEnvironment(sample.uniforms(),cloud,rain,tail)
                 }
                 main.post{

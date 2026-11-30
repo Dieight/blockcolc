@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "blockcolc_view",
+  "version": "1.0.0",
+  "name": "Blockcolc world view",
+  "environment": "client",
+  "mixins": ["blockcolc-view.mixins.json"],
+  "entrypoints": {"main": ["com.blockcolc.iris.PoplarBlocks"], "client": ["com.blockcolc.iris.BlockcolcView"]},
+  "depends": {
+    "minecraft": "26.2", "java": ">=25", "fabricloader": ">=0.18.4",
+    "fabric-lifecycle-events-v1": "*", "iris": "1.11.x", "sodium": "0.9.x"
+  }
+}
