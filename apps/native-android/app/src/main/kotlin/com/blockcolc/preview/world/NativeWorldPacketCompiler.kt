@@ -181,7 +181,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val stormContext=NativeStormContext(camera.target,cloudContext.view.contentWidth,cloudContext.view.contentDepth,cloudContext.baseY)
         inputs+=lightning.prepare(stormContext,cancelled)
         animal?.let{inputs+=it.second}
-        val targets=world.input.buildings.map{b->val p=b.placement;NativeOrbitTarget(b.fact.id,BlockPoint(p.worldPosition.x,p.worldPosition.y,p.worldPosition.z),p.footprint.width.toDouble(),p.footprint.depth.toDouble(),(b.blueprint.bounds.maxY-b.blueprint.bounds.minY+1).toDouble(),Math.toRadians(72.0)-p.rotationY)}+
+        val targets=world.input.buildings.map{b->val p=b.placement;NativeOrbitTarget(b.fact.id,BlockPoint(p.worldPosition.x,p.worldPosition.y,p.worldPosition.z),p.footprint.width.toDouble(),p.footprint.depth.toDouble(),(b.blueprint.bounds.maxY-b.blueprint.bounds.minY+1).toDouble(),if(options.immersiveInterface)Math.toRadians(72.0)-p.rotationY else null)}+
             world.rewards.map{r->val p=r.support.placement;NativeOrbitTarget("reward:${r.source.fact.rewardId}",BlockPoint(p.worldPosition.x,p.worldPosition.y,p.worldPosition.z),p.footprint.width.toDouble(),p.footprint.depth.toDouble(),(r.source.blueprint.bounds.maxY-r.source.blueprint.bounds.minY+1).toDouble())}
         inputs+=NativeInteriorCompiler.empty()
         if(options.immersiveInterface){

@@ -93,7 +93,7 @@ internal object WorldWorkspaceProjection {
         val b=Objects(s,draft)
         val report=page=="timer"&&s.reportPool!=null&&draft.section !in setOf("end","reasons","confirm")
         val site=when{
-            report&&draft.section !in setOf("overview","routes")->WorldInterfaceSite.REPORT
+            report&&draft.section!="overview"->WorldInterfaceSite.REPORT
             page=="tasks"->WorldInterfaceSite.TASKS
             page=="statistics"->WorldInterfaceSite.STATISTICS
             page=="friends"->WorldInterfaceSite.FRIENDS
@@ -167,11 +167,6 @@ internal object WorldWorkspaceProjection {
                 b.entries(range?.targets.orEmpty()){a,i->b.item("total/"+i,a.title?:a.projectTitle,"${a.durationMs/60000} min",WorldInterfaceRole.METER,false)};b.back()}
             section=="settings-group"||section=="setting"->WorldSettingsObjects.project(b.s,b.d,b.list)
             section=="overview"->overview(b)
-            section=="routes"->{
-                b.display(b.tr("浏览聚落","Explore settlement"))
-                b.action("open/plan","计时计划","Focus plan")
-                b.action("overview/open","回到总览","Overview")
-            }
             report->{report(b);b.action("overview/open","聚落","Settlement")}
             site==WorldInterfaceSite.CLOCK->timer(b,now)
             site==WorldInterfaceSite.TASKS->{val p=selectedProject(s,draft);b.display(b.tr("任务","Tasks"),p?.title?:"")
@@ -196,14 +191,14 @@ internal object WorldWorkspaceProjection {
         if(s.error!=null||s.refreshRequired)b.action("retry","重试显示","Retry")
         val links=listOf("timer" to b.tr("计时","Timer"),"tasks" to b.tr("任务","Tasks"),"statistics" to b.tr("统计","Statistics"),
             "settings" to b.tr("设置","Settings"),"study" to b.tr("书房","Study"),"friends" to b.tr("好友","Friends"))
-        if(section=="routes") {
+        if(section=="overview") {
             for((key,label) in links)if(key!="timer")b.item("nav/"+key,label,role=WorldInterfaceRole.NAVIGATION)
         }else if(page!="timer"&&section.isEmpty()){
             b.action("overview/open","聚落总览","Settlement")
             b.action("nav/timer","回到计时","Timer")
         }
         val shot=when{
-            section in setOf("overview","routes")->WorldInterfaceShot.OVERVIEW
+            section=="overview"->WorldInterfaceShot.OVERVIEW
             section.isNotEmpty()||s.importSummary!=null->WorldInterfaceShot.STANDARD
             report->WorldInterfaceShot.REPORT
             page!="timer"->WorldInterfaceShot.STANDARD
@@ -237,8 +232,8 @@ internal object WorldWorkspaceProjection {
             WorldInterfaceRole.ENTRY,action="open/goal")
         b.item("overview/buildings",b.tr("已落成","Completed"),workspace?.memories?.buildings?.count{it.progress>=10000||it.status=="monument"}?.toString()?:"0",
             WorldInterfaceRole.ENTRY,action="nav/tasks")
-        b.action("overview/routes","浏览聚落","Explore settlement")
-        b.action("overview/back","回到建筑","Return to building")
+        if(b.s.planId==null||b.s.timer?.surface==TimerSurface.PREPARED)b.action("open/plan","计时计划","Focus plan")
+        b.action("overview/back","回到建筑","Back to building")
     }
 
     private fun timer(b:Objects,now:Long){
@@ -263,7 +258,6 @@ internal object WorldWorkspaceProjection {
             active=t!=null,action=if(idle)"time/arm" else "clock")
         if(running){
             b.action("open/end",if(t!!.surface==TimerSurface.REST)"休息操作"else"专注操作",if(t.surface==TimerSurface.REST)"Break controls"else"Focus controls")
-            if(t.surface==TimerSurface.REST&&t.mode!=PlanMode.ROUNDS)b.action("open/plan","调整计划","Adjust plan")
         }else if(idle){
             b.item("clock/scale",b.tr("滑动调时","Slide to set"),quickDuration(s,b.d).toString(),WorldInterfaceRole.ENTRY,action="time/arm")
             if(b.d.armed)b.action("timer/start","进入专注","Enter focus",enabled=p?.canStart==true)

@@ -28,14 +28,15 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
     fun hasPrefix(prefix: String) = live().any { it.id.startsWith(prefix) }
     val deadline = SystemClock.elapsedRealtime() + 300_000
     val startMinutes = test.arguments.getString("visualStartMinutes")?.toInt()
+    val sky = NativeDebugWeather.entries.single { it.wire == test.arguments.getString("visualWeather", "clear") }
     val environment = if (startMinutes != null) test.worldUi {
         require(startMinutes in 0..1439)
         NativeEnvironmentSession.get(test.targetContext, PreviewRuntime.get(test.targetContext), NativeAudioController.get(test.targetContext))
     } else null
     try {
         if (environment != null && startMinutes != null) {
-            test.worldUi { environment.debug(NativeWorldDebug(true, NativeDebugWeather.CLEAR, startMinutes)) }
-            evidence.observation("initial-atmosphere", JSONObject().put("minuteOfDay", startMinutes).put("weather", "clear"))
+            test.worldUi { environment.debug(NativeWorldDebug(true, sky, startMinutes)) }
+            evidence.observation("initial-atmosphere", JSONObject().put("minuteOfDay", startMinutes).put("weather", sky.wire))
         }
         while (!arrived(live(), "quick") && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(180)
         check(arrived(live(), "quick")) { "Initial duration and information objects never became available: " + live() }
@@ -51,8 +52,31 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
         check(arrived(live(), "quick")) { "Duration scale did not appear on the saved map" }
         while (readWorldFrame(test)?.optBoolean("interfaceOutline") != true && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(120)
         check(readWorldFrame(test)?.optBoolean("interfaceOutline") == true) { "The active building's traced outline never reached the renderer" }
+        val runtime = PreviewRuntime.get(test.targetContext)
+        val prefs = runtime.latest.preferences
+        val frame = checkNotNull(readWorldFrame(test))
+        val selectedProject = test.arguments.getString("visualProject", "glass-work")
+        val savedProject = workspaceReceipt(readWorldWorkspace(test)).getString("activeProjectId")
+        check(selectedProject == savedProject && frame.optString("interfaceBuilding") == savedProject) {
+            "Requested $selectedProject, saved $savedProject, visible ${frame.optString("interfaceBuilding")}"
+        }
+        evidence.observation("conditions", JSONObject().put("quality", prefs.lightingQuality).put("theme", prefs.themeMode)
+            .put("project", savedProject)
+            .put("reduceMotion", prefs.reduceMotion).put("orientation", test.activity.resources.configuration.orientation)
+            .put("surfaceWidth", frame.optInt("surfaceWidth")).put("surfaceHeight", frame.optInt("surfaceHeight"))
+            .put("sceneMotionEnabled", frame.optBoolean("sceneMotionEnabled")).put("camera", frame.opt("camera"))
+            .put("weather", sky.wire).put("minutes", startMinutes))
+        if (environment != null && startMinutes != null) {
+            val adopted = test.worldUi { environment.latest }
+            check(adopted != null && adopted.inputs.timeMinutes == startMinutes && adopted.inputs.weather == sky.override)
+        }
         val sites = stations.keys.toList()
         evidence.still("quick")
+        if (profile == "world-fonts") {
+            checkWorldFonts(test, evidence)
+            evidence.finish()
+            return
+        }
         if (profile == "world-focus" || profile == "world-smoke") {
             checkQuickCommit(test, evidence)
             evidence.finish()
@@ -72,7 +96,6 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
                 error("No ray-visible exit $action from $from; remaining physical targets: $controls")
             }
         }
-        var routesSeen = false
         fun go(from: String, to: String) {
             val action = when (to) { "overview" -> "overview/open"; "quick" -> "nav/timer"; else -> "nav/$to" }
             if (from in sites && to in sites && from != to) {
@@ -80,28 +103,14 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
                 go("overview", to)
                 return
             }
-            if (from == "overview" && to in sites) {
-                visibleAction("overview", "overview/routes")
-                evidence.transition("overview", "overview-routes", "overview/routes", { evidence.tap("overview/routes") },
-                    { live().any { it.action.startsWith("nav/") } })
-                if (!routesSeen) {
-                    evidence.still("overview-routes")
-                    routesSeen = true
-                    if (profile == "world-tour") {
-                        visibleAction("overview-routes", "overview/open")
-                        evidence.transition("overview-routes", "overview", "overview/open", { evidence.tap("overview/open") }, { arrived(live(), "overview") })
-                        evidence.transition("overview", "overview-routes", "overview/routes", { evidence.tap("overview/routes") },
-                            { live().any { it.action.startsWith("nav/") } })
-                    }
-                }
-                visibleAction("overview-routes", action)
-                evidence.transition("overview-routes", to, action, { evidence.tap(action) }, { arrived(live(), to) })
-                return
-            }
             visibleAction(from, action)
             evidence.transition(from, to, action, { evidence.tap(action) }, { arrived(live(), to) })
         }
         go("quick", "overview")
+        for (action in sites.map { "nav/$it" } + listOf("overview/back", "open/plan")) {
+            visibleAction("overview", action)
+            check(live().any { it.id == action && it.action == action }) { "Named overview menu entry $action not ray-visible" }
+        }
         evidence.still("overview")
         var position = "overview"
         for (to in sites) {

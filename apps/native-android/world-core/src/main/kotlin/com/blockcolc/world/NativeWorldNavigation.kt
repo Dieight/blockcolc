@@ -29,18 +29,26 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private var pitch=38*PI/180
     private var azimuth=PI/4
     private var interior:NativeInteriorPose?=null
+    private var roomManualEye:BlockPoint?=null
+    private var roomCrossing:RoomCrossing?=null
+    private data class RoomCrossing(val start:NativeOrbitFrame,val window:BlockPoint,val entering:Boolean,
+        var previous:Long?=null,var elapsed:Long=0){
+        val fraction get()=(elapsed/1_050_000_000.0).coerceIn(0.0,1.0)
+    }
     private var interiorAzimuth=PI/2
     private var interiorPitch=0.0
     private var interiorFov=55.0
     private var cue: ImmersiveCameraCue? = null
     private var district: WorldInterfaceFraming? = null
     private var userBearing:Double?=null
+    private var roomBearing:Double?=null
+    val outdoorUserBearing:Double? get()=userBearing
 
     fun interfaceFraming(value: WorldInterfaceFraming?) {
         if (district == value) return
         val old = district
         district = value
-        if (value == null) userBearing=null
+        if (value == null){userBearing=null;roomBearing=null}
         if (value != null && (old?.site != value.site || old.shot!=value.shot)) manualComposition = false
         if (old!=null && value!=null && manualComposition && !touching && old.anchor!=value.anchor && !indoors) {
             target=BlockPoint(target.x+value.pivot.x-old.pivot.x,target.y+value.pivot.y-old.pivot.y,target.z+value.pivot.z-old.pivot.z)
@@ -65,8 +73,9 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     )
     private var opening:CameraTransition?=null
     val openingActive:Boolean get()=opening?.isOpening==true
-    val transitionActive:Boolean get()=opening!=null
-    val transitionFraction:Double get()=opening?.let{it.elapsed.toDouble()/it.durationNs}?:1.0
+    val transitionActive:Boolean get()=opening!=null || roomCrossing!=null
+    val crossingRoom:Boolean get()=roomCrossing!=null
+    val transitionFraction:Double get()=min(roomCrossing?.fraction?:1.0,opening?.let{it.elapsed.toDouble()/it.durationNs}?:1.0)
     val indoors:Boolean get()=interior!=null
     val orthographic:Boolean get()=camera.paper&&!indoors&&district==null
     val orthographicEyeOffset:Double get()=if(orthographic)paperEyeOffset(target,distance)else 0.0
@@ -75,7 +84,16 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     val atmosphericDistance:Double get()=interior?.sceneDistance?:distance
     fun interior(pose:NativeInteriorPose?){
         if(pose==interior)return
-        val entering=interior==null&&pose!=null;interior=pose
+        val old=interior
+        val entering=old==null&&pose!=null
+        if(district!=null && cue!=null && !touching && !reduceCameraMotion && !camera.preview && (old==null)!=(pose==null)){
+            val room=checkNotNull(pose?:old)
+            val window=BlockPoint(room.eye.x,room.eye.y+.45,room.eye.z-4.5-NativeInteriorBlocks.VIEW_Z)
+            roomCrossing=RoomCrossing(frame,window,entering)
+        }
+        roomManualEye=null
+        if(entering)roomBearing=null
+        interior=pose
         if(entering){interiorAzimuth=PI/2;interiorPitch=pose!!.pitch;interiorFov=pose.fov}
         cue?.let {
             opening = null
@@ -87,7 +105,39 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     }
     init {fit(true,opening=true)}
     val frame:NativeOrbitFrame get(){
-        interior?.let{room->val p=interiorPitch;val a=interiorAzimuth;val e=district?.anchor?.roomEye?:room.eye
+        val arrival=settledFrame()
+        val crossing=roomCrossing ?: return arrival
+        val p=crossing.fraction
+        if(p<=0.0)return crossing.start
+        val progress=p*p*(3-2*p)
+        val a=crossing.start
+        val gate=crossing.window
+        val first=sqrt(dot(sub(a.eye,gate),sub(a.eye,gate)))
+        val last=sqrt(dot(sub(arrival.eye,gate),sub(arrival.eye,gate)))
+        val cut=(first/(first+last).coerceAtLeast(1e-6)).coerceIn(.2,.8)
+        val heading=if(crossing.entering)1.0 else -1.0
+        fun mix(from:BlockPoint,to:BlockPoint,t:Double)=BlockPoint(from.x+(to.x-from.x)*t,from.y+(to.y-from.y)*t,from.z+(to.z-from.z)*t)
+        fun bend(from:BlockPoint,leading:BlockPoint,trailing:BlockPoint,to:BlockPoint,t:Double):BlockPoint {
+            val middle=mix(leading,trailing,t)
+            return mix(mix(mix(from,leading,t),middle,t),mix(middle,mix(trailing,to,t),t),t)
+        }
+        // Pass through the glass opening along its normal instead of clipping through a side wall.
+        val eye=if(progress<=cut) {
+            val before=gate.copy(z=gate.z-heading*min(6.0,first/3))
+            bend(a.eye,mix(a.eye,gate,1.0/3),before,gate,progress/cut)
+        } else {
+            val after=gate.copy(z=gate.z+heading*min(6.0,last/3))
+            bend(gate,after,mix(gate,arrival.eye,2.0/3),arrival.eye,(progress-cut)/(1-cut))
+        }
+        val bearing=a.azimuth+(nearestBearing(a.azimuth,arrival.azimuth)-a.azimuth)*progress
+        val inclination=a.pitch+(arrival.pitch-a.pitch)*progress
+        val range=exp(ln(a.distance)+(ln(arrival.distance)-ln(a.distance))*progress)
+        val horizontal=range*cos(inclination)
+        val aim=BlockPoint(eye.x-horizontal*cos(bearing),eye.y-range*sin(inclination),eye.z-horizontal*sin(bearing))
+        return arrival.copy(eye=eye,target=aim,distance=range,pitch=inclination,azimuth=bearing,fov=a.fov+(arrival.fov-a.fov)*progress)
+    }
+    private fun settledFrame():NativeOrbitFrame {
+        interior?.let{room->val p=interiorPitch;val a=interiorAzimuth;val e=roomManualEye?:district?.anchor?.roomEye?:room.eye
             val look=BlockPoint(e.x-cos(p)*cos(a),e.y-sin(p),e.z-cos(p)*sin(a))
             return NativeOrbitFrame(look,e,1.0,1.0,1.0,1.0,p,a,interiorFov,null)}
         val horizontal=distance*cos(pitch)
@@ -178,13 +228,19 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     }
     fun advanceOpening(timestamp:Long):Boolean {
         require(timestamp>=0)
-        val value=opening?:return false
+        val passage=roomCrossing
+        if(passage!=null){
+            passage.previous?.let{passage.elapsed+=(timestamp-it).coerceIn(0,1_050_000_000L)}
+            passage.previous=timestamp
+            if(passage.fraction>=1.0)roomCrossing=null
+        }
+        val value=opening?:return passage!=null
         value.previous?.let{value.elapsed=(value.elapsed+(timestamp-it).coerceIn(0,value.durationNs)).coerceAtMost(value.durationNs)}
         value.previous=timestamp;applyOpening(value)
         return true
     }
     fun lookAtFurniture(point:BlockPoint,stationary:Boolean){
-        val eye=district?.anchor?.roomEye?:interior?.eye?:return
+        val eye=roomManualEye?:district?.anchor?.roomEye?:interior?.eye?:return
         if(touching)return
         val x=eye.x-point.x;val y=eye.y-point.y;val z=eye.z-point.z
         val bearing=nearestBearing(interiorAzimuth,atan2(z,x))
@@ -193,13 +249,22 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         manualComposition=true;opening=arc
         if(stationary){arc.elapsed=arc.durationNs;applyOpening(arc)}
     }
-    fun pauseOpening(){opening?.previous=null}
+    fun pauseOpening(){opening?.previous=null;roomCrossing?.previous=null}
     /** The render owner submits only presentation changes. A world touch
      * takes ownership immediately, even before it crosses touch slop. */
     fun gesture(active: Boolean) {
         if (active && !touching) manualBeforeContact = manualComposition
         touching = active
         if (active && cue != null) {
+            if(roomCrossing!=null){
+                val visible=frame
+                roomCrossing=null
+                if(indoors){
+                    roomManualEye=visible.eye;interiorPitch=visible.pitch;interiorAzimuth=visible.azimuth;interiorFov=visible.fov
+                }else{
+                    target=visible.target;distance=visible.distance;pitch=visible.pitch;azimuth=visible.azimuth
+                }
+            }
             opening = null
             // The camera may be halfway from town scale to building scale.
             // The first pinch must continue from that displayed distance.
@@ -217,6 +282,8 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val previous = cue
         if (next == previous && (next == null || reduceCameraMotion == reduceMotion)) return
         reduceCameraMotion = reduceMotion
+        if(reduceMotion || next==null)roomCrossing=null
+        if(next==null)roomManualEye=null
         cue = next
         if (next == null) {
             opening = null
@@ -253,10 +320,10 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val room = interior
         val transition = if (room != null) {
             val desk=district?.takeIf{it.anchor.indoors}
-            val bearing=desk?.let{userBearing?:it.anchor.bearing}?: (PI/2 + if(detail).056 else -.035)
+            val bearing=desk?.let{roomBearing?:it.anchor.bearing}?: (PI/2 + if(detail).056 else -.035)
             val seatedPitch=room.pitch + if(shot==ImmersiveShot.FOCUS).045 else .018
-            val deskPitch=if(desk!=null).15 else seatedPitch
-            val deskFov=if(desk!=null) (if(aspect<.8)75.0 else 59.0) else (room.fov-if(detail)2.0 else .5).coerceIn(38.0,72.0)
+            val deskPitch=if(desk!=null).105 else seatedPitch
+            val deskFov=if(desk!=null) (if(aspect<.8)84.0 else 62.0) else (room.fov-if(detail)2.0 else .5).coerceIn(38.0,72.0)
             CameraTransition(target, target, interiorFov, deskFov,
                 interiorPitch, deskPitch, interiorAzimuth, nearestBearing(interiorAzimuth, bearing),
                 duration, arcLift = if (celebrate) .022 else 0.0, cinematic = true, room = true)
@@ -333,14 +400,14 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     fun resetView(){
         opening=null
         cue?.let {
-            manualComposition=false;userBearing=null
+            manualComposition=false;if(indoors)roomBearing=null else userBearing=null;roomManualEye=null
             composeShot(it.copy(buildingId=selected), false)
             return
         }
         interior?.let{interiorAzimuth=PI/2;interiorPitch=it.pitch;interiorFov=it.fov;return};pitch=38*PI/180;azimuth=PI/4;fit(true)
     }
     fun resetMap(){selected=null;resetView()}
-    fun drag(dx:Double,dy:Double){require(dx.isFinite()&&dy.isFinite());opening=null;if(interior!=null){interiorAzimuth+=dx*.006;if(district!=null)userBearing=interiorAzimuth;interiorPitch=(interiorPitch+dy*.0045).coerceIn(-65*PI/180,68*PI/180);return};azimuth+=dx*.011;if(district!=null)userBearing=azimuth;pitch=(pitch+dy*.0045).coerceIn((if(district!=null)1 else 24)*PI/180,64*PI/180)}
+    fun drag(dx:Double,dy:Double){require(dx.isFinite()&&dy.isFinite());opening=null;if(interior!=null){interiorAzimuth+=dx*.006;if(district!=null)roomBearing=interiorAzimuth;interiorPitch=(interiorPitch+dy*.0045).coerceIn(-65*PI/180,68*PI/180);return};azimuth+=dx*.011;if(district!=null)userBearing=azimuth;pitch=(pitch+dy*.0045).coerceIn((if(district!=null)1 else 24)*PI/180,64*PI/180)}
     fun pinch(previous:Double,current:Double,centerDelta:Double=0.0){
         require(listOf(previous,current,centerDelta).all{it.isFinite()}&&previous>0&&current>0)
         opening=null

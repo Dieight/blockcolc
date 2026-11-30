@@ -39,7 +39,7 @@ object WorldInterfaceArchitecture {
                 cluster+=it.id
             }
             scene.objects.find{it.action=="timer/start"}?.let{
-                inscribe(it,"▸ "+it.text,-2.60,.16,1.39,3.82,.69);cluster+=it.id
+                inscribe(it,it.text,-2.60,.16,1.39,3.82,.69);cluster+=it.id
             }
         }
         val overview=scene.shot==WorldInterfaceShot.OVERVIEW
@@ -49,12 +49,12 @@ object WorldInterfaceArchitecture {
             cluster+=primary.id
         }
         val days=scene.objects.filter{it.role==WorldInterfaceRole.CELL}
-        val colors=intArrayOf(0xaaa998,0xb7d398,0x95d88c,0x66ce93,0x46bc94)
+        val colors=intArrayOf(0xc3cecf,0xe1eeee,0xb4e7e2,0x8ce3d9,0x72e1d3)
         for((i,day) in days.withIndex()){
             val x=(i%7-3)*1.03
             val y=facadeTop-.72-i/7*.86
-            val dayText=if(day.rangeStart)"‹"+day.text else if(day.rangeEnd)day.text+"›" else day.text
-            inscribe(day,dayText,x,y,.28+i/7*.06,.87,.72,tint=if(day.selected)0xffdf7d else colors[day.level.coerceIn(0,4)])
+            val dayText=day.text
+            inscribe(day,dayText,x,y,.28+i/7*.06,.87,.72,tint=if(day.selected)0xffffff else colors[day.level.coerceIn(0,4)])
             cluster+=day.id
         }
         val remainder=scene.objects.filterNot{it.id in cluster}
@@ -67,15 +67,20 @@ object WorldInterfaceArchitecture {
             val y=when{close->facadeTop*.57-row*1.08;overview->.18-row*1.14
                 days.isNotEmpty()->facadeTop-5.45-row*.94;else->facadeTop-.91-row*1.20}
             val depth=if(close).82 else .30+row*.15+abs(x)*.06
-            val text=when{ o.selected && o.role!=WorldInterfaceRole.DISPLAY->"› "+legend(o);else->legend(o) }
-            val tint=if(o.role==WorldInterfaceRole.ACTION && o.action==null)0xb1b2a6 else 0xffffff
+            val text=legend(o)
+            val tint=if(o.role==WorldInterfaceRole.ACTION && o.action==null)0xb6c2c7 else 0xffffff
             inscribe(o,text,x,y,depth,if(close)3.45 else 8.65/columns,if(close).83 else .97,tint=tint)
         }
         val front=if(anchor.indoors).0 else anchor.subject?.let{hypot(anchor.origin.x-it.position.x,anchor.origin.z-it.position.z)}?:0.0
-        val span=when(scene.shot){WorldInterfaceShot.QUICK->9.75;WorldInterfaceShot.ARMED->9.05
-            WorldInterfaceShot.FOCUS->7.6;WorldInterfaceShot.REST->9.75;else->12.9}
+        val span=when(scene.shot){WorldInterfaceShot.QUICK->11.4;WorldInterfaceShot.ARMED->10.4
+            WorldInterfaceShot.FOCUS->8.8;WorldInterfaceShot.REST->11.4;else->12.9}
         val heightExtent=if(close)facadeTop+3.15 else max(facadeTop+3.0,rows*1.22+4.0)
-        val framing=WorldInterfaceFraming(scene.site,anchor,anchor.pivot,span*unit,heightExtent*unit,front+1.48*unit,scene.shot)
+        val pivot=if(close && !anchor.indoors)anchor.pivot.copy(
+            x=anchor.pivot.x-sin(anchor.bearing)*unit*.78,
+            y=anchor.pivot.y+min(.95,unit),
+            z=anchor.pivot.z+cos(anchor.bearing)*unit*.78
+        )else anchor.pivot
+        val framing=WorldInterfaceFraming(scene.site,anchor,pivot,span*unit,heightExtent*unit,front+1.48*unit,scene.shot)
         return WorldInterfaceLayout(scene,framing,ink,targets)
     }
 }

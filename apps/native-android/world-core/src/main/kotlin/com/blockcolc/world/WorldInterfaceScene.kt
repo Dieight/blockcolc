@@ -23,7 +23,7 @@ data class WorldInterfaceTimeScale(val minutes:Int, val minMinutes:Int, val maxM
         require(minutes in minMinutes..maxMinutes)
     }
     fun move(fraction:Double):Int {
-        val steps = (fraction * (maxMinutes-minMinutes) / stepMinutes).roundToInt()
+        val steps = (fraction * minOf(40,maxMinutes-minMinutes) / stepMinutes).roundToInt()
         return (minutes + steps * stepMinutes).coerceIn(minMinutes,maxMinutes)
     }
 }
@@ -42,14 +42,14 @@ data class WorldInterfaceAnchor(val origin:BlockPoint, val bearing:Double, val s
     fun point(x:Double,y:Double,z:Double)=BlockPoint(origin.x+scale*(sine*x+cosine*z), origin.y+y*scale,
         origin.z+scale*(-cosine*x+sine*z))
     companion object {
-        fun place(site:WorldInterfaceSite,camera:NativeSceneCamera,building:NativeOrbitTarget?,room:NativeInteriorPose?):WorldInterfaceAnchor {
+        fun place(site:WorldInterfaceSite,camera:NativeSceneCamera,building:NativeOrbitTarget?,room:NativeInteriorPose?,viewBearing:Double?=null):WorldInterfaceAnchor {
             if(room!=null){
-                val eye=room.eye.copy(x=room.eye.x+1.4,y=room.eye.y+.46,z=room.eye.z+3.65)
-                val centre=room.eye.copy(x=room.eye.x-.75,y=room.eye.y-.11,z=room.eye.z-.32)
+                val eye=room.eye.copy(x=room.eye.x+.74,y=room.eye.y+.33,z=room.eye.z+4.40)
+                val centre=room.eye.copy(x=room.eye.x+.16,y=room.eye.y-.25,z=room.eye.z-.42)
                 val angle=atan2(eye.z-centre.z,eye.x-centre.x)
                 return WorldInterfaceAnchor(centre,angle,.22,true,building,centre,eye)
             }
-            val angle=building?.facadeBearing?:Math.toRadians(72.0)
+            val angle=viewBearing?:building?.facadeBearing?:Math.toRadians(72.0)
             val foot=building?.position ?: BlockPoint(camera.target.x,camera.target.y-2,camera.target.z)
             val width=building?.let{abs(sin(angle))*it.width+abs(cos(angle))*it.depth}?:11.0
             val depth=building?.let{(abs(cos(angle))*it.width+abs(sin(angle))*it.depth)*.5}?:0.0
@@ -66,7 +66,7 @@ data class SiteLettering(val text:String,val center:BlockPoint,val width:Double,
                          val live:Boolean=false,val tint:Int=0xffffff,val graphic:WorldTimeTicks?=null)
 data class SiteObject(val obj:WorldInterfaceObject,val center:BlockPoint,val width:Double,val height:Double)
 
-/** These axes match the GPU material. The small yaw makes the edge of the extruded ink visible. */
+/** These axes match the GPU material. The small yaw keeps the translucent world glyphs on their physical plane. */
 class WorldInkPlane(frame:NativeOrbitFrame) {
     private val back=NativeWorldNavigation.unit(NativeWorldNavigation.sub(frame.eye,frame.target))
     private val horizontal=NativeWorldNavigation.unit(NativeWorldNavigation.cross(BlockPoint(0.0,1.0,0.0),back))
@@ -83,7 +83,7 @@ class WorldInkPlane(frame:NativeOrbitFrame) {
         val offset=BlockPoint(ray.direction.x*t-c.x,ray.direction.y*t-c.y,ray.direction.z*t-c.z)
         return t.takeIf{abs(NativeWorldNavigation.dot(offset,right))<=item.width*.5 && abs(NativeWorldNavigation.dot(offset,up))<=item.height*.5}
     }
-    private companion object { val COS=cos(Math.toRadians(8.0));val SIN=sin(Math.toRadians(8.0)) }
+    private companion object { val COS=cos(Math.toRadians(3.0));val SIN=sin(Math.toRadians(3.0)) }
 }
 
 class WorldInterfaceLayout internal constructor(val scene:WorldInterfaceScene,val framing:WorldInterfaceFraming,
@@ -124,6 +124,7 @@ class WorldInterfaceLayout internal constructor(val scene:WorldInterfaceScene,va
 class WorldInterfaceOcclusion(private val ground:NativePrecipitationGround?=null,
                               private val room:NativeWorldPickIndex=NativeWorldPickIndex.EMPTY) {
     fun furnitureDistance(ray:NativePickRay)=room.nearestOpaque(ray,18.0)
+    fun groundHeight(point:BlockPoint):Double?=ground?.at(point.x,point.z)?.toDouble()
     fun blocked(ray:NativePickRay,distance:Double):Boolean {
         if(room.occluded(ray,distance))return true
         val land=ground?:return false

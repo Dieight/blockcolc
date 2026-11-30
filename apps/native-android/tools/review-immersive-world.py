@@ -23,9 +23,12 @@ FOCUS_SCENES = {"quick", "duration-preview", "armed", "focus"}
 FOCUS_EDGES = {("quick", "duration-preview"), ("duration-preview", "quick"),
     ("duration-preview", "armed"), ("armed", "focus"),
 }
-ROUTE_SCENES = set(STATIONS) | {"quick", "overview", "overview-routes"}
-ROUTE_EDGES = {("quick", "overview"), ("overview", "quick"), ("overview", "overview-routes"), ("overview-routes", "overview")} | {
-    ("overview-routes", a) for a in STATIONS} | {(a, "overview") for a in STATIONS} | {(a, "quick") for a in STATIONS}
+ROUTE_SCENES = set(STATIONS) | {"quick", "overview"}
+ROUTE_EDGES = {("quick", "overview"), ("overview", "quick")} | {
+    ("overview", a) for a in STATIONS} | {(a, "overview") for a in STATIONS} | {(a, "quick") for a in STATIONS}
+OLDER_SCENES = ROUTE_SCENES | {"overview-routes"}
+OLDER_EDGES = {(a, b) for a, b in ROUTE_EDGES if a != "overview" or b not in STATIONS} | {
+    ("overview-routes", a) for a in STATIONS} | {("overview", "overview-routes"), ("overview-routes", "overview")}
 MAIN_SCENES, MAIN_EDGES = FOCUS_SCENES | ROUTE_SCENES, FOCUS_EDGES | ROUTE_EDGES
 FLOW_EDGES = {("focus", "report"), ("report", "rest"), ("rest", "waiting"), ("waiting", "focus"), ("report", "quick")}
 
@@ -130,6 +133,8 @@ def main():
     incomplete = []
     by_group = {}
     source_facts = {}
+    modern_keys = set()
+    modern_navigation = False
     manifests = sorted(args.captures.glob("*-world.json"))
     if not manifests:
         raise ValueError("No physical world-evidence manifests found")
@@ -145,8 +150,11 @@ def main():
             incomplete.append(group)
         group_states = {row["scene"] for row in run["stills"]}
         group_edges = {(row["from"], row["to"]) for row in run["transitions"] if row["arrived"]}
-        required_states = ROUTE_SCENES if "-world-tour-" in group else MAIN_SCENES
-        required_edges = ROUTE_EDGES if "-world-tour-" in group else MAIN_EDGES
+        modern = run.get("visualLanguage") == "modern-white-glow"
+        modern_navigation = modern_navigation or modern
+        required_states, required_edges = (ROUTE_SCENES, ROUTE_EDGES) if modern else (OLDER_SCENES, OLDER_EDGES)
+        if "-world-tour-" not in group:
+            required_states, required_edges = required_states | FOCUS_SCENES, required_edges | FOCUS_EDGES
         by_group[group] = {
             "complete": run["complete"],
             "missingStations": sorted(required_states - group_states),
@@ -156,6 +164,8 @@ def main():
         clips = json.loads(video_index.read_text(encoding="utf-8")) if video_index.exists() else []
         for index, row in enumerate(run["stills"]):
             key = f"{group}-s{index:03}"
+            if modern:
+                modern_keys.add(key)
             states.add(row["scene"])
             results[key] = {"scene": row["scene"], "targets": row["targets"],
                             "worldShot": row.get("worldShot"), "owners": row.get("owners"),
@@ -173,9 +183,9 @@ def main():
                  "approxEndSeconds": round(min(end, clip["deviceEndedSeconds"]) - clip["deviceStartedSeconds"], 2)}
                 for clip in clips if clip["deviceStartedSeconds"] <= end and clip["deviceEndedSeconds"] >= start
             ]
-    missing_scenes = sorted(MAIN_SCENES - states)
+    missing_scenes = sorted((MAIN_SCENES if modern_navigation else OLDER_SCENES | FOCUS_SCENES) - states)
     missing_flow = sorted(set(BUSINESS_STATES) - states)
-    missing_edges = sorted(MAIN_EDGES - edges)
+    missing_edges = sorted((MAIN_EDGES if modern_navigation else OLDER_EDGES | FOCUS_EDGES) - edges)
     missing_flow_edges = sorted(FLOW_EDGES - edges)
     reviewer = None
     if args.scores:
@@ -191,6 +201,12 @@ def main():
             if "from" in results[key] and any(not isinstance(score.get(k), str) or not score[k].strip()
                                               for k in ("departure", "inTransit", "arrival")):
                 raise ValueError(f"Transition review {key} needs observations from its start, middle, and arrival")
+            if key in modern_keys:
+                required = ["whiteGlow", "modernLayout", "contrast"]
+                if results[key]["scene"] == "overview":
+                    required.append("unbackedNavigation")
+                if any(not isinstance(score.get(k), str) or not score[k].strip() for k in required):
+                    raise ValueError(f"Modern scene {key} needs direct visual observations for {required}")
             results[key]["humanReview"] = score
     report = {"stillsAndTransitions": results, "sqliteAndObservations": source_facts, "incompleteRuns": incomplete,
               "stationCoverageByGroup": by_group, "missingStations": missing_scenes, "missingDirectedStations": missing_edges,

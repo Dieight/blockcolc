@@ -30,7 +30,7 @@ internal object WorldWorkspaceActions {
             "achievement"->"achievements"
             "reasons"->"end"
             "confirm"->d.returnSection
-            "plan","goal"->d.returnSection.takeIf{it in setOf("overview","routes")}.orEmpty()
+            "plan","goal"->if(d.returnSection=="overview")"overview" else ""
             else->""
         }
         val next=step(d,previous).copy(setting=if(d.section=="setting")WorldSettingsObjects.groupOf(d.setting)else d.setting)
@@ -88,11 +88,10 @@ internal object WorldWorkspaceActions {
         }
         fun ask(command:String,zh:String,en:String)=result(d.copy(section="confirm",returnSection=d.section,confirm=command,message=localized(s,zh,en)))
         fun edit(id:String,zh:String,en:String,initial:String="")=result(host=WorldHostAction("text",id,localized(s,zh,en),initial))
-        fun nav(key:String)=result(step(d,"").copy(returnSection="",fromOverview=key!="timer"&&(d.section in setOf("overview","routes")||d.fromOverview)),WorldHostAction("page",key))
+        fun nav(key:String)=result(step(d,"").copy(returnSection="",fromOverview=key!="timer"&&(d.section=="overview"||d.fromOverview)),WorldHostAction("page",key))
         val value=action.substringAfter('/')
         val project=selectedProject(s,d)
         if(action=="overview/open")return result(step(d,"overview").copy(fromOverview=false),WorldHostAction("page","timer"))
-        if(action=="overview/routes")return result(step(d,"routes"))
         if(action=="overview/back")return result(step(d,"").copy(fromOverview=false))
         if(action.startsWith("time/") && page=="timer" && d.section.isEmpty() && s.timer?.surface==TimerSurface.IDLE){
             if(action=="time/cancel")return result(d.copy(previewMinutes=null))
@@ -189,8 +188,8 @@ internal object WorldWorkspaceActions {
                 result(if(d.mode==PlanMode.ROUNDS)d.copy(rounds=(d.rounds+v).coerceIn(1,24))else d.copy(endAt=ClockSelection.shift(d.endAt,v,now)))}
             "plan/save"->plan(s,d,now)?.let{p->
                 when{
-                    s.timer?.surface==TimerSurface.REST&&s.planId!=null->write(step(d,"")){a.amendPlan(s.planId!!,p,it)}
-                    s.planId==null||s.timer?.surface==TimerSurface.PREPARED->write(step(d,"")){a.confirmPlan(p,it)}
+                    s.timer?.surface==TimerSurface.PREPARED&&s.planId!=null->write(step(d,"")){a.amendPlan(s.planId!!,p,it)}
+                    s.planId==null->write(step(d,"")){a.confirmPlan(p,it)}
                     else->result()
                 }
             }?:result(d.copy(message=localized(s,"请选择有效计划","Choose a valid plan")))

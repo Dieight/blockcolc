@@ -8,7 +8,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** Two partial builds and a completed monument, all drawn from saved user projects. */
-internal fun immersiveVisualFixture(): DomainDocument {
+internal fun immersiveVisualFixture(activeProject: String = "glass-work"): DomainDocument {
+    require(activeProject == "glass-work" || activeProject == "archive-house")
     val zone = ZoneId.of("Asia/Shanghai")
     val today = LocalDate.now(zone)
     var state = DomainEngine.initial(zone.id)
@@ -43,6 +44,9 @@ internal fun immersiveVisualFixture(): DomainDocument {
             apply(at + 3_600_010, "ReportSubtaskProgress", "reportId" to "glass-report-$sequence",
                 "focusSessionIds" to JSONArray(listOf(id)), "subtaskId" to task, "progressBasisPoints" to progress)
         }
+    }
+    if (activeProject == "archive-house") {
+        apply(today.atStartOfDay(zone).toInstant().toEpochMilli(), "SwitchActiveProject", "projectId" to activeProject)
     }
     return state
 }

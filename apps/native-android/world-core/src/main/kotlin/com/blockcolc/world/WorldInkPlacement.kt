@@ -34,26 +34,36 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             val rows=max(1,(items.size+cols-1)/cols)
             val x=(i%cols+.5)/cols
             val y=if(rows==1)(bottom+top)*.5 else top+(bottom-top)*(i/cols)/(rows-1)
-            return Mark(x,y,.85/cols,(if(wide).105 else .136).coerceAtMost((bottom-top+.10)*height/short/rows),.72+i/cols*.015)
+            return Mark(x,y,.85/cols,(if(wide).125 else .153).coerceAtMost((bottom-top+.10)*height/short/rows),.72+i/cols*.015)
         }
         fun mark(o:WorldInterfaceObject):Mark{
             val close=shot in setOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS,WorldInterfaceShot.REST)
             if(close){
-                if(o===hero)return Mark(if(wide).23 else .30,if(shot==WorldInterfaceShot.FOCUS).80 else .71,
-                    if(wide).34 else .53,if(shot==WorldInterfaceShot.FOCUS).156 else .21,.92)
-                if(o.id=="clock/scale")return Mark(if(wide).22 else .28,.78,if(wide).255 else .45,.073,.90)
-                if(o.id=="clock/info")return Mark(.79,.195,if(wide).26 else .34,.174,.99)
-                if(o.action=="timer/start")return Mark(if(wide).22 else .28,.86,if(wide).31 else .47,.102,.87)
-                if(o.action=="open/end")return Mark(if(wide).34 else .62,.83,.25,.08,.89)
+                if(o===hero)return Mark(if(wide).23 else .27,if(shot==WorldInterfaceShot.FOCUS).676 else .617,
+                    if(wide).37 else .55,if(shot==WorldInterfaceShot.FOCUS).175 else .24,.63)
+                if(o.id=="clock/scale")return Mark(if(wide).22 else .26,.695,if(wide).255 else .45,.073,.60)
+                if(o.id=="clock/info")return Mark(.771,.195,if(wide).27 else .39,.18,.99)
+                if(o.action=="timer/start")return Mark(if(wide).22 else .27,.787,if(wide).31 else .47,.102,.60)
+                if(o.action=="open/end")return Mark(if(wide).34 else .63,.755,.25,.08,.60)
                 return actions(ordinary.filterNot{it.id in setOf("clock/scale","clock/info")||it.action=="timer/start"},o,.64,.87)
             }
             if(shot==WorldInterfaceShot.OVERVIEW){
                 if(o===hero)return Mark(.36,.17,.64,.205,.94)
                 if(o.id=="overview/goal")return Mark(.26,.31,.43,.141,.87)
                 if(o.id=="overview/buildings")return Mark(.73,.31,.43,.141,.89)
-                val links=ordinary.filterNot{it.id in setOf("overview/goal","overview/buildings")}
-                return actions(links,o,.68,.86)
+                val routes=ordinary.filter{it.id.startsWith("nav/")}
+                if(o in routes){
+                    val i=routes.indexOf(o)
+                    if(wide)return Mark((i+.5)/routes.size,.73,.87/routes.size,.17,.76+i*.012)
+                    val top=min(3,routes.size)
+                    val second=routes.size-top
+                    val x=if(i<top)(i+.5)/top else (i-top+.5)/second
+                    return Mark(x,if(i<top).665 else .765,if(i<top).30 else .39,.163,.77+i*.012)
+                }
+                val links=ordinary.filterNot{it in routes || it.id in setOf("overview/goal","overview/buildings")}
+                return if(routes.isNotEmpty())actions(links,o,.86,.93) else actions(links,o,.68,.86)
             }
+            if(o===hero && room!=null)return Mark(.39,.325,if(wide).43 else .65,.134,.42)
             if(o===hero)return Mark(if(wide).28 else .46,.15,if(wide).47 else .77,.168,.94)
             if(o.role==WorldInterfaceRole.CELL){
                 val i=cells.indexOf(o)
@@ -65,17 +75,38 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
         data class Position(val center:BlockPoint,val width:Double,val height:Double)
         fun position(m:Mark):Position{
             val x=m.x*width;val y=m.y*height
-            val ray=projection.ray(x,y)
-            val forward=NativeWorldNavigation.dot(ray.direction,projection.forward)
-            val distance=(subject*m.depth+projection.eyeOffset)/forward
-            val nearest=min(world.pick(ray)?.distance?:distance,world.nearestOpaque(ray,distance)?:distance)
-            var limit=min(nearest,distance)
-            if(occlusion.blocked(ray,limit)){
-                var low=0.0;var high=limit
-                repeat(8){val mid=(low+high)*.5;if(occlusion.blocked(ray,mid))high=mid else low=mid}
-                limit=low
+            fun frontAt(px:Double,py:Double):Double {
+                val ray=projection.ray(px,py)
+                val forward=NativeWorldNavigation.dot(ray.direction,projection.forward)
+                val distance=(subject*m.depth+projection.eyeOffset)/forward
+                val nearest=min(world.pick(ray)?.distance?:distance,world.nearestOpaque(ray,distance)?:distance)
+                var limit=min(nearest,distance)
+                if(occlusion.blocked(ray,limit)){
+                    var low=0.0;var high=limit
+                    repeat(8){val mid=(low+high)*.5;if(occlusion.blocked(ray,mid))high=mid else low=mid}
+                    limit=low
+                }
+                return (limit-min(if(room!=null).25 else 1.75,limit*.10)).coerceAtLeast(near)*forward
             }
-            val safe=(limit-min(if(room!=null).23 else 1.75,limit*.085)).coerceAtLeast(near)*forward
+            // A roof can cover the last word while the centre ray is clear. Check the complete
+            // physical lettering footprint at both ends, upper/lower edges and the centre.
+            var safe=Double.POSITIVE_INFINITY
+            for(column in -1..1)for(row in -1..1){
+                safe=min(safe,frontAt(x+column*m.w*width*.52,y+row*m.h*short*.53))
+            }
+            // Keep the whole readout above the walking surface. A passing cow or sheep should not erase digits.
+            if(room==null && shot in setOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS,WorldInterfaceShot.REST) && m.y>.48){
+                fun clearsLivestock(d:Double):Boolean {
+                    val point=projection.at(x,y,d)
+                    val level=occlusion.groundHeight(point)?:framing.anchor.subject?.position?.y?:return true
+                    return point.y-m.h*short*d*viewportSlope*.5>level+2.1
+                }
+                if(!clearsLivestock(safe)){
+                    var low=near;var high=safe
+                    repeat(8){val mid=(low+high)*.5;if(clearsLivestock(mid))low=mid else high=mid}
+                    safe=low
+                }
+            }
             val units=(if(projection.orthographic)projection.frame.distance else safe)*viewportSlope
             return Position(projection.at(x,y,safe),m.w*width*units,m.h*short*units)
         }
@@ -84,7 +115,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
         val objects=layout.objects.map{item->val p=marks.getValue(item.obj.id);item.copy(center=p.center,width=p.width,height=p.height)}
         val letters=layout.lettering.map{word->
             val item=byOriginal[word.center]
-            val p=if(item!=null)marks.getValue(item.obj.id) else position(Mark(if(wide).24 else .29,.647,if(wide).35 else .48,.067,.94))
+            val p=if(item!=null)marks.getValue(item.obj.id) else position(Mark(if(wide).24 else .27,.542,if(wide).35 else .48,.067,.67))
             word.copy(center=p.center,width=p.width,height=p.height)
         }
         return WorldInterfaceLayout(layout.scene,framing,letters,objects)

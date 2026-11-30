@@ -126,7 +126,11 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         }
     }
     val shared=memory.report.value.takeIf{it.planId.isNotEmpty() && it.planId==s.reportPool?.planId}
-    val currentDraft=if(shared==null)memory.draft else memory.draft.copy(report=shared)
+    val sharedTask=LocalSelectedFocusTask.current
+    val editing=memory.draft
+    val task=if(page=="timer"&&editing.section.isEmpty()&&(editing.project==null||editing.project==s.activeProject))
+        sharedTask?.value?:editing.task else editing.task
+    val currentDraft=editing.copy(report=shared?:editing.report,task=task)
     val base=remember(page,s,currentDraft,now,friends,cloudView.account){
         WorldWorkspaceProjection.scene(page,s,currentDraft,now,friends,cloudView.account?.optBoolean("friendsEnabled")==true)
     }
@@ -216,13 +220,14 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
                 memory.edit!=null->"input/cancel"
                 post.route.isNotEmpty()->"cloud/back"
                 memory.draft.section=="overview"->"overview/back"
-                memory.draft.section=="routes"->"overview/open"
                 memory.draft.section.isNotEmpty()->"back"
                 page!="timer"&&memory.draft.fromOverview->"overview/open"
                 page=="timer"&&memory.draft.armed&&s.timer?.surface==TimerSurface.IDLE->{
                     memory.draft=memory.draft.copy(armed=false,previewMinutes=null)
                     return
                 }
+                page=="timer"&&movingClock->"open/end"
+                page=="timer"&&s.reportPool!=null->"overview/open"
                 interaction.cameraMoved || page=="timer"->{
                     surface?.controls?.reframeInterface()
                     interaction.clearCameraMoved()
@@ -250,6 +255,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         countdown.input(id,memory.draft,today)?.let{memory.start(it);return}
         if(id=="style/classic" && page !in setOf("timer","tasks","statistics","settings"))pageSelection.value="timer"
         apply(WorldWorkspaceProjection.activate(id,page,s,currentDraft,runtime,runtime.focusNow()))
+        if(id.startsWith("task/")&&memory.draft.returnSection!="plan"&&sharedTask!=null)sharedTask.value=id.substringAfter('/')
     }
     // Local function references compare by declaration, even when their captured
     // scene changed. The render thread's long-lived callback needs the current route.
@@ -277,7 +283,8 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             }
         }
     }
-    BackHandler(enabled=memory.edit!=null||post.route.isNotEmpty()||memory.draft.section.isNotEmpty()||page!="timer"||interaction.cameraMoved||(memory.draft.armed&&s.timer?.surface==TimerSurface.IDLE)){action("gesture/back")}
+    BackHandler(enabled=memory.edit!=null||post.route.isNotEmpty()||memory.draft.section.isNotEmpty()||page!="timer"||interaction.cameraMoved||
+        movingClock||s.reportPool!=null||(memory.draft.armed&&s.timer?.surface==TimerSurface.IDLE)){action("gesture/back")}
     LaunchedEffect(s.receipts,memory.draft.pending){
         s.receipts.firstOrNull{it.id==memory.draft.pending}?.let{receipt->
             memory.confirmNote(receipt.id,receipt.saved)

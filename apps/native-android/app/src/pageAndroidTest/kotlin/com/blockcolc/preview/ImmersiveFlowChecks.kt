@@ -170,8 +170,8 @@ private fun WorldVisualEvidence.visitPage(test: ImmersivePageInstrumentation, pa
             waitForFact("actual destination $page") { targets().any { it.id.startsWith(arrived) || it.action == arrived } }
             return
         }
-        // The browser of settlement destinations is a distinct layer; nested forms own a local back action.
-        val visible = listOf("input/cancel", "cloud/back", "back", "overview/routes", "overview/open").firstOrNull { it in controls }
+        // Primary pages return to the settlement overview. Nested forms own their local back action.
+        val visible = listOf("input/cancel", "cloud/back", "back", "overview/open").firstOrNull { it in controls }
         if (visible != null) tap(visible)
         else {
             check(shown.none { it.id.startsWith("clock/") || it.id == "overview/summary" }) {
@@ -276,7 +276,7 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
         val clock=checkNotNull(findClock(test))
         tapTwice(test,clock)
         test.click("结束本次专注")
-        test.click("界面风格");test.click("沉浸式界面")
+        test.click("沉浸式界面")
         waitForFact("immersive focusing"){runtime.latest.preferences.interfaceStyle=="immersive"&&!runtime.latest.preferencesSaving}
         evidence.awaitTarget("clock");evidence.still("focus")
         check(runtime.latest.phase=="FOCUS"&&runtime.latest.planId==id&&runtime.latest.timer!!.deadline==deadline)

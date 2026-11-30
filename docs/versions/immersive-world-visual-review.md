@@ -25,9 +25,22 @@
 ```sh
 python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output round-1 --round 1 --profile world-smoke --orientation portrait --quality paper --video
 python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output round-2 --round 2 --profile world-tour --orientation both --quality cinematic --video
+python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output round-3 --round 3 --profile world-focus --project archive-house --orientation portrait --quality cinematic --start-minutes 1050 --video
 python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output round-2 --collect-group flow-regular
 python apps/native-android/tools/review-immersive-world.py round-2 --out round-2-review --require-tour --require-flows
 ```
+
+`world-smoke` 依次启动三份独立存档，分别采集拖动时长进入专注、正午总览往返、总览到五个主场景的真实操作。可用 `world-focus`、`world-overview`、`world-pages` 单独重跑。默认以 59.4% 进度的工坊为主角，`--project archive-house` 通过领域命令切换到同一存档里完成 82.5% 的木屋。截图前会检查用户选定工程、SQLite 当前工程和渲染者取景的建筑三者一致。每份总览同时核对已经落成的村口纪念堂。
+
+针对天气与可访问性，可先用 `capture-world-weather.py --list` 查看八组参数。每组从真实时间和天气进入正午、退出并检查天光，再轮流触摸入口进入五个页面。四种环境包括晴天正午、正午降雪、下午雷雨和凌晨晴空；八组安排覆盖这些环境与屏幕方向、主题、画质和减少动态开关的每一种两两搭配。全组合共有 64 组。以输出 JSON 内实际完成并核验的行数报告实测范围。
+
+```sh
+python apps/native-android/tools/capture-world-weather.py --serial SERIAL --output weather --round 3 --matrix pairwise --video
+python apps/native-android/tools/capture-world-weather.py --serial SERIAL --output weather --round 3 --matrix full --cases w18 --checks overview
+python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output readability --round 3 --profile world-readability --orientation both --quality both
+```
+
+最后一个命令用一次 instrumentation 在快速计时页拍 48 张图。实体屏幕轮流旋转到竖、横屏，各自遍历纸雕和精致、明暗主题、正常和减少动态，再拍晴朗正午、雪天正午和晴朗暗夜。每张图核对当前 SQLite 工程、镜头、实际像素尺寸、Bloom/直接输出色彩路径、动态开关和 GPU 光照数值，保留真图的 SHA-256。
 
 快速巡检先确认真实用户建筑已提交到 GPU。完整巡检按各个可见出口遍历任务、统计、好友、书房和设置的有向路线，另拍快速计时经总览到各页、各页回到快速计时的路径。正式业务套件另提供专注、休息、等待与汇报的转换。每张定帧保留完整 Android 屏幕和前后两张 Filament Surface 原始像素，同时记录渲染者实际采用的场景状态、工程 id、镜头方位及距离、真实触点和单调时间。设备将 QUICK、预选、取消、ARMED 和 FOCUS 逐项关联到一份 SQLite 快照。测试 APK 使用三栋真正持久化的建筑，一栋是工坊，一栋为施工至 82.5% 的木屋，另一栋为已经落成的纪念堂。22 次专注会话由真实领域命令产生。在线社交与个人历史的实测范围单独披露。
 

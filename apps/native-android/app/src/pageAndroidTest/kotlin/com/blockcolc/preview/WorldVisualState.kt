@@ -36,8 +36,12 @@ internal fun shotReceipt(frame: JSONObject?): JSONObject? {
     frame ?: return null
     val result = JSONObject().put("frame", frame.optLong("frames")).put("gpuReady", frame.optLong("gpuReadyFrames"))
         .put("camera", frame.opt("camera")).put("presentation", frame.opt("presentationIdentity"))
+    frame.optJSONObject("navigation")?.let { n ->
+        result.put("pick", JSONObject().put("id", n.opt("lastPickId")).put("count", n.optLong("pickCount"))
+            .put("pending", n.optBoolean("pickPending")).put("durationMs", n.optDouble("lastPickMs", 0.0)))
+    }
     for (key in listOf("interfaceShot", "interfaceBuilding", "interfaceNoon", "interfaceOutline", "interfaceLighting", "interfaceCameraRadius",
-        "interfaceCameraPitch", "interfaceCameraAzimuth", "environmentVersion", "nightActive")) {
+        "interfaceCameraPitch", "interfaceCameraAzimuth", "environmentVersion", "nightActive", "sceneMotionEnabled")) {
         if (frame.has(key)) result.put(key, frame.opt(key))
     }
     return result

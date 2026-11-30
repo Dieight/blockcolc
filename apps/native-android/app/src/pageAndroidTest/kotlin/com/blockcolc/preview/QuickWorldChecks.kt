@@ -112,6 +112,10 @@ internal fun checkQuickOverview(test: ImmersivePageInstrumentation, evidence: Wo
     checkIdle(evidence.database("quick-return"), before)
     val returnedLighting = lighting("quick-return")
     val minute = test.arguments.getString("visualStartMinutes")?.toIntOrNull()
+    if (test.arguments.getString("visualWeather", "clear") in setOf("storm", "snow", "rain")) {
+        check(startLighting.getDouble("clearSky") < .5 && noonLighting.getDouble("clearSky") > .5) { "Weather was not cleared on entering noon overview" }
+        check(abs(returnedLighting.getDouble("clearSky") - startLighting.getDouble("clearSky")) < .1) { "Returning did not restore weather uniforms" }
+    }
     if (minute != null && (minute < 240 || minute > 1320)) {
         check(startLighting.getDouble("nightFactor") > noonLighting.getDouble("nightFactor") + .2)
         check(abs(returnedLighting.getDouble("nightFactor") - startLighting.getDouble("nightFactor")) < .1)

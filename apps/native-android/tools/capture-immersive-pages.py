@@ -118,21 +118,32 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--round", type=int, default=1)
-    parser.add_argument("--profile", choices=["smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour"], default="world-smoke")
+    parser.add_argument("--profile", choices=["smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour", "world-readability", "world-fonts"], default="world-smoke")
     parser.add_argument("--quality", choices=["paper", "cinematic", "both"], default="paper")
     parser.add_argument("--orientation", choices=["portrait", "landscape", "both"], default="both")
     parser.add_argument("--collect-only", action="store_true", help="Retrieve the existing run with the same parameters.")
     parser.add_argument("--collect-group", metavar="GROUP", help="Retrieve existing world-evidence files without running the app.")
     parser.add_argument("--video", action="store_true", help="Also record a continuous Android MP4 with device-time brackets for every clip.")
+    parser.add_argument("--case-id", default="", help="Optional short scenario ID used in device filenames.")
+    parser.add_argument("--theme", choices=["light", "dark", "system"], default="light")
+    parser.add_argument("--motion", choices=["normal", "reduced"], default="normal")
+    parser.add_argument("--project", choices=["glass-work", "archive-house"], default="glass-work",
+                        help="Choose the active persisted building. Default workshops and timber-house runs get distinct filenames.")
+    parser.add_argument("--start-weather", choices=["clear", "snow", "rain", "storm", "cloudy", "mist"], default="clear")
     parser.add_argument("--start-minutes", type=int, help="Use an initial clear sky at this minute of the day for a world tour (for example 60 for 1 am).")
     args = parser.parse_args()
+    if args.case_id and not re.fullmatch(r"[a-z0-9-]{1,10}", args.case_id):
+        parser.error("--case-id must be 1 to 10 lowercase letters, numbers, or hyphens")
+    if args.start_weather != "clear" and args.start_minutes is None:
+        parser.error("--start-weather requires --start-minutes")
     if args.round < 1:
         parser.error("--round must be positive")
     if args.start_minutes is not None and (not args.profile.startswith("world-") or not 0 <= args.start_minutes < 1440):
         parser.error("--start-minutes requires a world tour and a value from 0 through 1439")
     base = [args.adb, "-s", args.serial]
     args.output.mkdir(parents=True, exist_ok=True)
-    orientations = ["portrait", "landscape"] if args.orientation == "both" else [args.orientation]
+    readability = args.profile == "world-readability"
+    orientations = ["portrait", "landscape"] if args.orientation == "both" and not readability else [args.orientation]
     combined = []
 
     def read_file(name):
@@ -145,19 +156,20 @@ def main():
         if not receipt["complete"]:
             raise RuntimeError(f"{args.collect_group} ended before all actions completed. Partial evidence retrieved.")
         return
-    if args.profile.startswith("world-") and args.quality == "both":
+    if args.profile.startswith("world-") and not readability and args.quality == "both":
         parser.error("World tours use one physical renderer quality per run. Choose paper or cinematic.")
     profiles = ["world-focus", "world-overview", "world-pages"] if args.profile == "world-smoke" else [args.profile]
     failures = []
     for profile, orientation in ((p, o) for p in profiles for o in orientations):
-        group = f"r{args.round}-{orientation}-{profile}-{args.quality}"
+        group = f"r{args.round}-{orientation}-{profile}-{args.quality}" + ("-timber" if args.project == "archive-house" else "") + ("-" + args.case_id if args.case_id else "")
         run_ok = True
         video_error = False
         if not args.collect_only:
             command = base + ["shell", "am", "instrument", "-w",
                               "-e", "suite", "visuals", "-e", "visualGroup", group,
                               "-e", "orientation", orientation, "-e", "visualProfile", profile,
-                              "-e", "visualQuality", args.quality, COMPONENT]
+                              "-e", "visualQuality", args.quality, "-e", "visualTheme", args.theme, "-e", "visualMotion", args.motion,
+                              "-e", "visualWeather", args.start_weather, "-e", "visualProject", args.project, COMPONENT]
             if args.start_minutes is not None:
                 command[-1:-1] = ["-e", "visualStartMinutes", str(args.start_minutes)]
             print(f"Capturing {group} on {args.serial}", flush=True)
@@ -170,8 +182,11 @@ def main():
             else:
                 result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
             (args.output / f"{group}-instrumentation.txt").write_bytes(result.stdout)
-            run_ok = result.returncode == 0 and b"PASS visuals" in result.stdout and b"INSTRUMENTATION_CODE: -1" in result.stdout
-        if profile.startswith("world-"):
+            # Without am instrument -r, Android prints the runner's stream instead of its raw result code.
+            lines = [line.strip() for line in result.stdout.splitlines()]
+            result_codes = [line for line in lines if line.startswith(b"INSTRUMENTATION_CODE:")]
+            run_ok = result.returncode == 0 and b"PASS visuals" in lines and all(line == b"INSTRUMENTATION_CODE: -1" for line in result_codes)
+        if profile.startswith("world-") and not readability:
             receipt = get_world_bundle(group, read_file, args.output)
             if not run_ok or not receipt["complete"] or video_error:
                 failures.append(group)
@@ -196,7 +211,8 @@ def main():
             if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
                 raise ValueError(f"Invalid device PNG {image}")
             width, height = struct.unpack(">II", data[16:24])
-            if (width, height) != (sample["width"], sample["height"]) or (width > height) != (orientation == "landscape"):
+            direction = sample["orientation"] if readability else orientation
+            if (width, height) != (sample["width"], sample["height"]) or (width > height) != (direction == "landscape"):
                 raise ValueError(f"Device screenshot disagrees with the window receipt for {image}")
             if sample["worldGpuReadyFrames"] < 1 or sample["worldFrames"] < 1:
                 raise ValueError(f"Missing submitted world frame for {image}")
@@ -213,6 +229,18 @@ def main():
                         for page in ["settings", "tasks", "armed", "study"])
         actual = {(row["quality"], row["theme"], row["reduceMotion"], row["scene"], row["page"])
                   for row in receipt["samples"]}
+        if readability:
+            directions = ["portrait", "landscape"] if orientation == "both" else [orientation]
+            expected = {(d, q, t, m, s, "quick") for d in directions for q in qualities for t in ("light", "dark")
+                        for m in (False, True) for s in ("noon", "snow", "night")}
+            actual = {(r["orientation"], r["quality"], r["theme"], r["reduceMotion"], r["scene"], r["page"]) for r in receipt["samples"]}
+            for row in receipt["samples"]:
+                uniforms = row.get("nativeUniforms", {})
+                config = row.get("colorConfig", {})
+                if (row["shot"] != "QUICK" or row["owner"] != args.project or config.get("bloom") != (row["quality"] == "cinematic")
+                        or (uniforms["nightFactor"] > .7) != (row["scene"] == "night")
+                        or (uniforms["clearSky"] < .5) != (row["scene"] == "snow")):
+                    raise ValueError(f"Renderer receipt disagrees with actual scenario {row['file']}")
         if args.profile == "adapt":
             cases = [("natural-valley", "performance", "system", "en", "system", 35),
                      ("classic-island", "balanced", "system", "zh-CN", "pixel", 0),

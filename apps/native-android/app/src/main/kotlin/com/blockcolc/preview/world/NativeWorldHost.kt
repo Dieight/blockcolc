@@ -36,6 +36,7 @@ import com.blockcolc.world.NativeGeneratedScene
 import com.blockcolc.world.NativeSceneCamera
 import com.blockcolc.world.ImmersiveCameraCue
 import com.blockcolc.world.WorldInterfaceScene
+import com.blockcolc.world.WorldInterfaceSite
 import com.blockcolc.world.WorldInterfaceCompiler
 import com.blockcolc.world.WorldInterfaceAnchor
 import com.blockcolc.world.WorldInterfacePackets
@@ -66,7 +67,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
 @Composable fun NativeWorldHost(runtime:PreviewRuntime,visible:Boolean,quality:String,modifier:Modifier=Modifier,worldColor:SourceWorldColor=SourceWorldColor(),atmosphere:NativeAtmosphereFacts?,buildingCondition:Int?=null,outlineVisibility:String="current",interaction:NativeWorldInteractionState=remember{NativeWorldInteractionState()},labels:Map<String,String> = emptyMap(),resourceSelection:ResourceWorldSelection?=ResourceWorldSelection(),onReady:(Boolean)->Unit={},room:com.blockcolc.presentation.RoomPresentation?=null,retainSurface:Boolean=false,coverVisible:Boolean=visible,worldDisplayMode:String="settlement",singleBuildingBackdrop:String="maquette",activeProjectId:String?=null,darkTheme:Boolean=false,showBuiltinHud:Boolean=false,holdConstructionUpdates:Boolean=false,immersiveCue:ImmersiveCameraCue?=null,interfaceScene:WorldInterfaceScene?=null,onInterfaceAction:(String)->Unit={},onInterfaceView:(NativeWorldView)->Unit={},onInterfaceFailure:()->Unit={},onBuildingPicked:(String)->Unit={}) {
     val context=LocalContext.current;val ui=LocalNativeUi.current
     val cacheTag=LocalColdWorldCacheTag.current
-    val narrative=WorldDisplayNarrative.fromWire(worldDisplayMode)
+    val narrative=if(interfaceScene!=null)WorldDisplayNarrative.SETTLEMENT else WorldDisplayNarrative.fromWire(worldDisplayMode)
     val singleBackdrop=SingleBuildingBackdrop.fromWire(singleBuildingBackdrop)
     val singleOwnerId=if(narrative==WorldDisplayNarrative.SINGLE)activeProjectId else null
     val owner=remember(context,interaction,cacheTag){NativeWorldHostOwner(context,interaction,cacheTag)}
@@ -330,7 +331,6 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
 /** UI-thread controller; immutable facts cross to the worker, GPU ownership
  * stays in NativeWorldView. A failed build keeps the prior rendered world. */
 internal class NativeWorldHostOwner(context:Context,private val interaction:NativeWorldInteractionState=NativeWorldInteractionState(),coldCacheTag:String?=null):AutoCloseable {
-    private val appContext=context.applicationContext
     private val main=Handler(Looper.getMainLooper())
     private val compactGeometry = BuildConfig.BUILD_TYPE != "benchmark" ||
         (context as? android.app.Activity)?.intent?.getBooleanExtra("p4UncompactedGeometry", false) != true
@@ -345,7 +345,8 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private var preparationAllowed=true
     private var worldColor=SourceWorldColor()
     private var selected:String?=null;private var resetVersion=0L
-    private var labelFont="pixel"
+    private val appContext=context.applicationContext
+    private var labelFont="system"
     private var cachedLabelCompiler:Pair<String,WorldInterfaceCompiler>?=null
     private val districtWorker=java.util.concurrent.Executors.newSingleThreadExecutor{task->Thread(task,"blockcolc-district")}
     private var districtTask:java.util.concurrent.Future<*>?=null
@@ -354,7 +355,11 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private var districtPick=com.blockcolc.world.NativeWorldPickIndex.EMPTY
     private var placedViewport=0 to 0
     private var placedPick:com.blockcolc.world.NativeWorldPickIndex?=null
+    private var districtLivestock=listOf<com.blockcolc.world.AnimalPoint>()
+    private data class FacadeSurvey(val index:com.blockcolc.world.NativeWorldPickIndex,val building:String,val aspect:Double)
+    private var cachedFacade:Pair<FacadeSurvey,Double>?=null
     private var districtBuilding:String?=null
+    private var arrivalBearing:Double?=null
     private var districtAnchor:WorldInterfaceAnchor?=null
     private var districtPaper:Boolean?=null
     private var districtGround:com.blockcolc.world.NativePrecipitationGround?=null
@@ -365,9 +370,14 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     var onInterfaceFailure:()->Unit={}
     var interfaceReady by mutableStateOf(false);private set
     fun interfaceScene(value:WorldInterfaceScene?,buildingId:String?,font:String){
-        if(closed||value==districtScene&&buildingId==districtBuilding&&font==labelFont)return
+        if(closed||value==districtScene&&buildingId==districtBuilding&&labelFont==font)return
         labelFont=font
         if(value==null || value.site!=districtScene?.site)interfaceReady=false
+        if(value==null || districtScene==null)arrivalBearing=null
+        if(value!=null && districtScene!=null && (value.site!=districtScene?.site || value.shot!=districtScene?.shot)){
+            arrivalBearing=view?.outdoorUserBearing
+            districtEpoch++;districtTask?.cancel(false);view?.beginInterfaceTravel()
+        }
         districtScene=value;districtBuilding=buildingId
         if(value==null){
             districtEpoch++;districtTask?.cancel(true);districtTask=null;districtPackets=null;districtAnchor=null;view?.worldInterface(null)
@@ -376,16 +386,19 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private fun prepareDistrict(force:Boolean=false){
         if(!active||closed)return
         val value=districtScene?:return
+        if((value.site==WorldInterfaceSite.STUDY)!=(roomScene!=null))return
         val camera=roomCamera?:return
         val building=com.blockcolc.world.WorldDistrictTour.building(value.site,districtBuilding,roomTargets)
-        val anchor=com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,roomTargets,roomScene?.pose,value.shot)
+        val manual=arrivalBearing
+        val grazers=districtLivestock
+        val anchor=com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,roomTargets,roomScene?.pose,value.shot,manual)
         val ground=if(roomScene==null)precipitationContext?.ground else null
         val roomSource=roomScene?.source
         val viewport=width to projectionHeight
         val realWorld=districtPick
         val pose=roomScene?.pose
-        val font=labelFont
         val town=roomTargets
+        val font=labelFont
         if(!force && placedViewport==viewport && placedPick===realWorld && districtAnchor==anchor && districtPaper==camera.paper && ground===districtGround && roomSource===districtRoom)return
         placedViewport=viewport;placedPick=realWorld
         districtGround=ground;districtRoom=roomSource
@@ -397,8 +410,14 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 val roomPick=roomSource?.let{roomPickCompiler.prepare(listOf(it),true)}?:com.blockcolc.world.NativeWorldPickIndex.EMPTY
                 val occlusion=com.blockcolc.world.WorldInterfaceOcclusion(ground,roomPick)
                 val ink=com.blockcolc.world.WorldInkPlacement(camera,town,pose,viewport.first,viewport.second,realWorld,occlusion)
+                val address=if(manual==null && building!=null && value.site==WorldInterfaceSite.CLOCK && viewport.first>0 && viewport.second>0){
+                    val ratio=viewport.first.toDouble()/viewport.second
+                    val key=FacadeSurvey(realWorld,building.id,ratio)
+                    val heading=cachedFacade?.takeIf{it.first==key}?.second?:com.blockcolc.world.WorldDistrictTour.facadeBearing(camera,building,town,realWorld,grazers,ratio).also{cachedFacade=key to it}
+                    com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,town,pose,value.shot,heading)
+                }else anchor
                 val compiler=cachedLabelCompiler?.takeIf{it.first==font}?.second?:WorldInterfaceCompiler(AndroidWorldLettering(appContext,font)).also{cachedLabelCompiler=font to it}
-                compiler.prepare(value,anchor,camera.paper,ground,ink).copy(occlusion=occlusion)
+                compiler.prepare(value,address,camera.paper,ground,ink).copy(occlusion=occlusion)
             }.onSuccess{result->main.post{
                 if(!closed&&ticket==districtEpoch){
                     districtPackets=result;view?.worldInterface(result)
@@ -463,7 +482,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         roomTask=roomWorker.submit{runCatching{
             val cancelled={Thread.currentThread().isInterrupted}
             roomCompiler.prepare(camera,targets,items,roomResources.prepare(inputs.selection,cancelled),cancelled,aspect=roomAspect)
-        }.onSuccess{candidate->main.post{adopt(candidate)}}.onFailure{failure->main.post{if(!closed&&roomEpoch==ticket){roomLoading=false;roomError=true;android.util.Log.w("BlockcolcWorld","Study preparation failed",failure)}}}}
+        }.onSuccess{candidate->main.post{adopt(candidate)}}.onFailure{failure->main.post{if(!closed&&roomEpoch==ticket){roomLoading=false;roomError=true;android.util.Log.w("BlockcolcWorld","Study preparation failed",failure);if(districtScene!=null)onInterfaceFailure()}}}}
     }
     fun retryRoom(){if(!closed)prepareRoom()}
     var targetIds by mutableStateOf<List<String>>(emptyList());private set
@@ -567,7 +586,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
             if(!closed&&key==viewKey&&status=="NATIVE_INTERIOR_ERROR"){roomLoading=false;roomError=true}
             // A callback from a retired engine must not mark its successor as
             // broken. A fatal renderer cannot be repaired by updateGenerated.
-            if(!closed&&key==viewKey&&(status.startsWith("ERROR:")||status=="NATIVE_UPDATE_ERROR")){
+            if(!closed&&key==viewKey&&(status.startsWith("ERROR:")||status=="NATIVE_UPDATE_ERROR" || status=="NATIVE_INTERIOR_ERROR")){
                 stopEnvironment();opening=false;singleSwitching=false;recreateNeeded=true;residentKey=null;pendingKey=null;queued=null;loading=false;error=true
                 if(districtScene!=null){interfaceReady=false;onInterfaceFailure()}
             }
@@ -678,9 +697,11 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
             if(!closed&&active&&queued==key&&target?.sceneIdentity==prepared.identity){
                 val frame=checkNotNull(prepared.frame);val changedDatabase=database!=prepared.identity.database;pendingKey=key;pendingPresentation=frame.scene.presentationIdentity
                 appliedAtmosphere=null
+                districtPick=frame.scene.picking
+                districtLivestock=frame.scene.animals?.initial?.agents?.filter{it.kind=="land"}?.map{it.position}.orEmpty()
                 targetIds=frame.scene.orbitTargets.map{it.id}
                 val roomChanged=roomCamera?.target!=frame.scene.camera.target||roomTargets!=frame.scene.orbitTargets
-                roomCamera=frame.scene.camera;roomTargets=frame.scene.orbitTargets;districtPick=frame.scene.picking
+                roomCamera=frame.scene.camera;roomTargets=frame.scene.orbitTargets
                 if(indoors&&roomChanged)prepareRoom()
                 environmentContext=frame.environmentContext
                 cloudContext=frame.cloudContext;cloudKey=frame.clouds.key
@@ -694,7 +715,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 spatial=frame.spatialKey
                 database=prepared.identity.database
             }
-        },onFailure={failure->if(!closed&&active&&queued==key&&target?.sceneIdentity==input.sceneIdentity){loading=false;singleSwitching=false;error=true;queued=null;android.util.Log.e("BlockcolcP3","Native world preparation failed",failure)}},
+        },onFailure={failure->if(!closed&&active&&queued==key&&target?.sceneIdentity==input.sceneIdentity){loading=false;singleSwitching=false;error=true;queued=null;android.util.Log.e("BlockcolcP3","Native world preparation failed",failure);if(districtScene!=null){interfaceReady=false;onInterfaceFailure()}}},
             onProgress={fraction->if(!closed&&queued==key)loadProgress=maxOf(loadProgress,fraction)})
     }
     private fun stopEnvironment(){environmentEpoch++;environmentTask?.cancel(true);environmentTask=null}

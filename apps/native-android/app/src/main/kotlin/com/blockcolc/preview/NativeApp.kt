@@ -70,6 +70,7 @@ import java.util.Locale
 private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
 private typealias WorkspaceStyleContent = @Composable (@Composable ()->Unit)->Unit
 private val LocalWorkspaceStyle=staticCompositionLocalOf<WorkspaceStyleContent>{{classic->classic()}}
+internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String?>?>{null}
 
 /** The default native application. P1/P2 diagnostic routes remain explicit
  * Activity extras; no synthetic 25-building fixture is loaded into a workspace. */
@@ -218,6 +219,7 @@ private val LocalWorkspaceStyle=staticCompositionLocalOf<WorkspaceStyleContent>{
         mutableStateOf(androidx.compose.ui.text.input.TextFieldValue())
     }
     val reportInput=rememberSaveable(snapshot.generation,stateSaver=reportDraftSaver()){mutableStateOf(ReportDraft(""))}
+    val focusTask=rememberSaveable(snapshot.generation,snapshot.activeProject){mutableStateOf<String?>(null)}
     val worldMemory=remember(runtime,snapshot.generation){com.blockcolc.preview.world.WorldWorkspaceMemory(noteInput,reportInput)}
     val viewport=remember(runtime,worldInteraction){
         movableContentOf<WorkspaceViewport>{ spec ->
@@ -263,7 +265,8 @@ private val LocalWorkspaceStyle=staticCompositionLocalOf<WorkspaceStyleContent>{
             }
         }else states.SaveableStateProvider("classic",classic)
     }
-    CompositionLocalProvider(LocalSharedNewNote provides noteInput,LocalSharedReportDraft provides reportInput,LocalWorkspaceStyle provides presentStyle){
+    CompositionLocalProvider(LocalSharedNewNote provides noteInput,LocalSharedReportDraft provides reportInput,
+        LocalSelectedFocusTask provides focusTask,LocalWorkspaceStyle provides presentStyle){
     val countdown=rememberCountdownPreference()
     CompositionLocalProvider(LocalNativeBackdrop provides backdrop,LocalNativeAtmosphere provides atmosphere,LocalDateCountdownPreference provides countdown){
         NativeWorkspace(snapshot,runtime,worldInteraction,updates,updateView,foreground,pageSelection,minimalSelection,onInteractive=onInteractive,
@@ -364,7 +367,7 @@ private val LocalWorkspaceStyle=staticCompositionLocalOf<WorkspaceStyleContent>{
         if(page!=settledPage){clearSwipe();pageTravel.snapTo(0f);motionPage=page;pageTravel.animateTo(1f,tween(if(ui.reduceMotion)0 else 280,easing=FastOutSlowInEasing));settledPage=page}
     }
 
-    var selectedTask by rememberSaveable(s.activeProject){mutableStateOf<String?>(null)}
+    var selectedTask by LocalSelectedFocusTask.current?:rememberSaveable(s.activeProject){mutableStateOf<String?>(null)}
     var editor by remember{mutableStateOf<PlanEditorModel?>(null)}
     var projectEditor by remember{mutableStateOf<ProjectEditor?>(null)}
     var titleEditor by remember{mutableStateOf<TitleEditor?>(null)}

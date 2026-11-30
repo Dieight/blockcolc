@@ -33,7 +33,8 @@ class WorldInterfaceTest {
             val projected=quick.targets(orbit,w,h,0,NativeWorldPickIndex.EMPTY)
             assertEquals("$paper: ${w}x$h",setOf("clock/idle","clock/scale","clock/info"),projected.map{it.id}.toSet())
             val digits=projected.single{it.id=="clock/idle"}
-            assertEquals(.71,digits.y.toDouble()/h, .002)
+            assertEquals(.617,digits.y.toDouble()/h, .002)
+            assertTrue(quick.objects.first{it.obj.id=="clock/idle"}.center.y > house.position.y+2.0)
             assertTrue(digits.bottom-digits.top > min(w,h)*.16)
             assertFalse("Paper ink uses an eye-level perspective lens for actual near-field parallax",orbit.orthographic)
             for(t in projected){
@@ -55,6 +56,45 @@ class WorldInterfaceTest {
             assertTrue(orbit.frame.pitch>armed.pitch && orbit.frame.distance>armed.distance)
         }
     }
+    @Test fun crossingTheStudyWindowTravelsFromTheActualOutdoorEyeAndPausesWithTheSurface(){
+        val orbit=NativeWorldNavigation(camera,listOf(house),.5)
+        fun location(site:WorldInterfaceSite,room:NativeInteriorPose?=null){
+            val scene=if(site==WorldInterfaceSite.STUDY) WorldInterfaceScene(site,"Study",emptyList()) else scene(WorldInterfaceShot.OVERVIEW)
+            val anchor=WorldInterfaceAnchor.place(site,camera,house,room)
+            orbit.interfaceFraming(WorldInterfaceArchitecture.layout(scene,anchor).framing)
+        }
+        val cue=ImmersiveCameraCue(ImmersiveShot.PANORAMA,null)
+        location(WorldInterfaceSite.CLOCK);orbit.direct(cue,true)
+        val start=orbit.frame
+        orbit.direct(cue,false)
+        val room=NativeInteriorPose(BlockPoint(5.0,7.0,85.0),.05)
+        orbit.interior(room)
+        location(WorldInterfaceSite.STUDY,room)
+        assertEquals(start.eye,orbit.frame.eye);assertTrue(orbit.crossingRoom)
+        orbit.advanceOpening(0);orbit.advanceOpening(500_000_000)
+        val middle=orbit.frame
+        assertNotEquals(start.eye,middle.eye)
+        orbit.pauseOpening();orbit.advanceOpening(7_000_000_000)
+        assertEquals(middle,orbit.frame)
+        orbit.advanceOpening(8_100_000_000)
+        val inside=orbit.frame
+        assertEquals(WorldInterfaceAnchor.place(WorldInterfaceSite.STUDY,camera,house,room).roomEye,inside.eye)
+        assertFalse(orbit.crossingRoom)
+        orbit.interior(null);location(WorldInterfaceSite.CLOCK)
+        assertEquals(inside.eye,orbit.frame.eye)
+        orbit.advanceOpening(9_000_000_000);orbit.advanceOpening(9_400_000_000)
+        val visible=orbit.frame
+        orbit.gesture(true)
+        assertFalse(orbit.crossingRoom)
+        assertEquals(visible.eye.x,orbit.frame.eye.x,1e-8)
+        assertEquals(visible.eye.z,orbit.frame.eye.z,1e-8)
+        val azimuth=orbit.frame.azimuth
+        orbit.drag(10.0,0.0);orbit.gesture(false)
+        assertTrue(orbit.frame.azimuth>azimuth)
+        orbit.direct(cue,true);orbit.interior(room);location(WorldInterfaceSite.STUDY,room)
+        assertFalse(orbit.crossingRoom)
+        assertEquals(inside.eye,orbit.frame.eye)
+    }
     @Test fun countdownKeepsStaticGpuOwnersAndRotatingPerspectiveInkUsesActualDepth(){
         val compiler=WorldInterfaceCompiler{NativePixelTexture(24,12,ByteBuffer.wrap(ByteArray(24*12*4){-1}),mipmaps=false,minFilter=1003)}
         val anchor=WorldInterfaceAnchor.place(WorldInterfaceSite.CLOCK,camera,house,null)
@@ -65,13 +105,13 @@ class WorldInterfaceTest {
         for(source in listOf(first.structures,first.readout)){
             for(material in source.world!!.materials){
                 val m=org.json.JSONObject(material)
-                assertTrue(m.getBoolean("depthWrite")&&m.getBoolean("depthTest")&&!m.isNull("texture"))
+                assertTrue(m.getBoolean("transparent")&&m.getBoolean("depthTest")&&!m.getBoolean("depthWrite")&&!m.isNull("texture"))
                 assertTrue(m.getDouble("alphaTest")>0)
                 assertEquals(3,m.getInt("billboard"))
             }
         }
         val scale=scene(WorldInterfaceShot.QUICK).timeScale!!
-        assertEquals(45,scale.move(.001));assertEquals(75,scale.move(.25))
+        assertEquals(45,scale.move(.001));assertEquals(55,scale.move(.25))
         assertEquals(5,scale.move(-2.0));assertEquals(120,scale.move(2.0))
     }
     @Test fun contourTracesTheWholeInstalledMeshWithoutDoorHolesOrVoxelSeams(){

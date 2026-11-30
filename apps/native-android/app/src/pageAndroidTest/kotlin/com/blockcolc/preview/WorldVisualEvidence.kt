@@ -33,7 +33,8 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
     private val stills = JSONArray()
     private val journeys = JSONArray()
     private val facts = JSONArray()
-    private val manifest = JSONObject().put("schema", 2).put("design", "user-buildings-floating-ink").put("group", group).put("complete", false)
+    private val manifest = JSONObject().put("schema", 2).put("design", "user-buildings-floating-ink")
+        .put("visualLanguage", "modern-white-glow").put("group", group).put("complete", false)
         .put("facts", facts)
         .put("stills", stills).put("transitions", journeys)
     private var ordinal = 0
@@ -79,8 +80,13 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
 
     fun targets(): List<PhysicalObject> = projectedWorldObjects(test)
 
+    fun targetFor(action: String): PhysicalObject? {
+        val shown = targets()
+        return shown.find { it.id == action && it.action == action } ?: shown.find { it.action == action }
+    }
+
     fun tap(action: String) {
-        val target = checkNotNull(targets().find { it.action == action }) { "No visible world target $action" }
+        val target = checkNotNull(targetFor(action)) { "No visible world target $action" }
         test.tap(target.x, target.y)
     }
 
@@ -143,7 +149,7 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
 
     fun transition(from: String, to: String, action: String, trigger: () -> Unit, arrived: () -> Boolean, physicalId: String? = null) {
         val prefix = base()
-        val projected = targets().find { if (physicalId != null) it.id == physicalId else it.action == action }
+        val projected = if (physicalId != null) targets().find { it.id == physicalId } else targetFor(action)
         val samples = mutableListOf(sample())
         val failure = AtomicReference<Throwable>()
         val ready = CountDownLatch(1)
@@ -161,7 +167,7 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
         val frames = JSONArray()
         val row = JSONObject().put("from", from).put("to", to).put("action", action).put("startNs", triggerStart)
             .put("frames", frames).put("arrived", false)
-        if (projected != null) row.put("touchX", projected.x.toDouble()).put("touchY", projected.y.toDouble())
+        if (projected != null) row.put("physicalId", projected.id).put("touchX", projected.x.toDouble()).put("touchY", projected.y.toDouble())
         journeys.put(row)
         try {
             capture.start()
@@ -183,6 +189,8 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
                 }
             } finally {
                 samples.forEach { it.image.recycle() }
+                row.put("lastKnownShot", shotReceipt(readWorldFrame(test)))
+                if (!row.optBoolean("arrived")) row.put("sqliteAtFailure", workspaceReceipt(readWorldWorkspace(test)))
                 persist()
             }
         }

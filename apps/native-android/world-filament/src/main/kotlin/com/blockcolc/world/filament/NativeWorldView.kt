@@ -187,11 +187,20 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private var scaleMinutes=0
     private var installedInterface=listOf<Long>()
     @Volatile private var projectedInterface:List<WorldInterfaceTarget> = emptyList()
+    @Volatile var outdoorUserBearing:Double?=null
+        private set
     override fun interfaceTargets():List<WorldInterfaceTarget> = projectedInterface
     var onInterfaceAction:(String)->Unit = {}
     var onInterfacePresented:()->Unit = {}
     private var interfaceAnnounced=false
     private var revealingDestination=false
+    private var awaitingInterfacePlacement=false
+    fun beginInterfaceTravel(){render.post{
+        if(closed || failed)return@post
+        awaitingInterfacePlacement=true
+        projectedInterface=emptyList();visibleInk=null;interfaceAnnounced=false
+        packets?.revealWorldInk(0f);clearContour();invalidatePicks();cameraDirty=true;requestFrame()
+    }}
     private var interfaceProjectionDirty=false
     private var lastInterfaceProjection=0L
     private var previousInterfaceFrame:NativeOrbitFrame?=null
@@ -211,17 +220,18 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     }
     override fun reframeInterface(){render.post{
         if(closed||failed||interfacePackets==null)return@post
-        navigation?.resetView();cameraDirty=true;requestFrame()
+        navigation?.resetView();outdoorUserBearing=navigation?.outdoorUserBearing;cameraDirty=true;requestFrame()
     }}
     fun worldInterface(value:WorldInterfacePackets?){hasWorldInterface=value!=null;render.post{
         if(closed||failed)return@post
         val prior=interfacePackets?.layout?.framing
         val next=value?.layout?.framing
         val switched=prior?.site!=next?.site || prior?.shot!=next?.shot || prior?.anchor!=next?.anchor
-        if(switched)revealingDestination=value!=null
+        if(switched || awaitingInterfacePlacement)revealingDestination=value!=null
+        awaitingInterfacePlacement=false
         if(switched || value==null){visibleInk=null;projectedInterface=emptyList();interfaceAnnounced=false}
         interfacePackets=value
-        if(value==null)clearContour()
+        if(value==null){clearContour();outdoorUserBearing=null}
         invalidatePicks()
         try{installInterface()}catch(e:Exception){android.util.Log.e("BlockcolcWorld","District adoption failed",e);report("NATIVE_UPDATE_ERROR")}
     }}
@@ -261,7 +271,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private fun publishInterface(){
         val layout=interfacePackets?.layout?:return
         val orbit=navigation?:return
-        if(revealingDestination && orbit.transitionFraction<.88)return
+        if(awaitingInterfacePlacement || revealingDestination && orbit.transitionFraction<.88)return
         val window=NativeViewportWindow.clamped(viewportHeight,presentationTop,if(presentationHeight>0)presentationHeight else viewportHeight)
         val size=Triple(viewportWidth,window.height,presentationTop)
         if(!interfaceProjectionDirty && previousInterfaceFrame==orbit.frame && previousInterfaceViewport==size && (contourKey!=null || !contourDrawn))return
@@ -287,6 +297,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private var pickFuture:java.util.concurrent.Future<*>?=null
     private var previousNavigation:NativeOrbitFrame?=null
     private var currentInterior:NativeInteriorScene?=null
+    private var departingInterior:NativeInteriorScene?=null
     private var interiorLamp=0
     private fun sceneDistance():Double{
         val room=currentInterior?:return radius
@@ -574,7 +585,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 val dx=camera.position.x-target[0];val dy=camera.position.y-target[1];val dz=camera.position.z-target[2]
                 radius=sqrt(dx*dx+dy*dy+dz*dz);fitted=camera.fittedDistance;pitch=asin(dy/radius);azimuth=atan2(dx,dz);fov=camera.fov
             }
-            currentInterior?.takeIf{!local||changed.any{it.owner==PacketOwners.INTERIOR}}?.let{room->
+            (currentInterior?:departingInterior)?.takeIf{!local||changed.any{it.owner==PacketOwners.INTERIOR}}?.let{room->
                 val active=checkNotNull(packets);val token=active.ownerToken(PacketOwners.INTERIOR)
                 if(token!=null)check(active.replaceGenerated(room.source,token).accepted)
                 navigation?.interior(room.pose)
@@ -639,11 +650,18 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         try{
             cancelInteriorFence();interiorSequence++
             val cameraChanged=currentInterior?.pose!=input?.pose
-            stagedLamp=input?.let(::prepareInteriorLamp)?:0
-            check(active.replaceGenerated(input?.source?:NativeInteriorCompiler.empty(),token).accepted)
-            if(stagedLamp!=0)scene?.addEntity(stagedLamp)
-            retireInteriorLamp(interiorLamp);interiorLamp=stagedLamp;stagedLamp=0
-            currentInterior=input;navigation?.interior(input?.pose);if(reset)navigation?.resetView()
+            navigation?.interior(input?.pose)
+            if(input==null && currentInterior!=null && navigation?.crossingRoom==true) {
+                // Keep the actual window and furniture in the render scene until the eye has flown outside.
+                departingInterior=currentInterior
+            }else{
+                stagedLamp=input?.let(::prepareInteriorLamp)?:0
+                check(active.replaceGenerated(input?.source?:NativeInteriorCompiler.empty(),token).accepted)
+                if(stagedLamp!=0)scene?.addEntity(stagedLamp)
+                retireInteriorLamp(interiorLamp);interiorLamp=stagedLamp;stagedLamp=0
+                departingInterior=null
+            }
+            currentInterior=input;if(reset)navigation?.resetView()
             invalidatePicks();project()
             if(cameraChanged)sourceLighting?.let{installLighting(it,active.hasSkyBackdrop,generatedPost?.direct==true)}
             interiorPresented=onPresented;pendingInteriorFrame=true;cameraDirty=true;requestFrame()
@@ -996,8 +1014,15 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         val surfaceTicket=surfaceLease.frameTicket()?:return
         val c=camera?:return;val r=renderer?:return;val chain=swap?:return;val v=view?:return
         try {
-            if((openingPlaying||navigation?.transitionActive==true)&&navigation?.advanceOpening(timestamp)==true)cameraDirty=true
-            if(revealingDestination){
+            if(awaitingInterfacePlacement)navigation?.pauseOpening()
+            else if((openingPlaying||navigation?.transitionActive==true)&&navigation?.advanceOpening(timestamp)==true)cameraDirty=true
+            if(departingInterior!=null && navigation?.crossingRoom!=true){
+                val activePackets=checkNotNull(packets)
+                val token=activePackets.ownerToken(PacketOwners.INTERIOR)
+                if(token!=null)check(activePackets.replaceGenerated(NativeInteriorCompiler.empty(),token).accepted)
+                retireInteriorLamp(interiorLamp);interiorLamp=0;departingInterior=null;cameraDirty=true
+            }
+            if(revealingDestination && !awaitingInterfacePlacement){
                 val fraction=navigation?.transitionFraction?:1.0
                 packets?.revealWorldInk(((fraction-.72)/.28).coerceIn(0.0,1.0).toFloat())
                 if(fraction>=1.0){revealingDestination=false;interfaceProjectionDirty=true}
@@ -1038,7 +1063,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 if (cached) frameQueue?.submitted()
                 if(interfacePackets!=null)publishInterface()
                 cameraDirty=false;lastDrawNs=timestamp
-                if(pendingInteriorFrame){pendingInteriorFrame=false;awaitInteriorFrame(surfaceTicket,interiorSequence)}
+                if(pendingInteriorFrame && departingInterior==null){pendingInteriorFrame=false;awaitInteriorFrame(surfaceTicket,interiorSequence)}
                 if(pendingProjectionFrame&&projectionReceipt?.let{it.surfaceWidth==0||it.surfaceWidth==viewportWidth}==true){
                     pendingProjectionFrame=false;awaitProjectionFrame(surfaceTicket)
                 }
@@ -1057,7 +1082,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                     File(context.filesDir,"p2-construction-$fixture.json").writeText(result.toString());pendingBusinessReport=null
                 }
             }else requestFrame()
-            if(animated||(openingPlaying||navigation?.transitionActive==true)&&navigation?.transitionActive==true)requestFrame()
+            if(animated || !awaitingInterfacePlacement && navigation?.transitionActive==true)requestFrame()
             if(measure!=null&&!measure.completed)requestFrame()
         } catch(error:Throwable){
             android.util.Log.e("BlockcolcWorld","World frame failed",error)
@@ -1191,6 +1216,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         if(closed||failed)return
         val current=navigation?:return
         current.action()
+        outdoorUserBearing=current.outdoorUserBearing
         gestureChangedCamera=true
         invalidatePicks();cameraDirty=true;requestFrame()
     }
@@ -1265,7 +1291,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 directionalShadows?.close();directionalShadows=null
                 swap?.let{e.destroySwapChain(it)};swap=null
                 for(entity in lightEntities){e.destroyEntity(entity);EntityManager.get().destroy(entity)};lightEntities.clear()
-                retireInteriorLamp(interiorLamp);interiorLamp=0;currentInterior=null
+                retireInteriorLamp(interiorLamp);interiorLamp=0;currentInterior=null;departingInterior=null
                 indirect?.let{e.destroyIndirectLight(it)};sky?.let{e.destroySkybox(it)}
                 colorPipeline?.let{it.close();retirement?.put("colorPipelineRetired",it.closed)};colorPipeline=null
                 if(cameraEntity!=0){e.destroyCameraComponent(cameraEntity);EntityManager.get().destroy(cameraEntity)}

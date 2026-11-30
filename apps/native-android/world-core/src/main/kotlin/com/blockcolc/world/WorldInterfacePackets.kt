@@ -12,13 +12,9 @@ data class WorldInterfacePackets(val layout:WorldInterfaceLayout,val structures:
 /** Every glyph keeps a world-space centre. The GPU faces its thin edge toward the camera,
  * so orbiting and countdown updates do not re-upload any building or the static labels. */
 class WorldInterfaceCompiler(private val rasterizer:WorldLetterRasterizer) {
-    // The smaller rear offset gives individual cutout glyphs a dark physical edge.
-    // Both surfaces share the same texture and draw call.
     private val face=AttributeBlockGeometry(
-        floatArrayOf(-.5f,-.5f,0f,.5f,-.5f,0f,.5f,.5f,0f,-.5f,.5f,0f,
-            -.494f,-.518f,-.075f,.506f,-.518f,-.075f,.506f,.482f,-.075f,-.494f,.482f,-.075f),
-        FloatArray(24){if(it%3==2)1f else 0f},FloatArray(16){floatArrayOf(0f,0f,1f,0f,1f,1f,0f,1f)[it%8]},
-        color=FloatArray(24){if(it<12)1f else .22f},index=intArrayOf(0,1,2,0,2,3,4,5,6,4,6,7))
+        floatArrayOf(-.5f,-.5f,0f,.5f,-.5f,0f,.5f,.5f,0f,-.5f,.5f,0f),
+        FloatArray(12){if(it%3==2)1f else 0f},floatArrayOf(0f,0f,1f,0f,1f,1f,0f,1f),index=intArrayOf(0,1,2,0,2,3))
     private var staticKey:List<SiteLettering>?=null
     private var dynamicKey:List<SiteLettering>?=null
     private var structure=emptyStructure
@@ -45,7 +41,7 @@ class WorldInterfaceCompiler(private val rasterizer:WorldLetterRasterizer) {
             }
             matrices.flip()
             val ink=NativeRenderMaterial(color=LinearRgb.fromSrgb(style.second),texture=texture,unlit=true,
-                alphaCutoff=.47f,vertexColors=true,flipY=true,fog=false,toneMapped=false,billboardMode=3)
+                transparent=true,depthWrite=false,depthTest=true,alphaCutoff=.004f,flipY=true,fog=false,toneMapped=false,billboardMode=3)
             builder.add(face,ink,matrices,castShadow=false,receiveShadow=false)
         }
         return builder.build()

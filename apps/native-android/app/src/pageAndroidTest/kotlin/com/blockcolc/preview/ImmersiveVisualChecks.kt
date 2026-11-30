@@ -46,13 +46,14 @@ internal fun prepareImmersiveVisuals(test: ImmersivePageInstrumentation) {
     if (test.arguments.getString("suite", "visuals") == "visuals") {
         check(test.uiAutomation.setRotation(if (landscape) UiAutomation.ROTATION_FREEZE_90 else UiAutomation.ROTATION_FREEZE_0))
     }
-    initializePageWorkspace(test, immersiveVisualFixture(), ClientPreferences(
-        interfaceStyle = style, themeMode = "light", fontStyle = "mixed", lightingQuality = quality,
+    initializePageWorkspace(test, immersiveVisualFixture(test.arguments.getString("visualProject", "glass-work")), ClientPreferences(
+        interfaceStyle = style, themeMode = test.arguments.getString("visualTheme", "light"),
+        reduceMotion = test.arguments.getString("visualMotion", "normal") == "reduced", fontStyle = "mixed", lightingQuality = quality,
         focusGlassTransparency = 100, quickNotesEnabled = true,
     ))
 }
 
-private fun waitForVisual(label: String, timeout: Long = 60_000, predicate: () -> Boolean) {
+internal fun waitForVisual(label: String, timeout: Long = 60_000, predicate: () -> Boolean) {
     val until = SystemClock.elapsedRealtime() + timeout
     do {
         if (predicate()) return
@@ -84,8 +85,9 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
     val orientation = test.arguments.getString("orientation", "portrait")
     val profile = test.arguments.getString("visualProfile", "matrix")
     val group = test.arguments.getString("visualGroup", "visuals")
-    require(group.matches(Regex("[a-z0-9-]{1,56}")) && profile in setOf("smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour"))
-    if (profile.startsWith("world-")) {
+    val readability = profile == "world-readability"
+    require(group.matches(Regex("[a-z0-9-]{1,56}")) && profile in setOf("smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour", "world-readability", "world-fonts"))
+    if (profile.startsWith("world-") && !readability) {
         checkWorldTour(test, group, profile)
         return
     }
@@ -115,16 +117,20 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
         }
         return checkNotNull(receipt)
     }
-    fun capture(page: String, weather: VisualWeather, prefs: ClientPreferences, variant: String = "") {
-        val frame = submitted()
+    fun capture(page: String, weather: VisualWeather, prefs: ClientPreferences, variant: String = "", actualDirection: String = orientation, gpuFrame: JSONObject? = null) {
+        val frame = gpuFrame ?: submitted()
         val mode = if (prefs.reduceMotion) "reduced" else "motion"
         val label = "$group-${prefs.lightingQuality}-${prefs.themeMode}-$mode-${weather.label}-$page$variant"
         test.screenshot(label)
         val image = File(directory, "$label.png")
         val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(image.path, size)
-        check(size.outWidth > 0 && size.outHeight > 0 && (size.outWidth > size.outHeight) == (orientation == "landscape"))
+        check(size.outWidth > 0 && size.outHeight > 0 && (size.outWidth > size.outHeight) == (actualDirection == "landscape"))
         rows.put(JSONObject().put("file", image.name).put("page", page)
+            .put("orientation", actualDirection).put("shot", frame.optString("interfaceShot"))
+            .put("owner", frame.optString("interfaceBuilding")).put("sceneMotionEnabled", frame.optBoolean("sceneMotionEnabled"))
+            .put("colorConfig", frame.optJSONObject("colorPipeline")?.optJSONObject("config"))
+            .put("nativeUniforms", frame.optJSONObject("resources")?.optJSONObject("nativeUniforms"))
             .put("quality", prefs.lightingQuality).put("theme", prefs.themeMode).put("reduceMotion", prefs.reduceMotion)
             .put("settlement", runtime.committedWorld?.environmentStyle).put("language",prefs.language).put("font", prefs.fontStyle)
             .put("windowWidthDp", test.activity.resources.configuration.screenWidthDp)
@@ -173,9 +179,7 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
         if (action.startsWith("nav/") && objectPoint(action) == null && objectPoint("overview/open") != null) {
             val information = checkNotNull(objectPoint("overview/open"))
             test.tap(information.first, information.second)
-            objectReady("overview/routes")
-            val routes = checkNotNull(objectPoint("overview/routes"))
-            test.tap(routes.first, routes.second)
+            objectReady("overview/summary")
         }
         objectReady(action)
         val point = checkNotNull(objectPoint(action))
@@ -186,6 +190,48 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
         waitForVisual("live workspace", 180_000) { runtime.latest.ready && !runtime.latest.setupRequired }
         submitted()
         objectReady("clock/scale")
+        if (readability) {
+            val def = workspaceReceipt(readWorldWorkspace(test)).getString("activeProjectId")
+            val qualities = listOf("paper", "cinematic").filter { onlyQuality == "both" || it == onlyQuality }
+            val directions = listOf("portrait", "landscape").filter { orientation == "both" || it == orientation }
+            for (quality in qualities) for (direction in directions) {
+                val landscape = direction == "landscape"
+                check(test.uiAutomation.setRotation(if (landscape) UiAutomation.ROTATION_FREEZE_90 else UiAutomation.ROTATION_FREEZE_0))
+                for (theme in listOf("light", "dark")) for (reduced in listOf(false, true)) {
+                    val prefs = runtime.latest.preferences.copy(lightingQuality = quality, themeMode = theme, reduceMotion = reduced)
+                    settings(prefs)
+                    for (weather in visualWeather.take(3)) {
+                        setWeather(weather)
+                        objectReady("clock/scale")
+                        var gpu: JSONObject? = null
+                        waitForVisual("QUICK $direction $quality $theme $reduced ${weather.label}", 180_000) {
+                            val frame = readWorldFrame(test, true) ?: return@waitForVisual false
+                            val config = frame.optJSONObject("colorPipeline")?.optJSONObject("config") ?: return@waitForVisual false
+                            val uniforms = frame.optJSONObject("resources")?.optJSONObject("nativeUniforms") ?: return@waitForVisual false
+                            val night = uniforms.optDouble("nightFactor")
+                            val clear = uniforms.optDouble("clearSky")
+                            val matchingSky = when(weather.label) {
+                                "night" -> night > .7 && clear > .5
+                                "snow" -> night < .3 && clear < .5
+                                else -> night < .3 && clear > .5
+                            }
+                            val expectedMotion = !reduced && animationScale > 0f && !powerSaving
+                            gpu = frame
+                            matchingSky && config.optBoolean("bloom") == (quality == "cinematic") &&
+                                config.optBoolean("direct") == (quality == "paper") &&
+                                (config.optInt("outputWidth") > config.optInt("outputHeight")) == landscape &&
+                                frame.optBoolean("sceneMotionEnabled") == expectedMotion &&
+                                frame.optString("interfaceShot") == "QUICK" && frame.optString("interfaceBuilding") == def &&
+                                frame.optBoolean("interfaceOutline") && frame.optLong("gpuReadyFrames") > 0 &&
+                                frame.isNull("pendingPresentation") && !frame.optBoolean("fencePending")
+                        }
+                        capture("quick", weather, prefs, "-$direction", direction, checkNotNull(gpu))
+                    }
+                }
+            }
+            manifest.put("complete", true)
+            return
+        }
         if (profile == "adapt") {
             for (case in adaptationCases) {
                 val prefs = runtime.latest.preferences.copy(lightingQuality=case.quality, themeMode=case.theme,
