@@ -265,8 +265,9 @@ private fun readyStart(evidence: WorldVisualEvidence): String {
 }
 
 private fun deadlineTransition(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, from: String, to: String,
+                               dueFromReceipt: String? = null,
                                reached: () -> Boolean) {
-    val due = checkNotNull(readWorldWorkspace(test).recovery.plan?.phaseEndsAt) { "Saved $from phase lacks a deadline" }
+    val due = dueFromReceipt ?: checkNotNull(readWorldWorkspace(test).recovery.plan?.phaseEndsAt) { "Saved $from phase lacks a deadline" }
     val remaining = com.blockcolc.domain.DomainTime.millis(due) - System.currentTimeMillis()
     if (remaining > 900L) SystemClock.sleep(remaining - 900L)
     evidence.transition(from, to, "timer/deadline", {}, reached)
@@ -329,6 +330,7 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
         test.click("沉浸式界面")
         waitForFact("immersive focusing"){runtime.latest.preferences.interfaceStyle=="immersive"&&!runtime.latest.preferencesSaving}
         val switched = SystemClock.elapsedRealtime()
+        var haveSurface = false
         var haveGpu = false
         var firstOwnerAt: Long? = null
         var haveProjectedControl = false
@@ -357,6 +359,10 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
             latestError = raw.exceptionOrNull()?.toString()
             latestFrame = raw.getOrNull()
             val f = latestFrame
+            if (!haveSurface && f != null && f.optInt("surfaceCreations") > 0) {
+                haveSurface = true
+                probe("first-holder")
+            }
             if (!haveGpu && f != null && f.optLong("gpuReadyFrames") > 0) {
                 haveGpu = true
                 probe("first-gpu")
@@ -372,7 +378,8 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
                 haveProjectedControl = true
                 probe("first-projection")
             }
-            if (firstOwnerAt != null && f?.optString("interfaceShot") == "FOCUS" &&
+            if (haveSurface && firstOwnerAt != null && f?.optString("interfaceShot") == "FOCUS" &&
+                f.optBoolean("surfaceValid") && f.optBoolean("swapReady") &&
                 objects.any { it.id == "clock/focus" && it.action == "clock" }) {
                 physicalClock = true
                 break
@@ -437,7 +444,29 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
             secondPlan.getString("sessionId") != firstPlan.getString("sessionId"))
     }
     if(!habit){
-        deadlineTransition(test,evidence,"focus","report"){runtime.latest.phase=="REPORT"&&evidence.targets().any{it.id.startsWith("report/")}}
+        if (pooled) {
+            var firstEnded: JSONObject? = null
+            deadlineTransition(test, evidence, "focus", "final-focus-deadline") {
+                if (firstEnded == null && runtime.latest.phase in setOf("REST", "REPORT")) {
+                    val stored = evidence.database("final-focus-deadline")
+                    if (stored.optJSONObject("plan")?.optString("phase") in setOf("REST", "REPORT")) firstEnded = stored
+                }
+                firstEnded != null
+            }
+            val afterFocus = checkNotNull(firstEnded).getJSONObject("plan")
+            check(afterFocus.getString("id") == firstFocus.getJSONObject("plan").getString("id") &&
+                afterFocus.getInt("totalRounds") == 2)
+            if (afterFocus.getString("phase") == "REST") {
+                val absoluteEnd = afterFocus.getString("exactEndAt")
+                check(afterFocus.getBoolean("terminalRest") && afterFocus.getString("endsAt") == absoluteEnd)
+                deadlineTransition(test, evidence, "terminal-rest", "report", absoluteEnd) {
+                    runtime.latest.phase == "REPORT" && evidence.targets().any { it.id.startsWith("report/") }
+                }
+                evidence.database("terminal-rest-completed")
+            }
+        } else {
+            deadlineTransition(test,evidence,"focus","report"){runtime.latest.phase=="REPORT"&&evidence.targets().any{it.id.startsWith("report/")}}
+        }
         waitForFact("final report",150000){runtime.latest.phase=="REPORT"}
         evidence.awaitTarget("report/save")
         evidence.still("report")

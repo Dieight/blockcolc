@@ -89,6 +89,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private var stormMotionAllowed=platformMotionAllowed()
     private var immersiveStill = false
     private var generatedReadyFrames=0L
+    private var firstGpuFenceElapsedNs=0L
     private var generatedSubmittedNs=0L
     private var generatedGpuCompleteNs=0L
     private var generatedAdoptionStartedNs=0L
@@ -114,7 +115,26 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private val main=Handler(Looper.getMainLooper())
     private val thread=HandlerThread("blockcolc-native-world").apply { start() }
     private val render=Handler(thread.looper)
-    private val surface=SurfaceView(context)
+    private val immersiveSurface = generatedInput?.sources?.any { it.owner == PacketOwners.INTERFACE } == true
+    private val surface=SurfaceView(context).apply {
+        if (immersiveSurface && android.os.Build.VERSION.SDK_INT >= 34) {
+            setSurfaceLifecycle(SurfaceView.SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT)
+        }
+    }
+    private var surfaceCreations = 0
+    private var firstSurfaceCreatedElapsedNs = 0L
+    private var surfaceSizeChanges = 0
+    private var surfaceDestructions = 0
+    private var surfaceRemounts = 0
+    private var layoutGeneration = 0
+    private var remountedForLayout = false
+    private val holderEvents = object : android.view.SurfaceHolder.Callback {
+        override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+            if (surfaceCreations++ == 0) firstSurfaceCreatedElapsedNs = android.os.SystemClock.elapsedRealtimeNanos()
+        }
+        override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) { surfaceSizeChanges++ }
+        override fun surfaceDestroyed(holder: android.view.SurfaceHolder) { surfaceDestructions++ }
+    }
     private val helper=UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private var engine: Engine?=null
     private var renderer: Renderer?=null
@@ -369,9 +389,43 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         packets?.projectFog(navigation?.atmosphericDistance?:radius,orthographicEyeOffset)
     }
     private fun report(value:String) {main.post {status(value)}}
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        layoutGeneration++
+        remountedForLayout = false
+        if (immersiveSurface && isShown && windowVisibility == VISIBLE) rootView.postInvalidateOnAnimation()
+    }
+    override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight)
+        layoutGeneration++
+        remountedForLayout = false
+        if (immersiveSurface && isAttachedToWindow && isShown && windowVisibility == VISIBLE && width > 0 && height > 0 &&
+            !surface.holder.surface.isValid) rootView.postInvalidateOnAnimation()
+    }
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        super.dispatchDraw(canvas)
+        if (!immersiveSurface || closed || remountedForLayout || !isShown || width <= 0 || height <= 0 ||
+            !surface.isAttachedToWindow || surface.holder.surface.isValid) return
+        val generation = layoutGeneration
+        remountedForLayout = true
+        // Android has already traversed this visible, measured hierarchy. If
+        // reparenting lost its Surface callbacks, reattach the holder once
+        // after drawing. Filament keeps the existing scene and native lease.
+        post {
+            if (generation == layoutGeneration && !closed && isShown && surface.isAttachedToWindow &&
+                !surface.holder.surface.isValid) {
+                surfaceRemounts++
+                removeView(surface)
+                addView(surface, LayoutParams(-1, -1))
+                requestLayout()
+                rootView.postInvalidateOnAnimation()
+            }
+        }
+    }
     init {
         require(!fixedGeneratedCamera||BuildConfig.NATIVE_DIAGNOSTICS){"A fixed oracle camera is instrumentation-only"}
         Filament.init()
+        surface.holder.addCallback(holderEvents)
         addView(surface, LayoutParams(-1,-1))
         render.post {
             if(closed)return@post
@@ -762,6 +816,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     fun generatedDiagnostics(includeResources:Boolean,result:(JSONObject)->Unit){render.post{
         val value=JSONObject().put("sourceKind",if(!BuildConfig.NATIVE_DIAGNOSTICS||generatedMode)"native-generated"else"fixture").put("generation",generatedGeneration).put("revision",generatedRevision)
             .put("frames",generatedSubmittedFrames).put("gpuReadyFrames",generatedReadyFrames).put("presentationIdentity",generatedPresentation)
+            .put("firstGpuFenceElapsedNs",firstGpuFenceElapsedNs)
             .put("diagnosticSubmittedNs",if(BuildConfig.NATIVE_DIAGNOSTICS)generatedSubmittedNs.toString()else org.json.JSONObject.NULL)
             .put("diagnosticGpuCompleteNs",if(BuildConfig.NATIVE_DIAGNOSTICS)generatedGpuCompleteNs.toString()else org.json.JSONObject.NULL)
             .put("diagnosticAdoptionStartedNs",if(BuildConfig.NATIVE_DIAGNOSTICS)generatedAdoptionStartedNs.toString()else org.json.JSONObject.NULL)
@@ -812,6 +867,9 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         main.post{result(value.put("attached",isAttachedToWindow).put("width",width).put("height",height)
             .put("presentationHeight",presentationHeight).put("presentationTop",presentationTop).put("visibility",visibility).put("surfaceWidth",surface.width).put("surfaceHeight",surface.height)
             .put("surfaceValid",surface.holder.surface.isValid).put("surfaceShown",surface.isShown).put("windowVisibility",surface.windowVisibility)
+            .put("surfaceCreations",surfaceCreations).put("surfaceSizeChanges",surfaceSizeChanges).put("surfaceDestructions",surfaceDestructions)
+            .put("firstSurfaceCreatedElapsedNs",firstSurfaceCreatedElapsedNs)
+            .put("surfaceRemounts",surfaceRemounts)
             .put("uiHelperReady",helper.isReadyToRender).put("ancestors",org.json.JSONArray(generateSequence(surface as android.view.View?){it.parent as? android.view.View}.take(12)
                 .map{JSONObject().put("type",it.javaClass.simpleName).put("visible",it.visibility).put("width",it.width).put("height",it.height)}.toList())))}
     }}
@@ -831,6 +889,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             if(!current()||failed||presentationFence!==fence)return
             when(val outcome=fence.wait(Fence.Mode.FLUSH,0)){
                 Fence.FenceStatus.CONDITION_SATISFIED->{e.destroyFence(fence);presentationFence=null;generatedReadyFrames++
+                    if(firstGpuFenceElapsedNs==0L)firstGpuFenceElapsedNs=android.os.SystemClock.elapsedRealtimeNanos()
                     if(BuildConfig.NATIVE_DIAGNOSTICS)generatedGpuCompleteNs=System.nanoTime()
                     // Give SurfaceFlinger a display opportunity after the GPU
                     // fence. This is not a measured presentation timestamp.

@@ -29,7 +29,8 @@ internal fun workspaceReceipt(state: StoredState): JSONObject {
         .put("historyCount", doc.getJSONArray("focusHistory").length()).put("reportCount", doc.getJSONArray("progressReports").length())
         .put("plan", plan?.let { JSONObject().put("id", it.id).put("phase", it.phase.name).put("projectId", it.projectId)
             .put("subtaskId", it.subtaskId).put("mode", it.mode.name).put("durationMs", it.focusDurationMs)
-            .put("sessionId", it.currentSessionId).put("endsAt", it.phaseEndsAt).put("totalRounds", it.totalRounds) } ?: JSONObject.NULL)
+            .put("sessionId", it.currentSessionId).put("endsAt", it.phaseEndsAt).put("totalRounds", it.totalRounds)
+            .put("terminalRest", it.terminalRest).put("exactEndAt", it.exactEndAt ?: JSONObject.NULL) } ?: JSONObject.NULL)
 }
 
 internal fun worldTravelSettled(frame: JSONObject): Boolean {
@@ -53,7 +54,9 @@ internal fun shotReceipt(frame: JSONObject?): JSONObject? {
     }
     for (key in listOf("worldViewport", "surfaceWidth", "surfaceHeight", "interfaceShot", "interfaceBuilding", "interfaceNoon", "interfaceOutline", "interfaceLighting", "interfaceCameraRadius",
         "interfaceCameraPitch", "interfaceCameraAzimuth", "environmentVersion", "nightActive", "sceneMotionEnabled",
-        "interfacePlacementMs", "interfaceShapingMs", "interfaceSurveyMs", "interfaceQueueMs", "interfaceUploadMs", "interfaceContourMs")) {
+        "interfacePlacementMs", "interfaceShapingMs", "interfaceSurveyMs", "interfaceQueueMs", "interfaceUploadMs", "interfaceContourMs",
+        "interfaceRevisitCache", "surfaceCreations", "surfaceSizeChanges", "surfaceDestructions", "surfaceRemounts",
+        "firstSurfaceCreatedElapsedNs", "firstGpuFenceElapsedNs", "windowChanges", "windowResizes", "swapReady")) {
         if (frame.has(key)) result.put(key, frame.opt(key))
     }
     return result

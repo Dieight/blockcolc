@@ -221,7 +221,10 @@ internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String
     val reportInput=rememberSaveable(snapshot.generation,stateSaver=reportDraftSaver()){mutableStateOf(ReportDraft(""))}
     val focusTask=rememberSaveable(snapshot.generation,snapshot.activeProject){mutableStateOf<String?>(null)}
     val worldMemory=remember(runtime,snapshot.generation){com.blockcolc.preview.world.WorldWorkspaceMemory(noteInput,reportInput)}
-    val viewport=remember(runtime,worldInteraction){
+    // SurfaceView's window callbacks belong to the hierarchy that first
+    // attached it. Keep a viewport through pages, and mount a fresh native
+    // hierarchy when the workspace changes its presentation style.
+    val viewport=remember(runtime,worldInteraction,snapshot.preferences.interfaceStyle){
         movableContentOf<WorkspaceViewport>{ spec ->
             val c=current.preferences.worldColorAdjustment
                  val darkTheme=androidx.compose.material3.MaterialTheme.colorScheme.background.luminance()<.5f
