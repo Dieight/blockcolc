@@ -178,6 +178,7 @@ internal class PickTree(private val boxes:PickBounds,spatialOrder:Boolean,cancel
         checkpoint(cancelled)
         result
     }
+    fun extent():PickBox?=if(root<0)null else PickBox(low.copyOfRange(root*3,root*3+3),high.copyOfRange(root*3,root*3+3))
     private fun near(node:Int,ray:NativePickRay,limit:Double):Double {
         var lo=0.0;var hi=limit;val offset=node*3
         for(axis in 0..2){val d=ray.direction[axis];val p=ray.origin[axis]
@@ -273,6 +274,7 @@ internal class NativePickOwner private constructor(val identity:Long,val id:Stri
     private val hitInstance:(Int,NativePickRay,Double)->Double) {
     internal constructor(identity:Long,id:String,instances:List<PickInstance>,cancelled:()->Boolean):this(identity,id,
         PickTree(instances.map{it.box}.toTypedArray(),cancelled),{i,ray,before->instances[i].hit(ray,before)})
+    fun extent()=tree.extent()
     fun hit(ray:NativePickRay,limit:Double)=tree.visit(ray,limit){i,before->hitInstance(i,ray,before)}
     companion object {
         fun packed(identity:Long,id:String,data:ByteBuffer,geometries:Array<PickGeometry?>,indices:IntArray?,count:Int,cancelled:()->Boolean):NativePickOwner {
@@ -294,11 +296,25 @@ class NativeWorldPickIndex internal constructor(owners:List<NativePickOwner>,val
     private val owners=Collections.unmodifiableList(owners.toList())
     private val occluders=Collections.unmodifiableList(occluders.toList())
     val ids:List<String> = Collections.unmodifiableList(owners.map{it.id})
+    internal fun owner(id:String)=owners.firstOrNull{it.id==id}
     fun pick(ray:NativePickRay):NativeWorldHit? {
         checkpoint{false}
         var id:String?=null;var closest=Double.POSITIVE_INFINITY
         for(owner in owners){val distance=owner.hit(ray,closest);if(distance<closest){id=owner.id;closest=distance}}
         return id?.let{NativeWorldHit(it,closest)}
+    }
+    fun nearestOpaque(ray:NativePickRay,limit:Double):Double? {
+        var nearest=limit
+        for(owner in occluders){val depth=owner.hit(ray,nearest);if(depth<nearest)nearest=depth}
+        return nearest.takeIf{it<limit}
+    }
+    /** Bound the traversal to the candidate ink depth. Opaque indices already include every
+     * covered building, so distant terrain and the same facade need not be visited twice. */
+    fun frontDistance(ray:NativePickRay,limit:Double):Double? {
+        if(occluders.isNotEmpty())return nearestOpaque(ray,limit)
+        var nearest=limit
+        for(owner in owners){val d=owner.hit(ray,nearest);if(d<nearest)nearest=d}
+        return nearest.takeIf{it<limit}
     }
     fun occluded(ray:NativePickRay,distance:Double):Boolean {
         val limit=distance-.02;if(limit<=0)return false

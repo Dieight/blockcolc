@@ -1,0 +1,168 @@
+package com.blockcolc.preview.world
+
+import com.blockcolc.presentation.*
+import com.blockcolc.preview.UiReceipt
+import com.blockcolc.preview.WorkspaceUiState
+import com.blockcolc.storage.PlanMode
+import com.blockcolc.world.WorldInterfaceRole
+import com.blockcolc.world.WorldInterfaceSite
+import org.junit.Assert.*
+import org.junit.Test
+
+class WorldWorkspaceProjectionTest {
+    private class Writer:WorkspaceActions {
+        val commands=mutableListOf<Any>()
+        var prefs=ClientPreferences(interfaceStyle="immersive",lightingQuality="paper")
+        override fun dispatch(mutation:WorkspaceMutation,uiRequest:String){commands+=mutation}
+        override fun updatePreferences(change:(ClientPreferences)->ClientPreferences){prefs=change(prefs)}
+        override fun confirmPlan(draft:FocusDraft,uiRequest:String?){commands+=draft}
+        override fun beginFocus(draft:FocusDraft,uiRequest:String){commands+=draft}
+        override fun startPlan(uiRequest:String?){commands+="start"}
+        override fun amendPlan(planId:String,draft:FocusDraft,uiRequest:String){commands+=draft}
+        override fun decideFocus(decision:FocusDecision,uiRequest:String){commands+=decision}
+        override fun submitReport(draft:ReportDraft,uiRequest:String?){commands+=draft}
+        override fun restore(root:String,uiRequest:String?){commands+=root}
+        override fun refreshBackups(uiRequest:String){commands+="refresh backups"}
+        override fun refreshWorkspace(uiRequest:String){commands+="refresh"}
+        override fun finishTutorial(){commands+="finish tutorial"}
+    }
+    private val now=1_800_000_000_000L
+    private val writer=Writer()
+    private val draft=WorldWorkspaceDraft()
+    private val project=ProjectChoice("p","Build house",false,true,true,listOf(TaskChoice("t","Roof",1000)))
+    private val timer=TimerPresentation(TimerSurface.IDLE,null,null,0,1,"p",null,null,2700000,false,false,false)
+    private val state=WorkspaceUiState(ready=true,choices=listOf(project),activeProject="p",timer=timer,preferences=writer.prefs)
+    private fun click(action:String,s:WorkspaceUiState=state,d:WorldWorkspaceDraft=draft,p:String="timer")=
+        WorldWorkspaceProjection.activate(action,p,s,d,writer,now)
+
+    @Test fun idleTimerStartsOnlyOnceAndCancelledPlanChangesDoNotLeak(){
+        val adjusted=click("plan/mode",d=click("open/plan").draft).draft
+        assertEquals(PlanMode.MARATHON,adjusted.mode)
+        val cancelled=click("back",d=adjusted).draft
+        val launched=click("start",d=cancelled).draft
+        click("start",d=launched)
+        val requested=writer.commands.single() as FocusDraft
+        assertEquals(PlanMode.ROUNDS,requested.mode)
+        assertEquals(DraftSchedule.Rounds(1),requested.schedule)
+        assertEquals("t",requested.subtaskId)
+    }
+    @Test fun runningFaceUsesStoredDeadlineOwnerAndConfirmation(){
+        val t=timer.copy(surface=TimerSurface.FOCUS,planId="plan",mode=PlanMode.ROUNDS,totalRounds=2,
+            taskTitle="Adopted roof",deadline=com.blockcolc.domain.DomainTime.format(now+90_000),mayCancelRunning=true)
+        val s=state.copy(timer=t,planId="plan")
+        val clock=WorldWorkspaceProjection.scene("timer",s,draft,now+30000).objects.single{it.id=="clock/focus"}
+        assertEquals("Adopted roof",clock.text)
+        assertEquals("01:00",clock.value)
+        val confirmation=click("end/complete",s,click("clock",s).draft)
+        assertTrue(writer.commands.isEmpty())
+        click("confirm/yes",s,confirmation.draft)
+        assertEquals(FocusDecision.CompleteEarly,writer.commands.single())
+    }
+    @Test fun leavingBreakControlsForClassicReturnsToTheSameRunningClock(){
+        val t=timer.copy(surface=TimerSurface.REST,planId="same-plan",mode=PlanMode.MARATHON,totalRounds=2,
+            taskTitle="Roof",deadline=com.blockcolc.domain.DomainTime.format(now+120000))
+        val s=state.copy(timer=t,planId=t.planId)
+        val controls=click("open/end",s).draft
+        assertEquals("end",controls.section)
+        val result=click("style/classic",s,controls)
+        assertEquals("classic",writer.prefs.interfaceStyle)
+        assertEquals("",result.draft.section)
+        assertNull(result.host)
+        assertTrue(writer.commands.isEmpty())
+        val face=WorldWorkspaceProjection.scene("timer",s,result.draft,now+30000).objects.single{it.id=="clock/rest"}
+        assertEquals("Roof",face.text)
+        assertEquals("01:30",face.value)
+        assertEquals(controls,click("style/classic",s.copy(preferencesReadFailed=true),controls).draft)
+    }
+    @Test fun calendarsHonorSavedDaysAndReverseRange(){
+        val settings=WorkspaceSettings("Asia/Shanghai",emptyList(),IntegritySettings(false,1,10),BirthdaySettings(false,null,null),"mosaic-coast")
+        val days=(1..4).map{n->DayStatistics("2026-11-0"+n,(n*3-2)*3600000L,1,0,3,emptyList())}
+        val s=state.copy(workspace=WorkspaceProjection("2026-11-14",settings,emptyList(),emptyList(),days))
+        val selection=click("day/2026-11-04",s).draft
+        val range=click("day/2026-11-01",s,click("day/range",s,selection).draft).draft
+        val scene=WorldWorkspaceProjection.scene("statistics",s,range,now)
+        assertEquals(WorldInterfaceSite.STATISTICS,scene.site)
+        val calendar=scene.objects.filter{it.role==WorldInterfaceRole.CELL}
+        assertEquals(35,calendar.size)
+        assertEquals(listOf(1,2,3,4),calendar.filter{it.selected}.map{it.level})
+        assertEquals(scene.objects.size,scene.objects.distinctBy{it.id}.size)
+    }
+    @Test fun pooledReportsUseRealTargetsCapacityAndSingleCommand(){
+        val pool=ReportPool("plan",PlanMode.MINIMAL,listOf(ReportSession("r",60000,60000)),
+            listOf(ReportTarget("p","Build house","t","Roof",1000,1),ReportTarget("h","Read",null,"Read",0,1)))
+        val s=state.copy(planId=pool.planId,reportPool=pool)
+        var d=click("report/target",s).draft
+        repeat(2){d=click("report/plus",s,d).draft}
+        val scene=WorldWorkspaceProjection.scene("timer",s,d,now)
+        assertEquals(WorldInterfaceSite.REPORT,scene.site)
+        assertEquals("1/1",scene.objects.single{it.id=="report/face"}.value)
+        click("report/save",s,d)
+        val report=writer.commands.single() as ReportDraft
+        assertEquals(listOf(HabitAllocation("h",1)),report.habits)
+        assertTrue(report.tasks.isEmpty())
+    }
+    @Test fun galleryUsesSavedBuildingsAndReturnsToTheSelectedDateRange(){
+        fun building(id:String,progress:Int,minutes:Int)=BuildingMemoryFact(
+            id=id,projectId=id,title=id,cycleNumber=null,status=if(progress==10000)"monument"else"active",
+            active=progress<10000,blueprint="builtin-small-workshop",progress=progress,condition=10000,
+            durationMs=minutes*60000L,completed=2,interrupted=0,interruptedMs=0,unknownRounds=0,unknownMs=0,
+            lastFocusDate="2026-11-01",nextTask=null,nextHabitRound=null,habitTarget=null,awaitingBuilding=false)
+        val settings=WorkspaceSettings("Asia/Shanghai",emptyList(),IntegritySettings(false,1,10),BirthdaySettings(false,null,null),"mosaic-coast")
+        val town=WorldMemories(listOf(building("unstarted",0,0),building("workshop",5940,113),building("chapel",10000,60)),emptyList(),emptyList())
+        val s=state.copy(workspace=WorkspaceProjection("2026-11-14",settings,emptyList(),emptyList(),emptyList(),memories=town))
+        val range=draft.copy(startDay="2026-10-22",endDay="2026-10-25",calendarWeek=2)
+        val first=click("gallery/open",s,range,"statistics").draft
+        val scene=WorldWorkspaceProjection.scene("statistics",s,first,now)
+        assertEquals(com.blockcolc.world.WorldInterfaceShot.GALLERY,scene.shot)
+        assertEquals("chapel",scene.buildingId)
+        assertEquals("60 分钟",scene.objects.single{it.id=="gallery/contribution"}.value)
+        assertEquals("1 / 2",scene.objects.single{it.id=="gallery/track"}.value)
+        val next=click("gallery/next",s,first,"statistics").draft
+        assertEquals("workshop",WorldWorkspaceProjection.scene("statistics",s,next,now).buildingId)
+        val exited=click("gallery/exit",s,next,"statistics").draft
+        assertEquals(range,exited)
+        assertTrue(writer.commands.isEmpty())
+    }
+    @Test fun signedOutFriendsAndClassicReturnRemainAccessible(){
+        val quick=WorldWorkspaceProjection.scene("timer",state,draft,now)
+        val info=quick.objects.single{it.id=="clock/info"}
+        assertTrue(quick.objects.none{it.id.startsWith("nav/")})
+        val overview=click(info.action!!).draft
+        val scene=WorldWorkspaceProjection.scene("timer",state,overview,now)
+        assertEquals("nav/friends",scene.objects.single{it.id=="nav/friends"}.action)
+        val friends=WorldWorkspaceProjection.scene("friends",state,draft,now)
+        assertEquals("尚未登录",friends.objects.single{it.role==WorldInterfaceRole.DISPLAY}.value)
+        assertEquals("account",click("account/open",p="friends").host!!.kind)
+        click("style/classic",p="settings")
+        assertEquals("classic",writer.prefs.interfaceStyle)
+        assertEquals("paper",writer.prefs.lightingQuality)
+    }
+    @Test fun scrubOnlyAffectsTheNewPlanAfterExplicitStart(){
+        fun face(d:WorldWorkspaceDraft)=WorldWorkspaceProjection.scene("timer",state,d,now)
+        val preview=click("time/preview/32").draft
+        assertEquals("32:00",face(preview).objects.single{it.id=="clock/idle"}.value)
+        val cancelled=click("time/cancel",d=preview).draft
+        assertEquals("45:00",face(cancelled).objects.single{it.id=="clock/idle"}.value)
+        val armed=click("time/commit/32",d=cancelled).draft
+        assertTrue(writer.commands.isEmpty())
+        assertTrue(face(armed).objects.none{it.id=="clock/info"})
+        val submitted=click("timer/start",d=armed).draft
+        click("timer/start",d=submitted)
+        val plan=writer.commands.single() as FocusDraft
+        assertEquals(32,plan.focusMinutes)
+        assertEquals("p",plan.projectId)
+        assertEquals(45,writer.prefs.focusMinutes)
+    }
+    @Test fun failedWritingReopensActualTextAndSuccessfulReceiptClearsIt(){
+        val input=click("text/note-add").host!!
+        val saving=WorldWorkspaceProjection.commitText(input," unfinished ",state,draft,writer).draft
+        val note=writer.commands.single() as WorkspaceMutation.AddNote
+        assertEquals("unfinished",note.text)
+        val failed=WorldWorkspaceProjection.reconcile(state.copy(receipts=listOf(UiReceipt(saving.pending!!,false,"disk full"))),saving)
+        assertEquals(" unfinished ",failed.host!!.initial)
+        assertEquals("disk full",failed.draft.message)
+        val saved=WorldWorkspaceProjection.reconcile(state.copy(receipts=listOf(UiReceipt(saving.pending,true))),saving)
+        assertNull(saved.host)
+        assertNull(saved.draft.pending)
+    }
+}

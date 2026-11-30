@@ -1462,6 +1462,12 @@ zdrcgubjo4的小喷泉：围绕中央水景展开的小型喷泉，池边构件�
 无法读取或保存本机资源包，原件已保留。|Could not read or save local packs. Originals were kept.
 材质准备失败，可重试或选择原创。|Could not prepare textures. Retry or select originals.
 世界叙事模式|World display mode
+界面风格|Interface style
+经典界面|Classic
+沉浸式界面|Immersive
+点建筑上的物件进行操作。单指环顾，双指缩放，双指横扫前往另一处建筑。|Classic shows the settlement on the timer page. Immersive fills the screen with your settlement. Drag or pinch outside a panel to change the view.
+减少透明度|Reduce transparency
+减少动态效果|Reduce motion
 大世界|Settlement
 单体|Single building
 单体画面背景|Single-building backdrop

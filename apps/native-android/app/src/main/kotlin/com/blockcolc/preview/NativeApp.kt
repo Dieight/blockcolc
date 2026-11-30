@@ -38,6 +38,9 @@ import androidx.compose.ui.platform.testTag
 import com.blockcolc.domain.DomainTime
 import com.blockcolc.presentation.*
 import com.blockcolc.preview.ui.*
+import com.blockcolc.preview.world.WorldWorkspaceScreen
+import com.blockcolc.preview.world.WorkspaceViewport
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.blockcolc.preview.world.NativeWorldHost
 import com.blockcolc.preview.world.NativeWorldInteractionState
 import com.blockcolc.storage.PlanMode
@@ -65,13 +68,15 @@ import java.util.Locale
 // Keep the selected surface through Activity recreation and storage reloads,
 // but use preferences for a new process instead of restoring yesterday's tab.
 private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
+private typealias WorkspaceStyleContent = @Composable (@Composable ()->Unit)->Unit
+private val LocalWorkspaceStyle=staticCompositionLocalOf<WorkspaceStyleContent>{{classic->classic()}}
+internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String?>?>{null}
 
 /** The default native application. P1/P2 diagnostic routes remain explicit
  * Activity extras; no synthetic 25-building fixture is loaded into a workspace. */
 @Composable fun NativeApp(runtime:PreviewRuntime,loadingOverride:NativeLoadingChoice?=null,initialWorldDebug:NativeWorldDebug?=null,coldCacheTag:String?=null){
     var interactive by remember(runtime){mutableStateOf(false)}
-    // This is the usable core workspace milestone. The world has its own
-    // scene/GPU receipt and must never impersonate this milestone, or block it.
+    // The selected workspace reports when its real controls can accept input.
     ReportDrawnWhen{interactive}
     var snapshot by remember{mutableStateOf(runtime.latest.forWorkspace())}
     DisposableEffect(runtime){val unsubscribe=runtime.subscribe{snapshot=it.forWorkspace()};onDispose{unsubscribe()}}
@@ -92,7 +97,7 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
     val onImport={importer.launch(arrayOf("application/json","application/octet-stream","text/plain"))}
     NativeTheme(snapshot.preferences,resources){
         CompositionLocalProvider(LocalNativeLoading provides loadingChoice,com.blockcolc.preview.world.LocalColdWorldCacheTag provides coldCacheTag){
-            if(!snapshot.ready&&snapshot.error==null&&!snapshot.refreshRequired){
+            if(!snapshot.ready&&snapshot.preferences.interfaceStyle!="immersive"&&snapshot.error==null&&!snapshot.refreshRequired){
                 NativeLoadingScene(LocalNativeUi.current.text("正在读取本机记录"),Modifier.fillMaxSize(),stageKind="storage",progress=0.22f)
             }else if(snapshot.ready&&snapshot.setupRequired&&snapshot.error==null&&!snapshot.refreshRequired){
                 NativeFirstUse(snapshot,runtime,onImport){interactive=true}
@@ -204,6 +209,67 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
     val resourceImporter=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)resourcePacks.import(uri)}
     val blueprintImporter=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)blueprintImport.import(uri)}
     val exporter=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->if(uri!=null)runtime.export(uri)}
+    val current by rememberUpdatedState(snapshot)
+    val currentAtmosphere by rememberUpdatedState(atmosphere)
+    val worldAtmosphereReady by rememberUpdatedState(initialAtmosphereReady)
+    val currentResources by rememberUpdatedState(resourceLibrary.selection)
+    val currentCondition by rememberUpdatedState(worldDebug.buildingCondition)
+    val states=rememberSaveableStateHolder()
+    val noteInput=rememberSaveable(snapshot.generation,stateSaver=androidx.compose.ui.text.input.TextFieldValue.Saver){
+        mutableStateOf(androidx.compose.ui.text.input.TextFieldValue())
+    }
+    val reportInput=rememberSaveable(snapshot.generation,stateSaver=reportDraftSaver()){mutableStateOf(ReportDraft(""))}
+    val focusTask=rememberSaveable(snapshot.generation,snapshot.activeProject){mutableStateOf<String?>(null)}
+    val worldMemory=remember(runtime,snapshot.generation){com.blockcolc.preview.world.WorldWorkspaceMemory(noteInput,reportInput)}
+    // SurfaceView's window callbacks belong to the hierarchy that first
+    // attached it. Keep a viewport through pages, and mount a fresh native
+    // hierarchy when the workspace changes its presentation style.
+    val viewport=remember(runtime,worldInteraction,snapshot.preferences.interfaceStyle){
+        movableContentOf<WorkspaceViewport>{ spec ->
+            val c=current.preferences.worldColorAdjustment
+                 val darkTheme=androidx.compose.material3.MaterialTheme.colorScheme.background.luminance()<.5f
+                 val details=current.workspace?.takeIf{it.details==WorkspaceDetails.READY}
+                 val memories=details?.memories
+                val labels=remember(memories,current.preferences.language){memories?.buildings?.associate{it.id to if(it.cycleNumber==null)it.title else resources.text(current.preferences.language,"{0} · 第 {1} 座",it.title,it.cycleNumber)}.orEmpty()+memories?.rewards?.associate{
+                    it.id to (it.title?:resources.text(current.preferences.language,when(it.kind){WorldAssetKind.BIRTHDAY->"生日蛋糕";WorldAssetKind.HOLIDAY->"节日奖励";else->"每日奖励"}))}.orEmpty()}
+                 val room=remember(details?.achievements){details?.achievements?.let{RoomPresentationProjection.from(it)}}
+                 val latestSnapshot by rememberUpdatedState(current)
+                 val worldPickSwitch=rememberNativeRequest(current)
+                 NativeWorldHost(runtime,spec.visible&&(spec.scene!=null||worldAtmosphereReady),spec.quality,spec.modifier,com.blockcolc.world.SourceWorldColor(c.saturation,c.brightness,c.contrast),currentAtmosphere,currentCondition,current.preferences.constructionOutlineVisibility,worldInteraction,
+                     if(memories==null)current.projects.associate{it.id to it.title}else labels,currentResources,
+                     room=room,retainSurface=spec.retain,coverVisible=spec.cover,
+                     interfaceScene=spec.scene,onInterfaceView={view->spec.onView(view,view)},onInterfaceAction=spec.onAction,
+                     onReady=spec.onReady,onInterfaceFailure=spec.onFailure,showBuiltinHud=false,
+                     worldDisplayMode=current.preferences.worldDisplayMode,
+                     singleBuildingBackdrop=current.preferences.singleBuildingBackdrop,
+                     activeProjectId=current.activeProject,
+                     darkTheme=darkTheme,
+                     holdConstructionUpdates=current.timer?.extensionStartedAt!=null,
+                     onBuildingPicked={pickedId->
+                         val current=latestSnapshot
+                         val activeFlow=current.timer?.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST,TimerSurface.WAITING,TimerSurface.REPORT)||current.reportPool!=null
+                         if(pageSelection.value=="timer"&&current.preferences.worldDisplayMode=="settlement"&&!activeFlow&&!current.busy&&!worldPickSwitch.busy&&current.planId==null){
+                             val targetProjectId=current.workspace?.memories?.buildings
+                                 ?.find{it.id==pickedId&&it.status!="monument"}?.projectId
+                                 ?:current.projects.find{it.id==pickedId&&it.status in setOf("active","paused")}?.id
+                             if(targetProjectId!=null&&targetProjectId!=current.activeProject&&
+                                 current.projects.any{it.id==targetProjectId&&it.status in setOf("active","paused")}){
+                                 worldPickSwitch.submit{runtime.dispatch(WorkspaceMutation.SwitchProject(targetProjectId),it)}
+                             }
+                         }
+                     })
+        }
+    }
+    val presentStyle:WorkspaceStyleContent={classic->
+        if(snapshot.preferences.interfaceStyle=="immersive"){
+            states.SaveableStateProvider("world"){
+                WorldWorkspaceScreen(snapshot,runtime,worldInteraction,pageSelection,foreground,backdrop,
+                    onImport,{exporter.launch("blockcolc-backup.json")},onInteractive,viewport,worldMemory)
+            }
+        }else states.SaveableStateProvider("classic",classic)
+    }
+    CompositionLocalProvider(LocalSharedNewNote provides noteInput,LocalSharedReportDraft provides reportInput,
+        LocalSelectedFocusTask provides focusTask,LocalWorkspaceStyle provides presentStyle){
     val countdown=rememberCountdownPreference()
     CompositionLocalProvider(LocalNativeBackdrop provides backdrop,LocalNativeAtmosphere provides atmosphere,LocalDateCountdownPreference provides countdown){
         NativeWorkspace(snapshot,runtime,worldInteraction,updates,updateView,foreground,pageSelection,minimalSelection,onInteractive=onInteractive,
@@ -223,41 +289,13 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
             resourceSettings={NativeResourceSettings(resourceLibrary,onImport={resourceImporter.launch(arrayOf("application/zip","application/x-zip-compressed","application/java-archive","application/x-java-archive","application/octet-stream"))},
                 onRefresh=resourcePacks::refresh,onRetry=resourcePacks::retry,onOriginal=resourcePacks::original,onSelect=resourcePacks::select,onDelete=resourcePacks::remove)},
             blueprintSettings={NativeBlueprintSettings(snapshot,runtime,blueprintImport){blueprintImporter.launch(arrayOf("application/octet-stream","application/gzip","application/x-gzip","*/*"))}},
-            worldHost={visible,retainSurface,coverVisible,quality,modifier->val c=snapshot.preferences.worldColorAdjustment
-                 val darkTheme=androidx.compose.material3.MaterialTheme.colorScheme.background.luminance()<.5f
-                 val details=snapshot.workspace?.takeIf{it.details==WorkspaceDetails.READY}
-                 val memories=details?.memories
-                val labels=remember(memories,snapshot.preferences.language){memories?.buildings?.associate{it.id to if(it.cycleNumber==null)it.title else resources.text(snapshot.preferences.language,"{0} · 第 {1} 座",it.title,it.cycleNumber)}.orEmpty()+memories?.rewards?.associate{
-                    it.id to (it.title?:resources.text(snapshot.preferences.language,when(it.kind){WorldAssetKind.BIRTHDAY->"生日蛋糕";WorldAssetKind.HOLIDAY->"节日奖励";else->"每日奖励"}))}.orEmpty()}
-                 val room=remember(details?.achievements){details?.achievements?.let{RoomPresentationProjection.from(it)}}
-                 val latestSnapshot by rememberUpdatedState(snapshot)
-                 val worldPickSwitch=rememberNativeRequest(snapshot)
-                 NativeWorldHost(runtime,visible&&initialAtmosphereReady,quality,modifier,com.blockcolc.world.SourceWorldColor(c.saturation,c.brightness,c.contrast),atmosphere,worldDebug.buildingCondition,snapshot.preferences.constructionOutlineVisibility,worldInteraction,
-                     if(memories==null)snapshot.projects.associate{it.id to it.title}else labels,resourceLibrary.selection,
-                     room=room,retainSurface=retainSurface,coverVisible=coverVisible,
-                     worldDisplayMode=snapshot.preferences.worldDisplayMode,
-                     singleBuildingBackdrop=snapshot.preferences.singleBuildingBackdrop,
-                     activeProjectId=snapshot.activeProject,
-                     darkTheme=darkTheme,
-                     holdConstructionUpdates=snapshot.timer?.extensionStartedAt!=null,
-                     onBuildingPicked={pickedId->
-                         val current=latestSnapshot
-                         val activeFlow=current.timer?.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST,TimerSurface.WAITING,TimerSurface.REPORT)||current.reportPool!=null
-                         if(current.preferences.worldDisplayMode=="settlement"&&!activeFlow&&!current.busy&&!worldPickSwitch.busy&&current.planId==null){
-                             val targetProjectId=current.workspace?.memories?.buildings
-                                 ?.find{it.id==pickedId&&it.status!="monument"}?.projectId
-                                 ?:current.projects.find{it.id==pickedId&&it.status in setOf("active","paused")}?.id
-                             if(targetProjectId!=null&&targetProjectId!=current.activeProject&&
-                                 current.projects.any{it.id==targetProjectId&&it.status in setOf("active","paused")}){
-                                 worldPickSwitch.submit{runtime.dispatch(WorkspaceMutation.SwitchProject(targetProjectId),it)}
-                             }
-                         }
-                     })})
+            worldHost={visible,retain,cover,quality,modifier->viewport(WorkspaceViewport(visible,retain,cover,quality,modifier))})
+        }
     }
 }
 
 @Composable private fun NativeWorkspace(s:WorkspaceUiState,runtime:PreviewRuntime,worldInteraction:NativeWorldInteractionState,updates:NativeUpdateController,updateView:UpdateView,foreground:Boolean,pageSelection:MutableState<String>,minimalSelection:MutableState<Boolean?>,onInteractive:(Boolean)->Unit,onImport:()->Unit,onExport:()->Unit,onConfirmImport:(Boolean)->Unit,
-    worldHost:@Composable (Boolean,Boolean,Boolean,String,Modifier)->Unit,audioSettings:@Composable ()->Unit,weatherSettings:@Composable ()->Unit,debugSettings:@Composable ()->Unit,resourceSettings:@Composable ()->Unit,notificationSettings:@Composable ()->Unit,blueprintSettings:@Composable ()->Unit){
+    worldHost:@Composable (Boolean,Boolean,Boolean,String,Modifier)->Unit,audioSettings:@Composable ()->Unit,weatherSettings:@Composable ()->Unit,debugSettings:@Composable ()->Unit,resourceSettings:@Composable ()->Unit,notificationSettings:@Composable ()->Unit,blueprintSettings:@Composable ()->Unit) = LocalWorkspaceStyle.current classicContent@ {
     val ui=LocalNativeUi.current
     val cloudContext=LocalContext.current
     val cloud=remember(runtime){NativeCloudController.get(cloudContext,runtime)}
@@ -332,7 +370,7 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
         if(page!=settledPage){clearSwipe();pageTravel.snapTo(0f);motionPage=page;pageTravel.animateTo(1f,tween(if(ui.reduceMotion)0 else 280,easing=FastOutSlowInEasing));settledPage=page}
     }
 
-    var selectedTask by rememberSaveable(s.activeProject){mutableStateOf<String?>(null)}
+    var selectedTask by LocalSelectedFocusTask.current?:rememberSaveable(s.activeProject){mutableStateOf<String?>(null)}
     var editor by remember{mutableStateOf<PlanEditorModel?>(null)}
     var projectEditor by remember{mutableStateOf<ProjectEditor?>(null)}
     var titleEditor by remember{mutableStateOf<TitleEditor?>(null)}
@@ -580,8 +618,9 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                     val left=safeLeft.toPx()
                     val right=safeRight.toPx()
                     // The safe gutters stay at the display edges during the slide.
-                    val leftOpacity=if(wideTimer&&worldVisible)
-                        (-routeX("timer")/swipeWorldEdge.coerceAtLeast(1f)).coerceIn(0f,1f) else 1f
+                    val leftOpacity=if(wideTimer&&worldVisible){
+                        (-routeX("timer")/swipeWorldEdge.coerceAtLeast(1f)).coerceIn(0f,1f)
+                    }else 1f
                     if(left>0f)drawRect(pageBackground,size=androidx.compose.ui.geometry.Size(left,size.height),alpha=leftOpacity)
                     if(right>0f)drawRect(pageBackground,topLeft=androidx.compose.ui.geometry.Offset(size.width-right,0f),size=androidx.compose.ui.geometry.Size(right,size.height))
                 }
@@ -605,7 +644,8 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                         onMinimal={minimalSelection.value=it},onAdjust={editor=it},onManual={manual=true},onCreate={projectEditor=ProjectEditor()},
                         onSubmit={draft->if(!submit.busy&&!delivered){heldReport=pool;submit.submit{runtime.submitReport(draft,it)}}},onWorldHeight={if(!displayedImmersive)worldHeight=it},memory=worldInteraction.memory,onCloseMemory=worldInteraction::closeMemory,panelVisibility=panelAlpha.asState(),active=timerActive,onPanelTop={timerPanelTop=it},wide=wideTimer,wideWorld=wideWorld,
                         minimalFriends=if(cloudView.account?.optBoolean("friendsEnabled")==true)({shown->NativeMinimalFriends(cloudView,shown&&foreground&&!friendsOpen,cloud::refreshFriends)}) else null,
-                        clockNow=runtime::focusNow,worldInteraction=worldInteraction,hasRoom=hasRoom,onSelectTask={selectedTask=it},onFocusLaunch=::recordFocusLaunch)}}}}
+                        clockNow=runtime::focusNow,worldInteraction=worldInteraction,hasRoom=hasRoom,onSelectTask={selectedTask=it},onFocusLaunch=::recordFocusLaunch,
+                        onWorldStyle={runtime.updatePreferences{it.copy(interfaceStyle="immersive")}})}}}}
                     for(preparedPage in pagesPrepared.filter{it!="timer"})key(preparedPage){
                         val activePage=projectEditor==null&&!immersive&&page==preparedPage&&startupOpen&&foreground&&!pageMoving
                         var held by remember{mutableStateOf(s)}
@@ -678,11 +718,14 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
         .offset{IntOffset(0,(bannerAnchor-bannerHeight-bannerGap).coerceAtLeast(bannerInset))}
         .padding(horizontal=20.dp).onSizeChanged{bannerHeight=it.height})
     }
-    if(!startupOpen)return
+    if(!startupOpen)return@classicContent
     NativePlanEditor(editor,s,runtime){editor=null}
     NativeTitleEditor(titleEditor,s,runtime){titleEditor=null}
     NativeGoalEditor(goal,s,runtime){goal=false}
-    NativeManualEditor(manual,s,runtime){manual=false}
+    NativeManualEditor(manual,s,runtime,onStylePicker={
+        manual=false
+        runtime.updatePreferences{it.copy(interfaceStyle="immersive")}
+    }){manual=false}
     val achievementSafe=foreground&&startupOpen&&!s.busy&&!s.refreshRequired&&s.error==null&&!s.setupRequired&&!s.tutorialPending&&!ongoing&&!modeMotion&&
         !manual&&!goal&&!tutorial&&!about&&editor==null&&projectEditor==null&&titleEditor==null&&s.importSummary==null&&s.backupImportIssue==null
     val completion=runtime.celebrations.completion()

@@ -47,7 +47,25 @@ import com.blockcolc.preview.world.automaticQuality
 
         // Group 1: Presentation & Reading
         NativeSection(ui.text(SettingsCatalog.group("appearance").title)){
+            NativeSettingAnchor("界面风格"){
+                NativeSettingsOptionTitle(ui.text("界面风格")){
+                    NativeInfoAction(ui.text("界面风格"),ui.text("点建筑上的物件进行操作。单指环顾，双指缩放，双指横扫前往另一处建筑。"))
+                }
+                NativeSegments(
+                    listOf("classic" to ui.text("经典界面"),"immersive" to ui.text("沉浸式界面")),
+                    prefs.interfaceStyle,{style->update{it.copy(interfaceStyle=style)}},!s.preferencesReadFailed,
+                )
+            }
+            NativeSeparator()
             NativeSettingSlider("液态玻璃",prefs.focusGlassTransparency,0,100,!s.preferencesReadFailed,saving=s.preferencesSaving,error=s.message){n->update{it.copy(focusGlassTransparency=n)}}
+            NativeSeparator()
+            NativeSettingAnchor("减少透明度"){
+                NativeToggle(ui.text("减少透明度"),value=prefs.reduceTransparency,enabled=!s.preferencesReadFailed){v->update{it.copy(reduceTransparency=v)}}
+            }
+            NativeSeparator()
+            NativeSettingAnchor("减少动态效果"){
+                NativeToggle(ui.text("减少动态效果"),value=prefs.reduceMotion,enabled=!s.preferencesReadFailed){v->update{it.copy(reduceMotion=v)}}
+            }
             NativeSeparator()
             NativeSettingAnchor("主题"){
                 NativeSettingsOptionTitle(ui.text("主题"))

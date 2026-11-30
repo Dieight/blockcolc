@@ -277,7 +277,7 @@ test('revoking a session while its request body is still arriving prevents the w
   assert.deepEqual(await response,{status:401,body:{error:'UNAUTHORIZED'}});assert.equal(store.account(session.user).name,'alice');
 });
 
-test('single-building worldDisplayMode and singleBuildingBackdrop preferences sync alongside domain edits and reject invalid values',async t=>{
+test('world and interface preferences sync alongside domain edits and reject invalid values',async t=>{
   const {store}=fixture(t),{session}=await user(store),{domain,entries}=seed(store,session);
   const basePrefs={
     focusMinutes:45,habitFocusMinutes:45,habitTargetRounds:10,breakMinutes:5,
@@ -290,7 +290,8 @@ test('single-building worldDisplayMode and singleBuildingBackdrop preferences sy
     language:'zh-CN',quickNotesEnabled:true,
   };
   const withNote=splitDomain(note(domain,'note-sync','saved with single sky')).entries;
-  const singleSkyPrefs={...basePrefs,worldDisplayMode:'single',singleBuildingBackdrop:'sky'};
+  const singleSkyPrefs={...basePrefs,worldDisplayMode:'single',singleBuildingBackdrop:'sky',
+    interfaceStyle:'immersive',reduceMotion:true,reduceTransparency:true};
   push(store,session,{...withNote,'@preferences':canonical(singleSkyPrefs)},entries);
   const saved=store.workspace(session).entries;
   assert.deepEqual(JSON.parse(saved['@preferences']),singleSkyPrefs);
@@ -301,6 +302,9 @@ test('single-building worldDisplayMode and singleBuildingBackdrop preferences sy
     {...basePrefs,worldDisplayMode:'gallery'},
     {...basePrefs,singleBuildingBackdrop:'void'},
     {...basePrefs,worldDisplayMode:123},
+    {...basePrefs,interfaceStyle:'cinematic'},
+    {...basePrefs,reduceTransparency:1},
+    {...basePrefs,reduceMotion:'false'},
   ]){
     assert.throws(
       ()=>push(store,session,{...splitDomain(note(domain,'note-bad','rejected')).entries,'@preferences':canonical(bad)},saved),

@@ -22,7 +22,7 @@ data class WorldRenderOptions(val time:Long,val zone:String=TimeZone.getDefault(
     val aspect:Double=.75,val weather:NativeWeatherOverride?=null,val coordinates:NativeCoordinates?=null,val worldColor:SourceWorldColor=SourceWorldColor(),val atmosphere:NativeAtmosphereFacts?=null,
     val outlines:NativeOutlineVisibility=NativeOutlineVisibility.CURRENT,val resources:NativeResourceWorldAssets?=null,
     val narrative:WorldDisplayNarrative=WorldDisplayNarrative.SETTLEMENT,val singleBackdrop:SingleBuildingBackdrop=SingleBuildingBackdrop.MAQUETTE,
-    val singleOwnerId:String?=null,val darkSurface:Boolean=false) {
+    val singleOwnerId:String?=null,val darkSurface:Boolean=false,val immersiveInterface:Boolean=false) {
     init {require(aspect.isFinite()&&aspect in .1..10.0&&zone in TimeZone.getAvailableIDs())}
 }
 class NativeWorldFrame(val identity:WorldRequestIdentity,val scene:NativeGeneratedScene,val environment:NativeEnvironmentSample,val spatialKey:String,
@@ -181,9 +181,14 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val stormContext=NativeStormContext(camera.target,cloudContext.view.contentWidth,cloudContext.view.contentDepth,cloudContext.baseY)
         inputs+=lightning.prepare(stormContext,cancelled)
         animal?.let{inputs+=it.second}
-        val targets=world.input.buildings.map{b->val p=b.placement;NativeOrbitTarget(b.fact.id,BlockPoint(p.worldPosition.x,p.worldPosition.y,p.worldPosition.z),p.footprint.width.toDouble(),p.footprint.depth.toDouble(),(b.blueprint.bounds.maxY-b.blueprint.bounds.minY+1).toDouble())}+
+        val targets=world.input.buildings.map{b->val p=b.placement;NativeOrbitTarget(b.fact.id,BlockPoint(p.worldPosition.x,p.worldPosition.y,p.worldPosition.z),p.footprint.width.toDouble(),p.footprint.depth.toDouble(),(b.blueprint.bounds.maxY-b.blueprint.bounds.minY+1).toDouble(),if(options.immersiveInterface)Math.toRadians(72.0)-p.rotationY else null)}+
             world.rewards.map{r->val p=r.support.placement;NativeOrbitTarget("reward:${r.source.fact.rewardId}",BlockPoint(p.worldPosition.x,p.worldPosition.y,p.worldPosition.z),p.footprint.width.toDouble(),p.footprint.depth.toDouble(),(r.source.blueprint.bounds.maxY-r.source.blueprint.bounds.minY+1).toDouble())}
         inputs+=NativeInteriorCompiler.empty()
+        if(options.immersiveInterface){
+            inputs+=WorldInterfaceCompiler.emptyStructure
+            inputs+=WorldInterfaceCompiler.emptyReadout
+            inputs+=WorldInterfaceCompiler.emptyContour
+        }
         val pickIndex=com.blockcolc.preview.NativeStartupTrace.measure("packets-picking"){
             picking.prepare(if(paper)inputs.filter{it.owner!="world"} else inputs,animal!=null,cancelled)
         }
@@ -300,6 +305,11 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val stormContext=NativeStormContext(target,padWidth*2.0,padDepth*2.0,cloudContext.baseY)
         inputs+=lightning.prepare(stormContext,cancelled)
         inputs+=NativeInteriorCompiler.empty()
+        if(options.immersiveInterface){
+            inputs+=WorldInterfaceCompiler.emptyStructure
+            inputs+=WorldInterfaceCompiler.emptyReadout
+            inputs+=WorldInterfaceCompiler.emptyContour
+        }
 
         val targets=listOf(NativeOrbitTarget(building.fact.id,BlockPoint(0.0,0.0,0.0),width,depth,height))
         val pickIndex=picking.prepare(inputs.filter{it.owner!="world"},false,cancelled)

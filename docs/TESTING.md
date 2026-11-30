@@ -168,6 +168,10 @@ UI 方案和公共组件交回前，按 DESIGN 的五档视口核对受影响页
 
 仪器构筑必须明确传 `-PnativeDiagnostics=true`，再运行 `:app:assembleP3DebugPair`，并按所测实验提供 `worldInputs`／`constructionInputs` 和 matc。诊断 Activity、参考 WebView、P1／P2 固定场景、性能观测和测试提供器只在该配置接入；正常启动仍进入同一 `NativeApp`。测量专用的 `P2OperationCostTest` 位于 `src/diagnosticTest`，也使用该配置。不要把普通 debug 构筑当成已包含探针的包。性能归因可使用非 debuggable 的 benchmark 构筑，不能将带采样开销的结果直接当作用户响应时间。
 
+交互页面验收可用 `-PnativePageInstrumentation=true :app:assemblePagesDebugPair`。此构筑使用独立包名 `com.blockcolc.preview.pages`、正常产品 Activity 与 Android SDK 的 UiAutomation。测试按场景生成自己的 SQLite 工作区，经过产品的世界生成、绘制和输入路径。与设备交互前，在 `apps/native-android` 运行 `node tools/preview-apk-pair.mjs --pages` 核对目标 APK、测试 APK、仪器入口和源码摘要，再安装 `app/build/outputs/apk/debug/app-debug.apk`、`app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`。
+
+`adb -s SERIAL shell am instrument -w -e suite flow-draft com.blockcolc.preview.pages.test/com.blockcolc.preview.ImmersivePageInstrumentation` 检查便签草稿。其他专注用例使用 `flow-regular`、`flow-habit`、`flow-minimal`、`flow-marathon` 和 `flow-control`。视觉用例使用 `suite visuals`，可传 `-e visualProfile smoke -e visualQuality paper -e orientation portrait` 先检查一个竖屏场景。截图保存在该测试目标的 `files/page-instrumentation/`。只准备同一组数据供冷启动、旋转测量时，使用 `-e suite prepare -e style classic` 或 `-e suite prepare -e style immersive`，随后直接启动产品 Activity。页面 Debug 包用于流程核验，交付性能另在实际优化型 APK 上测量。
+
 手机已安装较高构建号的用户包时，诊断构筑显式传 `-PnativePreviewVersionCode=<当前构建号>`，以原签名覆盖；不用卸载或清数据绕过版本限制。结束后恢复原库指针、偏好和本轮指定的用户包，设备脚本的基线要求仍须真实满足。`-PnativeLargeHeap=true` 仅用于明确的容量对照，默认关闭；同时记录 APK 实际 flags 和设备堆配置，不能把放宽上限算作减少内存。
 
 `am profile --sampling` 的间隔单位是微秒，10 ms 应传 `10000`。检查原始 trace 的溢出标记、实际覆盖时间和调用栈配对；溢出的文件只能作局部归因证据。启动耗时和帧率另用无采样记录，不能用带采样开销的时间替代。

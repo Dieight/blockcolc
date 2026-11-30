@@ -1,0 +1,322 @@
+package com.blockcolc.preview.world
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import com.blockcolc.presentation.TimerSurface
+import com.blockcolc.preview.*
+import com.blockcolc.preview.ui.NativeBackdrop
+import com.blockcolc.preview.ui.LocalDateCountdownPreference
+import com.blockcolc.preview.ui.NativeSystemBars
+import com.blockcolc.preview.ui.friendLiveStatus
+import com.blockcolc.world.*
+import android.view.View
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+
+internal data class WorkspaceViewport(
+    val visible:Boolean, val retain:Boolean, val cover:Boolean, val quality:String, val modifier:Modifier,
+    val scene:WorldInterfaceScene?=null, val onAction:(String)->Unit={}, val onView:(View,WorldInterfaceControls)->Unit={_,_->},
+    val onReady:(Boolean)->Unit={}, val onFailure:()->Unit={}
+)
+
+private data class WorldInputSurface(val view:View,val controls:WorldInterfaceControls)
+
+internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldValue>, val report:MutableState<com.blockcolc.presentation.ReportDraft>) {
+    var draft by mutableStateOf(WorldWorkspaceDraft())
+    var edit by mutableStateOf<WorldHostAction?>(null)
+    var text by mutableStateOf("")
+    var textPage by mutableIntStateOf(-1)
+    fun start(request:WorldHostAction) {
+        edit=request
+        textPage=-1
+        text=if(request.id=="text/note-add" && request.initial.isEmpty())newNote.value.text else request.initial
+    }
+    fun updateText(value:String){
+        text=value
+        textPage=-1
+        if(edit?.id=="text/note-add")newNote.value=TextFieldValue(value,TextRange(value.length))
+    }
+    var savingNewNote:String?=null
+    fun confirmNote(id:String,saved:Boolean) {
+        if(id!=savingNewNote)return
+        if(saved)newNote.value=TextFieldValue()
+        savingNewNote=null
+    }
+    fun dismiss() { edit=null; text="" }
+}
+
+@Composable internal fun WorldWorkspaceScreen(
+    s:WorkspaceUiState, runtime:PreviewRuntime, interaction:NativeWorldInteractionState,
+    pageSelection:MutableState<String>, foreground:Boolean, backdrop:NativeBackdrop,
+    onImport:()->Unit, onExport:()->Unit, onInteractive:(Boolean)->Unit,
+    viewport:@Composable (WorkspaceViewport)->Unit, memory:WorldWorkspaceMemory
+) {
+    val context=LocalContext.current
+    val cloud=remember(runtime){NativeCloudController.get(context,runtime)}
+    var cloudView by remember(cloud){mutableStateOf(cloud.snapshot())}
+    DisposableEffect(cloud){val stop=cloud.subscribe{cloudView=it};onDispose{stop()}}
+    LaunchedEffect(s.ready){if(s.ready)cloud.start()}
+    LaunchedEffect(cloud,foreground){cloud.foreground(foreground)}
+    val post=remember(runtime){WorldPostOffice()}
+    var surface by remember{mutableStateOf<WorldInputSurface?>(null)}
+    val page by pageSelection
+    val english=s.preferences.language=="en"
+    val countdown=WorldCountdown(LocalDateCountdownPreference.current,english)
+    val today=s.workspace?.today?.let{java.time.LocalDate.parse(it)}?:java.time.LocalDate.now()
+    val sites=listOf("timer","tasks","statistics","friends","study","settings")
+    val movingClock=s.timer?.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST)
+    var frameReady by remember{mutableStateOf(false)}
+    val celebrations=runtime.celebrations
+    var celebration by remember(celebrations){mutableStateOf<WorldInterfaceObject?>(null)}
+    val safeToCelebrate=foreground&&frameReady&&!movingClock&&page=="timer"&&memory.edit==null&&memory.draft.section.isEmpty()
+    LaunchedEffect(celebrations.version,safeToCelebrate,celebration){
+        if(!safeToCelebrate||celebration!=null)return@LaunchedEffect
+        val burst=celebrations.takeIf{it.peek()!=null}?.take()?:return@LaunchedEffect
+        val completed=if(burst.kind==com.blockcolc.presentation.CelebrationKind.BUILDING)celebrations.completion()else null
+        val label=when(burst.kind){
+            com.blockcolc.presentation.CelebrationKind.BIRTHDAY->if(english)"Happy birthday"else"生日快乐"
+            com.blockcolc.presentation.CelebrationKind.BUILDING,com.blockcolc.presentation.CelebrationKind.BUILDING_PREVIEW->if(english)"Building completed"else"建筑落成"
+            com.blockcolc.presentation.CelebrationKind.ACHIEVEMENT->if(english)"Achievement unlocked"else"达成新成就"
+            else->if(english)"Daily goal reached"else"今日目标达成"
+        }
+        celebration=WorldInterfaceObject("celebration/"+burst.serial,WorldInterfaceRole.METER,label,completed?.title.orEmpty())
+        if(completed!=null)celebrations.closeCompletion()
+        com.blockcolc.preview.ui.NativeTactileAudio.chime(context)
+    }
+    LaunchedEffect(celebration,safeToCelebrate){
+        if(celebration!=null&&safeToCelebrate){delay(3200);celebration=null}
+    }
+    // The first frame of a new phase must use its own clock sample. The idle screen
+    // may have been on display for minutes before the user starts this session.
+    val phaseClock = remember(runtime, page, foreground, s.timer?.surface, s.timer?.deadline, s.timer?.extensionStartedAt) {
+        mutableLongStateOf(runtime.focusNow())
+    }
+    var now by phaseClock
+    LaunchedEffect(phaseClock){
+        while(movingClock && foreground && page=="timer"){
+            delay(1000L-now.mod(1000));now=runtime.focusNow()
+        }
+    }
+    LaunchedEffect(foreground,page,cloudView.account?.optString("id")){
+        if(page=="friends"&&foreground&&cloudView.account?.optBoolean("friendsEnabled")==true){
+            while(true){cloud.refreshFriends();delay(10000)}
+        }
+    }
+    LaunchedEffect(post.friendId,cloudView.account?.optString("id")){
+        val account=cloudView.account?.optString("id")?:return@LaunchedEffect
+        val id=post.friendId.takeIf{it.isNotEmpty()}?:return@LaunchedEffect
+        if(cloudView.friends.none{it.optString("id")==id&&it.optString("status")=="accepted"})return@LaunchedEffect
+        try{post.history=cloud.friendHistory(account,id)}
+        catch(e:CancellationException){throw e}
+        catch(e:Exception){post.historyError=true}
+    }
+    val friends=remember(cloudView.friends,cloudView.friendOrder,english){
+        cloudView.friends.sortedBy{cloudView.friendOrder.indexOf(it.optString("id")).let{pos->if(pos<0)Int.MAX_VALUE else pos}}.map{row->
+            val live=friendLiveStatus(row,runtime.focusNow())
+            val status=when{
+                row.optString("status")=="pending"->if(english)"Pending" else "待接受"
+                live.focusing->if(english)"Focusing" else "专注中"
+                live.idle->if(english)"Idle" else "空闲"
+                else->""
+            }
+            WorldFriendRow(row.optString("id"),row.optString("name"),status)
+        }
+    }
+    val shared=memory.report.value.takeIf{it.planId.isNotEmpty() && it.planId==s.reportPool?.planId}
+    val sharedTask=LocalSelectedFocusTask.current
+    val editing=memory.draft
+    val task=if(page=="timer"&&editing.section.isEmpty()&&(editing.project==null||editing.project==s.activeProject))
+        sharedTask?.value?:editing.task else editing.task
+    val currentDraft=editing.copy(report=shared?:editing.report,task=task)
+    val base=remember(page,s,currentDraft,now,friends,cloudView.account){
+        WorldWorkspaceProjection.scene(page,s,currentDraft,now,friends,cloudView.account?.optBoolean("friendsEnabled")==true)
+    }
+    val request=memory.edit
+    val content=when {
+        request!=null->{
+            val display=if(request.id=="cloud/password")"•".repeat(memory.text.length.coerceAtMost(8)) else memory.text
+            val pages=worldTextPages(display);val index=if(memory.textPage<0)pages.lastIndex else memory.textPage.coerceAtMost(pages.lastIndex)
+            base.copy(title=request.label,shot=WorldInterfaceShot.STANDARD,timeScale=null,objects=buildList{
+                add(WorldInterfaceObject("input",WorldInterfaceRole.DISPLAY,request.label,pages[index]))
+                if(index>0)add(WorldInterfaceObject("input/previous",WorldInterfaceRole.ACTION,if(english)"Previous" else "前一段",action="input/previous"))
+                if(index<pages.lastIndex)add(WorldInterfaceObject("input/next",WorldInterfaceRole.ACTION,if(english)"Next" else "后一段",action="input/next"))
+                add(WorldInterfaceObject("input/save",WorldInterfaceRole.ACTION,if(english)"Save" else "保存",action="input/save"))
+                add(WorldInterfaceObject("input/cancel",WorldInterfaceRole.ACTION,if(english)"Cancel" else "取消",action="input/cancel"))
+            })
+        }
+        post.route.isNotEmpty()->post.scene(base,cloudView,english)
+        else->countdown.scene(base,currentDraft,today)
+    }
+    val burst=celebration?.takeIf{safeToCelebrate}
+    val scene=if(burst==null)content else content.copy(objects=content.objects+burst)
+
+    fun travel(key:String){
+        if(key !in sites)return
+        post.close();memory.dismiss()
+        pageSelection.value=key
+        if(key=="study"){
+            if(!interaction.indoors)interaction.toggleInterior()
+        }else interaction.exitInterior()
+    }
+    fun apply(outcome:WorldWorkspaceOutcome){
+        memory.draft=outcome.draft
+        outcome.draft.report?.takeIf{it.planId==s.reportPool?.planId}?.let{memory.report.value=it}
+        val host=outcome.host?:return
+        when(host.kind){
+            "page"->travel(host.id)
+            "text"->memory.start(host)
+            "file-import"->onImport()
+            "file-export"->onExport()
+            "import-confirm"->runtime.confirmImport(true)
+            "import-cancel"->runtime.confirmImport(false)
+            "friend"->post.enter(host.id)
+            "account"->post.enter()
+            "building"->{
+                val target=s.workspace?.memories?.buildings?.firstOrNull{it.projectId==host.id}?.id?:host.id
+                interaction.exitInterior()
+                interaction.focusWithoutMemory(target)
+                travel("timer")
+            }
+            "room-item"->surface?.controls?.focusFurniture(host.id)
+        }
+    }
+    fun saveInput(){
+        val input=memory.edit?:return
+        if(input.id.startsWith("countdown/")){
+            memory.draft=countdown.submit(input.id,memory.text,memory.draft)
+            memory.dismiss()
+            return
+        }
+        if(input.id.startsWith("cloud/")){
+            if(post.submit(input.id,memory.text,cloud))memory.dismiss()
+            return
+        }
+        val result=WorldWorkspaceProjection.commitText(input,memory.text,s,memory.draft,runtime)
+        if(input.id=="text/note-add"&&result.draft.pending!=null)memory.savingNewNote=result.draft.pending
+        memory.dismiss()
+        apply(result)
+    }
+    fun action(raw:String){
+        val primary=if(s.reportPool!=null)"report/save" else if(movingClock)"open/end" else if(scene.shot==WorldInterfaceShot.QUICK)"time/arm" else "timer/start"
+        val id=when(raw){
+            "gesture/next","gesture/previous"->{
+                if(memory.edit!=null||post.route.isNotEmpty())return
+                val delta=if(raw=="gesture/next")1 else -1
+                if(page=="statistics"&&memory.draft.section=="gallery"){
+                    if(delta>0)"gallery/next"else"gallery/previous"
+                }else "nav/"+sites[(sites.indexOf(page)+delta+sites.size)%sites.size]
+            }
+            "gesture/primary"->if(memory.edit!=null)"input/save" else primary
+            "gesture/detail"->when(page){
+                "timer"->if(movingClock)"open/end" else "overview/open"
+                "tasks"->"open/projects"
+                "statistics"->"open/totals"
+                "friends"->"account/open"
+                "study"->"open/achievements"
+                else->"settings/appearance"
+            }
+            "gesture/back"->when{
+                memory.edit!=null->"input/cancel"
+                post.route.isNotEmpty()->"cloud/back"
+                memory.draft.section=="gallery"->"gallery/exit"
+                memory.draft.section=="overview"->"overview/back"
+                memory.draft.section.isNotEmpty()->"back"
+                page!="timer"&&memory.draft.fromOverview->"overview/open"
+                page=="timer"&&memory.draft.armed&&s.timer?.surface==TimerSurface.IDLE->{
+                    memory.draft=memory.draft.copy(armed=false,previewMinutes=null)
+                    return
+                }
+                page=="timer"&&movingClock->"open/end"
+                page=="timer"&&s.reportPool!=null->"overview/open"
+                interaction.cameraMoved || page=="timer"->{
+                    surface?.controls?.reframeInterface()
+                    interaction.clearCameraMoved()
+                    return
+                }
+                else->"nav/timer"
+            }
+            else->raw
+        }
+        if(id=="input/save"){saveInput();return}
+        if(id in setOf("input/previous","input/next")&&request!=null){
+            val last=worldTextPages(memory.text).lastIndex
+            val index=if(memory.textPage<0)last else memory.textPage
+            memory.textPage=(index+if(id=="input/next")1 else -1).coerceIn(0,last)
+            return
+        }
+        if(id=="input/cancel"){memory.dismiss();return}
+        if(id.startsWith("cloud/")){post.activate(id,cloud,cloudView,english)?.let(memory::start);return}
+        val scrub=scene.timeScale!=null && (id.startsWith("time/preview/")||id.startsWith("time/commit/")||id=="time/cancel")
+        val gestureTravel=raw.startsWith("gesture/") && (id.startsWith("nav/")||id=="overview/open")
+        val days=if(id.startsWith("day-range/"))id.split('/').drop(1) else emptyList()
+        val dateRange=days.size==2 && days.all{day->scene.objects.any{it.id=="day/"+day&&it.role==WorldInterfaceRole.CELL}}
+        if(!scrub && !dateRange && !gestureTravel && scene.objects.none{it.action==id} && !(id=="back"&&memory.draft.section.isNotEmpty()))return
+        if(id=="countdown/remove"){memory.draft=countdown.submit(id,"",memory.draft);return}
+        countdown.input(id,memory.draft,today)?.let{memory.start(it);return}
+        if(id=="style/classic" && page !in setOf("timer","tasks","statistics","settings"))pageSelection.value="timer"
+        apply(WorldWorkspaceProjection.activate(id,page,s,currentDraft,runtime,runtime.focusNow()))
+        if(id.startsWith("task/")&&memory.draft.returnSection!="plan"&&sharedTask!=null)sharedTask.value=id.substringAfter('/')
+    }
+    // Local function references compare by declaration, even when their captured
+    // scene changed. The render thread's long-lived callback needs the current route.
+    val dispatch=remember{java.util.concurrent.atomic.AtomicReference<(String)->Unit>()}
+    SideEffect{dispatch.set{action(it)}}
+    val callback=remember{ {id:String->dispatch.get()?.invoke(id);Unit} }
+    val onView=remember{ {next:View,controls:WorldInterfaceControls->
+        if(surface?.view!==next || surface?.controls!==controls)surface=WorldInputSurface(next,controls)
+    } }
+    val currentScale=rememberUpdatedState(scene.timeScale)
+    val accessibility=remember(surface){surface?.let{WorldSceneAccessibility(it.view,it.controls,callback){currentScale.value}}}
+    DisposableEffect(accessibility){accessibility?.install();onDispose{accessibility?.close()}}
+    // Refresh the virtual tree on a settled camera or changed visibility. Animation frames
+    // share one notification window so a screen reader can finish speaking its current node.
+    LaunchedEffect(accessibility,foreground){
+        val reader=accessibility?:return@LaunchedEffect
+        val active=surface?:return@LaunchedEffect
+        val manager=context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        var previous:List<WorldInterfaceTarget> = emptyList()
+        while(foreground){
+            delay(450)
+            if(manager.isEnabled){
+                val next=active.controls.interfaceTargets()
+                if(next!=previous){previous=next;reader.changed()}
+            }
+        }
+    }
+    BackHandler(enabled=memory.edit!=null||post.route.isNotEmpty()||memory.draft.section.isNotEmpty()||page!="timer"||interaction.cameraMoved||
+        movingClock||s.reportPool!=null||(memory.draft.armed&&s.timer?.surface==TimerSurface.IDLE)){action("gesture/back")}
+    LaunchedEffect(s.receipts,memory.draft.pending){
+        s.receipts.firstOrNull{it.id==memory.draft.pending}?.let{receipt->
+            memory.confirmNote(receipt.id,receipt.saved)
+            apply(WorldWorkspaceProjection.reconcile(s,memory.draft))
+        }
+    }
+    LaunchedEffect(s.ready,frameReady,foreground){
+        if(s.ready&&frameReady&&foreground){
+            runtime.onFirstWorkspaceFrame()
+            NativeStartupTrace.point("workspace-interactive")
+        }
+    }
+    val feedback=rememberUpdatedState(onInteractive)
+    SideEffect{
+        backdrop.immersive=true
+        backdrop.clipBottom=null
+        backdrop.projectionTop=0
+        backdrop.corePresented=true
+        feedback.value(frameReady&&s.ready)
+    }
+    NativeSystemBars(true,darkStatusScrim=false)
+    Box(Modifier.fillMaxSize()){
+        val fullWorld=Modifier.fillMaxSize().onSizeChanged{size->backdrop.projectionHeight=size.height}
+        viewport(WorkspaceViewport(true,true,false,s.preferences.lightingQuality,fullWorld,scene,callback,onView,
+            {frameReady=it},{runtime.updatePreferences{it.copy(interfaceStyle="classic")}}))
+        if(request!=null)WorldIme(request,memory.text,memory::updateText){saveInput()}
+    }
+}
