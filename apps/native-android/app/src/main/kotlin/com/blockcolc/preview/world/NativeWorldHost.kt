@@ -330,6 +330,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
 /** UI-thread controller; immutable facts cross to the worker, GPU ownership
  * stays in NativeWorldView. A failed build keeps the prior rendered world. */
 internal class NativeWorldHostOwner(context:Context,private val interaction:NativeWorldInteractionState=NativeWorldInteractionState(),coldCacheTag:String?=null):AutoCloseable {
+    private val appContext=context.applicationContext
     private val main=Handler(Looper.getMainLooper())
     private val compactGeometry = BuildConfig.BUILD_TYPE != "benchmark" ||
         (context as? android.app.Activity)?.intent?.getBooleanExtra("p4UncompactedGeometry", false) != true
@@ -396,7 +397,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 val roomPick=roomSource?.let{roomPickCompiler.prepare(listOf(it),true)}?:com.blockcolc.world.NativeWorldPickIndex.EMPTY
                 val occlusion=com.blockcolc.world.WorldInterfaceOcclusion(ground,roomPick)
                 val ink=com.blockcolc.world.WorldInkPlacement(camera,town,pose,viewport.first,viewport.second,realWorld,occlusion)
-                val compiler=cachedLabelCompiler?.takeIf{it.first==font}?.second?:WorldInterfaceCompiler(AndroidWorldLettering(context.applicationContext,font)).also{cachedLabelCompiler=font to it}
+                val compiler=cachedLabelCompiler?.takeIf{it.first==font}?.second?:WorldInterfaceCompiler(AndroidWorldLettering(appContext,font)).also{cachedLabelCompiler=font to it}
                 compiler.prepare(value,anchor,camera.paper,ground,ink).copy(occlusion=occlusion)
             }.onSuccess{result->main.post{
                 if(!closed&&ticket==districtEpoch){
