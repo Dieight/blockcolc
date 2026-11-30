@@ -118,6 +118,10 @@ internal fun IrisPackControls() {
         if (image != null) TextButton(enabled = ready, onClick = {
             if (!authorized) pack.authorize() else runTask { withContext(Dispatchers.IO) { pack.requestChange(false) } }
         }) { Text(if (authorized) label("安装已校验的可选包", "Install verified pack") else label("允许系统安装可选包", "Authorize package installation")) }
+        if (image!=null) TextButton(enabled=ready,onClick={ runTask {
+            withContext(Dispatchers.IO) { pack.discardStaged() }
+            image=null
+        } }) { Text(label("清理待安装文件","Clear staged package")) }
     }
     if (pending) TextButton(enabled=task==null,onClick={
         runTask { withContext(Dispatchers.IO) { pack.cancelChange() } }

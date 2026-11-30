@@ -28,7 +28,6 @@ final class SettlementAnimals {
     }
 
     void replace(ServerLevel level, Animal[] animals) throws IOException {
-        var before = Map.copyOf(expected);
         var next = new LinkedHashMap<UUID,Animal>();
         if (animals != null) {
             if (animals.length>64) throw new IOException("Too many settlement animals");
@@ -37,34 +36,39 @@ final class SettlementAnimals {
                     || !Float.isFinite(a.yaw) || Math.abs(a.x)>32768 || Math.abs(a.z)>32768 || a.y< -64 || a.y>320)
                     throw new IOException("Invalid animal position");
                 type(a.species);
-                UUID uuid=UUID.nameUUIDFromBytes(("blockcolc-animal/"+a.id+"/"+a.species).getBytes(StandardCharsets.UTF_8));
+                UUID uuid=UUID.nameUUIDFromBytes(("blockcolc-animal/"+a.id+"/"+a.species+"/"+a.x+"/"+a.y+"/"+a.z).getBytes(StandardCharsets.UTF_8));
                 if (next.put(uuid,a)!=null) throw new IOException("Duplicate animal");
             }
         }
         level.getGameRules().set(GameRules.SPAWN_MOBS,false,level.getServer());
         expected.clear(); expected.putAll(next);
+        reconcile(level);
+        sweepAt=level.getGameTime()+20;
+    }
+
+    private void reconcile(ServerLevel level) throws IOException {
         clearRetired(level);
+        var sections=((com.blockcolc.iris.mixin.ServerEntitySections)level).blockcolcEntitySections();
         for (var entry:expected.entrySet()) {
             Animal a=entry.getValue();
             Entity existing=level.getEntityInAnyDimension(entry.getKey());
-            if (existing!=null && a.equals(before.get(entry.getKey()))) continue;
             if (existing!=null && !existing.entityTags().contains(TAG)) throw new IOException("Animal identity collision");
-            if (existing==null) {
-                var entity=type(a.species).create(level,EntitySpawnReason.COMMAND);
-                if (!(entity instanceof Mob mob)) throw new IOException("Animal unavailable");
-                mob.setUUID(entry.getKey());
-                mob.addTag(TAG); mob.addTag("blockcolc_"+a.species); mob.setPersistenceRequired();
-                mob.snapTo(a.x,a.y,a.z,a.yaw,0);
-                if (!level.addFreshEntity(mob)) throw new IOException("Could not spawn settlement animal");
-            } else existing.snapTo(a.x,a.y,a.z,a.yaw,0);
+            if (sections.isLoaded(entry.getKey())) continue;
+            var chunk=new net.minecraft.world.level.ChunkPos(((int)Math.floor(a.x))>>4,((int)Math.floor(a.z))>>4);
+            if(!level.areEntitiesActuallyLoadedAndTicking(chunk)) continue;
+            var entity=type(a.species).create(level,EntitySpawnReason.COMMAND);
+            if (!(entity instanceof Mob mob)) throw new IOException("Animal unavailable");
+            mob.setUUID(entry.getKey());
+            mob.addTag(TAG); mob.addTag("blockcolc_"+a.species); mob.setPersistenceRequired();
+            mob.snapTo(a.x,a.y,a.z,a.yaw,0);
+            if (!level.addFreshEntity(mob)) throw new IOException("Could not spawn settlement animal "+a.id+" "+a.species);
         }
-        sweepAt=level.getGameTime()+40;
     }
 
-    void tick(ServerLevel level) {
+    void tick(ServerLevel level) throws IOException {
         if (level.getGameTime()<sweepAt) return;
-        clearRetired(level);
-        sweepAt=level.getGameTime()+40;
+        reconcile(level);
+        sweepAt=level.getGameTime()+20;
     }
 
     private void clearRetired(ServerLevel level) {

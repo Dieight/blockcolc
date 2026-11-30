@@ -22,6 +22,7 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
     private var receipt: String? = null
     private var receiptSource: String? = null
     private var expectedSource: String? = null
+    private var expectedRevision: String? = null
     private var presentationPending = false
     private var latestBuffer=0L
     private val liveWatch:Runnable=object:Runnable {
@@ -74,16 +75,17 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
 
     override fun onTouchEvent(event: MotionEvent): Boolean = touch(event)
 
-    fun expect(source: String?) {
-        if (source==expectedSource) return
+    fun expect(source: String?, revision:String?) {
+        if (source==expectedSource && revision==expectedRevision) return
         expectedSource=source
+        expectedRevision=revision
         presentationPending=false
         alpha=0f
-        if (!closed && remote!=null) watchdog(30000)
+        if (!closed && remote!=null && !starting) watchdog(30000)
         presentIfCurrent()
     }
     private fun presentIfCurrent() {
-        if (closed || expectedSource==null || expectedSource!=receiptSource) return
+        if (closed || expectedSource==null || expectedSource!=receiptSource || expectedRevision==null || receipt!=expectedRevision) return
         presentationPending=true
         alpha=.001f
         invalidate()

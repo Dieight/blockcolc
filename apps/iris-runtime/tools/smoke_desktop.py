@@ -43,13 +43,61 @@ def publish_scene(bridge, block):
     return digest
 
 
+def stage_town(bridge, folder):
+    digest = (folder / "current").read_text("ascii").strip()
+    manifest = folder / "objects" / (digest + ".json")
+    import re
+    if not re.fullmatch("[a-f0-9]{64}", digest) or hashlib.sha256(manifest.read_bytes()).hexdigest() != digest:
+        raise ValueError(f"Invalid world pointer in {folder.name}")
+    scene = json.loads(manifest.read_bytes())
+    sections = scene["sections"]
+    objects = bridge / "objects"
+    objects.mkdir(exist_ok=True)
+    hashes = {record["hash"] for record in sections}
+    for key, suffix in [(digest,".json"), *((h,".blocks") for h in hashes)]:
+        if not re.fullmatch("[a-f0-9]{64}",key):
+            raise ValueError("Invalid section digest")
+        source = folder / "objects" / (key+suffix)
+        if hashlib.sha256(source.read_bytes()).hexdigest()!=key:
+            raise ValueError(f"Damaged scene object {key}")
+        destination = objects / source.name
+        if not destination.exists():
+            try: os.link(source,destination)
+            except OSError: shutil.copyfile(source,destination)
+    return {"name":folder.name,"revision":digest,"sections":len(sections),"animals":len(scene.get("animals",[]))}
+
+
+def set_pointer(bridge,digest):
+    temp=bridge/"next.tmp"
+    temp.write_text(digest,"ascii")
+    temp.replace(bridge/"current")
+
+
+def wait_frame(proc,bridge,revision,shader,started):
+    while time.monotonic()-started<180:
+        if proc.poll() is not None:
+            raise RuntimeError(f"Minecraft exited {proc.returncode}")
+        if (bridge/"failure.txt").is_file():
+            raise RuntimeError((bridge/"failure.txt").read_text("utf-8"))
+        if (bridge/"frame.json").is_file():
+            receipt=json.loads((bridge/"frame.json").read_bytes())
+            if receipt["revision"]==revision and receipt["shader"]==shader:
+                return {**receipt,"clientReadyMs":round((time.monotonic()-started)*1000),"pid":proc.pid}
+        time.sleep(.05)
+    raise TimeoutError(f"No live chunk receipt for {revision}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ["minecraft-root", "instance", "shader", "work"]:
         parser.add_argument("--" + key, required=True, type=Path)
     parser.add_argument("--second-shader", type=Path, help="Also exercise a live switch to this local standard pack")
     parser.add_argument("--verify-invalid", action="store_true", help="Require a failure receipt on a deliberately damaged final pack")
+    parser.add_argument("--towns",type=Path,help="CI fixture directory containing all four procedural settlements")
+    parser.add_argument("--cold-runs",type=int,default=0,help="Additional process starts using the built world cache")
     args = parser.parse_args()
+    if args.cold_runs<0:
+        parser.error("--cold-runs cannot be negative")
     root, instance, shader, work = [p.resolve() for p in [args.minecraft_root, args.instance, args.shader, args.work]]
     work.mkdir(parents=True, exist_ok=False)
     profile = work / "game"
@@ -73,7 +121,12 @@ def main():
                 libs.append(root/"libraries"/native)
     classpath=os.pathsep.join(str(p) for p in [*libs, client])
     bridge = profile / "bridge"
-    digest = publish_scene(bridge, "minecraft:grass_block")
+    if args.towns:
+        towns=[stage_town(bridge,args.towns/name) for name in ("natural-valley","mosaic-coast","ocean-island","classic-island")]
+        phases=[*towns,towns[0]]
+    else:
+        phases=[{"name":"grass","revision":publish_scene(bridge,"minecraft:grass_block")},
+                {"name":"gold","revision":publish_scene(bridge,"minecraft:gold_block")}]
     vm = ["-Xmx2500m","--enable-native-access=ALL-UNNAMED","-Dblockcolc.iris.view=true","-Dblockcolc.iris.diagnostics=true",
           "-Dfabric.gameJarPath="+str(client),"-cp",classpath,metadata["mainClass"],
           "--demo","--version","26.2","--gameDir",".","--assetsDir",str(root/"assets"),
@@ -81,48 +134,54 @@ def main():
           "--graphicsBackend","opengl","--width","640","--height","480"]
     argfile = work/"vm.args"
     argfile.write_text("\n".join('"'+s.replace("\\","/").replace('"','\\"')+'"' for s in vm), "utf-8")
-    with (work/"client.log").open("wb") as log:
-        proc=subprocess.Popen(["java","-Dfile.encoding=UTF-8","-Dfabric.noGui=true","@../vm.args"],cwd=profile,stdout=log,stderr=subprocess.STDOUT)
-        print(f"Isolated demo JVM PID {proc.pid}",flush=True)
-        receipts=[]
-        try:
-            for phase in range(3 if args.second_shader else 2):
-                deadline=time.monotonic()+180
-                while time.monotonic()<deadline:
-                    if proc.poll() is not None:
-                        raise RuntimeError(f"Minecraft exited {proc.returncode}, see {log.name}")
-                    if (bridge/"failure.txt").exists():
-                        raise RuntimeError((bridge/"failure.txt").read_text("utf-8"))
-                    if (bridge/"frame.json").exists():
-                        receipt=json.loads((bridge/"frame.json").read_text("utf-8"))
-                        if receipt["revision"]==digest and receipt["shader"]==("second.zip" if phase==2 else "local-smoke.zip"):
-                            receipts.append(receipt)
-                            print(json.dumps(receipt),flush=True)
-                            break
-                    time.sleep(.2)
-                else:
-                    raise TimeoutError(f"No live chunk receipt for phase {phase}; see {log.name}")
-                if phase==0:
-                    digest=publish_scene(bridge,"minecraft:gold_block")
-                elif phase==1 and args.second_shader:
-                    (profile/"config/iris.properties").write_text("enableShaders=true\nshaderPack=second.zip\n","ascii")
-            if args.verify_invalid:
-                (profile/"shaderpacks/broken.zip").write_bytes(b"not a zip")
-                (profile/"config/iris.properties").write_text("enableShaders=true\nshaderPack=broken.zip\n","ascii")
-                deadline=time.monotonic()+60
-                while not (bridge/"failure.txt").is_file():
-                    if proc.poll() is not None or time.monotonic()>=deadline:
-                        raise RuntimeError("Iris did not report the damaged pack")
-                    time.sleep(.1)
-                print("Damaged shader rejected: "+(bridge/"failure.txt").read_text("utf-8"),flush=True)
-            (work/"desktop-result.json").write_text(json.dumps(receipts,indent=2),"utf-8")
-        finally:
-            if proc.poll() is None:
-                proc.terminate()
-                try: proc.wait(10)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
+    receipts=[]
+    selected="local-smoke.zip"
+    def select_shader(name):
+        path=profile/"config/iris.properties"
+        temp=path.with_suffix(".next")
+        temp.write_text(f"enableShaders=true\nshaderPack={name}\n","ascii")
+        temp.replace(path)
+    def record(data):
+        receipts.append(data)
+        (work/"desktop-result.json").write_text(json.dumps(receipts,indent=2),"utf-8")
+        print(json.dumps(data),flush=True)
+    for run in range(1+args.cold_runs):
+        scenes=phases if run==0 else [phases[0]]
+        set_pointer(bridge,scenes[0]["revision"])
+        for name in ["frame.json","failure.txt"]:
+            (bridge/name).unlink(missing_ok=True)
+        with (work/("client.log" if run==0 else f"cold-{run}.log")).open("wb") as log:
+            started=time.monotonic()
+            proc=subprocess.Popen(["java","-Dfile.encoding=UTF-8","-Dfabric.noGui=true","@../vm.args"],cwd=profile,stdout=log,stderr=subprocess.STDOUT)
+            print(f"Isolated demo JVM PID {proc.pid}",flush=True)
+            try:
+                for index,scene in enumerate(scenes):
+                    if index:
+                        started=time.monotonic()
+                        set_pointer(bridge,scene["revision"])
+                    receipt=wait_frame(proc,bridge,scene["revision"],selected,started)
+                    record({**scene,**receipt,"operation":"world switch" if index else "process start","run":run})
+                if run==0 and args.second_shader:
+                    selected="second.zip"
+                    started=time.monotonic()
+                    select_shader(selected)
+                    record({**scenes[-1],**wait_frame(proc,bridge,scenes[-1]["revision"],selected,started),"operation":"shader switch","run":run})
+                if run==args.cold_runs and args.verify_invalid:
+                    (profile/"shaderpacks/broken.zip").write_bytes(b"not a zip")
+                    select_shader("broken.zip")
+                    deadline=time.monotonic()+60
+                    while not (bridge/"failure.txt").is_file():
+                        if proc.poll() is not None or time.monotonic()>=deadline:
+                            raise RuntimeError("Iris did not report the damaged pack")
+                        time.sleep(.1)
+                    print("Damaged shader rejected: "+(bridge/"failure.txt").read_text("utf-8"),flush=True)
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try: proc.wait(10)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
 
 
 if __name__ == "__main__":

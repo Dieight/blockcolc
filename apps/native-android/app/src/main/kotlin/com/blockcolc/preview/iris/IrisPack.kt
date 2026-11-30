@@ -122,9 +122,10 @@ internal class IrisPack(val context: Context) {
         return result
     }
 
-    fun stage(input: InputStream, size: Long?, digest: String?, checkpoint: () -> Unit): IrisImage {
+    fun stage(input: InputStream, size: Long?, digest: String?, checkpoint: () -> Unit): IrisImage = synchronized(stageLock) {
         require(size == null || size in 1..MAX_BYTES)
         check(staging.isDirectory || staging.mkdirs())
+        clearIncoming()
         val temp = File.createTempFile("incoming-", ".part", staging)
         try {
             val sha = MessageDigest.getInstance("SHA-256")
@@ -147,8 +148,19 @@ internal class IrisPack(val context: Context) {
             val image = inspect(temp)
             checkpoint()
             android.system.Os.rename(temp.path, staged.path)
-            return image
+            image
         } finally { temp.delete() }
+    }
+
+    private fun clearIncoming() {
+        staging.listFiles { f -> f.name.startsWith("incoming-") && f.name.endsWith(".part") }
+            ?.forEach { Files.deleteIfExists(it.toPath()) }
+    }
+
+    fun discardStaged() = synchronized(stageLock) {
+        check(session<0)
+        Files.deleteIfExists(staged.toPath())
+        clearIncoming()
     }
 
     @Suppress("DEPRECATION")
@@ -225,6 +237,7 @@ internal class IrisPack(val context: Context) {
         val removing = prefs.getBoolean("removing", false)
         val edit = prefs.edit().remove("installSession").remove("removing")
         if (success && removing) edit.putBoolean("purge", true).putBoolean("enabled", false)
+        if (success && !removing) edit.putBoolean("installedOnce",true)
         if (!success) edit.putString("error", "installer")
         check(edit.commit())
         if (success) {
@@ -251,8 +264,9 @@ internal class IrisPack(val context: Context) {
     }
 
     companion object {
+        private val stageLock=Any()
         const val SPLIT = "blockcolc_iris"
-        const val MAX_BYTES = 350L*1024*1024
+        const val MAX_BYTES = 250_000_000L
         private const val MAX_EXPANDED = 1024L*1024*1024
         private fun hex(bytes: ByteArray) = com.blockcolc.updates.UpdatePolicy.hex(bytes)
         private fun limited(input: InputStream, max: Int): ByteArray {
@@ -265,6 +279,23 @@ internal class IrisPack(val context: Context) {
                 out.write(buffer, 0, n)
             }
         }
+    }
+}
+
+class IrisPackageReplaced : android.content.BroadcastReceiver() {
+    override fun onReceive(context:Context,intent:Intent) {
+        if (intent.action!=Intent.ACTION_MY_PACKAGE_REPLACED || Build.VERSION.SDK_INT<26) return
+        val pack=IrisPack(context.applicationContext)
+        if (pack.session<0 && !pack.prefs.getBoolean("installedOnce",false) && !pack.prefs.getBoolean("purge",false)) return
+        val result=goAsync()
+        Thread({
+            try {
+                if (!pack.installed && pack.prefs.getBoolean("installedOnce",false))
+                    pack.prefs.edit().putBoolean("enabled",false).putBoolean("purge",true).commit()
+                pack.reconcile()
+            } catch(e:Exception) { android.util.Log.w("BlockcolcIris","Deferred package cleanup",e) }
+            finally { result.finish() }
+        },"Iris-package-reconcile").start()
     }
 }
 

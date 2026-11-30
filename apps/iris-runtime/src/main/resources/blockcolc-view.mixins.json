@@ -1,1 +1,1 @@
-{"required":true,"package":"com.blockcolc.iris.mixin","compatibilityLevel":"JAVA_25","client":["IrisContextHints","IrisBackendSelection"],"injectors":{"defaultRequire":1}}
+{"required":true,"package":"com.blockcolc.iris.mixin","compatibilityLevel":"JAVA_25","client":["IrisContextHints","IrisBackendSelection","ServerEntitySections"],"injectors":{"defaultRequire":1}}

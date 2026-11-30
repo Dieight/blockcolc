@@ -17,10 +17,11 @@ import org.json.JSONObject;
 /** Compare an isolated preview's real business database before and after changes
  * made in Settings. The test never writes to the database. */
 public final class WorkspaceProbe extends Instrumentation {
-    private String phase;
+    private String phase, run;
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         phase=args.getString("phase","verify");
+        run=args.getString("run","");
         start();
     }
 
@@ -71,7 +72,8 @@ public final class WorkspaceProbe extends Instrumentation {
             Context app=getTargetContext();
             if(!app.getPackageName().equals("com.blockcolc.preview")||!Build.MODEL.contains("sdk_gphone"))
                 throw new IOException("Requires the isolated preview AVD");
-            File file=new File(app.getNoBackupFilesDir(),".iris-qa-workspace.json");
+            if(!run.matches("[A-Za-z0-9_-]{0,32}")) throw new IOException("Invalid test run ID");
+            File file=new File(app.getNoBackupFilesDir(),".iris-qa-workspace"+(run.isEmpty()?"":"-"+run)+".json");
             if(phase.equals("baseline")) {
                 if(file.exists()) throw new IOException("A baseline already exists");
                 JSONObject data=snapshot(app);
@@ -89,8 +91,18 @@ public final class WorkspaceProbe extends Instrumentation {
                     if(prefs.getBoolean("enabled",false)||!reason.contains("Iris GL 4.3")) throw new IOException("No automatic GPU fallback");
                     result.putString("reason",reason);
                 } else if(!phase.equals("verify")) throw new IOException("Unknown phase");
-                if(!new String(Files.readAllBytes(file.toPath()),StandardCharsets.UTF_8).equals(snapshot(app).toString()))
-                    throw new IOException("Persisted workspace differs from the baseline");
+                JSONObject expected=new JSONObject(new String(Files.readAllBytes(file.toPath()),StandardCharsets.UTF_8));
+                JSONObject actual=snapshot(app);
+                java.util.ArrayList<String> changes=new java.util.ArrayList<>();
+                for(java.util.Iterator<String> keys=expected.keys();keys.hasNext();) {
+                    String key=keys.next();
+                    if(!expected.get(key).toString().equals(actual.get(key).toString())) changes.add(key);
+                }
+                if(!changes.isEmpty()) {
+                    result.putString("baseline",expected.toString());
+                    result.putString("observed",actual.toString());
+                    throw new IOException("Workspace changed in "+changes);
+                }
             }
             result.putString("stream","Workspace "+phase+" passed\n");
         } catch(Exception e) {result.putString("error",e.toString());result.putString("stream",e+"\n");}

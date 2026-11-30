@@ -51,6 +51,9 @@ internal fun IrisWorldLayer(owner: NativeWorldHostOwner, active: Boolean, identi
     var message by remember { mutableStateOf<String?>(null) }
     var view by remember { mutableStateOf<IrisRenderSurface?>(null) }
     val source=identity?.let { it.irisSource()+owner.irisRoomTag }
+    val frames=owner.irisFrames ?: return
+    val published by frames.collectAsState()
+    val revision=published?.takeIf { it.first==source }?.second
     DisposableEffect(owner,source) {
         val camera=source?.let { runCatching { IrisCamera(File(pack.root,"game/bridge/camera.bin"),it) }.getOrNull() }
         owner.observeIrisCamera(camera?.let { it::publish })
@@ -59,7 +62,7 @@ internal fun IrisWorldLayer(owner: NativeWorldHostOwner, active: Boolean, identi
     DisposableEffect(owner) { onDispose { view?.close() } }
     Box(Modifier.fillMaxSize()) {
         AndroidView(factory={ ctx -> IrisRenderSurface(ctx,owner::irisTouch) { message=it }.also { view=it } },
-            modifier=Modifier.fillMaxSize(),update={ surface->surface.expect(source) })
+            modifier=Modifier.fillMaxSize(),update={ surface->surface.expect(source,revision) })
         message?.let { Surface(modifier=Modifier.align(Alignment.BottomCenter).padding(8.dp),
             shape=MaterialTheme.shapes.small) {
             if (it==IrisRenderSurface.DEMO) TextButton(onClick={view?.acceptDemo()}) { Text("Minecraft Demo Mode · 继续 / Continue") }

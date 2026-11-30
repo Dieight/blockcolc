@@ -138,6 +138,8 @@ def package(args, work):
                       "manifestSha256": hashlib.sha256(out.read("AndroidManifest.xml")).hexdigest()}
         write(out, ROOT+"pack.json", json.dumps(descriptor, sort_keys=True))
     subprocess.run([args.zipalign, "-P", "16", "-f", "4", "unsigned.apk", "aligned.apk"], cwd=work, check=True)
+    if (work/"aligned.apk").stat().st_size > 250_000_000:
+        raise ValueError("Optional package exceeds the 250 MB download budget")
     shutil.copyfile(work/"aligned.apk", args.output)
     print(json.dumps({**descriptor, "alignedBytes": args.output.stat().st_size}, sort_keys=True))
 

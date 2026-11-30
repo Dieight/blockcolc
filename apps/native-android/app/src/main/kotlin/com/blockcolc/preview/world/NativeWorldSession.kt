@@ -15,8 +15,11 @@ class NativeWorldSession(context:Context,deliver:(Runnable)->Unit,directory:File
     private var closed=false
     private var caches:CacheFiles?=null
     private val application=context.applicationContext
-    private val iris = if (android.os.Build.VERSION.SDK_INT >= 26 && application.applicationInfo.splitNames?.contains("blockcolc_iris") == true)
-        IrisWorldExport(File(application.noBackupFilesDir,"iris/game/bridge")) else null
+    internal val irisFrames = if (android.os.Build.VERSION.SDK_INT >= 26 && application.applicationInfo.splitNames?.contains("blockcolc_iris") == true)
+        kotlinx.coroutines.flow.MutableStateFlow<Pair<String,String>?>(null) else null
+    private val iris = irisFrames?.let { frames ->
+        IrisWorldExport(File(application.noBackupFilesDir,"iris/game/bridge")) { source,digest -> frames.value=source to digest }
+    }
     private val packetAllocator=AndroidPacketBuffers(application)
     private val signRasterizer=AndroidSignRasterizer()
     private class CacheFiles(val terrain:AndroidTerrainCache,val scenery:AndroidSceneryCache,val blueprints:AndroidBlueprintCache,

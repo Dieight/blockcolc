@@ -1,6 +1,6 @@
 """Compile the optional Fabric bridge against an explicitly supplied local 26.2 installation.
 
-Only this project's classes and fabric.mod.json are written to the output JAR.
+Only this project's classes, metadata and authored world resources are written to the output JAR.
 """
 import argparse
 import json
@@ -11,6 +11,7 @@ import re
 import subprocess
 import tempfile
 import zipfile
+from poplar_assets import write_resources
 
 ROOT = Path(__file__).resolve().parent
 
@@ -85,6 +86,7 @@ def build(mc_root, instance, output):
         subprocess.run(["javac","-J-Dfile.encoding=UTF-8","@"+str(argfile)],check=True)
         jar_path = work / "bridge.jar"
         with zipfile.ZipFile(jar_path,"w",compression=zipfile.ZIP_DEFLATED) as jar:
+            write_resources(jar)
             for root in [classes, ROOT / "src/main/resources"]:
                 for source in sorted(root.rglob("*")):
                     if source.is_file():

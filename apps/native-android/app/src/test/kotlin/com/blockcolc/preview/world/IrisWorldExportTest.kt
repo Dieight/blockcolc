@@ -51,6 +51,8 @@ class IrisWorldExportTest {
                 assertEquals(initial,current())
                 val scene=manifest()
                 assertEquals(identity.irisSource(),scene.getString("source"))
+                val receipt=File(dir,"geometry").readText()
+                assertEquals(129,receipt.length)
                 val sections=scene.getJSONArray("sections")
                 assertTrue(sections.length()>1)
                 if(index==0) {
@@ -72,7 +74,9 @@ class IrisWorldExportTest {
                 val hash=sections.getJSONObject(0).getString("hash")
                 val objectFile=File(dir,"objects/$hash.blocks")
                 objectFile.writeBytes(ByteArray(objectFile.length().toInt()))
-                assertEquals(initial,exporter.publish(plan,frame,options){false})
+                val restarted=IrisWorldExport(dir)
+                assertEquals(initial,restarted.publish(plan,frame,options){false})
+                assertEquals(receipt,File(dir,"geometry").readText())
                 assertEquals(hash,MessageDigest.getInstance("SHA-256").digest(objectFile.readBytes())
                     .joinToString("") { "%02x".format(it.toInt() and 255) })
                 val facts=NativeAtmosphereInputs("UTC",weather=NativeWeatherOverride(NativeWeatherKind.SNOW),timeMinutes=720).sample(now)
@@ -81,6 +85,11 @@ class IrisWorldExportTest {
                 assertTrue(atmosphere.getBoolean("snowing"))
                 assertEquals(6000,atmosphere.getInt("dayTicks"))
                 assertEquals(initial,current())
+                if(index==0) {
+                    File(dir,"objects/"+receipt.substringAfter('/')+".terrain").writeText("damaged geometry index")
+                    assertEquals(initial,IrisWorldExport(dir).publish(plan,frame,options){false})
+                    assertEquals(receipt,File(dir,"geometry").readText())
+                }
                 fixtureRoot?.let { root ->
                     val output=File(root,environment.wireValue)
                     check(!output.exists()) { "Use an empty fixture output directory" }

@@ -19,6 +19,7 @@ import java.util.concurrent.CompletableFuture;
 
 /** Applies complete section images to the integrated server. Vanilla sends the changes to the Sodium client. */
 final class ViewWorld {
+    private static final java.util.regex.Pattern DIGEST=java.util.regex.Pattern.compile("[a-f0-9]{64}");
     record Tile(int x, int y, int z) {
         BlockPos at(int i) { return new BlockPos(x*16+(i&15), y*16+(i>>>8), z*16+((i>>>4)&15)); }
         void validate() throws IOException {
@@ -31,7 +32,20 @@ final class ViewWorld {
     record Manifest(int format, Section[] sections, Camera camera, long dayTicks, boolean raining, boolean thundering,
                     int witnessX, int witnessY, int witnessZ, SettlementAnimals.Animal[] animals, String source, String[] resources, boolean snowing) {}
     record Image(String[] palette, short[] indices) {}
-    record Pending(String digest, Manifest scene, Map<Tile,String> wanted, Map<Tile,Image> changed) {}
+    private record Catalog(String digest, Manifest scene, Map<Long,List<Section>> columns) {}
+    private record Window(int x,int z,int radius) {
+        boolean contains(Tile tile) {
+            return Math.abs(tile.x-x)<=radius && Math.abs(tile.z-z)<=radius;
+        }
+        static Window at(double x,double z,int distance) {
+            return new Window(((int)Math.floor(x))>>4,((int)Math.floor(z))>>4,Math.clamp(distance+1,4,33));
+        }
+    }
+    private record Pending(Catalog catalog, Window window, Map<Tile,String> wanted, Map<Tile,Image> changed) {}
+    private static long column(int x,int z) { return ((long)x<<32) | (z & 0xffffffffL); }
+    private Catalog currentCatalog;
+    private Window currentWindow;
+    private final Set<Tile> erased = new HashSet<>();
     record Receipt(String revision, BlockPos witness, BlockState state, String source, List<String> resources) {}
     volatile Receipt applied;
     private final Path control;
@@ -65,14 +79,14 @@ final class ViewWorld {
     }
 
     private byte[] object(String hash, String suffix, int limit) throws Exception {
-        if (hash == null || !hash.matches("[a-f0-9]{64}")) throw new IOException("invalid object id");
+        if (hash == null || !DIGEST.matcher(hash).matches()) throw new IOException("invalid object id");
         byte[] bytes = read(control.resolve("objects").resolve(hash + suffix), limit);
         if (!HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)).equals(hash))
             throw new IOException("world object checksum mismatch");
         return bytes;
     }
 
-    private Pending load(String digest, Map<Tile,String> previous) throws Exception {
+    private Catalog catalog(String digest) throws Exception {
         var scene = gson.fromJson(new String(object(digest, ".json", 32<<20), java.nio.charset.StandardCharsets.UTF_8), Manifest.class);
         if (scene.format != 1 || scene.sections == null || scene.sections.length > 131072 || scene.camera == null)
             throw new IOException("unsupported world manifest");
@@ -80,12 +94,40 @@ final class ViewWorld {
         if (!Double.isFinite(c.x) || !Double.isFinite(c.y) || !Double.isFinite(c.z)
             || !Float.isFinite(c.yaw) || !Float.isFinite(c.pitch) || Math.abs(c.x)>32768 || Math.abs(c.z)>32768
             || c.y < -64 || c.y > 1024 || Math.abs(c.pitch)>90) throw new IOException("invalid world camera");
+        var columns=new HashMap<Long,List<Section>>();
+        var seen=new HashSet<Tile>();
+        for (Section section:scene.sections) {
+            var key=section.tile();
+            key.validate();
+            if (section.hash==null || !DIGEST.matcher(section.hash).matches() || !seen.add(key))
+                throw new IOException("Invalid or duplicate section");
+            columns.computeIfAbsent(column(key.x,key.z),unused->new ArrayList<>()).add(section);
+        }
+        if (!seen.contains(new Tile(scene.witnessX>>4,scene.witnessY>>4,scene.witnessZ>>4)))
+            throw new IOException("Missing visible witness section");
+        return new Catalog(digest,scene,columns);
+    }
+
+    // The manifest covers the whole settlement. Only decode columns the client can
+    // currently see. A camera move pages in new columns without resetting the view.
+    private Pending load(String digest, Catalog cached, Window window, int distance, Map<Tile,String> previous) throws Exception {
+        Catalog index=cached!=null && cached.digest.equals(digest) ? cached : catalog(digest);
+        var scene=index.scene;
+        boolean newScene=index!=cached;
+        if (newScene) window=Window.at(scene.camera.x,scene.camera.z,distance);
+        var visible=new ArrayList<Section>();
+        for(int x=window.x-window.radius;x<=window.x+window.radius;x++)
+            for(int z=window.z-window.radius;z<=window.z+window.radius;z++)
+                visible.addAll(index.columns.getOrDefault(column(x,z),List.of()));
+        var witness=new Tile(scene.witnessX>>4,scene.witnessY>>4,scene.witnessZ>>4);
+        if(newScene && !window.contains(witness))
+            visible.addAll(index.columns.get(column(witness.x,witness.z)));
         var wanted = new LinkedHashMap<Tile,String>();
         var changed = new LinkedHashMap<Tile,Image>();
         var images = new HashMap<String,Image>();
-        for (var section : scene.sections) {
-            var key = section.tile(); key.validate();
-            if (wanted.put(key,section.hash) != null) throw new IOException("duplicate section");
+        for (var section : visible) {
+            var key=section.tile();
+            wanted.put(key,section.hash);
             if (Objects.equals(previous.get(key),section.hash)) continue;
             Image image = images.get(section.hash);
             if (image == null) {
@@ -112,9 +154,7 @@ final class ViewWorld {
             }
             changed.put(key,image);
         }
-        var witnessTile = new Tile(scene.witnessX >> 4,scene.witnessY >> 4,scene.witnessZ >> 4);
-        if (!wanted.containsKey(witnessTile)) throw new IOException("missing visible witness section");
-        return new Pending(digest,scene,wanted,changed);
+        return new Pending(index,window,wanted,changed);
     }
 
     private final HostCamera hostCamera = new HostCamera();
@@ -140,10 +180,14 @@ final class ViewWorld {
             var pointer=control.resolve("current");
             if (!Files.exists(pointer)) return;
             String digest = new String(read(pointer, 80),java.nio.charset.StandardCharsets.US_ASCII).trim();
-            if (applied != null && applied.revision.equals(digest)) return;
+            var player=server.getPlayerList().getPlayers().getFirst();
+            int distance=server.getPlayerList().getViewDistance();
+            Window window=Window.at(player.getX(),player.getZ(),distance);
+            if (applied!=null && applied.revision.equals(digest) && window.equals(currentWindow)) return;
+            var cached=currentCatalog;
             var previous = Map.copyOf(resident);
             reading = CompletableFuture.supplyAsync(() -> {
-                try { return load(digest,previous); }
+                try { return load(digest,cached,window,distance,previous); }
                 catch (Exception e) { throw new java.util.concurrent.CompletionException(e); }
             });
         }
@@ -172,7 +216,7 @@ final class ViewWorld {
                     for (int i=0;i<palette.length;i++) {
                         String name=image.palette[i];
                         int turn=name.lastIndexOf('|');
-                        var state=BlockStateParser.parseForBlock(registry,turn<0 ? name : name.substring(0,turn),false).blockState();
+                        var state=BlockStateParser.parseForBlock(registry,PoplarBlocks.resolve(turn<0 ? name : name.substring(0,turn)),false).blockState();
                         if (turn>=0) state=state.rotate(switch(name.substring(turn+1)) {
                             case "1" -> net.minecraft.world.level.block.Rotation.COUNTERCLOCKWISE_90;
                             case "2" -> net.minecraft.world.level.block.Rotation.CLOCKWISE_180;
@@ -191,38 +235,47 @@ final class ViewWorld {
                 level.setBlock(tile.at(cursor),next,Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
                 budget--;
             }
-            if (cursor==4096) tile=null;
+            if (cursor==4096) {
+                String hash=applying.wanted.get(tile);
+                if(hash==null) { resident.remove(tile); erased.add(tile); }
+                else { resident.put(tile,hash); erased.remove(tile); }
+                tile=null;
+            }
         }
     }
 
     private void begin() throws IOException {
         Path journal=control.resolve("owned.json");
         if (!recovered && Files.isRegularFile(journal)) {
-            Tile[] stored = gson.fromJson(new String(read(journal,2<<20),java.nio.charset.StandardCharsets.UTF_8),Tile[].class);
-            if (stored.length>16384) throw new IOException("invalid owned section journal");
+            Tile[] stored = gson.fromJson(new String(read(journal,24<<20),java.nio.charset.StandardCharsets.UTF_8),Tile[].class);
+            if (stored.length>262144) throw new IOException("invalid owned section journal");
             for (Tile t:stored) { t.validate(); owned.add(t); }
         }
         recovered=true;
-        var changes=new LinkedHashSet<>(owned);
-        changes.removeAll(applying.wanted.keySet());
+        var changes=new LinkedHashSet<Tile>();
+        var window=applying.window;
+        for(Tile old:owned) {
+            if(window.contains(old) && !applying.wanted.containsKey(old) && !erased.contains(old)) changes.add(old);
+        }
         changes.addAll(applying.changed.keySet());
-        owned.addAll(applying.wanted.keySet());
-        if (owned.size()>16384) throw new IOException("render world too large");
-        // A killed VM may have persisted any subset of dirty chunks. Replay the union next launch.
-        BlockcolcView.publish(journal,gson.toJson(owned));
+        // Keep the union across regions and revisions. A killed server may have
+        // saved any subset of the dirty chunks, including a retired building.
+        if (owned.addAll(applying.wanted.keySet())) {
+            if (owned.size()>262144) throw new IOException("Render world journal exceeds limit");
+            BlockcolcView.publish(journal,gson.toJson(owned));
+        }
         var ordered=new ArrayList<>(changes);
-        var focus=applying.scene.camera;
-        ordered.sort(Comparator.comparingDouble(t -> Math.pow(t.x*16.0+8-focus.x,2)+Math.pow(t.z*16.0+8-focus.z,2)));
+        ordered.sort(Comparator.comparingDouble(t -> Math.pow(t.x-window.x,2)+Math.pow(t.z-window.z,2)));
         tiles=ordered.iterator();
         var columns=new LinkedHashSet<Long>();
         for (Tile t:applying.wanted.keySet()) columns.add(((long)t.x<<32) | (t.z & 0xffffffffL));
-        int cx=((int)Math.floor(focus.x))>>4, cz=((int)Math.floor(focus.z))>>4;
+        int cx=window.x, cz=window.z;
         for(int x=cx-1;x<=cx+1;x++) for(int z=cz-1;z<=cz+1;z++) columns.add(((long)x<<32) | (z & 0xffffffffL));
-        snow=applying.scene.snowing;
+        if(currentCatalog!=applying.catalog) snow=applying.catalog.scene.snowing;
         biomeUpdates.clear();
         for(long key:columns) if(!Objects.equals(climate.get(key),snow)) biomeUpdates.add(key);
         climate.keySet().retainAll(columns);
-        applied=null;
+        if(currentCatalog!=applying.catalog) applied=null;
     }
 
     private void updateBiomes(ServerLevel level) {
@@ -262,7 +315,10 @@ final class ViewWorld {
     }
 
     private void finish(MinecraftServer server, ServerLevel level) throws IOException {
-        var scene=applying.scene;
+        currentWindow=applying.window;
+        if (currentCatalog==applying.catalog) { applying=null; return; }
+        currentCatalog=applying.catalog;
+        var scene=currentCatalog.scene;
         var cam=scene.camera;
         var player=server.getPlayerList().getPlayers().getFirst();
         player.teleportTo(level,cam.x,cam.y,cam.z,Set.of(),cam.yaw,cam.pitch,false);
@@ -273,11 +329,10 @@ final class ViewWorld {
         var witness=new BlockPos(scene.witnessX,scene.witnessY,scene.witnessZ);
         var state=level.getBlockState(witness);
         if (state.isAir()) throw new IOException("empty scene witness");
-        resident.clear(); resident.putAll(applying.wanted);
         var resources=scene.resources==null ? List.<String>of() : List.of(scene.resources);
         if(resources.size()>512 || resources.stream().anyMatch(r -> !r.matches("file/blockcolc-[0-9a-f]{64}\\.zip")))
             throw new IOException("Invalid world resource selection");
-        applied=new Receipt(applying.digest,witness,state,scene.source,resources);
+        applied=new Receipt(currentCatalog.digest,witness,state,scene.source,resources);
         lastAtmosphere=null;
         applying=null;
     }

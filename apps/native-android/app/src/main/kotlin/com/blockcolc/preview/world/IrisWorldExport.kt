@@ -20,7 +20,8 @@ import kotlin.math.*
 internal fun WorldRequestIdentity.irisSource() = "$replacementGeneration/$revision/$database"
 
 /** Immutable block sections shared with the optional MC process; current is the only publication point. */
-internal class IrisWorldExport(private val bridge: File) {
+internal class IrisWorldExport(private val bridge: File, private val onPublished:(String,String)->Unit={ _,_ -> }) {
+    private val digestFormat=Regex("[0-9a-f]{64}")
     private val objects get() = File(bridge,"objects")
     private var baseManifest: JSONObject? = null
     private data class Study(val source: String, val tag: String, val scene: NativeInteriorScene)
@@ -90,8 +91,44 @@ internal class IrisWorldExport(private val bridge: File) {
         }
     }
 
-    fun publish(world: WorldTerrainPlan, frame: NativeWorldFrame, options: WorldRenderOptions, cancelled: () -> Boolean): String {
-        fun checkpoint() { if (cancelled() || Thread.currentThread().isInterrupted) throw CancellationException() }
+    private fun geometryKey(world:WorldTerrainPlan,frame:NativeWorldFrame):String {
+        val inputs=JSONArray().put("iris-blocks-v2").put(world.input.spatial.key).put(world.cacheKey)
+            .put(world.sceneryKey).put(frame.scene.camera.target.toString())
+        for (b in world.input.buildings) inputs.put(JSONArray().put(b.recipe.key).put(b.placement.toString()))
+        for (r in world.rewards) inputs.put(JSONArray().put(r.source.recipe.key).put(r.support.placement.toString()))
+        return sha(inputs.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    private fun readGeometry(key:String,checkpoint:()->Unit):JSONObject? {
+        val receipt=File(bridge,"geometry")
+        if (!receipt.isFile || receipt.length()!=129L) return null
+        return try {
+            val value=receipt.readText(Charsets.US_ASCII)
+            if (!value.startsWith("$key/")) return null
+            val hash=value.substring(65)
+            if (!digestFormat.matches(hash)) return null
+            val index=File(objects,"$hash.terrain")
+            if(!index.isFile || index.length() !in 1L..33554432L) return null
+            val bytes=index.readBytes()
+            if (sha(bytes)!=hash) return null
+            val geometry=JSONObject(String(bytes,Charsets.UTF_8))
+            val list=geometry.getJSONArray("sections")
+            if(list.length() !in 1..131072 || geometry.getString("key")!=key) return null
+            val seen=HashSet<String>()
+            for (i in 0 until list.length()) {
+                checkpoint()
+                val id=list.getJSONObject(i).getString("hash")
+                if(!seen.add(id)) continue
+                if (!digestFormat.matches(id)) return null
+                val file=File(objects,"$id.blocks")
+                if (!file.isFile || file.length() !in 1L..262144L || sha(file.readBytes())!=id) return null
+            }
+            geometry
+        } catch(e:java.io.IOException) { null }
+          catch(e:org.json.JSONException) { null }
+    }
+
+    private fun encodeGeometry(world:WorldTerrainPlan,frame:NativeWorldFrame,key:String,checkpoint:()->Unit):JSONObject {
         val sections = sortedMapOf<Long,Section>()
         val camera = frame.scene.camera
         var nearest = Double.POSITIVE_INFINITY
@@ -197,6 +234,20 @@ internal class IrisWorldExport(private val bridge: File) {
                 .put("y",(key and 31L).toInt()-4).put("z",((key shr 5) and 8191L).toInt()-2048)
                 .put("hash",objectFile(section.bytes(),".blocks",verified)))
         }
+        val geometry=JSONObject().put("key",key).put("sections",manifestSections)
+            .put("witnessX",witnessX).put("witnessY",witnessY).put("witnessZ",witnessZ)
+        val id=objectFile(geometry.toString().toByteArray(Charsets.UTF_8),".terrain")
+        checkpoint()
+        replace(File(bridge,"geometry"),"$key/$id".toByteArray(Charsets.US_ASCII))
+        return geometry
+    }
+
+    fun publish(world: WorldTerrainPlan, frame: NativeWorldFrame, options: WorldRenderOptions, cancelled: () -> Boolean): String {
+        fun checkpoint() { if (cancelled() || Thread.currentThread().isInterrupted) throw CancellationException() }
+        checkpoint()
+        val key=geometryKey(world,frame)
+        val geometry=readGeometry(key,::checkpoint) ?: encodeGeometry(world,frame,key,::checkpoint)
+        val camera=frame.scene.camera
         val eye=camera.position; val target=camera.target
         val dx=target.x-eye.x; val dy=target.y-eye.y; val dz=target.z-eye.z
         val view=JSONObject().put("x",eye.x+.5).put("y",eye.y-1.62+.5).put("z",eye.z+.5)
@@ -211,12 +262,13 @@ internal class IrisWorldExport(private val bridge: File) {
                 .put("yaw",Math.toDegrees(-agent.heading)))
         }
         val manifest=JSONObject().put("format",1).put("source",frame.identity.irisSource())
-            .put("sections",manifestSections).put("camera",view).put("dayTicks",ticks)
+            .put("sections",geometry.getJSONArray("sections")).put("camera",view).put("dayTicks",ticks)
             .put("animals",animals)
             .put("resources",irisResourcePacks(checkNotNull(bridge.parentFile),options.resources,cancelled))
             .put("raining",weather.kind==NativeWeatherKind.RAIN || weather.kind==NativeWeatherKind.SNOW)
             .put("snowing",weather.kind==NativeWeatherKind.SNOW)
-            .put("thundering",weather.thunderstorm).put("witnessX",witnessX).put("witnessY",witnessY).put("witnessZ",witnessZ)
+            .put("thundering",weather.thunderstorm).put("witnessX",geometry.getInt("witnessX"))
+            .put("witnessY",geometry.getInt("witnessY")).put("witnessZ",geometry.getInt("witnessZ"))
         synchronized(this) {
             checkpoint()
             baseManifest=manifest
@@ -235,6 +287,7 @@ internal class IrisWorldExport(private val bridge: File) {
         val manifest=if(active==null) base else withInterior(base,active)
         val revision=objectFile(manifest.toString().toByteArray(Charsets.UTF_8),".json")
         replace(File(bridge,"current"),revision.toByteArray(Charsets.US_ASCII))
+        onPublished(manifest.getString("source"),revision)
         return revision
     }
 

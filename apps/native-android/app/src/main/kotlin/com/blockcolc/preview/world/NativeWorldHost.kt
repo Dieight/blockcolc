@@ -322,6 +322,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         }.onSuccess{candidate->main.post{adopt(candidate)}}.onFailure{failure->main.post{if(!closed&&roomEpoch==ticket){roomLoading=false;roomError=true;android.util.Log.w("BlockcolcWorld","Study preparation failed",failure)}}}}
     }
     fun retryRoom(){if(!closed)prepareRoom()}
+    val irisFrames get()=session.irisFrames
     fun releaseIris()=session.releaseIris()
     fun requestIris(identity:WorldRequestIdentity) {
         if(!closed) session.requestIris(identity) {
