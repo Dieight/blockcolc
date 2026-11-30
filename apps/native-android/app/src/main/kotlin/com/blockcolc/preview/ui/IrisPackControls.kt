@@ -129,6 +129,10 @@ internal fun IrisPackControls() {
     }) { Text(ui.text("取消系统安装请求")) }
     val progress = transfer
     if (progress != null) {
+        when (progress.status) {
+            DownloadManager.STATUS_PENDING -> Text(ui.text("等待 Android 调度下载。请确认网络已联网且未漫游。"))
+            DownloadManager.STATUS_PAUSED -> Text(ui.text("系统已暂停下载，网络恢复后会重试。"))
+        }
         Text("${progress.bytes} / ${progress.total} B")
         if (progress.total > 0) LinearProgressIndicator(progress = { (progress.bytes.toFloat()/progress.total).coerceIn(0f,1f) })
         if (progress.status == DownloadManager.STATUS_FAILED || error != null) {

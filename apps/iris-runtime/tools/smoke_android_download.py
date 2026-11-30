@@ -2,6 +2,7 @@
 import argparse
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
+import re
 import socket
 import subprocess
 import threading
@@ -16,14 +17,28 @@ class Fixture(BaseHTTPRequestHandler):
         if self.path!="/pack":
             self.send_error(404)
             return
-        self.send_response(200)
-        self.send_header("Content-Length",str(SIZE))
+        offset=0
+        requested=self.headers.get("Range")
+        if requested:
+            match=re.fullmatch(r"bytes=(\d+)-",requested)
+            if not match or int(match[1])>=SIZE:
+                self.send_error(416)
+                return
+            offset=int(match[1])
+        self.send_response(206 if requested else 200)
+        self.send_header("Accept-Ranges","bytes")
+        self.send_header("ETag",'"blockcolc-qa-12m-1"')
+        self.send_header("Content-Length",str(SIZE-offset))
+        if requested:
+            self.send_header("Content-Range",f"bytes {offset}-{SIZE-1}/{SIZE}")
         self.send_header("Content-Type","application/octet-stream")
         self.end_headers()
         try:
-            for _ in range(SIZE//len(PAGE)):
-                self.wfile.write(PAGE)
+            while offset<SIZE:
+                data=PAGE[offset%len(PAGE):]
+                self.wfile.write(data)
                 self.wfile.flush()
+                offset+=len(data)
                 time.sleep(.028)
         except (BrokenPipeError,ConnectionResetError,socket.timeout):
             pass

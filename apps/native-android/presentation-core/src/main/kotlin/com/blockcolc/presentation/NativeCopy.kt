@@ -23,6 +23,8 @@ internal object NativeCopy {
         "启用光影会增加 GPU 负载、耗电和发热。" to "Shaders increase GPU load, battery use and heat.",
         "查看可下载版本及大小" to "Check available download and size",
         "下载可选包" to "Download optional pack",
+        "等待 Android 调度下载。请确认网络已联网且未漫游。" to "Queued by Android. Check for a working, non-roaming internet connection.",
+        "系统已暂停下载，网络恢复后会重试。" to "Android paused the download and will retry when connectivity returns.",
         "离线导入可选包 APK" to "Import optional pack APK",
         "安装已校验的可选包" to "Install verified pack",
         "允许系统安装可选包" to "Authorize package installation",

@@ -9,6 +9,8 @@ import java.io.*;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
+import java.util.ArrayList;
+import java.util.UUID;
 
 /** System-owned transfers survive Activity and process recreation. A verified
  * APK stays private until the package manager has checked the app signature. */
@@ -33,7 +35,7 @@ public final class IrisDownloads {
         cancel();
         var request=new DownloadManager.Request(url).setTitle("Blockcolc · Iris")
             .setAllowedOverRoaming(false).setMimeType("application/vnd.android.package-archive")
-            .setDestinationInExternalFilesDir(app,"iris-download","runtime.apk");
+            .setDestinationInExternalFilesDir(app,"iris-download","runtime-"+UUID.randomUUID()+".apk");
         long id=manager.enqueue(request);
         if(!prefs.edit().putLong("downloadId",id).putLong("assetBytes",length).putString("assetHash",hash).commit()) {
             manager.remove(id);
@@ -59,11 +61,31 @@ public final class IrisDownloads {
     }
     public void cancel() throws IOException {
         long id=id();
-        if(id>=0) manager.remove(id);
+        File directory=app.getExternalFilesDir("iris-download");
+        var owned=new ArrayList<Long>();
+        if(id>=0) owned.add(id);
+        // Reclaim jobs even if the process stopped after enqueue but before saving the ID.
+        // Other DownloadManager clients in this app may use different directories.
+        if(directory!=null) try(Cursor c=manager.query(new DownloadManager.Query())) {
+            while(c!=null && c.moveToNext()) {
+                String local=c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI));
+                if(local==null) continue;
+                Uri uri=Uri.parse(local);
+                if(!"file".equals(uri.getScheme()) || uri.getPath()==null) continue;
+                File file=new File(uri.getPath());
+                if(directory.equals(file.getParentFile()) && isRuntimeFile(file))
+                    owned.add(c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)));
+            }
+        }
+        if(!owned.isEmpty()) manager.remove(owned.stream().distinct().mapToLong(Long::longValue).toArray());
         if(!prefs.edit().remove("downloadId").remove("assetHash").remove("assetBytes").commit())
             throw new IOException("Could not clear download");
-        File directory=app.getExternalFilesDir("iris-download");
-        if(directory!=null) java.nio.file.Files.deleteIfExists(new File(directory,"runtime.apk").toPath());
+        File[] files=directory==null ? null : directory.listFiles(IrisDownloads::isRuntimeFile);
+        if(files!=null) for(File file:files) java.nio.file.Files.deleteIfExists(file.toPath());
+    }
+    private static boolean isRuntimeFile(File file) {
+        String name=file.getName();
+        return name.equals("runtime.apk") || name.matches("runtime-[0-9a-f-]{36}\\.apk");
     }
     public static void copyVerified(InputStream input,File temp,long size,String digest,long limit,Runnable checkpoint) throws IOException {
         if(size!= -1 && (size<=0 || size>limit)) throw new IOException("Invalid package size");
