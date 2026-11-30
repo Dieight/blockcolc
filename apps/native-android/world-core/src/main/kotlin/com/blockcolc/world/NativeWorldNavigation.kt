@@ -249,7 +249,9 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
                 nearestBearing(azimuth, bearing), duration, arcLift = arc, cinematic = true)
         }
         opening = transition
-        if (reduceCameraMotion || camera.preview) {
+        val settled = transition.from == transition.to && abs(transition.fromDistance - transition.toDistance) < 1e-7 &&
+            abs(transition.fromPitch - transition.toPitch) < 1e-7 && abs(transition.fromAzimuth - transition.toAzimuth) < 1e-7
+        if (reduceCameraMotion || camera.preview || settled && !celebrate) {
             transition.elapsed = duration
             applyOpening(transition)
         }
@@ -279,7 +281,15 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         azimuth=value.fromAzimuth+(value.toAzimuth-value.fromAzimuth)*eased
         if(p>=1.0)opening=null
     }
-    fun resetView(){opening=null;interior?.let{interiorAzimuth=PI/2;interiorPitch=it.pitch;interiorFov=it.fov;return};pitch=38*PI/180;azimuth=PI/4;fit(true)}
+    fun resetView(){
+        opening=null
+        cue?.let {
+            manualComposition=false
+            composeShot(it.copy(buildingId=selected), false)
+            return
+        }
+        interior?.let{interiorAzimuth=PI/2;interiorPitch=it.pitch;interiorFov=it.fov;return};pitch=38*PI/180;azimuth=PI/4;fit(true)
+    }
     fun resetMap(){selected=null;resetView()}
     fun drag(dx:Double,dy:Double){require(dx.isFinite()&&dy.isFinite());opening=null;if(interior!=null){interiorAzimuth+=dx*.006;interiorPitch=(interiorPitch+dy*.0045).coerceIn(-65*PI/180,68*PI/180);return};azimuth+=dx*.011;pitch=(pitch+dy*.0045).coerceIn(24*PI/180,64*PI/180)}
     fun pinch(previous:Double,current:Double,centerDelta:Double=0.0){

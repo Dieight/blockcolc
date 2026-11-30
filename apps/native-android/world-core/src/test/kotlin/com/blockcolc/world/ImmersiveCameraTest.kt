@@ -125,4 +125,21 @@ class ImmersiveCameraTest {
         orbit.direct(milestone, false)
         assertFalse(orbit.transitionActive)
     }
+    @Test fun resettingAfterAUserOrbitReturnsToTheCompositionAndMotionPolicyChangesDoNotSpinAnIdleScene() {
+        val orbit = navigation()
+        val cue = ImmersiveCameraCue(ImmersiveShot.TIMER, house.id)
+        orbit.direct(cue, true)
+        val framed = orbit.frame
+        orbit.gesture(true)
+        orbit.drag(200.0, 40.0)
+        orbit.gesture(false)
+        orbit.resetView()
+        assertEquals(framed.eye.x, orbit.frame.eye.x, 1e-8)
+        assertEquals(framed.eye.y, orbit.frame.eye.y, 1e-8)
+        orbit.direct(cue, false)
+        assertFalse(orbit.transitionActive)
+        orbit.resetMap()
+        orbit.finish()
+        assertNull(orbit.frame.selected)
+    }
 }

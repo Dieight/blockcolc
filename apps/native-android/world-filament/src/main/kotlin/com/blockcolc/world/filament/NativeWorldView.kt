@@ -82,6 +82,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         else android.provider.Settings.Global.getFloat(context.contentResolver,android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0f
     }.getOrDefault(false)
     private var stormMotionAllowed=platformMotionAllowed()
+    private var immersiveStill = false
     private var generatedReadyFrames=0L
     private var generatedSubmittedNs=0L
     private var generatedGpuCompleteNs=0L
@@ -480,17 +481,24 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         render.post {
             if (closed || failed || !generatedMode) return@post
             val orbit = navigation ?: return@post
-            orbit.direct(cue, reduceMotion || !platformMotionAllowed())
+            val limited = reduceMotion || !platformMotionAllowed()
+            val still = cue != null && limited
+            if (still != immersiveStill) {
+                immersiveStill = still
+                clock.pause()
+                packets?.pauseRuntime()
+            }
+            orbit.direct(cue, limited)
             project()
             cameraDirty = true
             requestFrame()
         }
     }
-    fun navigate(id:String?,reset:Boolean=false,animate:Boolean=false){render.post{
+    fun navigate(id:String?,reset:Boolean=false,animate:Boolean=false,reduceMotion:Boolean=false){render.post{
         if(closed||failed||!generatedMode)return@post
         val orbit=navigation?:return@post;invalidatePicks()
         if(!orbit.indoors){
-            val ok=if(animate&&!reset)orbit.flyTo(id,!platformMotionAllowed()) else orbit.focus(id)
+            val ok=if(animate&&!reset)orbit.flyTo(id,reduceMotion||!platformMotionAllowed()) else orbit.focus(id)
             if(!ok)return@post
         }
         if(reset)orbit.resetView()
@@ -586,6 +594,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             .put("diagnosticAdoptionStartedNs",if(BuildConfig.NATIVE_DIAGNOSTICS)generatedAdoptionStartedNs.toString()else org.json.JSONObject.NULL)
             .put("diagnosticAdoptionEndedNs",if(BuildConfig.NATIVE_DIAGNOSTICS)generatedAdoptionEndedNs.toString()else org.json.JSONObject.NULL)
             .put("failed",failed).put("closed",closed).put("active",active).put("swapReady",swap!=null).put("frameRequested",frameRequested)
+            .put("sceneMotionEnabled",runtimeEnabled&&!immersiveStill).put("sceneSeconds",clock.seconds.toDouble())
             .put("pendingPresentation",pendingGeneratedFrame?.third).put("fencePending",presentationFence!=null)
             .put("uiFrame",generatedUiFrame).put("notifiedFrames",generatedNotifiedFrames)
             .put("environmentVersion",generatedEnvironmentVersion).put("environmentUpdates",generatedEnvironmentUpdates).put("environmentFailures",generatedEnvironmentFailures)
@@ -760,7 +769,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     fun sampleRuntime(){render.post {
         if(closed||failed||!submitted)return@post
         val snapshot=JSONObject().put("fixture",fixture).put("package",context.packageName).put("sampleId",++runtimeSampleId)
-            .put("monotonicNs",System.nanoTime().toString()).put("runtimeEnabled",runtimeEnabled)
+            .put("monotonicNs",System.nanoTime().toString()).put("runtimeEnabled",runtimeEnabled&&!immersiveStill)
             .put("seconds",clock.seconds).put("cloudSeconds",clock.cloudSeconds).put("weatherSeconds",clock.weatherSeconds)
             .put("gpuSkySeconds",if(weatherOnly||animalOnly)0f else clock.seconds)
             .put("gpuCloudSeconds",if(weatherOnly||animalOnly)0f else clock.cloudSeconds)
@@ -781,7 +790,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             .put("colorPipeline",if(colorPipeline?.attachmentFormat=="RGBA16F")"linear-hdr-to-three-aces-srgb" else "linear-rgba8-to-three-aces-srgb").put("colorProbe",colorProbe)
             .put("attachmentFormat",colorPipeline?.attachmentFormat)
             .put("sourceBloom",colorPipeline?.bloomEnabled?:false)
-            .put("runtimeEnabled",runtimeEnabled).put("runtimeSeconds",clock.seconds)
+            .put("runtimeEnabled",runtimeEnabled&&!immersiveStill).put("runtimeSeconds",clock.seconds)
             .put("weatherSeconds",clock.weatherSeconds)
             .put("firstFrameResources",firstFrameResources)
             .put("environment",p.metadata.getJSONObject("environment")).put("lightingPending",org.json.JSONArray(sourceLighting?.pending.orEmpty()))
@@ -844,7 +853,8 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             if(openingPlaying&&navigation?.openingActive!=true){
                 openingPlaying=false;openingFinished?.let{main.post(it)};openingFinished=null
             }
-            val animated=runtimeEnabled&&packets?.hasAnimation==true&&!colorProbe
+            val sceneMotion=runtimeEnabled&&!immersiveStill
+            val animated=sceneMotion&&packets?.hasAnimation==true&&!colorProbe
             val measure=if(BuildConfig.NATIVE_DIAGNOSTICS)orbit else null
             if(measure!=null&&!measure.completed){azimuth=orbitStart-measure.angle(System.nanoTime());cameraDirty=true}
             val paper=navigation?.orthographic==true
@@ -853,8 +863,8 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             val nightActive=!generatedMode||packets?.hasNightAnimation==true
             if(animated&&clock.advance(timestamp,nightActive))packets?.setRuntime(if(weatherOnly||animalOnly)0f else clock.seconds,!weatherOnly&&!animalOnly&&nightActive,
                 if(weatherOnly||animalOnly)0f else clock.cloudSeconds,if(animalOnly)0f else clock.weatherElapsedMs.toFloat(),
-                if(weatherOnly||animalOnly)0f else clock.cascadeSeconds,if(weatherOnly||animalOnly)0f else clock.weatherElapsedMs.toFloat(),runtimeEnabled&&stormMotionAllowed&&!weatherOnly&&!animalOnly)
-            if(animalProbe!=null&&runtimeEnabled){val point=packets!!.animalCenter(animalProbe);if((0..2).any{target[it]!=point[it]}){for(i in 0..2)target[i]=point[i];cameraDirty=true}}
+                if(weatherOnly||animalOnly)0f else clock.cascadeSeconds,if(weatherOnly||animalOnly)0f else clock.weatherElapsedMs.toFloat(),sceneMotion&&stormMotionAllowed&&!weatherOnly&&!animalOnly)
+            if(animalProbe!=null&&sceneMotion){val point=packets!!.animalCenter(animalProbe);if((0..2).any{target[it]!=point[it]}){for(i in 0..2)target[i]=point[i];cameraDirty=true}}
             if(cameraDirty){
                 project();val eye=doubleArrayOf(target[0]+radius*cos(pitch)*sin(azimuth),target[1]+radius*sin(pitch),target[2]+radius*cos(pitch)*cos(azimuth))
                 packets?.selectLod(eye,target,fov,logicalHeight)
@@ -862,8 +872,8 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             }
             packets?.advanceAnimals(timestamp,doubleArrayOf(target[0]+radius*cos(pitch)*sin(azimuth),target[1]+radius*sin(pitch),target[2]+radius*cos(pitch)*cos(azimuth)),
                 target,fov,viewportWidth.toDouble()/if(paper&&presentationHeight>0)presentationHeight else viewportHeight,
-                if(paper).1-orthographicEyeOffset else frame.near,frame.far,runtimeEnabled&&stormMotionAllowed&&!weatherOnly&&!colorProbe,paper)
-            packets?.updateLightning(clock.weatherElapsedMs,sceneDistance(),fov,logicalHeight,runtimeEnabled&&stormMotionAllowed&&!weatherOnly&&!animalOnly&&!colorProbe)
+                if(paper).1-orthographicEyeOffset else frame.near,frame.far,sceneMotion&&stormMotionAllowed&&!weatherOnly&&!colorProbe,paper)
+            packets?.updateLightning(clock.weatherElapsedMs,sceneDistance(),fov,logicalHeight,sceneMotion&&stormMotionAllowed&&!weatherOnly&&!animalOnly&&!colorProbe)
             val viewRadius=radius+orthographicEyeOffset
             val horizontal=viewRadius*cos(pitch)
             c.lookAt(target[0]+horizontal*sin(azimuth),target[1]+viewRadius*sin(pitch),target[2]+horizontal*cos(azimuth),target[0],target[1],target[2],0.0,1.0,0.0)

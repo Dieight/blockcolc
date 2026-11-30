@@ -88,6 +88,8 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
     val lifecycle=remember(context){generateSequence(context){(it as? android.content.ContextWrapper)?.baseContext}.filterIsInstance<androidx.lifecycle.LifecycleOwner>().firstOrNull()?.lifecycle}
     var started by remember{mutableStateOf(lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)?:true)}
     val immersiveStage = immersiveCue != null
+    val immersiveNow by rememberUpdatedState(immersiveStage)
+    var wakeRevision by remember(owner) { mutableIntStateOf(0) }
     val power = remember(context) { context.getSystemService(android.os.PowerManager::class.java) }
     var screenOn by remember(context, immersiveStage) { mutableStateOf(!immersiveStage || power?.isInteractive != false) }
     DisposableEffect(context, immersiveStage) {
@@ -96,6 +98,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
             val receiver = object : android.content.BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: android.content.Intent) {
                     screenOn = intent.action != android.content.Intent.ACTION_SCREEN_OFF && power?.isInteractive != false
+                    if (screenOn) wakeRevision++ else owner.pausePresentation()
                 }
             }
             val filter = android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF).apply {
@@ -166,7 +169,13 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
     }
     DisposableEffect(runtime,owner){val unsubscribe=runtime.subscribeWorld{latestWorld=it};onDispose{unsubscribe();backdrop?.retryWorld={};owner.close()}}
     DisposableEffect(lifecycle){val observer=androidx.lifecycle.LifecycleEventObserver{_,event->
-        if(event==androidx.lifecycle.Lifecycle.Event.ON_START)started=true else if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP)started=false
+        if(event==androidx.lifecycle.Lifecycle.Event.ON_START){
+            started=true
+            if(immersiveNow)wakeRevision++
+        }else if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP){
+            started=false
+            if(immersiveNow)owner.pausePresentation()
+        }
     };lifecycle?.addObserver(observer);onDispose{lifecycle?.removeObserver(observer)}}
     val ready=visible&&foreground&&owner.hasScene&&!owner.loading&&!owner.roomLoading&&!owner.error&&appearanceReady
     val readyCallback by rememberUpdatedState(onReady)
@@ -188,7 +197,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
         }
     }
     val renderVisible=visible&&foreground&&resumeRetainedWorld
-    LaunchedEffect(input,renderVisible,effectiveQuality,atmosphere,buildingCondition,outlineVisibility,resourceSelection,prepareWorld,retainSurface,foreground,preparingHidden,narrative,singleBackdrop,singleOwnerId,darkTheme){
+    LaunchedEffect(input,renderVisible,effectiveQuality,atmosphere,buildingCondition,outlineVisibility,resourceSelection,prepareWorld,retainSurface,foreground,preparingHidden,narrative,singleBackdrop,singleOwnerId,darkTheme,wakeRevision){
         owner.atmosphere(atmosphere)
         owner.request(input,renderVisible,effectiveQuality,buildingCondition,outlineVisibility,resourceSelection,prepareWorld,retainSurface&&foreground,narrative,singleBackdrop,singleOwnerId,darkTheme)
     }
@@ -300,7 +309,10 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         if (closed || cue == immersiveCue && (cue == null || reduceMotion == reduceCameraMotion)) return
         immersiveCue = cue
         reduceCameraMotion = reduceMotion
-        if (hasScene) view?.direct(cue, reduceMotion)
+        if (hasScene) {
+            view?.direct(cue, reduceMotion)
+            if (cue == null) view?.navigate(selected)
+        }
     }
     var openingTarget:String?=null
     var onBuildingPicked:(String)->Unit={}
@@ -346,6 +358,11 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         }.onSuccess{candidate->main.post{adopt(candidate)}}.onFailure{failure->main.post{if(!closed&&roomEpoch==ticket){roomLoading=false;roomError=true;android.util.Log.w("BlockcolcWorld","Study preparation failed",failure)}}}}
     }
     fun retryRoom(){if(!closed)prepareRoom()}
+    // The Activity's Compose frame clock can already be stopped. Cancel the
+    // renderer and atmosphere sampler directly from the screen/lifecycle event.
+    fun pausePresentation() {
+        if (!closed && active) request(target, false, quality, prepareHidden = false)
+    }
     var targetIds by mutableStateOf<List<String>>(emptyList());private set
     private data class PreparationKey(val request:WorldRequestIdentity,val environment:String,val quality:String,val buildingCondition:Int?,val outlines:String,val resources:ResourceWorldSelection,val narrative:WorldDisplayNarrative=WorldDisplayNarrative.SETTLEMENT,val singleBackdrop:SingleBuildingBackdrop=SingleBuildingBackdrop.MAQUETTE,val singleOwnerId:String?=null,val darkSurface:Boolean=false)
     private var buildingCondition:Int?=null
@@ -466,8 +483,8 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         val changed=id!=selected
         selected=id;resetVersion=version
         // Reopening a sheet or refreshing study furniture keeps its composition.
-        if (immersiveCue != null && !reset && !changed) return
-        view?.navigate(id,reset,animate=animate&&!reset&&changed)
+        if (immersiveCue != null && !reset && (!changed || immersiveCue?.buildingId == id)) return
+        view?.navigate(id,reset,animate=animate&&!reset&&changed,reduceMotion=immersiveCue!=null&&reduceCameraMotion)
     }
     fun color(value:SourceWorldColor){if(closed||worldColor==value)return;worldColor=value;view?.worldColor(value)}
     fun atmosphere(value:NativeAtmosphereFacts?){
