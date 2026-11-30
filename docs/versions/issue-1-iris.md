@@ -50,6 +50,29 @@
 
 Android 15 的系统下载测试实际读到 73,520 字节后执行取消，检查暂存清理，触发 HTTP 404，随后重试并校验了完整的 12,582,912 字节。此测试以隔离的 HTTP 数据源覆盖系统下载状态；正式资源沿用 GitHub HTTPS 发布渠道。[DownloadManager 验收日志](https://github.com/Dieight/blockcolc/actions/runs/46360002665/job/141652789578)
 
+### 材质优先级与分段计时
+
+原生单元测试导入两份自制的 16 × 16 石材纹理，导出叠加顺序和摘要，故意破坏两份导出 ZIP，再由原始导入重建。将此 CI 的 `iris-town-fixtures/resource-stack` 交给桌面 MC，依次启用第一层、叠加第二层、移除两层。每次等资源重新加载和当前聚落区块可见后，从 MC 资源管理器读取实际来源包和 PNG 的 SHA-256。三个结果均与预期匹配，耗时分别为 5.172、4.235、4.359 秒。[原生导出与修复门禁](https://github.com/Dieight/blockcolc/actions/runs/46405258229/job/141801836284)
+
+桌面保留磁盘缓存、重启 JVM 后的两次分段读数如下。各列都是从创建新进程起算的累计时间。计时由外部进程观测，粒度约 50 ms。
+
+| 采样 | Fabric 客户端入口 | 开始打开世界 | 客户端加入世界 | 真实光影区块可见 |
+| --- | ---: | ---: | ---: | ---: |
+| Photon 第一次 | 10.093 s | 20.031 s | 23.390 s | 30.953 s |
+| Photon 第二次 | 10.594 s | 19.875 s | 23.125 s | 30.562 s |
+
+其中 JVM 和 Fabric 启动在第一列之前，MC 的客户端及资源初始化在前两列之间。保留几何、世界和材质缓存后，这两段仍超过 0.5 秒。Android 根据真实启动阶段检测停滞，单次启动受总时限保护，成功显示过光影的设备再次冷启动也使用相同规则。
+
+在同一个已保存的山谷中，另一次验收保留旧摘要并故意清空索引中的坐标。客户端从 MC 已保存的区块中重新读取了 **791 个非空区段**，以相同的世界修订号和 Photon 管线显示山谷。含修复的进程冷启动用时 70.672 秒。随后分别结束并重启进程，得到 34.687、47.031 秒。另一次运行直接破坏了索引 JSON 语法，也成功重建了索引。一次 Windows 采样曾因外部读者短暂占用状态文件而中断，修正原子替换的短暂冲突后，才取得上述三次完整记录。每次都等到 MC 区块实际可见；单独的修复读数包含启动的所有阶段。
+
+后续版本把临时下载文件交由 Android DownloadProvider 持有，使取消时的数据行和临时文件由同一服务回收。在隔离 Android 15 AVD 上，测试等待 Wi-Fi 验证稳定后重新验证部分进度、取消清理、失败重试和完整摘要。[复测日志](https://github.com/Dieight/blockcolc/actions/runs/46407315119/job/141808911379)
+
+可用以下命令复核材质加载、各冷启动阶段和损坏世界索引重建。将路径替换为本机合法实例、光影 ZIP 和解压的 CI 样本目录，将输出写入新的空目录。
+
+```sh
+python apps/iris-runtime/tools/smoke_desktop.py --minecraft-root MC_ROOT --instance MC_INSTANCE --shader BLISS_ZIP --second-shader PHOTON_ZIP --towns FIXTURES --verify-resources FIXTURES/resource-stack --verify-camera --verify-journal-repair --verify-invalid --cold-runs 3 --work NEW_OUTPUT
+```
+
 ### 基础版冷启动对照
 
 同一台 API 35 x86_64 AVD 使用同一份已恢复的真实工作区，移除可选包。按基线、候选、候选、基线顺序安装，每组测三次。每次先彻底停止应用进程，再从 Android 的 MAIN/LAUNCHER 入口启动。首个 Activity 显示采用系统 TotalTime，工作区可交互采用应用的 reportFullyDrawn 事件。磁盘缓存保留。两版各有六个样本。

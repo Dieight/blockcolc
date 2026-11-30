@@ -236,7 +236,20 @@ public final class BlockcolcView implements ClientModInitializer {
         Path temp = Files.createTempFile(destination.getParent(), ".pending-", ".tmp");
         try {
             Files.writeString(temp, value);
-            Files.move(temp, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            for (int attempt=0;;attempt++) {
+                try {
+                    Files.move(temp, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    break;
+                } catch (java.nio.file.AccessDeniedException reader) {
+                    // Windows readers can momentarily hold a file without FILE_SHARE_DELETE.
+                    if (attempt>=5 || !System.getProperty("os.name","").startsWith("Windows")) throw reader;
+                    try { Thread.sleep(5L << attempt); }
+                    catch (InterruptedException stop) {
+                        Thread.currentThread().interrupt();
+                        throw new java.io.InterruptedIOException("Interrupted while publishing "+destination.getFileName());
+                    }
+                }
+            }
         } finally { Files.deleteIfExists(temp); }
     }
 }
