@@ -299,7 +299,8 @@ internal class IrisWorldExport(private val bridge: File) {
         val temp=File.createTempFile(".pending-", ".tmp", target.parentFile)
         try {
             FileOutputStream(temp).use { it.write(bytes); it.fd.sync() }
-            android.system.Os.rename(temp.absolutePath,target.absolutePath)
+            java.nio.file.Files.move(temp.toPath(),target.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         } finally { temp.delete() }
     }
 }

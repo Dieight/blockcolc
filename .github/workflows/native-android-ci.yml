@@ -55,10 +55,20 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-native-android
       - name: Run native unit tests
+        env:
+          BLOCKCOLC_IRIS_FIXTURES: ${{ github.ref == 'refs/heads/issue-1-iris-rendering' && format('{0}/iris-town-fixtures', runner.temp) || '' }}
         run: |
           bash apps/android/android/gradlew -p apps/native-android --no-daemon --max-workers=2 \
             -PmatcPath="$BLOCKCOLC_MATC" \
             :focus-core:test :platform-updates:testReleaseUnitTest :app:testReleaseUnitTest
+      - name: Retain procedural towns for Iris device tests
+        if: github.ref == 'refs/heads/issue-1-iris-rendering'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: iris-town-fixtures
+          path: ${{ runner.temp }}/iris-town-fixtures
+          if-no-files-found: error
+          retention-days: 7
 
   preview:
     name: Build isolated Android APK
