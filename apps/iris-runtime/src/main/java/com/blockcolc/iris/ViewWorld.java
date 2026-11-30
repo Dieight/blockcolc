@@ -73,8 +73,8 @@ final class ViewWorld {
     }
 
     private Pending load(String digest, Map<Tile,String> previous) throws Exception {
-        var scene = gson.fromJson(new String(object(digest, ".json", 2<<20), java.nio.charset.StandardCharsets.UTF_8), Manifest.class);
-        if (scene.format != 1 || scene.sections == null || scene.sections.length > 8192 || scene.camera == null)
+        var scene = gson.fromJson(new String(object(digest, ".json", 32<<20), java.nio.charset.StandardCharsets.UTF_8), Manifest.class);
+        if (scene.format != 1 || scene.sections == null || scene.sections.length > 131072 || scene.camera == null)
             throw new IOException("unsupported world manifest");
         var c = scene.camera;
         if (!Double.isFinite(c.x) || !Double.isFinite(c.y) || !Double.isFinite(c.z)
@@ -124,7 +124,7 @@ final class ViewWorld {
         var level = server.overworld();
         if (server.getPlayerList().getPlayers().isEmpty()) return;
         animals.tick(level);
-        if (applied != null) hostCamera.tick(control.resolve("camera.bin"),level,server.getPlayerList().getPlayers().getFirst());
+        if (applied != null) hostCamera.tick(control.resolve("camera.bin"),applied.source,level,server.getPlayerList().getPlayers().getFirst());
         if (applied != null) {
             long now=System.nanoTime();
             if(now-lastAtmospherePoll>=500_000_000L) {

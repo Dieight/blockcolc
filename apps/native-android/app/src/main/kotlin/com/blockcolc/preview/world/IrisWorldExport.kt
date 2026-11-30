@@ -26,10 +26,14 @@ internal class IrisWorldExport(private val bridge: File) {
     private data class Study(val source: String, val tag: String, val scene: NativeInteriorScene)
     private var study: Study? = null
     private class Section {
-        val indices = ShortArray(4096)
+        private val layers = arrayOfNulls<ShortArray>(16)
         val palette = linkedMapOf("minecraft:air" to 0.toShort())
         fun put(index: Int, state: String) {
-            indices[index] = palette.getOrPut(state) { palette.size.toShort() }
+            val value = palette.getOrPut(state) { palette.size.toShort() }
+            val y = index ushr 8
+            if (value.toInt() == 0 && layers[y] == null) return
+            val layer = layers[y] ?: ShortArray(256).also { layers[y] = it }
+            layer[index and 255] = value
         }
         fun restore(bytes: ByteArray) {
             DataInputStream(bytes.inputStream()).use { input ->
@@ -40,12 +44,20 @@ internal class IrisWorldExport(private val bridge: File) {
                 repeat(count) { index -> palette[input.readUTF()]=index.toShort() }
                 require(palette.size==count && palette["minecraft:air"]==0.toShort())
                 var index=0
-                while(index < indices.size) {
+                while(index < 4096) {
                     val length=input.readUnsignedShort()
                     val value=input.readUnsignedShort()
-                    require(length in 1..(indices.size-index) && value<count)
-                    indices.fill(value.toShort(),index,index+length)
-                    index+=length
+                    require(length in 1..(4096-index) && value<count)
+                    val end = index + length
+                    while (index < end) {
+                        val y = index ushr 8
+                        val stop = minOf(end, (y+1)*256)
+                        if (value != 0) {
+                            val layer = layers[y] ?: ShortArray(256).also { layers[y] = it }
+                            layer.fill(value.toShort(),index-y*256,stop-y*256)
+                        }
+                        index = stop
+                    }
                 }
                 require(input.read()==-1)
             }
@@ -56,15 +68,23 @@ internal class IrisWorldExport(private val bridge: File) {
                 out.writeInt(0x42435331)
                 out.writeShort(palette.size)
                 for (state in palette.keys) out.writeUTF(state)
-                var start = 0
-                while (start < indices.size) {
-                    val state = indices[start]
-                    var end = start + 1
-                    while (end < indices.size && indices[end] == state) end++
-                    out.writeShort(end-start)
-                    out.writeShort(state.toInt())
-                    start = end
+                var last = 0.toShort()
+                var length = 0
+                fun append(value: Short, count: Int) {
+                    if (value != last && length > 0) {
+                        out.writeShort(length)
+                        out.writeShort(last.toInt())
+                        length = 0
+                    }
+                    last = value
+                    length += count
                 }
+                for (layer in layers) {
+                    if (layer == null) append(0,256)
+                    else for (value in layer) append(value,1)
+                }
+                out.writeShort(length)
+                out.writeShort(last.toInt())
             }
             return data.toByteArray()
         }
@@ -79,7 +99,10 @@ internal class IrisWorldExport(private val bridge: File) {
         fun place(x: Int,y: Int,z: Int,state: String) {
             require(x in -32768..32767 && z in -32768..32767 && y in -64..319) { "World exceeds MC build limits" }
             val key = (((x shr 4)+2048).toLong() shl 18) or ((((z shr 4)+2048).toLong()) shl 5) or ((y shr 4)+4).toLong()
-            val section = sections.getOrPut(key) { require(sections.size < 8192); Section() }
+            val section = sections.getOrPut(key) {
+                require(sections.size < 131072) { "World exceeds 131072 block sections at ($x,$y,$z)" }
+                Section()
+            }
             section.put(((y and 15) shl 8) or ((z and 15) shl 4) or (x and 15),state)
             if (state != "minecraft:air") {
                 val dx = x-camera.target.x; val dy = y-camera.target.y; val dz = z-camera.target.z
@@ -167,11 +190,12 @@ internal class IrisWorldExport(private val bridge: File) {
         check(nearest.isFinite()) { "Empty render world" }
         check(objects.isDirectory || objects.mkdirs())
         val manifestSections=JSONArray()
+        val verified = HashSet<String>()
         for ((key,section) in sections) {
             checkpoint()
             manifestSections.put(JSONObject().put("x",(key shr 18).toInt()-2048)
                 .put("y",(key and 31L).toInt()-4).put("z",((key shr 5) and 8191L).toInt()-2048)
-                .put("hash",objectFile(section.bytes(),".blocks")))
+                .put("hash",objectFile(section.bytes(),".blocks",verified)))
         }
         val eye=camera.position; val target=camera.target
         val dx=target.x-eye.x; val dy=target.y-eye.y; val dz=target.z-eye.z
@@ -279,8 +303,9 @@ internal class IrisWorldExport(private val bridge: File) {
             .put("witnessZ",(origin.z+witness.z).roundToInt())
     }
 
-    private fun objectFile(bytes:ByteArray,suffix:String):String {
+    private fun objectFile(bytes:ByteArray,suffix:String,verified:MutableSet<String>?=null):String {
         val hash=sha(bytes)
+        if (verified != null && !verified.add(hash)) return hash
         val path=File(objects,hash+suffix)
         if(!path.isFile || path.length()!=bytes.size.toLong() || sha(path.readBytes())!=hash) replace(path,bytes)
         return hash

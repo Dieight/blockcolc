@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.blockcolc.iris.test" android:versionCode="1">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <instrumentation android:name=".RenderProbe" android:targetPackage="com.blockcolc.preview" />
+    <instrumentation android:name=".WorkspaceProbe" android:targetPackage="com.blockcolc.preview" />
     <application android:label="Blockcolc Iris render test" android:hasCode="true" />
 </manifest>

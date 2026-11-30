@@ -20,7 +20,7 @@ def build(args, temp):
     sdk = args.android_jar
     tools = args.build_tools
     suffix = ".exe" if os.name == "nt" else ""
-    sources = [ROOT / "android-test/RenderProbe.java",
+    sources = [*sorted((ROOT / "android-test").glob("*.java")),
                ANDROID / "app/src/main/java/com/blockcolc/preview/iris/IrisGameImport.java",
                ANDROID / "world-core/src/main/java/com/blockcolc/world/iris/IrisShaderLibrary.java"]
     classes = temp / "classes"
@@ -58,7 +58,7 @@ def run(args, temp):
     manifest = args.scene / "objects" / (digest+".json")
     records = json.loads(manifest.read_bytes())["sections"]
     hashes = {record["hash"] for record in records}
-    if len(records)>8192 or any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in hashes):
+    if len(records)>131072 or any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in hashes):
         raise ValueError("Invalid section manifest")
     with zipfile.ZipFile(scene, "w") as z:
         for entry in [args.scene / "current", manifest, *(args.scene / "objects" / (h+".blocks") for h in sorted(hashes))]:

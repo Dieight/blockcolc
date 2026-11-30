@@ -61,6 +61,17 @@ jobs:
           bash apps/android/android/gradlew -p apps/native-android --no-daemon --max-workers=2 \
             -PmatcPath="$BLOCKCOLC_MATC" \
             :focus-core:test :platform-updates:testReleaseUnitTest :app:testReleaseUnitTest
+      - name: Report native test failures
+        if: failure()
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          for path in Path("apps/native-android").glob("*/build/test-results/*/TEST-*.xml"):
+              for case in ElementTree.parse(path).iter("testcase"):
+                  for error in case.findall("failure"):
+                      print(case.get("classname"), case.get("name"), (error.text or "")[:3500])
+          PY
       - name: Retain procedural towns for Iris device tests
         if: github.ref == 'refs/heads/issue-1-iris-rendering'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

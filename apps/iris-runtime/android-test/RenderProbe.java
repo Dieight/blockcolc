@@ -88,7 +88,8 @@ public final class RenderProbe extends Instrumentation implements ServiceConnect
                     Files.createDirectories(out.getParentFile().toPath());
                     try(FileOutputStream dest=new FileOutputStream(out)) {
                         byte[] buf=new byte[8192]; int n; long size=0;
-                        while((n=zip.read(buf))!=-1){size+=n;if(size>1024*1024)throw new IOException("Oversized scene");dest.write(buf,0,n);}
+                        int limit=name.endsWith(".json") ? 32<<20 : name.endsWith(".blocks") ? 262144 : 80;
+                        while((n=zip.read(buf))!=-1){size+=n;if(size>limit)throw new IOException("Oversized scene");dest.write(buf,0,n);}
                     }
                 }
             }
