@@ -101,15 +101,16 @@ try {
     $run = $null
     while ([datetime]::UtcNow -lt $deadline) {
         $runs = (Invoke-External -FilePath gh -Arguments @('run','list','--repo',$context.Repository,'--commit',$commit,'--json','databaseId,workflowName,status,conclusion','--limit','10') -Capture) -join "`n" | ConvertFrom-Json
-        $run = @($runs | Where-Object workflowName -eq 'Android CI' | Select-Object -First 1)
+        $run = @($runs | Where-Object workflowName -in @('Native Android CI', 'Android CI') | Select-Object -First 1)
         if ($run.Count -gt 0) { break }
         Start-Sleep -Seconds 15
     }
     if (@($run).Count -eq 0) { throw 'No CI run appeared for the publication commit; Release was not created.' }
     $run = $run[0]
-    Invoke-External -FilePath gh -Arguments @('run','watch',[string]$run.databaseId,'--repo',$context.Repository,'--exit-status','--interval','30')
-    $completed = (Invoke-External -FilePath gh -Arguments @('run','view',[string]$run.databaseId,'--repo',$context.Repository,'--json','headSha,status,conclusion') -Capture) -join "`n" | ConvertFrom-Json
-    if ($completed.headSha -cne $commit -or $completed.status -ne 'completed' -or $completed.conclusion -ne 'success') { throw 'Publication commit CI did not pass; Release was not created.' }
+    Invoke-External -FilePath gh -Arguments @('run','watch',[string]$run.databaseId,'--repo',$context.Repository,'--interval','30')
+    $completed = (Invoke-External -FilePath gh -Arguments @('run','view',[string]$run.databaseId,'--repo',$context.Repository,'--json','headSha,status,jobs') -Capture) -join "`n" | ConvertFrom-Json
+    $gate = @($completed.jobs | Where-Object name -ceq 'Fast quality gate')
+    if ($completed.headSha -cne $commit -or $completed.status -ne 'completed' -or $gate.Count -ne 1 -or $gate[0].conclusion -ne 'success') { throw 'Publication commit quality gate did not pass; Release was not created.' }
     Set-EvidenceProperty -Evidence $evidence -Name releaseCiRunId -Value ([long]$run.databaseId)
     Set-EvidenceProperty -Evidence $evidence -Name releaseCiConclusion -Value 'success'
     Write-ReleaseEvidence -Evidence $evidence -Path $evidencePath
