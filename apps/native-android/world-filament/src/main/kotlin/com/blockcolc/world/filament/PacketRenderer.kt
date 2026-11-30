@@ -108,7 +108,10 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
         selectionLight=sample
         for(draw in selectionPackets){
             if(draw.paper)draw.material.setParameter("opacity",sample.opacity)
-            else draw.material.setParameter("baseColor",1f,.98f-.08f*sample.warmth,.96f-.19f*sample.warmth,sample.opacity)
+            else {
+                draw.material.setParameter("baseColor",1f,.98f-.08f*sample.warmth,.96f-.19f*sample.warmth,sample.opacity)
+                draw.material.setParameter("uvRowU",1f/sample.featherWidth,0f,0f)
+            }
             attach(draw,sample.opacity>.002f,false)
         }
     }

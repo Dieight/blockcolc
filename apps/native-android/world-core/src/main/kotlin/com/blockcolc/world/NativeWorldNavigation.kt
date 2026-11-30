@@ -380,7 +380,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             val district = this.district
             val districtBearing = district?.let{if(it.shot==WorldInterfaceShot.OVERVIEW)it.anchor.bearing else userBearing?:it.anchor.bearing} ?: bearing
             val districtPitch = district?.let{Math.toRadians(when(it.shot){
-                WorldInterfaceShot.OVERVIEW->19.0
+                WorldInterfaceShot.OVERVIEW->16.4
                 WorldInterfaceShot.GALLERY->34.0
                 WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS->1.35
                 WorldInterfaceShot.REST,WorldInterfaceShot.REPORT->17.0
@@ -392,7 +392,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
                 // Use the part actually constructed as the centre of the shot. The camera keeps
                 // its direction while it approaches, including a bearing chosen by touch.
                 val pivot = subject.position
-                val side = district.anchor.scale * .48
+                val side = district.anchor.scale * .76
                 BlockPoint(pivot.x - sin(districtBearing) * side, pivot.y + subject.height * .515,
                     pivot.z + cos(districtBearing) * side)
             } else district?.pivot ?: target
@@ -405,7 +405,23 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
                     val side=abs(sin(districtBearing))*subject.width+abs(cos(districtBearing))*subject.depth
                     val front=(abs(cos(districtBearing))*subject.width+abs(sin(districtBearing))*subject.depth)*.5
                     val envelope=max(side/(2*aspect*slope),subject.height/(2*slope))
-                    val quick=envelope*(if(aspect<1.0)1.22 else 1.39)+(if(orthographic)0.0 else front*.55)
+                    val baseline=envelope*(if(aspect<1.0)1.22 else 1.39)+(if(orthographic)0.0 else front*.55)
+                    // The focus endpoint must retain both physical eaves, including perspective
+                    // and the lateral space left for the clock. All three stops then share a rail.
+                    var focusFloor=0.0
+                    val ca=cos(districtBearing);val sa=sin(districtBearing)
+                    val cp=cos(districtPitch);val sp=sin(districtPitch)
+                    for(ix in listOf(-.5,.5))for(iz in listOf(-.5,.5))for(iy in listOf(0.0,1.0)){
+                        val x=subject.position.x+ix*subject.width-to.x
+                        val z=subject.position.z+iz*subject.depth-to.z
+                        val y=subject.position.y+iy*subject.height-to.y
+                        val radial=x*ca+z*sa
+                        val near=if(orthographic)0.0 else radial*cp+y*sp
+                        val horizontal=abs(x*sa-z*ca)/(slope*aspect*.94)
+                        val vertical=abs(y*cp-radial*sp)/(slope*.91)
+                        focusFloor=max(focusFloor,max(horizontal,vertical)+near)
+                    }
+                    val quick=max(baseline,focusFloor/.843)
                     quick*when(district.shot){WorldInterfaceShot.ARMED->.948;WorldInterfaceShot.FOCUS->.843;else->1.0}
                 }else{
                     val slope=tan(camera.fov*PI/360)

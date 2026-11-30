@@ -57,6 +57,9 @@ internal class AndroidWorldLettering(context: Context, style: String) : WorldLet
         val result = ArrayList<Line>()
         for ((index, paragraph) in text.split('\n').withIndex()) {
             val role = when {
+                type == WorldInkType.SKY_CAPTION -> WorldInkType.CAPTION
+                type == WorldInkType.SKY_METRIC -> WorldInkType.FIGURE
+                type == WorldInkType.SKY_NAV -> WorldInkType.LABEL
                 type == WorldInkType.NOTE -> if(index==0)WorldInkType.LABEL else WorldInkType.CAPTION
                 type == WorldInkType.TITLE && index > 0 -> WorldInkType.CAPTION
                 else -> type
@@ -135,8 +138,15 @@ internal class AndroidWorldLettering(context: Context, style: String) : WorldLet
             // erosion at the supersampled coverage edge gives those strokes the intended
             // optical weight, preserving counters and the user's original pixel typeface.
             val trim=if(!pixel && content.any { it in '\u3400'..'\u9fff' }) .52f else 0f
-            val edgeOpacity=if(brightBackground).69f else .21f
-            val pearl=if(brightBackground)216 else 209
+            val skyGuide=brightBackground && type in setOf(WorldInkType.NOTE,WorldInkType.SKY_CAPTION,WorldInkType.SKY_NAV)
+            val edgeOpacity=when { skyGuide->.27f; brightBackground && type==WorldInkType.SKY_METRIC->.88f; brightBackground->.69f; else->.21f }
+            val coreColor=when {
+                skyGuide->intArrayOf(71,84,91)
+                brightBackground && type==WorldInkType.SKY_METRIC->intArrayOf(233,234,227)
+                brightBackground->intArrayOf(216,219,216)
+                else->intArrayOf(209,212,209)
+            }
+            val rimColor=if(skyGuide)intArrayOf(225,231,228) else intArrayOf(38,47,53)
             for(y in 0 until height)for(x in 0 until width){
                 val i=y*width+x
                 val alpha=Color.alpha(colors[i])
@@ -150,7 +160,8 @@ internal class AndroidWorldLettering(context: Context, style: String) : WorldLet
                 fun channel(value:Int,edge:Int)=if(total>0f)((value*core+edge*rim)/total+.5f).toInt().toByte() else value.toByte()
                 // World-space white stays below the intense landscape bloom knee. Its
                 // anti-aliased core and single-pixel contrasting rim carry the letters.
-                pixels.put(channel(pearl,38)).put(channel(pearl+3,47)).put(channel(pearl,53)).put((total+.5f).toInt().toByte())
+                pixels.put(channel(coreColor[0],rimColor[0])).put(channel(coreColor[1],rimColor[1]))
+                    .put(channel(coreColor[2],rimColor[2])).put((total+.5f).toInt().toByte())
             }
             pixels.flip()
             return NativePixelTexture(width, height, pixels, mipmaps = true, wrapS = 1001, wrapT = 1001,

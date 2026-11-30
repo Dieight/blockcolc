@@ -10,10 +10,10 @@ class WorldCinematicInkTest {
     private val house = NativeOrbitTarget("workshop", BlockPoint(11.0, 1.0, 15.0), 9.0, 11.0, 10.0)
     private val camera = NativeSceneCamera(BlockPoint(0.0,2.0,0.0), BlockPoint(16.0,12.0,18.0), 40.0, 40.0,
         SourceCamera(34.0,listOf(listOf(-25.0,-3.0,-25.0),listOf(25.0,15.0,25.0)),360.0,.82,.91,1.5,360.0),.5)
-    private fun prepare(scene:WorldInterfaceScene):WorldInterfacePackets {
+    private fun prepare(scene:WorldInterfaceScene,width:Int=720,height:Int=1440):WorldInterfacePackets {
         val compiler = WorldInterfaceCompiler { NativePixelTexture(12,8, ByteBuffer.allocate(12*8*4),mipmaps=false,minFilter=1006) }
         return compiler.prepare(scene, WorldInterfaceAnchor.place(scene.site,camera,house,null),false,
-            inkPlacement=WorldInkPlacement(camera,listOf(house),null,720,1440, NativeWorldPickIndex.EMPTY, WorldInterfaceOcclusion()))
+            inkPlacement=WorldInkPlacement(camera,listOf(house),null,width,height, NativeWorldPickIndex.EMPTY, WorldInterfaceOcclusion()))
     }
 
     @Test fun timerUsesIdenticalFixedFacesForGpuAndTouchWhileCameraMoves() {
@@ -69,9 +69,50 @@ class WorldCinematicInkTest {
         val chart = layout.lettering.single{it.graphic is WorldWeekInk}
         val graphic=chart.graphic as WorldWeekInk
         assertEquals(values,graphic.levels)
+        val image=graphic.texture(true)
+        val rgba=image.pixels()
+        val heights=values.indices.map{i->(0 until image.height).count{y->
+            rgba[(y*image.width+i*17+8)*4+3].toInt() and 255 > 112
+        }}
+        for(i in values.indices)for(j in values.indices)
+            if(values[i]<values[j])assertTrue(heights[i]<heights[j])
         assertEquals(layout.objects.first().plane,chart.plane)
         assertNotEquals(graphic.texture(true).sha256,WorldWeekInk(values.reversed()).texture(true).sha256)
         val (x,y) = requireNotNull(layout.arrival?.screen(chart.center))
         assertTrue(x in 0.0..720.0 && y in 0.0..1440.0)
+    }
+
+    @Test fun summaryCaptionNumberAndWeekStayInSkyAndShareTheStatisticsAffordance() {
+        val scene=WorldInterfaceScene(WorldInterfaceSite.CLOCK,"Town",listOf(
+            WorldInterfaceObject("overview/summary",WorldInterfaceRole.DISPLAY,"This week","22 h","nav/statistics",samples=listOf(0,1,3,4,1,1,2)),
+            WorldInterfaceObject("overview/directory",WorldInterfaceRole.ENTRY,"Explore town",action="overview/directory")),WorldInterfaceShot.OVERVIEW)
+        for((width,height) in listOf(720 to 1440,1440 to 720)) {
+            val layout=prepare(scene,width,height).layout
+            val p=requireNotNull(layout.arrival)
+            val number=layout.lettering.single{it.type==WorldInkType.SKY_METRIC}
+            val heading=layout.lettering.single{it.type==WorldInkType.SKY_CAPTION}
+            val week=layout.lettering.single{it.graphic is WorldWeekInk}
+            assertEquals("22 h",number.text);assertEquals("This week",heading.text)
+            assertTrue(number.height>heading.height*2)
+            for(word in listOf(number,heading,week)) {
+                val (px,py)=requireNotNull(p.screen(word.center))
+                assertTrue(px>width*.04 && px<width*.50 && py>height*.015 && py<height*.18)
+                assertEquals("nav/statistics",layout.pick(p.ray(px,py),WorldInkPlane(p.frame))?.first?.action)
+            }
+            val route=layout.objects.single{it.obj.id=="overview/directory"}
+            val (px,py)=requireNotNull(p.screen(route.center))
+            val top=requireNotNull(p.screen(requireNotNull(route.plane).corner(route.center,0.0,route.height*.5))).second
+            val right=requireNotNull(p.screen(requireNotNull(route.plane).corner(route.center,route.width*.5,0.0))).first
+            assertTrue(px>width*.61 && right<width*.92 && top>height*.074 && py<height*.18)
+            assertEquals("overview/directory",layout.pick(p.ray(px,py),WorldInkPlane(p.frame))?.first?.action)
+        }
+    }
+
+    @Test fun noteUsesRealTimeOfDayAndReturnsToPaleInkAtNight(){
+        fun at(minute:Int)=NativeAtmosphereInputs("Asia/Shanghai",timeMinutes=minute,
+            weather=NativeWeatherOverride(NativeWeatherKind.CLEAR)).sample(1795708800000L)
+        assertTrue(WorldInkPlacement.lightSky(at(720)))
+        assertTrue("The observed 17:00 warm sky needs dark note ink",WorldInkPlacement.lightSky(at(1020)))
+        assertFalse(WorldInkPlacement.lightSky(at(60)))
     }
 }

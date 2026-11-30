@@ -8,8 +8,17 @@ import kotlin.math.*
  * parallax and intervening meshes can occlude them. */
 class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:List<NativeOrbitTarget>,
                         private val room:NativeInteriorPose?,private val width:Int,private val height:Int,
-                        private val world:NativeWorldPickIndex,private val occlusion:WorldInterfaceOcclusion,private val meshes:List<NativePacketSource> = emptyList()) {
+                        private val world:NativeWorldPickIndex,private val occlusion:WorldInterfaceOcclusion,private val meshes:List<NativePacketSource> = emptyList(),
+                        private val lightSky:Boolean=true) {
     private data class Mark(val x:Double,val y:Double,val w:Double,val h:Double,val depth:Double=1.0)
+    companion object {
+        fun lightSky(facts:NativeAtmosphereFacts?):Boolean {
+            val sun=facts?.sun?:return true
+            val rgb=sun.skyHorizonColor
+            val luminance=((rgb shr 16 and 255)*.2126+(rgb shr 8 and 255)*.7152+(rgb and 255)*.0722)
+            return sun.nightFactor<.76 && luminance>94
+        }
+    }
     fun place(layout:WorldInterfaceLayout):WorldInterfaceLayout{
         if(width<=0 || height<=0)return layout
         val orbit=NativeWorldNavigation(camera,homes,width.toDouble()/height)
@@ -32,6 +41,22 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
         val hero=body.firstOrNull{it.role==WorldInterfaceRole.DISPLAY}
         val ordinary=body.filter{it!==hero && it.role!=WorldInterfaceRole.CELL}
         val wide=width>height
+        // Search only the top margin of the arrival frame. Prefer the authored position
+        // when uncovered, shifting a little sideways or higher if a tall roof enters it.
+        fun skySlot(x:Double,y:Double,w:Double,h:Double,d:Double,fullHeight:Double):Mark {
+            val base=Mark(x,y,w,h,d)
+            val map=depth?:return base
+            val candidates=listOf(base,base.copy(x=x-.025),base.copy(x=x+.025),
+                base.copy(y=y-.013),base.copy(x=x+.031,y=y-.013),base.copy(x=x-.031,y=y-.013))
+            val safeTop=if(wide).079 else .075
+            return candidates.filter{it.y-fullHeight*short/height*.5>safeTop}.ifEmpty{listOf(base)}.minBy{m->
+                var covered=0
+                for(row in -2..2)for(col in -3..3){
+                    if(map.at(m.x*width+col*m.w*width*.15,m.y*height+row*fullHeight*short*.25).isFinite())covered++
+                }
+                covered+abs(m.x-x)+abs(m.y-y)
+            }
+        }
         fun actions(items:List<WorldInterfaceObject>,item:WorldInterfaceObject,top:Double,bottom:Double):Mark{
             val i=max(0,items.indexOf(item))
             val cols=if(wide)min(4,max(1,items.size)) else if(items.size==1)1 else 2
@@ -46,7 +71,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 val left=if(wide).22 else .29
                 if(o===hero)return Mark(left,.681,if(wide).31 else .52,.186,.64)
                 if(o.id=="clock/scale")return Mark(left,.681+.137*short/height,if(wide).26 else .43,.075,.61)
-                if(o.id=="clock/info")return Mark(if(wide).811 else .789,.185,if(wide).238 else .349,.124,.92)
+                if(o.id=="clock/info")return Mark(if(wide).762 else .701,.186,if(wide).208 else .279,.132,.92)
                 if(o.id=="timer/start")return Mark(left,.681+.152*short/height,if(wide).26 else .43,.093,.62)
                 if(o.action=="open/end")return Mark(if(wide).34 else .63,.755,.25,.08,.60)
                 return actions(ordinary.filterNot{it.id in setOf("clock/scale","clock/info")||it.action=="timer/start"},o,.64,.87)
@@ -62,11 +87,13 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 }
             }
             if(shot==WorldInterfaceShot.OVERVIEW){
-                if(o.id=="overview/summary")return Mark(if(wide).223 else .288,.229,if(wide).30 else .48,.168,.86)
-                if(o.id=="overview/directory")return Mark(if(wide).775 else .731,.686,if(wide).29 else .45,.125,.76)
-                if(o.id=="directory/destination")return Mark(.60,.703,if(wide).27 else .48,.143,.75)
-                if(o.id=="directory/previous")return Mark(if(wide).418 else .286,.705,if(wide).074 else .12,.105,.755)
-                if(o.id=="directory/next")return Mark(if(wide).784 else .921,.701,if(wide).074 else .12,.105,.765)
+                val upper=(if(wide).083 else .078)+.079*short/height
+                if(o.id=="overview/summary")return skySlot(if(wide).196 else .265,upper,if(wide).27 else .435,
+                    if(wide).104 else .098,.82,if(wide).15 else .142)
+                if(o.id=="overview/directory")return skySlot(if(wide).774 else .739,upper-.002,if(wide).218 else .292,.096,.91,.13)
+                if(o.id=="directory/destination")return skySlot(.620,upper,if(wide).215 else .322,.118,.86,.14)
+                if(o.id=="directory/previous")return skySlot(if(wide).459 else .377,upper,if(wide).066 else .094,.104,.86,.12)
+                if(o.id=="directory/next")return skySlot(if(wide).785 else .847,upper,if(wide).066 else .094,.104,.88,.12)
                 if(o===hero)return Mark(.36,.17,.54,.164,.94)
                 if(o.id=="overview/goal")return Mark(.26,.31,.43,.141,.87)
                 if(o.id=="overview/buildings")return Mark(.73,.31,.43,.141,.89)
@@ -133,18 +160,37 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 }
             }
             val units=(if(projection.orthographic)projection.frame.distance else safe)*viewportSlope
-            val bright=shot==WorldInterfaceShot.OVERVIEW || depth?.backdrop(x,y,m.w*width*.48,m.h*short*.48)?.first==true
+            val sky=room==null && depth?.at(x,y)?.isInfinite()!=false
+            val bright=shot==WorldInterfaceShot.OVERVIEW || if(sky)lightSky
+                else lightSky && depth?.backdrop(x,y,m.w*width*.48,m.h*short*.48)?.first==true
             return Position(projection.at(x,y,safe),m.w*width*units,m.h*short*units,bright)
         }
         val close=room==null && shot in setOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS,WorldInterfaceShot.REST)
-        val readoutOffset=if(close && depth!=null){
+        val subjectOwner=if(close)framing.anchor.subject?.id?.let(world::owner) else null
+        val readoutOffset=if(subjectOwner!=null){
+            val left=if(wide).22 else .29
+            val choices=if(wide)listOf(0.0 to 0.0,-.04 to .016,-.066 to .025,-.034 to .065,0.0 to .085)
+                else listOf(.019 to 0.0,.019 to .042,.019 to .076,.022 to .105,.019 to .138,.02 to .152)
+            // Test the complete reading group against the actual project mesh. A clear
+            // centre can still place the edge of the 5 or the ruler directly on its contour.
+            choices.minBy{(dx,dy)->
+                var hits=0
+                val extent=if(wide).109 else .196
+                for(row in listOf(-.105,-.056,.0,.066,.142))for(col in -2..2){
+                    val ray=projection.ray((left+dx+extent*col*.5)*width,(.681+dy)*height+row*short)
+                    if(subjectOwner.hit(ray,Double.POSITIVE_INFINITY).isFinite())hits++
+                }
+                hits+abs(dx)*.45+abs(dy)*.65
+            }
+        }else if(close && depth!=null){
             val candidates=listOf(0.0 to 0.0,.022 to -.033,.035 to .016,-.014 to -.041)
             candidates.maxBy{(dx,dy)->
                 val free=depth.nearest(((if(wide).22 else .29)+dx)*width,(.681+dy)*height,.235*width,.106*height)
                 min(subject,free)-subject*(abs(dx)*.16+abs(dy)*.12)
             }
         }else 0.0 to 0.0
-        fun offset(m:Mark):Mark=if(close && m.y>=.48 && m.x<.6)m.copy(x=m.x+readoutOffset.first,y=m.y+readoutOffset.second)else m
+        fun offset(m:Mark):Mark=if(close && m.y>=.48 && m.x<.6)
+            m.copy(x=if(wide)m.x+readoutOffset.first else max(.309,m.x+readoutOffset.first),y=m.y+readoutOffset.second)else m
         val back=NativeWorldNavigation.sub(projection.frame.eye,projection.frame.target)
         data class Anchor(val mark:Mark,val position:Position,val plane:WorldInkPlane)
         val marks=layout.objects.associate{item->
@@ -154,7 +200,14 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
         }
         val objects=layout.objects.map{item->
             val anchor=marks.getValue(item.obj.id);val p=anchor.position
-            item.copy(center=p.center,width=p.width,height=p.height,plane=anchor.plane)
+            // The title, seven-day trace and figure open the same real statistics page.
+            val touchHeight=if(item.obj.id=="overview/summary")p.height*1.54 else p.height
+            val touchWidth=when{
+                close && item.obj===hero->p.width*.79
+                close && item.obj.id in setOf("clock/scale","timer/start")->p.width*.87
+                else->p.width
+            }
+            item.copy(center=p.center,width=touchWidth,height=touchHeight,plane=anchor.plane)
         }
         val letters=layout.lettering.map{word->
             val source=marks[word.sourceId]?:return@map word
@@ -167,14 +220,16 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 WorldInkDetail.MAIN -> when(word.type){
                     WorldInkType.TIMER -> .77 to .90
                     WorldInkType.NOTE -> .73 to .86
+                    WorldInkType.SKY_METRIC -> .44 to .60
+                    WorldInkType.SKY_NAV -> .74 to .51
                     WorldInkType.CAPTION -> .84 to .74
                     WorldInkType.DATE -> .83 to .81
                     WorldInkType.LABEL -> .85 to .74
                     else -> .93 to .87
                 }
-                WorldInkDetail.CAPTION_ABOVE -> .77 to .25
+                WorldInkDetail.CAPTION_ABOVE -> .77 to (if(word.sourceId=="overview/summary").265 else .25)
                 WorldInkDetail.CAPTION_BELOW -> .88 to .55
-                WorldInkDetail.WEEK -> .53 to .31
+                WorldInkDetail.WEEK -> .355 to .31
                 WorldInkDetail.ANCHOR -> .16 to .16
                 WorldInkDetail.AIR -> when{
                     calendarField -> 1.5 to 3.8
@@ -183,14 +238,18 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 }
             }
             val dy=when(word.detail){
-                WorldInkDetail.CAPTION_ABOVE -> .50
+                WorldInkDetail.CAPTION_ABOVE -> if(word.sourceId=="overview/summary").475 else .50
                 WorldInkDetail.CAPTION_BELOW -> -.72
-                WorldInkDetail.WEEK -> -.65
-                WorldInkDetail.ANCHOR -> if(word.sourceId=="clock/info").13 else .41
+                WorldInkDetail.WEEK -> -.065
+                WorldInkDetail.ANCHOR -> when(word.sourceId){"clock/info"->.13;"overview/directory"->0.0;else->.41}
                 WorldInkDetail.AIR -> when{calendarField->-1.45;word.sourceId==hero?.id && close -> -.23;else->0.0}
                 else -> 0.0
             }
-            val dx=if(word.detail==WorldInkDetail.ANCHOR)(if(word.sourceId=="clock/info")-.47 else -.31)*p.width else 0.0
+            val dx=when(word.detail){
+                WorldInkDetail.ANCHOR->(when(word.sourceId){"clock/info"->-.47;"overview/directory"->-.35;else->-.31})*p.width
+                WorldInkDetail.WEEK->.245*p.width
+                else->if(word.type==WorldInkType.SKY_METRIC)-.17*p.width else 0.0
+            }
             val c=plane.corner(p.center,dx,dy*p.height)
             val separation=if(field)p.height*.073 else 0.0
             val center=BlockPoint(c.x-plane.normal.x*separation,c.y-plane.normal.y*separation,c.z-plane.normal.z*separation)

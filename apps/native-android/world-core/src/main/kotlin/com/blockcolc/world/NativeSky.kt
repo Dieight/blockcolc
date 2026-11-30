@@ -59,7 +59,10 @@ object NativeSky {
             skyZenithColor = blend(sun.skyZenithColor, 0x557fa6, .66 * daylight),
             skyHorizonColor = blend(sun.skyHorizonColor, horizon, .62 * daylight),
             skyLowerColor = blend(sun.skyLowerColor, horizon, .30 * daylight),
-            fogColor = blend(sun.fogColor, horizon, .28 * daylight)
+            fogColor = blend(sun.fogColor, horizon, .28 * daylight),
+            hemisphereSkyColor = blend(sun.hemisphereSkyColor, 0xb6cddd, .22 * daylight * lowSun),
+            hemisphereGroundColor = blend(sun.hemisphereGroundColor, 0xb39476, .30 * daylight * lowSun),
+            hemisphereIntensity = sun.hemisphereIntensity * (1.0 + .23 * daylight * lowSun)
         ))
     }
     fun twilight(state:NativeSunState,time:Long,zone:TimeZone):NativeSunState {

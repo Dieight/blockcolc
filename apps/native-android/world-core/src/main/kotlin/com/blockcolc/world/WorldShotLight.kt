@@ -5,7 +5,9 @@ import kotlin.math.*
 
 /** A single selection light follows the installed silhouette. The material never outlines voxel seams. */
 class WorldContourLight {
-    data class Sample(val opacity:Float,val warmth:Float)
+    data class Sample(val opacity:Float,val warmth:Float) {
+        val featherWidth get() = .28f + .72f * opacity
+    }
     private var shot:WorldInterfaceShot?=null
     private var selectedAt=0L
     private var releasedAt=0L

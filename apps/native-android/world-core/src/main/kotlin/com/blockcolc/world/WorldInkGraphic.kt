@@ -21,7 +21,9 @@ object WorldInkAnchor:WorldInkGraphic {
             val core=(.65-d).coerceIn(0.0,1.0)*(if(bright).92 else .72)
             val rim=(1.42-d).coerceIn(0.0,1.0)*(1-core)*(if(bright).65 else .19)
             val alpha=core+rim
-            val c=if(alpha>0.0)((242*core+42*rim)/alpha).roundToInt() else 242
+            val ink=if(bright)76 else 225
+            val edge=if(bright)218 else 42
+            val c=if(alpha>0.0)((ink*core+edge*rim)/alpha).roundToInt() else ink
             pixels.put(c.toByte()).put(c.toByte()).put(c.toByte()).put((alpha*255).roundToInt().toByte())
         }
         pixels.flip()
@@ -55,15 +57,16 @@ data class WorldWeekInk(val levels:List<Int>):WorldInkGraphic {
     init { require(levels.size==7 && levels.all{it in 0..4}) }
     override fun texture(brightBackground:Boolean):NativePixelTexture {
         val width=119;val height=24;val pixels=ByteBuffer.allocate(width*height*4)
-        val color=intArrayOf(236,251,244)
+        val color=if(brightBackground)intArrayOf(70,90,98) else intArrayOf(221,233,225)
+        val edgeColor=if(brightBackground)220 else 44
         for(y in 0 until height)for(x in 0 until width){
             val index=(x/17).coerceIn(0,6);val level=levels[index]
-            val px=(x%17)-8.0;val bottom=19.0;val top=bottom-(2.0+level*3.45)
-            val d=hypot(px,(y.toDouble()-y.toDouble().coerceIn(top,bottom)))-1.35
-            val edge=(.7-d).coerceIn(0.0,1.0)*(if(level>0).65+.08*level else .35)
-            val outline=(1.40-d).coerceIn(0.0,1.0)*(1.0-edge)*(if(brightBackground).52 else .17)
+            val px=(x%17)-8.0;val bottom=19.0;val top=bottom-level*3.85
+            val d=hypot(px,(y.toDouble()-y.toDouble().coerceIn(top,bottom)))-1.50
+            val edge=(.72-d).coerceIn(0.0,1.0)*(if(level>0).76+.047*level else .62)
+            val outline=(1.35-d).coerceIn(0.0,1.0)*(1.0-edge)*(if(brightBackground).29 else .23)
             val alpha=edge+outline
-            for(c in color)pixels.put((if(alpha>.002)(c*edge+42*outline)/alpha else c.toDouble()).roundToInt().toByte())
+            for(c in color)pixels.put((if(alpha>.002)(c*edge+edgeColor*outline)/alpha else c.toDouble()).roundToInt().toByte())
             pixels.put((alpha*255).roundToInt().toByte())
         }
         pixels.flip()

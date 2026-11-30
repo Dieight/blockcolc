@@ -27,6 +27,21 @@ class WorldShotDirectionTest {
             assertEquals(.948,a.distance/q.distance,1e-8);assertEquals(.843,f.distance/q.distance,1e-8)
         }
     }
+    @Test fun focusLeavesRoomForBothEavesAlongTheChosenFacade(){
+        for(paper in listOf(false,true))for(aspect in listOf(.46,2.17))for(degrees in listOf(0.0,20.0,35.0,149.0,182.0)){
+            val c=camera(paper);val orbit=NativeWorldNavigation(c,listOf(house),aspect)
+            val scene=WorldInterfaceScene(WorldInterfaceSite.CLOCK,"",emptyList(),WorldInterfaceShot.FOCUS,buildingId=house.id)
+            val address=WorldDistrictTour.anchor(scene.site,c,house,listOf(house),null,scene.shot,Math.toRadians(degrees))
+            orbit.interfaceFraming(WorldInterfaceArchitecture.layout(scene,address).framing)
+            orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,house.id),true)
+            val width=(1000*aspect).roundToInt();val projection=orbit.projection(width,1000)
+            for(x in listOf(-.5,.5))for(z in listOf(-.5,.5))for(y in listOf(0.0,1.0)){
+                val point=BlockPoint(house.position.x+x*house.width,house.position.y+y*house.height,house.position.z+z*house.depth)
+                val pixel=checkNotNull(projection.screen(point))
+                assertTrue("$degrees° $aspect paper=$paper eave=$pixel",pixel.first/width in .026.. .974 && pixel.second/1000 in .04.. .96)
+            }
+        }
+    }
     @Test fun panoramaTravelsThroughIntermediateViewsAndAUserCanCatchTheCoast(){
         val c=camera(false);val orbit=NativeWorldNavigation(c,listOf(house),.48)
         face(orbit,c,WorldInterfaceShot.QUICK);orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,house.id),true)
@@ -54,6 +69,7 @@ class WorldShotDirectionTest {
         light.drag(.05f);val dim=light.sample(960_000_001,false)
         light.drag(.95f);val bright=light.sample(961_000_001,false)
         assertTrue(bright.opacity>dim.opacity && bright.warmth>dim.warmth)
+        assertTrue(bright.featherWidth > dim.featherWidth)
         light.change(WorldInterfaceShot.FOCUS,970_000_001)
         assertEquals(bright.opacity,light.sample(970_000_001,false).opacity,1e-5f)
         assertTrue(light.sample(1_100_000_001,false).opacity in .1f..bright.opacity)

@@ -13,6 +13,14 @@ class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int,includeTon
     private val depth=FloatArray(nx*ny){Float.POSITIVE_INFINITY}
     private val tone=if(includeTone)ByteArray(nx*ny){255.toByte()}else null
     private var surfaceTone:Byte=0
+    private var steepFaces:BooleanArray?=null
+    private var steepTriangle=false
+    fun recordSteepFaces():WorldMeshDepth = apply { steepFaces=BooleanArray(nx*ny) }
+    fun steepAt(x:Double,y:Double):Boolean {
+        val ix=floor(x*nx/projection.width).toInt()
+        val iy=floor(y*ny/projection.height).toInt()
+        return ix in 0 until nx && iy in 0 until ny && steepFaces?.get(iy*nx+ix)==true
+    }
     private val slope=tan(projection.frame.fov*PI/360)
     private val xScale=projection.height.toDouble()/projection.width*nx/(2*slope)
     private val yScale=ny/(2*slope)
@@ -64,7 +72,7 @@ class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int,includeTon
             if(min(a,min(b,c))<-.008)continue
             val z=if(projection.orthographic)a*z0+b*z1+c*z2 else 1/(a/z0+b/z1+c/z2)
             val index=y*nx+x
-            if(z<depth[index]){depth[index]=z.toFloat();tone?.set(index,surfaceTone)}
+            if(z<depth[index]){depth[index]=z.toFloat();tone?.set(index,surfaceTone);steepFaces?.set(index,steepTriangle)}
         }
     }
     private fun screenX(x:Double,z:Double)=nx*.5+x*xScale/(if(projection.orthographic)projection.frame.distance else z)
@@ -178,8 +186,22 @@ class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int,includeTon
                     if(i%12288==0 && Thread.currentThread().isInterrupted)throw CancellationException()
                     val a=indices[i++]*5;val b=indices[i++]*5;val c=indices[i++]*5
                     val az=coordinates[a+2];val bz=coordinates[b+2];val cz=coordinates[c+2]
-                    if(min(az,min(bz,cz))>=minZ)raster(coordinates[a+3],coordinates[a+4],az,coordinates[b+3],coordinates[b+4],bz,coordinates[c+3],coordinates[c+4],cz)
-                    else if(max(az,max(bz,cz))>=minZ){
+                    val near=min(az,min(bz,cz));val far=max(az,max(bz,cz))
+                    if(far<minZ || near>maxDepth)continue
+                    if(near>=minZ && (
+                        maxOf(coordinates[a+3],coordinates[b+3],coordinates[c+3])<0.0 ||
+                        minOf(coordinates[a+3],coordinates[b+3],coordinates[c+3])>=nx ||
+                        maxOf(coordinates[a+4],coordinates[b+4],coordinates[c+4])<0.0 ||
+                        minOf(coordinates[a+4],coordinates[b+4],coordinates[c+4])>=ny))continue
+                    if(steepFaces!=null){
+                        val abx=coordinates[b]-coordinates[a];val aby=coordinates[b+1]-coordinates[a+1];val abz=bz-az
+                        val acx=coordinates[c]-coordinates[a];val acy=coordinates[c+1]-coordinates[a+1];val acz=cz-az
+                        val sx=aby*acz-abz*acy;val sy=abz*acx-abx*acz;val sz=abx*acy-aby*acx
+                        val vertical=sx*right.y+sy*up.y+sz*forward.y
+                        steepTriangle=vertical*vertical<.23*(sx*sx+sy*sy+sz*sz)
+                    }
+                    if(near>=minZ)raster(coordinates[a+3],coordinates[a+4],az,coordinates[b+3],coordinates[b+4],bz,coordinates[c+3],coordinates[c+4],cz)
+                    else {
                         fun point(n:Int)=BlockPoint(coordinates[n],coordinates[n+1],coordinates[n+2])
                         clipAndDraw(point(a),point(b),point(c))
                     }

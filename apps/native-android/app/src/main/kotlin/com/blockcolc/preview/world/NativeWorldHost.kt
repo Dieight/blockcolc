@@ -383,8 +383,9 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private data class InkPreparation(val camera:com.blockcolc.world.NativeSceneCamera,val width:Int,val height:Int,
         val picking:com.blockcolc.world.NativeWorldPickIndex,val room:com.blockcolc.world.NativePacketSource?,
         val pose:com.blockcolc.world.NativeInteriorPose?,val ground:com.blockcolc.world.NativePrecipitationGround?,
-        val meshes:List<com.blockcolc.world.NativePacketSource>)
+        val meshes:List<com.blockcolc.world.NativePacketSource>,val lightSky:Boolean)
     private var cachedInk:Pair<InkPreparation,com.blockcolc.world.WorldInkPlacement>?=null
+    private var districtLightSky:Boolean?=null
     private var districtBuilding:String?=null
     private var arrivalBearing:Double?=null
     private var statisticsBearing:Double?=null
@@ -442,14 +443,15 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         val pose=roomScene?.pose
         val town=roomTargets
         val font=labelFont
-        val samePlacement=placedMeshes==meshes && placedViewport==viewport && placedPick===realWorld && districtAnchor==anchor && districtPaper==camera.paper && ground===districtGround && roomSource===districtRoom
+        val lightSky=value.shot==com.blockcolc.world.WorldInterfaceShot.OVERVIEW || com.blockcolc.world.WorldInkPlacement.lightSky(atmosphere)
+        val samePlacement=placedMeshes==meshes && placedViewport==viewport && placedPick===realWorld && districtAnchor==anchor && districtPaper==camera.paper && ground===districtGround && roomSource===districtRoom && districtLightSky==lightSky
         if(placingDistrict && samePlacement){
             pendingReadout=pendingReadout||force
             return
         }
         if(!force && samePlacement)return
         placedViewport=viewport;placedPick=realWorld;placedMeshes=meshes
-        districtGround=ground;districtRoom=roomSource
+        districtGround=ground;districtRoom=roomSource;districtLightSky=lightSky
         districtAnchor=anchor;districtPaper=camera.paper
         if(districtPackets!=null){
             val ratio=viewport.first.toDouble()/viewport.second.coerceAtLeast(1)
@@ -468,8 +470,8 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
             runCatching{
                 val roomPick=roomSource?.let{roomPickCompiler.prepare(listOf(it),true)}?:com.blockcolc.world.NativeWorldPickIndex.EMPTY
                 val occlusion=com.blockcolc.world.WorldInterfaceOcclusion(ground,roomPick)
-                val preparation=InkPreparation(camera,viewport.first,viewport.second,realWorld,roomSource,pose,ground,meshes)
-                val ink=cachedInk?.takeIf{it.first==preparation}?.second?:com.blockcolc.world.WorldInkPlacement(camera,town,pose,viewport.first,viewport.second,realWorld,occlusion,if(roomSource==null)meshes else listOf(roomSource)).also{cachedInk=preparation to it}
+                val preparation=InkPreparation(camera,viewport.first,viewport.second,realWorld,roomSource,pose,ground,meshes,lightSky)
+                val ink=cachedInk?.takeIf{it.first==preparation}?.second?:com.blockcolc.world.WorldInkPlacement(camera,town,pose,viewport.first,viewport.second,realWorld,occlusion,if(roomSource==null)meshes else listOf(roomSource),lightSky).also{cachedInk=preparation to it}
                 val beforeSurvey=System.nanoTime()
                 val address=if(manual==null && building!=null && value.site==WorldInterfaceSite.CLOCK && viewport.first>0 && viewport.second>0){
                     val ratio=viewport.first.toDouble()/viewport.second
@@ -695,7 +697,9 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     fun color(value:SourceWorldColor){if(closed||worldColor==value)return;worldColor=value;view?.worldColor(value)}
     fun atmosphere(value:NativeAtmosphereFacts?){
         if(closed||atmosphere==value)return
+        val toneChanged=com.blockcolc.world.WorldInkPlacement.lightSky(atmosphere)!=com.blockcolc.world.WorldInkPlacement.lightSky(value)
         atmosphere=value;appliedAtmosphere=null;stopEnvironment()
+        if(toneChanged && districtScene!=null)prepareDistrict()
         if(active&&hasScene&&residentKey==queued)startEnvironment(pendingPresentation)
     }
     private fun playOpening(){

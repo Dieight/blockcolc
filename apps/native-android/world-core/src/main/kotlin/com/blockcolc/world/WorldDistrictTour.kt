@@ -49,7 +49,7 @@ object WorldDistrictTour {
         val candidates=ArrayList<Pair<Double,Double>>()
         // Both lit faces remain legible from a three-quarter angle. Preserve straight-on
         // fallback directions when every oblique route is blocked by neighboring houses.
-        for(delta in listOf(-159,-123,-92,-33,0,40,82,129,175,110)){
+        for(delta in listOf(-159,-123,-96,-33,0,40,78,82,129,175,110)){
             val angle=nominal+Math.toRadians(delta.toDouble())
             val anchor=WorldInterfaceAnchor.place(scene.site,camera,building,null,angle)
             val framing=WorldInterfaceArchitecture.layout(scene,anchor).framing
@@ -127,7 +127,7 @@ object WorldDistrictTour {
                     val ray=projection.ray(screen.first,screen.second)
                     val offset=NativeWorldNavigation.sub(top,ray.origin)
                     val length=sqrt(NativeWorldNavigation.dot(offset,offset))
-                    if(owner.hit(ray,length)>=length-.01)score+=if(x<.48)7.0 else 4.0
+                    if(owner.hit(ray,length)>=length-.01)score-=if(x in .22.. .86)15.0 else 4.0
                 }
             }
             for(animal in livestock){
@@ -139,21 +139,26 @@ object WorldDistrictTour {
             }
             candidates+=angle to score
         }
+        fun facadeAngle(bearing:Double)=Math.toDegrees(atan2(min(abs(sin(bearing)),abs(cos(bearing))),max(abs(sin(bearing)),abs(cos(bearing)))))
         val ordered=candidates.sortedByDescending{it.second}
         if(selected==null)return ordered.firstOrNull()?.first?:nominal
         // Survey complete silhouettes at every close stopping distance, including the real
         // terrain owner where the wooded coast keeps its tree trunks, crowns and ridges.
         val others=sources.filter{it!==selected && it.layer==NativePacketLayer.STATIC && it.world!=null}
         var best=ordered.first().first;var bestGrade=-1.0
-        val approaches=ordered.flatMapIndexed{position,entry->
-            if(position<3)listOf(entry.first,entry.first-Math.toRadians(5.5),entry.first+Math.toRadians(5.5)) else listOf(entry.first)
-        }
+        val routes=ordered.flatMapIndexed{position,entry->
+            if(position<3)listOf(entry.first,entry.first-Math.toRadians(4.0),entry.first+Math.toRadians(4.0)) else listOf(entry.first)
+        }.distinct()
+        // Voxel walls follow the world axes. Face-on views lose the adjoining wall, while a
+        // diagonal aimed at a corner can hide details. Only fall back if clear oblique routes fail.
+        val (oblique,fallback)=routes.partition{facadeAngle(it) in 15.0..35.0}
+        val approaches=oblique+fallback
         for(angle in approaches){
             var minimum=1.0
             // The selected side must still show the facade when a thumb moves a few degrees.
             // Test the two edges first, to reject a trunk at the edge without surveying every phase.
-            val corridor=listOf(WorldInterfaceShot.QUICK to -4.0,WorldInterfaceShot.QUICK to 4.0,WorldInterfaceShot.QUICK to 0.0,
-                WorldInterfaceShot.FOCUS to 0.0,WorldInterfaceShot.ARMED to 0.0)
+            val corridor=listOf(WorldInterfaceShot.QUICK to 0.0,WorldInterfaceShot.QUICK to -3.5,WorldInterfaceShot.QUICK to 3.5,
+                WorldInterfaceShot.FOCUS to 0.0)
             for((shot,offset) in corridor){
                 val anchor=WorldInterfaceAnchor.place(scene.site,camera,building,null,angle+Math.toRadians(offset))
                 val orbit=NativeWorldNavigation(camera,town,aspect)
@@ -162,7 +167,10 @@ object WorldDistrictTour {
                 val projection=orbit.projection(width,height)
                 val range=projection.frame.distance+maxOf(building.width,building.height,building.depth)
                 val facade=WorldMeshDepth(projection,44,maxDepth=range).apply{add(selected,false)}
-                val landscape=WorldMeshDepth(projection,44,maxDepth=range).apply{for(source in others)add(source)}
+                val landscape=WorldMeshDepth(projection,44,maxDepth=range).apply{
+                    if(shot==WorldInterfaceShot.QUICK)recordSteepFaces()
+                    for(source in others)add(source)
+                }
                 var samples=0;var visible=0
                 for(y in 0 until 80)for(x in 0 until 40){
                     val px=(x+.5)*width/40;val py=(y+.5)*height/80
@@ -178,23 +186,17 @@ object WorldDistrictTour {
                     // Measure real mesh slope and depth; keep horizontal grass and distant walls.
                     for(y in 0 until 10)for(x in 0 until 18){
                         val px=(x+.5)*width/18;val py=(.65+y*.029)*height
-                        val d=landscape.at(px,py);val dx=width/43.0;val dy=height/83.0
-                        if(!d.isFinite() || d>projection.frame.distance*.49)continue
-                        val ax=landscape.at(px+dx,py);val ay=landscape.at(px,py+dy)
-                        if(!ax.isFinite() || !ay.isFinite() || abs(ax-d)>2.0 || abs(ay-d)>2.0)continue
-                        val p=projection.at(px,py,d)
-                        val n=NativeWorldNavigation.cross(NativeWorldNavigation.sub(projection.at(px+dx,py,ax),p),
-                            NativeWorldNavigation.sub(projection.at(px,py+dy,ay),p))
-                        val norm=sqrt(NativeWorldNavigation.dot(n,n))
-                        if(norm>1e-8 && abs(n.y)/norm<.48)darkFaces++
+                        if(landscape.at(px,py)<projection.frame.distance*.49 && landscape.steepAt(px,py))darkFaces++
                     }
                 }
-                val grade=visible.toDouble()/samples.coerceAtLeast(1)-min(.22,darkFaces/180.0*1.65)
+                val view=visible.toDouble()/samples.coerceAtLeast(1)
+                val flatPenalty=max(0.0,15.0-facadeAngle(angle))*.006
+                val grade=view-min(.26,darkFaces/180.0*1.65)-flatPenalty
                 minimum=min(minimum,grade)
                 if(minimum<=bestGrade)break
             }
             if(minimum>bestGrade){best=angle;bestGrade=minimum}
-            if(minimum>=.985)break
+            if(minimum>=.973)break
         }
         return best
     }

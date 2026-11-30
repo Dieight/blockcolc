@@ -12,7 +12,7 @@ import kotlin.math.*
 object WorldBuildingContour {
     private data class Edge(val x:Double,val y:Double,val depth:Double,val outX:Double,val outY:Double)
     private val feather by lazy {
-        val alpha=intArrayOf(0,86,193,234,220,182,126,79,42,19,6,0)
+        val alpha=intArrayOf(0,90,182,201,175,137,102,74,52,35,22,13,7,3,0)
         val pixels=ByteBuffer.allocate(4*alpha.size)
         for(a in alpha)pixels.put(255.toByte()).put(255.toByte()).put(255.toByte()).put(a.toByte())
         pixels.flip()
@@ -78,7 +78,7 @@ object WorldBuildingContour {
             }
         }
         val vertices=ArrayList<Float>();val uvs=ArrayList<Float>();val indices=ArrayList<Int>()
-        val width=(min(projection.width,projection.height)*.0075).coerceIn(3.0,9.5)
+        val width=(min(projection.width,projection.height)*.010).coerceIn(3.5,12.5)
         fun segment(a:Edge,b:Edge){
             val dx=b.x-a.x;val dy=b.y-a.y;val len=hypot(dx,dy)
             if(len<.15)return
@@ -86,7 +86,7 @@ object WorldBuildingContour {
             val ox=-dy/len*side;val oy=dx/len*side
             val start=vertices.size/3
             for((end,edge) in listOf(a,b).withIndex())for(k in 0..1){
-                val expansion=if(k==0)-width*.22 else width
+                val expansion=if(k==0)-width*.07 else width
                 val along=if(end==0)-.20 else .20
                 val point=projection.at(edge.x+ox*expansion+along*dx/len,edge.y+oy*expansion+along*dy/len,edge.depth-.015)
                 vertices.add(point.x.toFloat());vertices.add(point.y.toFloat());vertices.add(point.z.toFloat())

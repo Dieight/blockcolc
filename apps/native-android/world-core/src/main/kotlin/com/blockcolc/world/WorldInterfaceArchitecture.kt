@@ -54,8 +54,10 @@ object WorldInterfaceArchitecture {
         }
         val overview=scene.shot==WorldInterfaceShot.OVERVIEW
         if(!close && primary!=null){
-            inscribe(primary,legend(primary),if(overview)-1.60 else -.85,if(overview)3.35 else facadeTop+.62,-.30,
-                if(overview)7.2 else 7.85,if(overview)1.90 else 1.40,type=WorldInkType.TITLE)
+            val weekly=overview && primary.id=="overview/summary"
+            inscribe(primary,if(weekly)primary.value else legend(primary),if(overview)-1.60 else -.85,if(overview)3.35 else facadeTop+.62,-.30,
+                if(overview)7.2 else 7.85,if(overview)1.90 else 1.40,type=if(weekly)WorldInkType.SKY_METRIC else WorldInkType.TITLE)
+            if(weekly)detail(primary,primary.text,WorldInkDetail.CAPTION_ABOVE,WorldInkType.SKY_CAPTION,4.25,.53)
             if(overview && primary.samples.size==7)detail(primary,"",WorldInkDetail.WEEK,WorldInkType.FIGURE,2.75,.42,
                 WorldWeekInk(primary.samples.map{it.coerceIn(0,4)}))
             if(scene.shot==WorldInterfaceShot.GALLERY)detail(primary,"",WorldInkDetail.ANCHOR,WorldInkType.FIGURE,.70,.20,WorldInkAnchor)
@@ -82,10 +84,12 @@ object WorldInterfaceArchitecture {
             val depth=if(close).82 else .30+row*.15+abs(x)*.06
             val text=legend(o)
             val tint=if(o.role==WorldInterfaceRole.ACTION && o.action==null)0xb6c2c7 else 0xffffff
-            val type=when{ o.id=="gallery/subject" || o.id=="directory/destination"->WorldInkType.TITLE
+            val type=when{ overview && (o.id=="overview/directory" || o.id.startsWith("directory/"))->WorldInkType.SKY_NAV
+                o.id=="gallery/subject" || o.id=="directory/destination"->WorldInkType.TITLE
                 o.role==WorldInterfaceRole.METER || o.id=="gallery/track" ->WorldInkType.FIGURE
                 else->WorldInkType.LABEL }
             inscribe(o,text,x,y,depth,if(close)3.45 else 8.65/columns,if(close).83 else .97,tint=tint,type=type)
+            if(o.id=="overview/directory")detail(o,"",WorldInkDetail.ANCHOR,WorldInkType.FIGURE,.72,.20,WorldInkAnchor)
         }
         // Bind a small, finite air field to the main reading groups. Calendar
         // dates and directory arrows share the field of their heading.
