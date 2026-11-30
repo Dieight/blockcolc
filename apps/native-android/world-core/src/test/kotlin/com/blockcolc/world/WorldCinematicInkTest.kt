@@ -55,7 +55,7 @@ class WorldCinematicInkTest {
             val air = WorldAirField.texture(bright)
             val pixels = air.pixels()
             fun alpha(x:Int,y:Int) = pixels[(y*air.width+x)*4+3].toInt() and 255
-            assertTrue(alpha(air.width/2,air.height/2) in 18..110)
+            assertTrue(alpha(air.width/2,air.height/2) in 8..46)
             for(x in 0 until air.width){assertEquals(0,alpha(x,0));assertEquals(0,alpha(x,air.height-1))}
             for(y in 0 until air.height){assertEquals(0,alpha(0,y));assertEquals(0,alpha(air.width-1,y))}
         }

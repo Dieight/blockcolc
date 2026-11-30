@@ -2,11 +2,11 @@ package com.blockcolc.preview.world
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Build
 import android.util.LruCache
 import androidx.core.content.res.ResourcesCompat
 import com.blockcolc.preview.R
@@ -23,9 +23,11 @@ import kotlin.math.sqrt
 internal class AndroidWorldLettering(context: Context, style: String) : WorldLetterRasterizer {
     private val pixel = style == "pixel"
     private val originalFont = if (pixel) requireNotNull(ResourcesCompat.getFont(context, R.font.fusion_pixel_12px_zh_hans)) else null
-    private val lightFont = Typeface.create("sans-serif-light", Typeface.NORMAL)
-    private val regularFont = Typeface.create("sans-serif", Typeface.NORMAL)
-    private val softEdge = BlurMaskFilter(2.4f, BlurMaskFilter.Blur.NORMAL)
+    private fun weightedFont(weight:Int):Typeface =
+        if(Build.VERSION.SDK_INT>=28)Typeface.create(Typeface.DEFAULT,weight,false)
+        else Typeface.create("sans-serif-light",Typeface.NORMAL)
+    private val lightFont = weightedFont(300)
+    private val captionFont = weightedFont(330)
     private val cache = object : LruCache<String, NativePixelTexture>(3 * 1024 * 1024) {
         override fun sizeOf(key: String, value: NativePixelTexture) = value.width * value.height * 4
     }
@@ -54,25 +56,29 @@ internal class AndroidWorldLettering(context: Context, style: String) : WorldLet
     private fun rows(text: String, type: WorldInkType): List<Line> {
         val result = ArrayList<Line>()
         for ((index, paragraph) in text.split('\n').withIndex()) {
-            val role = if (type == WorldInkType.TITLE && index > 0) WorldInkType.CAPTION else type
+            val role = when {
+                type == WorldInkType.NOTE -> if(index==0)WorldInkType.LABEL else WorldInkType.CAPTION
+                type == WorldInkType.TITLE && index > 0 -> WorldInkType.CAPTION
+                else -> type
+            }
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
                 typeface = originalFont ?: when (role) {
                     WorldInkType.TIMER, WorldInkType.TITLE, WorldInkType.FIGURE -> lightFont
-                    else -> regularFont
+                    else -> captionFont
                 }
                 if (!pixel && role in setOf(WorldInkType.TIMER, WorldInkType.DATE, WorldInkType.FIGURE))
                     fontFeatureSettings = "tnum"
                 textSize = when (role) {
                     WorldInkType.TIMER -> 98f
                     WorldInkType.TITLE -> 72f
-                    WorldInkType.CAPTION -> 47f
+                    WorldInkType.CAPTION -> 48f
                     WorldInkType.DATE -> 52f
                     else -> 60f
                 }
                 textAlign = Paint.Align.LEFT
             }
             val tracking = if (pixel) 0f else paint.textSize * when (role) {
-                WorldInkType.CAPTION -> .078f
+                WorldInkType.CAPTION -> .083f
                 WorldInkType.LABEL -> .045f
                 WorldInkType.TITLE -> .025f
                 else -> 0f
@@ -106,36 +112,45 @@ internal class AndroidWorldLettering(context: Context, style: String) : WorldLet
         val pad = 8
         val fullWidth = max(4, ceil(rows.maxOf { it.width }).toInt() + pad * 2)
         val fullHeight = max(4, rows.sumOf { it.height.toInt() } + pad * 2)
-        val density = minOf(1.0, sqrt(512.0 * 1024 / (fullWidth.toDouble() * fullHeight)), 4096.0 / fullHeight)
+        val scale = if(pixel)1.0 else 1.65
+        val density = minOf(scale, sqrt(512.0 * 1024 / (fullWidth.toDouble() * fullHeight)), 4096.0 / fullHeight)
         val width = max(4, (fullWidth * density).toInt())
         val height = max(4, (fullHeight * density).toInt())
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap).apply { scale(density.toFloat(), density.toFloat()) }
             var top = pad.toFloat()
+            val flushLeft=type==WorldInkType.TITLE || type==WorldInkType.NOTE
             for (row in rows) {
                 val paint = row.paint
-                paint.style = Paint.Style.STROKE
-                paint.strokeJoin = Paint.Join.ROUND
-                paint.strokeWidth = if (brightBackground) 2.25f else 1.55f
-                paint.maskFilter = softEdge
-                paint.color = if (brightBackground) Color.argb(205, 27, 42, 49) else Color.argb(68, 211, 232, 242)
-                row.draw(canvas, fullWidth * .5f, top)
-                paint.maskFilter = null
-                paint.strokeWidth = if (brightBackground) 1.55f else .75f
-                paint.color = Color.argb(if (brightBackground) 149 else 83, 38, 55, 60)
-                row.draw(canvas, fullWidth * .5f, top)
                 paint.style = Paint.Style.FILL
-                paint.color = Color.rgb(250, 251, 247)
-                row.draw(canvas, fullWidth * .5f, top)
+                paint.color = Color.WHITE
+                row.draw(canvas, if(flushLeft)pad+row.width*.5f else fullWidth*.5f, top)
                 top += row.height
             }
             val colors = IntArray(width * height)
             bitmap.getPixels(colors, 0, width, 0, 0, width, height)
             val pixels = ByteBuffer.allocate(colors.size * 4)
-            for (c in colors) {
-                pixels.put(Color.red(c).toByte()).put(Color.green(c).toByte())
-                    .put(Color.blue(c).toByte()).put(Color.alpha(c).toByte())
+            // Some Android fallback CJK families have only the regular master. A fractional
+            // erosion at the supersampled coverage edge gives those strokes the intended
+            // optical weight, preserving counters and the user's original pixel typeface.
+            val trim=if(!pixel && content.any { it in '\u3400'..'\u9fff' }) .52f else 0f
+            val edgeOpacity=if(brightBackground).69f else .21f
+            val pearl=if(brightBackground)216 else 209
+            for(y in 0 until height)for(x in 0 until width){
+                val i=y*width+x
+                val alpha=Color.alpha(colors[i])
+                val north=if(y==0)0 else Color.alpha(colors[i-width])
+                val south=if(y+1==height)0 else Color.alpha(colors[i+width])
+                val west=if(x==0)0 else Color.alpha(colors[i-1])
+                val east=if(x+1==width)0 else Color.alpha(colors[i+1])
+                val core=alpha-trim*(alpha-minOf(alpha,minOf(north,south),minOf(west,east)))
+                val rim=(maxOf(alpha,maxOf(north,south),maxOf(west,east))-core)*edgeOpacity
+                val total=core+rim
+                fun channel(value:Int,edge:Int)=if(total>0f)((value*core+edge*rim)/total+.5f).toInt().toByte() else value.toByte()
+                // World-space white stays below the intense landscape bloom knee. Its
+                // anti-aliased core and single-pixel contrasting rim carry the letters.
+                pixels.put(channel(pearl,38)).put(channel(pearl+3,47)).put(channel(pearl,53)).put((total+.5f).toInt().toByte())
             }
             pixels.flip()
             return NativePixelTexture(width, height, pixels, mipmaps = true, wrapS = 1001, wrapT = 1001,

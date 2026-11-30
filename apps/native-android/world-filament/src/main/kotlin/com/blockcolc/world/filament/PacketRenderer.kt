@@ -99,6 +99,8 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
     private var paperPackets=emptyList<PacketGpu>()
     private var inkPackets=emptyList<PacketGpu>()
     private var inkReveal=1f
+    private var readoutReveal=1f
+    val inkVisibility get()=com.blockcolc.world.WorldInkVisibility(inkReveal,readoutReveal)
     private var selectionPackets=emptyList<PacketGpu>()
     private var selectionLight=com.blockcolc.world.WorldContourLight.Sample(0f,.4f)
     fun lightContour(sample:com.blockcolc.world.WorldContourLight.Sample,force:Boolean=false){
@@ -110,19 +112,20 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
             attach(draw,sample.opacity>.002f,false)
         }
     }
-    fun revealWorldInk(value:Float,force:Boolean=false){
-        if(!force && inkReveal==value)return
-        inkReveal=value
+    fun revealWorldInk(value:com.blockcolc.world.WorldInkVisibility,force:Boolean=false){
+        if(!force && value==inkVisibility)return
+        inkReveal=value.structure;readoutReveal=value.readout
         for(draw in inkPackets){
-            draw.material.setParameter("pointSize",value)
-            attach(draw,value>0f,false)
+            val alpha=if(draw.packet.owner==PacketOwners.INTERFACE_READOUT)readoutReveal else inkReveal
+            draw.material.setParameter("pointSize",alpha)
+            attach(draw,alpha>.002f,false)
         }
     }
     private fun updateWorldInk(draws:List<PacketGpu>){
         inkPackets=draws.filter{it.packet.owner==PacketOwners.INTERFACE || it.packet.owner==PacketOwners.INTERFACE_READOUT}
         selectionPackets=draws.filter{it.packet.owner==PacketOwners.INTERFACE_CONTOUR}
         lightContour(selectionLight,true)
-        revealWorldInk(inkReveal,true)
+        revealWorldInk(inkVisibility,true)
     }
     private val stormUploads=mutableMapOf<Int,InstanceRowUploads>()
     private var stormElapsedMs=0.0

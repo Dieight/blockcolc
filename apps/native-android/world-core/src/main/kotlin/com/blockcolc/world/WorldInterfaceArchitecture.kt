@@ -41,11 +41,10 @@ object WorldInterfaceArchitecture {
                 val scale=scene.timeScale
                 val tick=scale?.let{s->((s.minutes-s.minMinutes).toDouble()/(s.maxMinutes-s.minMinutes).coerceAtLeast(1)*12).roundToInt().coerceIn(0,12)}?:6
                 inscribe(it,it.text,-2.68,.93,1.18,4.78,.61,true,graphic=WorldTimeTicks(tick))
-                detail(it,it.text,WorldInkDetail.CAPTION_BELOW,WorldInkType.CAPTION,3.90,.40)
                 cluster+=it.id
             }
             scene.objects.find{it.id=="clock/info"}?.let{
-                inscribe(it,listOf(it.text,it.value).filter{v->v.isNotBlank()}.joinToString("\n"),3.5,facadeTop+.65,-.45,3.25,1.51,type=WorldInkType.CAPTION)
+                inscribe(it,legend(it),3.5,facadeTop+.65,-.45,3.25,1.51,type=WorldInkType.NOTE)
                 detail(it,"",WorldInkDetail.ANCHOR,WorldInkType.FIGURE,.70,.20,WorldInkAnchor)
                 cluster+=it.id
             }

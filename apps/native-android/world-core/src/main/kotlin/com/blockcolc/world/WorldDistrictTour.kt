@@ -144,11 +144,18 @@ object WorldDistrictTour {
         // Survey complete silhouettes at every close stopping distance, including the real
         // terrain owner where the wooded coast keeps its tree trunks, crowns and ridges.
         val others=sources.filter{it!==selected && it.layer==NativePacketLayer.STATIC && it.world!=null}
-        var best=ordered.first().first;var bestFraction=-1.0
-        for((angle,_)in ordered){
-            val anchor=WorldInterfaceAnchor.place(scene.site,camera,building,null,angle)
+        var best=ordered.first().first;var bestGrade=-1.0
+        val approaches=ordered.flatMapIndexed{position,entry->
+            if(position<3)listOf(entry.first,entry.first-Math.toRadians(5.5),entry.first+Math.toRadians(5.5)) else listOf(entry.first)
+        }
+        for(angle in approaches){
             var minimum=1.0
-            for(shot in listOf(WorldInterfaceShot.FOCUS,WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED)){
+            // The selected side must still show the facade when a thumb moves a few degrees.
+            // Test the two edges first, to reject a trunk at the edge without surveying every phase.
+            val corridor=listOf(WorldInterfaceShot.QUICK to -4.0,WorldInterfaceShot.QUICK to 4.0,WorldInterfaceShot.QUICK to 0.0,
+                WorldInterfaceShot.FOCUS to 0.0,WorldInterfaceShot.ARMED to 0.0)
+            for((shot,offset) in corridor){
+                val anchor=WorldInterfaceAnchor.place(scene.site,camera,building,null,angle+Math.toRadians(offset))
                 val orbit=NativeWorldNavigation(camera,town,aspect)
                 orbit.interfaceFraming(WorldInterfaceArchitecture.layout(scene.copy(shot=shot),anchor).framing)
                 orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,building.id),true)
@@ -165,10 +172,28 @@ object WorldDistrictTour {
                         if(landscape.at(px,py)>=facadeDepth-.07)visible++
                     }
                 }
-                minimum=min(minimum,visible.toDouble()/samples.coerceAtLeast(1))
-                if(minimum<=bestFraction)break
+                var darkFaces=0
+                if(shot==WorldInterfaceShot.QUICK){
+                    // A nearby vertical earth platform below the subject projects as a black wedge.
+                    // Measure real mesh slope and depth; keep horizontal grass and distant walls.
+                    for(y in 0 until 10)for(x in 0 until 18){
+                        val px=(x+.5)*width/18;val py=(.65+y*.029)*height
+                        val d=landscape.at(px,py);val dx=width/43.0;val dy=height/83.0
+                        if(!d.isFinite() || d>projection.frame.distance*.49)continue
+                        val ax=landscape.at(px+dx,py);val ay=landscape.at(px,py+dy)
+                        if(!ax.isFinite() || !ay.isFinite() || abs(ax-d)>2.0 || abs(ay-d)>2.0)continue
+                        val p=projection.at(px,py,d)
+                        val n=NativeWorldNavigation.cross(NativeWorldNavigation.sub(projection.at(px+dx,py,ax),p),
+                            NativeWorldNavigation.sub(projection.at(px,py+dy,ay),p))
+                        val norm=sqrt(NativeWorldNavigation.dot(n,n))
+                        if(norm>1e-8 && abs(n.y)/norm<.48)darkFaces++
+                    }
+                }
+                val grade=visible.toDouble()/samples.coerceAtLeast(1)-min(.22,darkFaces/180.0*1.65)
+                minimum=min(minimum,grade)
+                if(minimum<=bestGrade)break
             }
-            if(minimum>bestFraction){best=angle;bestFraction=minimum}
+            if(minimum>bestGrade){best=angle;bestGrade=minimum}
             if(minimum>=.985)break
         }
         return best

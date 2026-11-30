@@ -85,8 +85,10 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     fun advanceCoast(now:Long):Boolean{
         if(!coasting)return false
         val seconds=((now-coastAt).coerceAtLeast(0L)/1e9).coerceAtMost(.28)
-        val decay=exp(-seconds/.14)
-        drag(coastX*.14*(1-decay),coastY*.14*(1-decay))
+        val near=district?.shot in setOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS)
+        val tail=if(near).085 else .14
+        val decay=exp(-seconds/tail)
+        drag(coastX*tail*(1-decay),coastY*tail*(1-decay))
         coastX*=decay;coastY*=decay;coastAt=if(hypot(coastX,coastY)<4.0)0 else now
         return true
     }
@@ -391,7 +393,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
                 // its direction while it approaches, including a bearing chosen by touch.
                 val pivot = subject.position
                 val side = district.anchor.scale * .48
-                BlockPoint(pivot.x - sin(districtBearing) * side, pivot.y + subject.height * .43,
+                BlockPoint(pivot.x - sin(districtBearing) * side, pivot.y + subject.height * .515,
                     pivot.z + cos(districtBearing) * side)
             } else district?.pivot ?: target
             val toDistance = if (district == null) (fitted * (ratio + if (detail) .024 else 0.0)).coerceIn(minimum,maximum)
@@ -403,7 +405,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
                     val side=abs(sin(districtBearing))*subject.width+abs(cos(districtBearing))*subject.depth
                     val front=(abs(cos(districtBearing))*subject.width+abs(sin(districtBearing))*subject.depth)*.5
                     val envelope=max(side/(2*aspect*slope),subject.height/(2*slope))
-                    val quick=envelope*(if(aspect<1.0)1.26 else 1.42)+(if(orthographic)0.0 else front*.55)
+                    val quick=envelope*(if(aspect<1.0)1.22 else 1.39)+(if(orthographic)0.0 else front*.55)
                     quick*when(district.shot){WorldInterfaceShot.ARMED->.948;WorldInterfaceShot.FOCUS->.843;else->1.0}
                 }else{
                     val slope=tan(camera.fov*PI/360)
@@ -465,7 +467,15 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         interior?.let{interiorAzimuth=PI/2;interiorPitch=it.pitch;interiorFov=it.fov;return};pitch=38*PI/180;azimuth=PI/4;fit(true)
     }
     fun resetMap(){selected=null;resetView()}
-    fun drag(dx:Double,dy:Double){require(dx.isFinite()&&dy.isFinite());opening=null;if(interior!=null){interiorAzimuth+=dx*.006;if(district!=null)roomBearing=interiorAzimuth;interiorPitch=(interiorPitch+dy*.0045).coerceIn(-65*PI/180,68*PI/180);return};azimuth+=dx*.011;if(district!=null)userBearing=azimuth;pitch=(pitch+dy*.0045).coerceIn((if(district!=null)1 else 24)*PI/180,64*PI/180)}
+    fun drag(dx:Double,dy:Double){require(dx.isFinite()&&dy.isFinite());opening=null;if(interior!=null){interiorAzimuth+=dx*.006;if(district!=null)roomBearing=interiorAzimuth;interiorPitch=(interiorPitch+dy*.0045).coerceIn(-65*PI/180,68*PI/180);return}
+        val near=district?.shot in setOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS)
+        // A short thumb movement in a narrow portrait frustum should reveal the side wall.
+        // Larger sweeps ramp back towards the normal orbit without introducing a dead zone.
+        val horizontalFov=2*atan(tan(camera.fov*PI/360)*aspect)
+        val fine=(horizontalFov*.010).coerceIn(.0027,.0063)
+        val gain=if(near)fine+( .0095-fine)*((abs(dx)-9)/31).coerceIn(0.0,1.0) else .011
+        azimuth+=dx*gain;if(district!=null)userBearing=azimuth
+        pitch=(pitch+dy*(if(near).0027 else .0045)).coerceIn((if(district!=null)1 else 24)*PI/180,64*PI/180)}
     fun pinch(previous:Double,current:Double,centerDelta:Double=0.0){
         require(listOf(previous,current,centerDelta).all{it.isFinite()}&&previous>0&&current>0)
         opening=null

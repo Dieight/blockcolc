@@ -193,10 +193,6 @@ internal object WorldWorkspaceProjection {
                 "${notice.count} / ${notice.limit}",WorldInterfaceRole.METER,active=false)
         }
         if(s.error!=null||s.refreshRequired)b.action("retry","重试显示","Retry")
-        if(page !in setOf("timer", "statistics") && section.isEmpty()){
-            b.action("overview/open","聚落总览","Settlement")
-            b.action("nav/timer","回到计时","Timer")
-        }
         val shot=when{
             gallery!=null->WorldInterfaceShot.GALLERY
             section=="overview" || section=="overview-directory"->WorldInterfaceShot.OVERVIEW
@@ -285,7 +281,9 @@ internal object WorldWorkspaceProjection {
                 b.action("timer/start", "进入专注", "Enter focus", enabled = p?.canStart == true)
             } else {
                 b.item("clock/scale", b.tr("滑动调时", "Slide to set"), quickDuration(s,b.d).toString(), WorldInterfaceRole.ENTRY, action="time/arm")
-                b.item("clock/info", b.tr("聚落", "Settlement"), role=WorldInterfaceRole.ENTRY, action="overview/open")
+                val completed = s.workspace?.memories?.buildings?.count { it.status == "monument" || it.progress >= 10_000 }
+                val summary = completed?.let { b.tr("已落成 $it 座", if (it == 1) "1 completed building" else "$it completed buildings") }.orEmpty()
+                b.item("clock/info", b.tr("聚落", "Settlement"), summary, WorldInterfaceRole.ENTRY, action="overview/open")
             }
         } else {
             b.action("timer/start",if(t?.surface==TimerSurface.WAITING)"开始下一轮"else"进入专注",if(t?.surface==TimerSurface.WAITING)"Next round"else"Enter focus",enabled=p?.canStart==true)

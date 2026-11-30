@@ -237,8 +237,18 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
         }
     }
     val renderVisible=visible&&foreground&&resumeRetainedWorld
-    val worldAtmosphere=remember(atmosphere,interfaceScene?.shot==com.blockcolc.world.WorldInterfaceShot.OVERVIEW){
-        atmosphere?.let{interfaceScene?.shot?.atmosphere(it)?:it}
+    val shot = interfaceScene?.shot
+    val architecturalDaylight = effectiveQuality == "cinematic" && !interaction.indoors && when (shot) {
+        com.blockcolc.world.WorldInterfaceShot.QUICK, com.blockcolc.world.WorldInterfaceShot.ARMED,
+        com.blockcolc.world.WorldInterfaceShot.FOCUS, com.blockcolc.world.WorldInterfaceShot.REST,
+        com.blockcolc.world.WorldInterfaceShot.OVERVIEW -> true
+        else -> false
+    }
+    val worldAtmosphere = remember(atmosphere, shot == com.blockcolc.world.WorldInterfaceShot.OVERVIEW, architecturalDaylight) {
+        atmosphere?.let {
+            val live = shot?.atmosphere(it) ?: it
+            if (architecturalDaylight) com.blockcolc.world.NativeSky.forArchitecturalView(live) else live
+        }
     }
     val sceneOutlines=if(interfaceScene!=null)"off" else outlineVisibility
     LaunchedEffect(input,renderVisible,projectionHeight,effectiveQuality,worldAtmosphere,buildingCondition,sceneOutlines,interfaceScene!=null,resourceSelection,prepareWorld,retainSurface,foreground,preparingHidden,narrative,singleBackdrop,singleOwnerId,darkTheme,wakeRevision){

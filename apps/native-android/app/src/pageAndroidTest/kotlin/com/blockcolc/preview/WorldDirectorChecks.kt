@@ -1,9 +1,11 @@
 package com.blockcolc.preview
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.ViewConfiguration
+import android.view.WindowInsets
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -126,7 +128,7 @@ private fun checkDirectorOverview(test: ImmersivePageInstrumentation, evidence: 
         return actions == mapOf("overview/summary" to "nav/statistics", "overview/directory" to "overview/directory") &&
             readWorldFrame(test)?.optBoolean("interfaceNoon") == true
     }
-    checkDirectorParallax(test, evidence)
+    val parallaxIssue = checkDirectorParallax(test, evidence)
     val entry = evidence.targets().single { it.id == "clock/info" }
     check(entry.action == "overview/open")
     evidence.transition("quick", "overview", "overview/open", { test.tap(entry.x, entry.y) }, ::overviewReady, "clock/info")
@@ -151,15 +153,26 @@ private fun checkDirectorOverview(test: ImmersivePageInstrumentation, evidence: 
         actual.any { it.id == "gallery/open" } && actual.any { it.id.startsWith("day/") }
     }, physicalId = "overview/summary")
     check(evidence.database("statistics").getString("domainSha256") == saved.getString("domainSha256"))
+    check(parallaxIssue == null) { checkNotNull(parallaxIssue) }
 }
 
-private fun checkDirectorParallax(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence) {
+private fun checkDirectorParallax(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence): String? {
     val startFrame = checkNotNull(readWorldFrame(test))
     val width = startFrame.getInt("surfaceWidth")
     val height = startFrame.getInt("surfaceHeight")
     val origin = test.worldUi {
         val view = checkNotNull(nativeWorld(test.activity.window.decorView))
         IntArray(2).also(view::getLocationOnScreen)
+    }
+    val safe = test.worldUi {
+        val decor = test.activity.window.decorView
+        val position = IntArray(2).also(decor::getLocationOnScreen)
+        val insets = checkNotNull(decor.rootWindowInsets).getInsets(
+            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.systemGestures())
+        Rect(position[0] + insets.left, position[1] + insets.top,
+            position[0] + decor.width - insets.right, position[1] + decor.height - insets.bottom).also {
+            check(it.intersect(origin[0], origin[1], origin[0] + width, origin[1] + height))
+        }
     }
     val distance = max(width * .036f, ViewConfiguration.get(test.targetContext).scaledTouchSlop * 2f + 2f).toInt()
     val objects = evidence.targets()
@@ -178,11 +191,24 @@ private fun checkDirectorParallax(test: ImmersivePageInstrumentation, evidence: 
         directorReady(test, "QUICK") && angle(heading(), initial) > .005
     })
     val displaced = heading()
+    val yawDegrees = Math.toDegrees(angle(displaced, initial))
     val movedTargets = evidence.targets().associateBy { it.id }
+    val required = listOf("clock/idle", "clock/scale", "clock/info")
+    val unsafe = required.filter { id ->
+        val target = movedTargets[id]
+        target == null || target.action.isBlank() || target.left <= safe.left || target.top <= safe.top ||
+            target.right >= safe.right || target.bottom >= safe.bottom
+    }
+    val owner = checkNotNull(readWorldFrame(test)).optString("interfaceBuilding")
+    val valid = yawDegrees > .5 && yawDegrees <= 7.0 && unsafe.isEmpty() && owner == "archive-house"
     evidence.observation("parallax", JSONObject().put("initialAzimuth", initial).put("displacedAzimuth", displaced)
+        .put("yawDegrees", yawDegrees).put("expectedYawDegrees", ">0.5 and <=7")
+        .put("safeWindowPx", JSONArray(listOf(safe.left, safe.top, safe.right, safe.bottom)))
+        .put("missingOrUnsafeTargets", JSONArray(unsafe)).put("interfaceBuilding", owner).put("admitted", valid)
         .put("touch", JSONArray(listOf(x, y, x + distance, y))).put("projectedMovement", JSONArray(objects.mapNotNull { previous ->
             movedTargets[previous.id]?.let { current -> JSONObject().put("id", current.id)
-                .put("beforeXY", JSONArray(listOf(previous.x, previous.y))).put("afterXY", JSONArray(listOf(current.x, current.y))) }
+                .put("beforeXY", JSONArray(listOf(previous.x, previous.y))).put("afterXY", JSONArray(listOf(current.x, current.y)))
+                .put("afterBounds", JSONArray(listOf(current.left, current.top, current.right, current.bottom))) }
         })))
     directorAct(test, evidence, "parallax")
     evidence.transition("parallax", "quick-restored", "gesture/rotate-back", { swipe(x + distance, x) }, {
@@ -190,4 +216,5 @@ private fun checkDirectorParallax(test: ImmersivePageInstrumentation, evidence: 
             evidence.targets().any { it.id == "clock/info" }
     })
     evidence.still("quick-restored")
+    return if (valid) null else "QUICK parallax yaw=$yawDegrees°, missing or unsafe=$unsafe, owner=$owner"
 }

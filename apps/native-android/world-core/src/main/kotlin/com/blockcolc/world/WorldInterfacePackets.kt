@@ -88,10 +88,15 @@ class WorldInterfaceCompiler(private val rasterizer:WorldLetterRasterizer) {
                 val h=if(air)word.height else min(word.height,word.width*texture.height/texture.width)
                 val w=if(air)word.width else h*texture.width/texture.height
                 val plane=word.plane?:WorldInkPlane(BlockPoint(1.0,0.0,0.0),BlockPoint(0.0,1.0,0.0))
+                // Keep each inscription's leading edge on its fixed plane even as the number,
+                // project title or current building changes width.
+                val leading=word.sourceId in setOf("clock/idle","clock/focus","clock/info","clock/scale","timer/start","overview/summary","gallery/subject")
+                    && word.detail in setOf(WorldInkDetail.MAIN,WorldInkDetail.CAPTION_ABOVE,WorldInkDetail.WEEK)
+                val center=if(leading)plane.corner(word.center,(w-word.width)*.5,0.0) else word.center
                 matrices.put(floatArrayOf((w*plane.right.x).toFloat(),(w*plane.right.y).toFloat(),(w*plane.right.z).toFloat(),0f,
                     (h*plane.up.x).toFloat(),(h*plane.up.y).toFloat(),(h*plane.up.z).toFloat(),0f,
                     plane.normal.x.toFloat(),plane.normal.y.toFloat(),plane.normal.z.toFloat(),0f,
-                    word.center.x.toFloat(),word.center.y.toFloat(),word.center.z.toFloat(),1f))
+                    center.x.toFloat(),center.y.toFloat(),center.z.toFloat(),1f))
             }
             matrices.flip()
             val ink=NativeRenderMaterial(color=LinearRgb.fromSrgb(style.tint),texture=texture,unlit=true,

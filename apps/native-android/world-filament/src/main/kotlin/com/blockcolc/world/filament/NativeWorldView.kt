@@ -222,6 +222,10 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     var onInterfacePresented:()->Unit = {}
     private var interfaceAnnounced=false
     private var revealingDestination=false
+    private var inkDeparture:com.blockcolc.world.WorldInkHandoff?=null
+    private var pendingInkAdoption=false
+    private var keepTimeVisible=false
+    private var inkAdoptedAt=0L
     private var awaitingInterfacePlacement=false
     private var travellingToAddress=false
     private var fullInterfaceCost:com.blockcolc.world.WorldInterfaceCost?=null
@@ -261,10 +265,14 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     }
     fun beginInterfaceTravel(shot:com.blockcolc.world.WorldInterfaceShot){render.post{
         if(closed || failed)return@post
+        val previous=directedShot
+        val now=System.nanoTime()
+        keepTimeVisible=previous==com.blockcolc.world.WorldInterfaceShot.QUICK && shot==com.blockcolc.world.WorldInterfaceShot.ARMED
+        inkDeparture=packets?.let{com.blockcolc.world.WorldInkHandoff(now,it.inkVisibility,keepTimeVisible,immersiveStill)}
+        pendingInkAdoption=false
         directShot(shot)
         awaitingInterfacePlacement=true;travellingToAddress=false
         projectedInterface=emptyList();visibleInk=null;interfaceAnnounced=false
-        packets?.revealWorldInk(0f)
         if(shot !in setOf(com.blockcolc.world.WorldInterfaceShot.ARMED,com.blockcolc.world.WorldInterfaceShot.FOCUS)) clearContour()
         invalidatePicks();cameraDirty=true;requestFrame()
     }}
@@ -286,7 +294,11 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         }
         installedInterface=next
         navigation?.interfaceFraming(value?.layout?.framing)
-        if(revealingDestination && navigation?.transitionActive==true)active.revealWorldInk(0f)
+        if(revealingDestination && inkAdoptedAt==0L){
+            inkAdoptedAt=System.nanoTime()
+            active.revealWorldInk(com.blockcolc.world.WorldInkHandoff.arrival(navigation?.transitionFraction?:1.0,
+                0L,keepTimeVisible,immersiveStill))
+        }
         interfaceProjectionDirty=true;cameraDirty=true;requestFrame()
     }
     override fun reframeInterface(){render.post{
@@ -296,16 +308,23 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     fun worldInterface(value:WorldInterfacePackets?){hasWorldInterface=value!=null;render.post{
         if(closed||failed)return@post
         directShot(value?.layout?.scene?.shot)
+        val wasWaiting=awaitingInterfacePlacement
         val prior=interfacePackets?.layout?.framing
         val next=value?.layout?.framing
         val switched=prior?.site!=next?.site || prior?.shot!=next?.shot || prior?.anchor!=next?.anchor
-        if(switched || awaitingInterfacePlacement)revealingDestination=value!=null
+        if(switched || wasWaiting){revealingDestination=value!=null;inkAdoptedAt=0L}
         awaitingInterfacePlacement=false;travellingToAddress=false
         if(value!=null && (!value.cost.reused || value.cost.revisited))fullInterfaceCost=value.cost
         if(switched || value==null){visibleInk=null;projectedInterface=emptyList();interfaceAnnounced=false}
         interfacePackets=value
-        if(value==null){clearContour();outdoorUserBearing=null}
+        if(value==null){clearContour();outdoorUserBearing=null;inkDeparture=null;pendingInkAdoption=false;keepTimeVisible=false}
         invalidatePicks()
+        if(value!=null && inkDeparture!=null){
+            pendingInkAdoption=true
+            navigation?.interfaceFraming(value.layout.framing)
+            cameraDirty=true;requestFrame()
+            return@post
+        }
         try{installInterface()}catch(e:Exception){android.util.Log.e("BlockcolcWorld","District adoption failed",e);report("NATIVE_UPDATE_ERROR")}
     }}
     private val contourWorker=java.util.concurrent.ScheduledThreadPoolExecutor(1){job->Thread(job,"blockcolc-facade-contour")}.apply{removeOnCancelPolicy=true}
@@ -349,7 +368,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private fun publishInterface(){
         val layout=interfacePackets?.layout?:return
         val orbit=navigation?:return
-        if(awaitingInterfacePlacement || revealingDestination && orbit.transitionFraction<.88)return
+        if(awaitingInterfacePlacement || pendingInkAdoption || revealingDestination && orbit.transitionFraction<(if(keepTimeVisible).72 else .88))return
         val window=NativeViewportWindow.clamped(viewportHeight,presentationTop,if(presentationHeight>0)presentationHeight else viewportHeight)
         val size=Triple(viewportWidth,window.height,presentationTop)
         if(!interfaceProjectionDirty && previousInterfaceFrame==orbit.frame && previousInterfaceViewport==size && (contourKey!=null || !contourDrawn))return
@@ -885,6 +904,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                     .put("color",sun?.let{org.json.JSONArray(it.color)})
             })
             .put("interfaceOutline",contourDrawn).put("interfaceContourOpacity",contourLight.sample(System.nanoTime(),immersiveStill).opacity.toDouble())
+            .put("interfaceInkVisibility",packets?.inkVisibility?.let{org.json.JSONObject().put("structure",it.structure.toDouble()).put("readout",it.readout.toDouble())})
             .put("interfaceDaylightBlend",lightingFraction).put("interfaceDaylightInFlight",skyFlight!=null)
             .put("interfaceShot",interfacePackets?.layout?.scene?.shot?.name)
             .put("interfaceBuilding",interfacePackets?.layout?.framing?.anchor?.subject?.id?:JSONObject.NULL)
@@ -1153,10 +1173,19 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 if(token!=null)check(activePackets.replaceGenerated(NativeInteriorCompiler.empty(),token).accepted)
                 retireInteriorLamp(interiorLamp);interiorLamp=0;departingInterior=null;cameraDirty=true
             }
-            if(revealingDestination && !awaitingInterfacePlacement){
-                val fraction=navigation?.transitionFraction?:1.0
-                packets?.revealWorldInk(((fraction-.72)/.28).coerceIn(0.0,1.0).toFloat())
-                if(fraction>=1.0){revealingDestination=false;interfaceProjectionDirty=true}
+            val departing=inkDeparture
+            if(departing!=null){
+                packets?.revealWorldInk(departing.outgoing(timestamp))
+                if(departing.finished(timestamp) && pendingInkAdoption && !awaitingInterfacePlacement){
+                    pendingInkAdoption=false;inkDeparture=null
+                    installInterface()
+                }
+            }
+            if(revealingDestination && !awaitingInterfacePlacement && !pendingInkAdoption && inkAdoptedAt>0){
+                val amount=com.blockcolc.world.WorldInkHandoff.arrival(navigation?.transitionFraction?:1.0,
+                    timestamp-inkAdoptedAt,keepTimeVisible,immersiveStill)
+                packets?.revealWorldInk(amount)
+                if(amount.structure>=1f && amount.readout>=1f){revealingDestination=false;keepTimeVisible=false;interfaceProjectionDirty=true}
             }
             if(openingPlaying&&navigation?.openingActive!=true){
                 openingPlaying=false;openingFinished?.let{main.post(it)};openingFinished=null
@@ -1213,7 +1242,8 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                     File(context.filesDir,"p2-construction-$fixture.json").writeText(result.toString());pendingBusinessReport=null
                 }
             }else requestFrame()
-            if(animated || skyFlight!=null || navigation?.coasting==true || mayTravel && navigation?.transitionActive==true ||
+            if(animated || inkDeparture?.finished(timestamp)==false || revealingDestination && !awaitingInterfacePlacement ||
+                skyFlight!=null || navigation?.coasting==true || mayTravel && navigation?.transitionActive==true ||
                 sceneMotion && contourDrawn && edge.opacity>.002f)requestFrame()
             if(measure!=null&&!measure.completed)requestFrame()
         } catch(error:Throwable){

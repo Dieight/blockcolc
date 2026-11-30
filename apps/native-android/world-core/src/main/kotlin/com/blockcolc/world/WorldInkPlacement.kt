@@ -44,10 +44,10 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             val close=shot in setOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS,WorldInterfaceShot.REST)
             if(close){
                 val left=if(wide).22 else .29
-                if(o===hero)return Mark(left,.681,if(wide).31 else .52,if(shot==WorldInterfaceShot.FOCUS).181 else .215,.64)
-                if(o.id=="clock/scale")return Mark(left,if(wide).803 else .766,if(wide).24 else .42,.079,.61)
-                if(o.id=="clock/info")return Mark(if(wide).829 else .782,.168,if(wide).22 else .36,.129,.92)
-                if(o.id=="timer/start")return Mark(left,if(wide).827 else .785,if(wide).26 else .42,.094,.62)
+                if(o===hero)return Mark(left,.681,if(wide).31 else .52,.186,.64)
+                if(o.id=="clock/scale")return Mark(left,.681+.137*short/height,if(wide).26 else .43,.075,.61)
+                if(o.id=="clock/info")return Mark(if(wide).811 else .789,.185,if(wide).238 else .349,.124,.92)
+                if(o.id=="timer/start")return Mark(left,.681+.152*short/height,if(wide).26 else .43,.093,.62)
                 if(o.action=="open/end")return Mark(if(wide).34 else .63,.755,.25,.08,.60)
                 return actions(ordinary.filterNot{it.id in setOf("clock/scale","clock/info")||it.action=="timer/start"},o,.64,.87)
             }
@@ -149,7 +149,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
         data class Anchor(val mark:Mark,val position:Position,val plane:WorldInkPlane)
         val marks=layout.objects.associate{item->
             val m=offset(mark(item.obj))
-            val plane=WorldInkPlane.fromNormal(back,when{m.x<.46->-6.7;m.x>.63->7.8;else->3.1},if(m.y<.42)-2.2 else 2.7)
+            val plane=WorldInkPlane.fromNormal(back,when{m.x<.46->-8.5;m.x>.63->10.0;else->3.1},if(m.y<.42)-2.8 else 3.0)
             item.obj.id to Anchor(m,position(m),plane)
         }
         val objects=layout.objects.map{item->
@@ -165,31 +165,32 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             // so orbiting reveals a coherent group and never leaves a caption on the glass.
             val dimensions=when(word.detail){
                 WorldInkDetail.MAIN -> when(word.type){
-                    WorldInkType.TIMER -> .93 to .84
+                    WorldInkType.TIMER -> .77 to .90
+                    WorldInkType.NOTE -> .73 to .86
                     WorldInkType.CAPTION -> .84 to .74
                     WorldInkType.DATE -> .83 to .81
                     WorldInkType.LABEL -> .85 to .74
                     else -> .93 to .87
                 }
-                WorldInkDetail.CAPTION_ABOVE -> .86 to .255
+                WorldInkDetail.CAPTION_ABOVE -> .77 to .25
                 WorldInkDetail.CAPTION_BELOW -> .88 to .55
                 WorldInkDetail.WEEK -> .53 to .31
-                WorldInkDetail.ANCHOR -> .155 to .135
+                WorldInkDetail.ANCHOR -> .16 to .16
                 WorldInkDetail.AIR -> when{
                     calendarField -> 1.5 to 3.8
-                    word.sourceId==hero?.id && close -> 1.29 to 2.28
-                    else -> 1.34 to 1.77
+                    word.sourceId==hero?.id && close -> 1.17 to 1.75
+                    else -> 1.15 to 1.26
                 }
             }
             val dy=when(word.detail){
-                WorldInkDetail.CAPTION_ABOVE -> .65
+                WorldInkDetail.CAPTION_ABOVE -> .50
                 WorldInkDetail.CAPTION_BELOW -> -.72
                 WorldInkDetail.WEEK -> -.65
-                WorldInkDetail.ANCHOR -> .52
+                WorldInkDetail.ANCHOR -> if(word.sourceId=="clock/info").13 else .41
                 WorldInkDetail.AIR -> when{calendarField->-1.45;word.sourceId==hero?.id && close -> -.23;else->0.0}
                 else -> 0.0
             }
-            val dx=if(word.detail==WorldInkDetail.ANCHOR)-.24*p.width else 0.0
+            val dx=if(word.detail==WorldInkDetail.ANCHOR)(if(word.sourceId=="clock/info")-.47 else -.31)*p.width else 0.0
             val c=plane.corner(p.center,dx,dy*p.height)
             val separation=if(field)p.height*.073 else 0.0
             val center=BlockPoint(c.x-plane.normal.x*separation,c.y-plane.normal.y*separation,c.z-plane.normal.z*separation)
