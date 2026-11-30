@@ -69,11 +69,11 @@ internal fun nativeWorld(view: View): NativeWorldView? {
     return null
 }
 
-internal fun readWorldFrame(test: ImmersivePageInstrumentation): JSONObject? {
+internal fun readWorldFrame(test: ImmersivePageInstrumentation, includeResources: Boolean = false): JSONObject? {
     val view = test.worldUi { nativeWorld(test.activity.window.decorView) } ?: return null
     val ready = CountDownLatch(1)
     var frame: JSONObject? = null
-    view.generatedDiagnostics(false) { frame = it; ready.countDown() }
+    view.generatedDiagnostics(includeResources) { frame = it; ready.countDown() }
     check(ready.await(10, TimeUnit.SECONDS)) { "Render thread missed diagnostic receipt" }
     return frame
 }
@@ -84,9 +84,9 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
     val orientation = test.arguments.getString("orientation", "portrait")
     val profile = test.arguments.getString("visualProfile", "matrix")
     val group = test.arguments.getString("visualGroup", "visuals")
-    require(group.matches(Regex("[a-z0-9-]{1,56}")) && profile in setOf("smoke", "matrix", "adapt", "world-smoke", "world-tour"))
+    require(group.matches(Regex("[a-z0-9-]{1,56}")) && profile in setOf("smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour"))
     if (profile.startsWith("world-")) {
-        checkWorldTour(test, group, extended = profile == "world-tour")
+        checkWorldTour(test, group, profile)
         return
     }
     val onlyQuality = test.arguments.getString("visualQuality", "both")
@@ -173,6 +173,9 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
         if (action.startsWith("nav/") && objectPoint(action) == null && objectPoint("overview/open") != null) {
             val information = checkNotNull(objectPoint("overview/open"))
             test.tap(information.first, information.second)
+            objectReady("overview/routes")
+            val routes = checkNotNull(objectPoint("overview/routes"))
+            test.tap(routes.first, routes.second)
         }
         objectReady(action)
         val point = checkNotNull(objectPoint(action))

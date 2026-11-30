@@ -24,13 +24,18 @@ class WorldInterfaceTest {
             val orbit=NativeWorldNavigation(cam,listOf(house),w.toDouble()/h)
             val anchor=WorldInterfaceAnchor.place(WorldInterfaceSite.CLOCK,cam,house,null)
             fun shot(s:WorldInterfaceShot):WorldInterfaceLayout{
-                val layout=WorldInterfaceArchitecture.layout(scene(s),anchor)
+                val original=WorldInterfaceArchitecture.layout(scene(s),anchor)
+                val layout=WorldInkPlacement(cam,listOf(house),null,w,h,NativeWorldPickIndex.EMPTY,WorldInterfaceOcclusion()).place(original)
                 orbit.interfaceFraming(layout.framing);orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,house.id),true)
                 return layout
             }
             val quick=shot(WorldInterfaceShot.QUICK)
             val projected=quick.targets(orbit,w,h,0,NativeWorldPickIndex.EMPTY)
             assertEquals("$paper: ${w}x$h",setOf("clock/idle","clock/scale","clock/info"),projected.map{it.id}.toSet())
+            val digits=projected.single{it.id=="clock/idle"}
+            assertEquals(.71,digits.y.toDouble()/h, .002)
+            assertTrue(digits.bottom-digits.top > min(w,h)*.16)
+            assertFalse("Paper ink uses an eye-level perspective lens for actual near-field parallax",orbit.orthographic)
             for(t in projected){
                 assertEquals(t.id,quick.pick(orbit.ray(t.x.toDouble(),t.y.toDouble(),w,h),WorldInkPlane(orbit.frame))?.first?.id)
                 assertTrue(t.left<=t.x && t.x<=t.right && t.top<=t.y && t.y<=t.bottom)
@@ -91,6 +96,24 @@ class WorldInterfaceTest {
             assertTrue("Interior edge at $p",max(abs(p.x),abs(p.y))>2.40)
         }
         assertSame(WorldInterfaceCompiler.emptyContour,WorldBuildingContour.trace(pick,"missing",projection))
+    }
+    @Test fun overviewSamplesClearLocalNoonAndLeavingRestoresTheUnmodifiedProvider(){
+        val weather=NativeWeatherOverride(NativeWeatherKind.RAIN,true,cloudIntensity=1.0,precipitationIntensity=.78)
+        val source=NativeAtmosphereInputs("Asia/Shanghai",weather=weather,timeMinutes=23*60+15)
+        for(t in listOf(1795708800000L,1795708860000L)){
+            val night=source.sample(t)
+            val day=WorldInterfaceShot.OVERVIEW.atmosphere(night)
+            assertEquals(720,day.inputs.timeMinutes)
+            assertEquals(NativeWeatherKind.CLEAR,day.weather.kind)
+            assertFalse(day.weather.thunderstorm)
+            assertEquals(0,day.weather.rainDropCount)
+            assertEquals(0,day.weather.snowFlakeCount)
+            assertTrue(day.sun.sunVisibility>night.sun.sunVisibility)
+            assertEquals(source,night.inputs)
+            assertEquals(weather,source.weather)
+            assertSame(night,WorldInterfaceShot.QUICK.atmosphere(night))
+            assertEquals(NativeWeatherKind.RAIN,night.weather.kind)
+        }
     }
     @Test fun calendarRetainsEachDateAndUsesOnlyFloatingInk(){
         val cells=(1..31).map{WorldInterfaceObject("day/$it",WorldInterfaceRole.CELL,it.toString(),action="day/$it",level=it%5)}

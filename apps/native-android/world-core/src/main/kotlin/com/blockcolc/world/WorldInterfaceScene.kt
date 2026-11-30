@@ -1,18 +1,21 @@
 package com.blockcolc.world
 
 import com.blockcolc.world.generation.BlockPoint
-import com.blockcolc.world.generation.BlockTransform
 import kotlin.math.*
 
-enum class WorldInterfaceSite(val bearing: Double, val pitch: Double) {
-    CLOCK(48.0, 31.0), TASKS(16.0, 38.0), STATISTICS(84.0, 44.0), FRIENDS(126.0, 31.0),
-    SETTINGS(174.0, 37.0), STUDY(90.0, 24.0), REPORT(57.0, 35.0)
-}
+enum class WorldInterfaceSite { CLOCK, TASKS, STATISTICS, FRIENDS, SETTINGS, STUDY, REPORT }
 enum class WorldInterfaceRole { DISPLAY, ACTION, ENTRY, METER, CELL, NAVIGATION }
 data class WorldInterfaceObject(val id: String, val role: WorldInterfaceRole, val text: String, val value: String = "",
                                 val action: String? = null, val level: Int = 0, val selected: Boolean = false,
                                 val rangeStart:Boolean=false,val rangeEnd:Boolean=false)
-enum class WorldInterfaceShot { STANDARD, QUICK, ARMED, FOCUS, REST, REPORT, OVERVIEW }
+enum class WorldInterfaceShot {
+    STANDARD, QUICK, ARMED, FOCUS, REST, REPORT, OVERVIEW;
+    fun atmosphere(live:NativeAtmosphereFacts):NativeAtmosphereFacts {
+        if(this!=OVERVIEW)return live
+        val clear=NativeWeatherOverride(NativeWeatherKind.CLEAR,precipitationIntensity=0.0)
+        return live.inputs.copy(timeMinutes=720,weather=clear).sample(live.time)
+    }
+}
 
 data class WorldInterfaceTimeScale(val minutes:Int, val minMinutes:Int, val maxMinutes:Int, val stepMinutes:Int) {
     init {
@@ -33,7 +36,7 @@ data class WorldInterfaceTarget(val id: String, val action: String, val text: St
 
 /** Coordinates for lettering around the selected real facade or in the occupied room. */
 data class WorldInterfaceAnchor(val origin:BlockPoint, val bearing:Double, val scale:Double, val indoors:Boolean,
-                                val subject:NativeOrbitTarget?=null,val pivot:BlockPoint=origin) {
+                                val subject:NativeOrbitTarget?=null,val pivot:BlockPoint=origin,val roomEye:BlockPoint?=null) {
     private val sine=sin(bearing)
     private val cosine=cos(bearing)
     fun point(x:Double,y:Double,z:Double)=BlockPoint(origin.x+scale*(sine*x+cosine*z), origin.y+y*scale,
@@ -41,16 +44,18 @@ data class WorldInterfaceAnchor(val origin:BlockPoint, val bearing:Double, val s
     companion object {
         fun place(site:WorldInterfaceSite,camera:NativeSceneCamera,building:NativeOrbitTarget?,room:NativeInteriorPose?):WorldInterfaceAnchor {
             if(room!=null){
-                val origin=BlockPoint(room.eye.x,room.eye.y-.62,room.eye.z-1.7)
-                return WorldInterfaceAnchor(origin,PI/2,.089,true,building,origin.copy(y=room.eye.y-.1))
+                val eye=room.eye.copy(x=room.eye.x+1.4,y=room.eye.y+.46,z=room.eye.z+3.65)
+                val centre=room.eye.copy(x=room.eye.x-.75,y=room.eye.y-.11,z=room.eye.z-.32)
+                val angle=atan2(eye.z-centre.z,eye.x-centre.x)
+                return WorldInterfaceAnchor(centre,angle,.22,true,building,centre,eye)
             }
-            val angle=Math.toRadians(48.0)
+            val angle=building?.facadeBearing?:Math.toRadians(72.0)
             val foot=building?.position ?: BlockPoint(camera.target.x,camera.target.y-2,camera.target.z)
             val width=building?.let{abs(sin(angle))*it.width+abs(cos(angle))*it.depth}?:11.0
             val depth=building?.let{(abs(cos(angle))*it.width+abs(sin(angle))*it.depth)*.5}?:0.0
             val scale=(width/10.5).coerceIn(.55,7.5)
             val door=BlockPoint(foot.x+(depth+scale*.42)*cos(angle),foot.y+scale*.12,foot.z+(depth+scale*.42)*sin(angle))
-            return WorldInterfaceAnchor(door,angle,scale,false,building,foot.copy(y=foot.y+(building?.height?:7.0)*.44))
+            return WorldInterfaceAnchor(door,angle,scale,false,building,foot.copy(y=foot.y+(building?.height?:7.0)*.28))
         }
     }
 }
@@ -58,7 +63,7 @@ data class WorldInterfaceAnchor(val origin:BlockPoint, val bearing:Double, val s
 data class WorldInterfaceFraming(val site:WorldInterfaceSite,val anchor:WorldInterfaceAnchor,val pivot:BlockPoint,
                                  val width:Double,val height:Double,val nearDepth:Double,val shot:WorldInterfaceShot)
 data class SiteLettering(val text:String,val center:BlockPoint,val width:Double,val height:Double,
-                         val live:Boolean=false,val tint:Int=0xffffff,val graphic:WorldInkGraphic?=null)
+                         val live:Boolean=false,val tint:Int=0xffffff,val graphic:WorldTimeTicks?=null)
 data class SiteObject(val obj:WorldInterfaceObject,val center:BlockPoint,val width:Double,val height:Double)
 
 /** These axes match the GPU material. The small yaw makes the edge of the extruded ink visible. */

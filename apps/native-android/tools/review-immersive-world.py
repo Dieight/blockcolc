@@ -19,11 +19,14 @@ from PIL import Image, ImageDraw
 
 STATIONS = ("tasks", "statistics", "study", "friends", "settings")
 BUSINESS_STATES = ("focus", "rest", "report")
-MAIN_SCENES = set(STATIONS) | {"quick", "overview", "duration-preview", "armed", "focus"}
-MAIN_EDGES = {
-    ("quick", "overview"), ("overview", "quick"), ("quick", "duration-preview"), ("duration-preview", "quick"),
+FOCUS_SCENES = {"quick", "duration-preview", "armed", "focus"}
+FOCUS_EDGES = {("quick", "duration-preview"), ("duration-preview", "quick"),
     ("duration-preview", "armed"), ("armed", "focus"),
-} | {("overview", a) for a in STATIONS} | {(a, "overview") for a in STATIONS} | {(a, "quick") for a in STATIONS}
+}
+ROUTE_SCENES = set(STATIONS) | {"quick", "overview", "overview-routes"}
+ROUTE_EDGES = {("quick", "overview"), ("overview", "quick"), ("overview", "overview-routes"), ("overview-routes", "overview")} | {
+    ("overview-routes", a) for a in STATIONS} | {(a, "overview") for a in STATIONS} | {(a, "quick") for a in STATIONS}
+MAIN_SCENES, MAIN_EDGES = FOCUS_SCENES | ROUTE_SCENES, FOCUS_EDGES | ROUTE_EDGES
 FLOW_EDGES = {("focus", "report"), ("report", "rest"), ("rest", "waiting"), ("waiting", "focus"), ("report", "quick")}
 
 
@@ -142,10 +145,12 @@ def main():
             incomplete.append(group)
         group_states = {row["scene"] for row in run["stills"]}
         group_edges = {(row["from"], row["to"]) for row in run["transitions"] if row["arrived"]}
+        required_states = ROUTE_SCENES if "-world-tour-" in group else MAIN_SCENES
+        required_edges = ROUTE_EDGES if "-world-tour-" in group else MAIN_EDGES
         by_group[group] = {
             "complete": run["complete"],
-            "missingStations": sorted(MAIN_SCENES - group_states),
-            "missingDirectedStations": sorted(MAIN_EDGES - group_edges),
+            "missingStations": sorted(required_states - group_states),
+            "missingDirectedStations": sorted(required_edges - group_edges),
         }
         video_index = args.captures / (group + "-video.json")
         clips = json.loads(video_index.read_text(encoding="utf-8")) if video_index.exists() else []

@@ -12,6 +12,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import com.blockcolc.presentation.TimerSurface
 import com.blockcolc.preview.*
 import com.blockcolc.preview.ui.NativeBackdrop
+import com.blockcolc.preview.ui.LocalDateCountdownPreference
 import com.blockcolc.preview.ui.NativeSystemBars
 import com.blockcolc.preview.ui.friendLiveStatus
 import com.blockcolc.world.*
@@ -31,12 +32,15 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     var draft by mutableStateOf(WorldWorkspaceDraft())
     var edit by mutableStateOf<WorldHostAction?>(null)
     var text by mutableStateOf("")
+    var textPage by mutableIntStateOf(-1)
     fun start(request:WorldHostAction) {
         edit=request
+        textPage=-1
         text=if(request.id=="text/note-add" && request.initial.isEmpty())newNote.value.text else request.initial
     }
     fun updateText(value:String){
         text=value
+        textPage=-1
         if(edit?.id=="text/note-add")newNote.value=TextFieldValue(value,TextRange(value.length))
     }
     var savingNewNote:String?=null
@@ -64,8 +68,31 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     var surface by remember{mutableStateOf<WorldInputSurface?>(null)}
     val page by pageSelection
     val english=s.preferences.language=="en"
+    val countdown=WorldCountdown(LocalDateCountdownPreference.current,english)
+    val today=s.workspace?.today?.let{java.time.LocalDate.parse(it)}?:java.time.LocalDate.now()
     val sites=listOf("timer","tasks","statistics","friends","study","settings")
     val movingClock=s.timer?.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST)
+    var frameReady by remember{mutableStateOf(false)}
+    val celebrations=runtime.celebrations
+    var celebration by remember(celebrations){mutableStateOf<WorldInterfaceObject?>(null)}
+    val safeToCelebrate=foreground&&frameReady&&!movingClock&&page=="timer"&&memory.edit==null&&memory.draft.section.isEmpty()
+    LaunchedEffect(celebrations.version,safeToCelebrate,celebration){
+        if(!safeToCelebrate||celebration!=null)return@LaunchedEffect
+        val burst=celebrations.takeIf{it.peek()!=null}?.take()?:return@LaunchedEffect
+        val completed=if(burst.kind==com.blockcolc.presentation.CelebrationKind.BUILDING)celebrations.completion()else null
+        val label=when(burst.kind){
+            com.blockcolc.presentation.CelebrationKind.BIRTHDAY->if(english)"Happy birthday"else"生日快乐"
+            com.blockcolc.presentation.CelebrationKind.BUILDING,com.blockcolc.presentation.CelebrationKind.BUILDING_PREVIEW->if(english)"Building completed"else"建筑落成"
+            com.blockcolc.presentation.CelebrationKind.ACHIEVEMENT->if(english)"Achievement unlocked"else"达成新成就"
+            else->if(english)"Daily goal reached"else"今日目标达成"
+        }
+        celebration=WorldInterfaceObject("celebration/"+burst.serial,WorldInterfaceRole.METER,label,completed?.title.orEmpty())
+        if(completed!=null)celebrations.closeCompletion()
+        com.blockcolc.preview.ui.NativeTactileAudio.chime(context)
+    }
+    LaunchedEffect(celebration,safeToCelebrate){
+        if(celebration!=null&&safeToCelebrate){delay(3200);celebration=null}
+    }
     var now by remember{mutableLongStateOf(runtime.focusNow())}
     LaunchedEffect(movingClock,foreground,page){
         now=runtime.focusNow()
@@ -104,17 +131,23 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         WorldWorkspaceProjection.scene(page,s,currentDraft,now,friends,cloudView.account?.optBoolean("friendsEnabled")==true)
     }
     val request=memory.edit
-    val scene=when {
+    val content=when {
         request!=null->{
             val display=if(request.id=="cloud/password")"•".repeat(memory.text.length.coerceAtMost(8)) else memory.text
-            base.copy(title=request.label,shot=WorldInterfaceShot.STANDARD,timeScale=null,objects=listOf(
-                WorldInterfaceObject("input",WorldInterfaceRole.DISPLAY,request.label,display),
-                WorldInterfaceObject("input/save",WorldInterfaceRole.ACTION,if(english)"Save" else "保存",action="input/save"),
-                WorldInterfaceObject("input/cancel",WorldInterfaceRole.ACTION,if(english)"Cancel" else "取消",action="input/cancel")))
+            val pages=worldTextPages(display);val index=if(memory.textPage<0)pages.lastIndex else memory.textPage.coerceAtMost(pages.lastIndex)
+            base.copy(title=request.label,shot=WorldInterfaceShot.STANDARD,timeScale=null,objects=buildList{
+                add(WorldInterfaceObject("input",WorldInterfaceRole.DISPLAY,request.label,pages[index]))
+                if(index>0)add(WorldInterfaceObject("input/previous",WorldInterfaceRole.ACTION,if(english)"Previous" else "前一段",action="input/previous"))
+                if(index<pages.lastIndex)add(WorldInterfaceObject("input/next",WorldInterfaceRole.ACTION,if(english)"Next" else "后一段",action="input/next"))
+                add(WorldInterfaceObject("input/save",WorldInterfaceRole.ACTION,if(english)"Save" else "保存",action="input/save"))
+                add(WorldInterfaceObject("input/cancel",WorldInterfaceRole.ACTION,if(english)"Cancel" else "取消",action="input/cancel"))
+            })
         }
         post.route.isNotEmpty()->post.scene(base,cloudView,english)
-        else->base
+        else->countdown.scene(base,currentDraft,today)
     }
+    val burst=celebration?.takeIf{safeToCelebrate}
+    val scene=if(burst==null)content else content.copy(objects=content.objects+burst)
 
     fun travel(key:String){
         if(key !in sites)return
@@ -148,6 +181,11 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     }
     fun saveInput(){
         val input=memory.edit?:return
+        if(input.id.startsWith("countdown/")){
+            memory.draft=countdown.submit(input.id,memory.text,memory.draft)
+            memory.dismiss()
+            return
+        }
         if(input.id.startsWith("cloud/")){
             if(post.submit(input.id,memory.text,cloud))memory.dismiss()
             return
@@ -178,6 +216,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
                 memory.edit!=null->"input/cancel"
                 post.route.isNotEmpty()->"cloud/back"
                 memory.draft.section=="overview"->"overview/back"
+                memory.draft.section=="routes"->"overview/open"
                 memory.draft.section.isNotEmpty()->"back"
                 page!="timer"&&memory.draft.fromOverview->"overview/open"
                 page=="timer"&&memory.draft.armed&&s.timer?.surface==TimerSurface.IDLE->{
@@ -194,6 +233,12 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             else->raw
         }
         if(id=="input/save"){saveInput();return}
+        if(id in setOf("input/previous","input/next")&&request!=null){
+            val last=worldTextPages(memory.text).lastIndex
+            val index=if(memory.textPage<0)last else memory.textPage
+            memory.textPage=(index+if(id=="input/next")1 else -1).coerceIn(0,last)
+            return
+        }
         if(id=="input/cancel"){memory.dismiss();return}
         if(id.startsWith("cloud/")){post.activate(id,cloud,cloudView,english)?.let(memory::start);return}
         val scrub=scene.timeScale!=null && (id.startsWith("time/preview/")||id.startsWith("time/commit/")||id=="time/cancel")
@@ -201,6 +246,8 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         val days=if(id.startsWith("day-range/"))id.split('/').drop(1) else emptyList()
         val dateRange=days.size==2 && days.all{day->scene.objects.any{it.id=="day/"+day&&it.role==WorldInterfaceRole.CELL}}
         if(!scrub && !dateRange && !gestureTravel && scene.objects.none{it.action==id} && !(id=="back"&&memory.draft.section.isNotEmpty()))return
+        if(id=="countdown/remove"){memory.draft=countdown.submit(id,"",memory.draft);return}
+        countdown.input(id,memory.draft,today)?.let{memory.start(it);return}
         if(id=="style/classic" && page !in setOf("timer","tasks","statistics","settings"))pageSelection.value="timer"
         apply(WorldWorkspaceProjection.activate(id,page,s,currentDraft,runtime,runtime.focusNow()))
     }
@@ -237,7 +284,6 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             apply(WorldWorkspaceProjection.reconcile(s,memory.draft))
         }
     }
-    var frameReady by remember{mutableStateOf(false)}
     LaunchedEffect(s.ready,frameReady,foreground){
         if(s.ready&&frameReady&&foreground){
             runtime.onFirstWorkspaceFrame()

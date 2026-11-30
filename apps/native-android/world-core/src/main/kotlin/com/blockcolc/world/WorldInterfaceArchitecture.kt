@@ -12,7 +12,7 @@ object WorldInterfaceArchitecture {
         val height=anchor.subject?.let{it.height/unit}?:6.8
         val facadeTop=if(anchor.indoors)7.7 else height.coerceIn(5.0,10.5)
         fun inscribe(item:WorldInterfaceObject,text:String,x:Double,y:Double,z:Double,w:Double,h:Double,
-                     live:Boolean=false,tint:Int=0xffffff,graphic:WorldInkGraphic?=null){
+                     live:Boolean=false,tint:Int=0xffffff,graphic:WorldTimeTicks?=null){
             val c=anchor.point(x,y,z)
             ink+=SiteLettering(text,c,w*unit,h*unit,live,tint,graphic)
             targets+=SiteObject(item,c,w*unit,h*unit)
@@ -26,16 +26,16 @@ object WorldInterfaceArchitecture {
                 val focused=scene.shot==WorldInterfaceShot.FOCUS || scene.shot==WorldInterfaceShot.REST
                 inscribe(it,it.value.ifBlank{it.text},if(focused)-2.25 else -2.70,if(focused)1.0 else 1.94,1.10,
                     if(focused)3.15 else 4.70,if(focused).93 else 1.38,true)
+                if(!focused && it.text.isNotBlank())ink+=SiteLettering(it.text,anchor.point(-2.7,2.86,1.06),5.25*unit,.64*unit)
                 cluster+=it.id
             }
             scene.objects.find{it.id=="clock/scale"}?.let{
                 val scale=scene.timeScale
                 val tick=scale?.let{s->((s.minutes-s.minMinutes).toDouble()/(s.maxMinutes-s.minMinutes).coerceAtLeast(1)*12).roundToInt().coerceIn(0,12)}?:6
-                inscribe(it,it.text,-2.68,.93,1.18,4.78,.61,true,graphic=WorldInkGraphic.Scale(tick));cluster+=it.id
+                inscribe(it,it.text,-2.68,.93,1.18,4.78,.61,true,graphic=WorldTimeTicks(tick));cluster+=it.id
             }
             scene.objects.find{it.id=="clock/info"}?.let{
-                val metric=it.value.ifBlank{it.text}
-                inscribe(it,"⌁\n"+metric,3.5,facadeTop+.65,-.45,3.25,1.51)
+                inscribe(it,listOf(it.text,it.value).filter{v->v.isNotBlank()}.joinToString("\n"),3.5,facadeTop+.65,-.45,3.25,1.51)
                 cluster+=it.id
             }
             scene.objects.find{it.action=="timer/start"}?.let{
@@ -47,12 +47,6 @@ object WorldInterfaceArchitecture {
             inscribe(primary,legend(primary),if(overview)-1.60 else -.85,if(overview)3.35 else facadeTop+.62,-.30,
                 if(overview)7.2 else 7.85,if(overview)1.90 else 1.40)
             cluster+=primary.id
-        }
-        val trend=scene.objects.filter{it.id.startsWith("overview/day/")}.sortedBy{it.id.substringAfterLast('/').toIntOrNull()}
-        if(overview && trend.size in 2..14){
-            val counts=trend.map{it.value.toIntOrNull()?.coerceAtLeast(0)?:0}
-            ink+=SiteLettering("",anchor.point(1.05,1.80,-.2),6.4*unit,1.60*unit,graphic=WorldInkGraphic.Trend(counts))
-            cluster+=trend.map{it.id}
         }
         val days=scene.objects.filter{it.role==WorldInterfaceRole.CELL}
         val colors=intArrayOf(0xaaa998,0xb7d398,0x95d88c,0x66ce93,0x46bc94)
@@ -78,8 +72,8 @@ object WorldInterfaceArchitecture {
             inscribe(o,text,x,y,depth,if(close)3.45 else 8.65/columns,if(close).83 else .97,tint=tint)
         }
         val front=if(anchor.indoors).0 else anchor.subject?.let{hypot(anchor.origin.x-it.position.x,anchor.origin.z-it.position.z)}?:0.0
-        val span=when(scene.shot){WorldInterfaceShot.QUICK->12.15;WorldInterfaceShot.ARMED->11.35
-            WorldInterfaceShot.FOCUS->9.90;WorldInterfaceShot.REST->11.80;else->12.9}
+        val span=when(scene.shot){WorldInterfaceShot.QUICK->9.75;WorldInterfaceShot.ARMED->9.05
+            WorldInterfaceShot.FOCUS->7.6;WorldInterfaceShot.REST->9.75;else->12.9}
         val heightExtent=if(close)facadeTop+3.15 else max(facadeTop+3.0,rows*1.22+4.0)
         val framing=WorldInterfaceFraming(scene.site,anchor,anchor.pivot,span*unit,heightExtent*unit,front+1.48*unit,scene.shot)
         return WorldInterfaceLayout(scene,framing,ink,targets)

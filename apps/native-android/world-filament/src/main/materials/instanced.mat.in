@@ -260,6 +260,13 @@ fragment {
             base.a = mix(base.a, 1.0, smoothstep(24.0, 60.0, cameraDistance));
         }
         if (base.a < materialParams.alphaCutoff) discard;
+        // World ink emerges over the final part of the camera flight. Ordered cutout
+        // preserves depth writes and pixel edges on both paper and lit terrain.
+        if (materialParams.billboardMode == 3 && materialParams.pointSize < 1.0) {
+            vec2 p = floor(getUV0() * vec2(96.0,32.0));
+            float pattern = mod(p.x * 7.0 + p.y * 11.0, 16.0);
+            if ((pattern + 0.5) / 16.0 > materialParams.pointSize) discard;
+        }
         @ALPHA@
         #ifndef BLOCKCOLC_CACHED_SHADOW
         if (materialParams.motionKind == 1) {

@@ -10,17 +10,19 @@ import kotlin.math.*
 
 /** Individual pixel-glyph masks for physical inscriptions. Nearest sampling, a one-pixel dark
  * outline and transparent negative space preserve their silhouette on snow, night or wood. */
-internal class AndroidWorldLettering(context:Context):WorldLetterRasterizer {
+internal class AndroidWorldLettering(context:Context,private val style:String="pixel"):WorldLetterRasterizer {
     private val font=ResourcesCompat.getFont(context,R.font.fusion_pixel_12px_zh_hans) ?: Typeface.MONOSPACE
     private val cache=android.util.LruCache<String,NativePixelTexture>(128)
     override fun lettering(text:String):NativePixelTexture{
         cache.get(text)?.let{return it}
-        val paint=Paint().apply{typeface=font;textSize=12f;isAntiAlias=false;isSubpixelText=false}
+        val numeric=text.any(Char::isDigit) && text.none(Char::isLetter)
+        val pixel=style=="pixel" || numeric
+        val paint=Paint().apply{typeface=if(pixel)font else Typeface.DEFAULT;textSize=if(pixel)12f else 17f;isAntiAlias=false;isSubpixelText=false}
         val lines=ArrayList<String>()
         for(raw in text.take(512).split('\n')){
             var start=0
             while(start<raw.length){
-                val count=paint.breakText(raw,start,raw.length,true,156f,null).coerceAtLeast(1)
+                val count=paint.breakText(raw,start,raw.length,true,if(pixel)156f else 226f,null).coerceAtLeast(1)
                 lines+=raw.substring(start,start+count)
                 start+=count
             }

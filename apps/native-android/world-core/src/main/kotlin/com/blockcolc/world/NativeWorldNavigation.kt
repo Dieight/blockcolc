@@ -5,7 +5,7 @@ import java.util.Collections
 import kotlin.math.*
 
 /** Display identity only. Selecting a pivot does not select an active task. */
-data class NativeOrbitTarget(val id:String,val position:BlockPoint,val width:Double,val depth:Double,val height:Double) {
+data class NativeOrbitTarget(val id:String,val position:BlockPoint,val width:Double,val depth:Double,val height:Double,val facadeBearing:Double?=null) {
     init {require(id.isNotBlank()&&id.length<=1024);require(listOf(width,depth,height).all{it.isFinite()&&it>0})}
     internal val radius get()=maxOf(8.0,width*.78,depth*.78)
     internal val center get()=BlockPoint(position.x,max(1.5,(position.y+max(5.0,height)/2)*.68),position.z)
@@ -66,8 +66,9 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private var opening:CameraTransition?=null
     val openingActive:Boolean get()=opening?.isOpening==true
     val transitionActive:Boolean get()=opening!=null
+    val transitionFraction:Double get()=opening?.let{it.elapsed.toDouble()/it.durationNs}?:1.0
     val indoors:Boolean get()=interior!=null
-    val orthographic:Boolean get()=camera.paper&&!indoors
+    val orthographic:Boolean get()=camera.paper&&!indoors&&district==null
     val orthographicEyeOffset:Double get()=if(orthographic)paperEyeOffset(target,distance)else 0.0
     // Indoor look direction is a unit vector, not the distance to the town.
     // Feeding that unit length to atmospheric fog hid every outdoor building.
@@ -86,7 +87,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     }
     init {fit(true,opening=true)}
     val frame:NativeOrbitFrame get(){
-        interior?.let{room->val p=interiorPitch;val a=interiorAzimuth;val e=room.eye
+        interior?.let{room->val p=interiorPitch;val a=interiorAzimuth;val e=district?.anchor?.roomEye?:room.eye
             val look=BlockPoint(e.x-cos(p)*cos(a),e.y-sin(p),e.z-cos(p)*sin(a))
             return NativeOrbitFrame(look,e,1.0,1.0,1.0,1.0,p,a,interiorFov,null)}
         val horizontal=distance*cos(pitch)
@@ -161,7 +162,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val toTarget=target;val toDist=distance;val toPitch=pitch;val toAzimuth=azimuth
         val fromTarget=BlockPoint(toTarget.x,toTarget.y-0.55,toTarget.z)
         val fromDist=(toDist*1.12).coerceIn(minimum,maximum)
-        val fromPitch=(toPitch+0.07).coerceIn((if(district!=null)4 else 24)*PI/180,64*PI/180)
+        val fromPitch=(toPitch+0.07).coerceIn((if(district!=null)1 else 24)*PI/180,64*PI/180)
         val fromAzimuth=toAzimuth-0.24
         opening=CameraTransition(fromTarget,toTarget,fromDist,toDist,fromPitch,toPitch,fromAzimuth,toAzimuth,460_000_000L,arcLift=0.0,isOpening=false)
         target=fromTarget;distance=fromDist;pitch=fromPitch;azimuth=fromAzimuth
@@ -183,7 +184,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         return true
     }
     fun lookAtFurniture(point:BlockPoint,stationary:Boolean){
-        val eye=interior?.eye?:return
+        val eye=district?.anchor?.roomEye?:interior?.eye?:return
         if(touching)return
         val x=eye.x-point.x;val y=eye.y-point.y;val z=eye.z-point.z
         val bearing=nearestBearing(interiorAzimuth,atan2(z,x))
@@ -251,15 +252,11 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val duration = if (celebrate) 640_000_000L else if (detail) 520_000_000L else 860_000_000L
         val room = interior
         val transition = if (room != null) {
-            val bearing = if (district != null) userBearing ?: PI / 2 else PI / 2 + if (detail) .056 else -.035
-            val seatedPitch = room.pitch + if (shot == ImmersiveShot.FOCUS) .045 else .018
             val desk=district?.takeIf{it.anchor.indoors}
-            val deskPitch = desk?.let{(atan2(room.eye.y-it.pivot.y,room.eye.z-it.pivot.z)+.08).coerceIn(.14,.39)}?:seatedPitch
-            val deskFov = if (desk != null) {
-                val near=(room.eye.z-desk.anchor.origin.z).coerceAtLeast(.50)
-                Math.toDegrees(2*atan(max(.53,desk.width/(1.64*near*aspect)))).coerceIn(43.0,104.0)
-            }
-                else (room.fov - if (detail) 2.0 else 0.5).coerceIn(38.0,72.0)
+            val bearing=desk?.let{userBearing?:it.anchor.bearing}?: (PI/2 + if(detail).056 else -.035)
+            val seatedPitch=room.pitch + if(shot==ImmersiveShot.FOCUS).045 else .018
+            val deskPitch=if(desk!=null).15 else seatedPitch
+            val deskFov=if(desk!=null) (if(aspect<.8)75.0 else 59.0) else (room.fov-if(detail)2.0 else .5).coerceIn(38.0,72.0)
             CameraTransition(target, target, interiorFov, deskFov,
                 interiorPitch, deskPitch, interiorAzimuth, nearestBearing(interiorAzimuth, bearing),
                 duration, arcLift = if (celebrate) .022 else 0.0, cinematic = true, room = true)
@@ -274,21 +271,21 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             val district = this.district
             val districtBearing = district?.let{userBearing?:it.anchor.bearing} ?: bearing
             val districtPitch = district?.let{Math.toRadians(when(it.shot){
-                WorldInterfaceShot.OVERVIEW->32.0
-                WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS->12.0
+                WorldInterfaceShot.OVERVIEW->17.0
+                WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS->3.5
                 WorldInterfaceShot.REST,WorldInterfaceShot.REPORT->17.0
-                WorldInterfaceShot.STANDARD->22.0
+                WorldInterfaceShot.STANDARD->14.0
             })} ?: toPitch
             val to = district?.pivot ?: target
             val toDistance = if (district == null) (fitted * (ratio + if (detail) .024 else 0.0)).coerceIn(minimum,maximum)
                 else if(district.shot==WorldInterfaceShot.OVERVIEW){
                     val halfAngle=atan(tan(camera.fov*PI/360)*min(1.0,aspect))
-                    camera.volume.framingRadius / sin(halfAngle) * .96
+                    max(district.width/(2*tan(halfAngle)),district.height/(2*tan(camera.fov*PI/360)))*1.18+district.nearDepth
                 }else{
                     val slope=tan(camera.fov*PI/360)
                     val push=when(district.shot){WorldInterfaceShot.ARMED->.95;WorldInterfaceShot.FOCUS->.85;else->1.0}
                     max(district.width/(2*aspect*slope),district.height*push/(2*slope))*1.03 +
-                        if(orthographic)0.0 else district.nearDepth
+                        if(orthographic)0.0 else district.nearDepth*.45
                 }
             if (district != null) {
                 fitted = toDistance; minimum = toDistance * .27; maximum = max(toDistance * 4.0,fromDistance)
@@ -343,12 +340,12 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         interior?.let{interiorAzimuth=PI/2;interiorPitch=it.pitch;interiorFov=it.fov;return};pitch=38*PI/180;azimuth=PI/4;fit(true)
     }
     fun resetMap(){selected=null;resetView()}
-    fun drag(dx:Double,dy:Double){require(dx.isFinite()&&dy.isFinite());opening=null;if(interior!=null){interiorAzimuth+=dx*.006;if(district!=null)userBearing=interiorAzimuth;interiorPitch=(interiorPitch+dy*.0045).coerceIn(-65*PI/180,68*PI/180);return};azimuth+=dx*.011;if(district!=null)userBearing=azimuth;pitch=(pitch+dy*.0045).coerceIn((if(district!=null)4 else 24)*PI/180,64*PI/180)}
+    fun drag(dx:Double,dy:Double){require(dx.isFinite()&&dy.isFinite());opening=null;if(interior!=null){interiorAzimuth+=dx*.006;if(district!=null)userBearing=interiorAzimuth;interiorPitch=(interiorPitch+dy*.0045).coerceIn(-65*PI/180,68*PI/180);return};azimuth+=dx*.011;if(district!=null)userBearing=azimuth;pitch=(pitch+dy*.0045).coerceIn((if(district!=null)1 else 24)*PI/180,64*PI/180)}
     fun pinch(previous:Double,current:Double,centerDelta:Double=0.0){
         require(listOf(previous,current,centerDelta).all{it.isFinite()}&&previous>0&&current>0)
         opening=null
         if(interior!=null){interiorFov=(interiorFov*previous/current).coerceIn(38.0,72.0);return}
-        distance=(distance*previous/current).coerceIn(minimum,maximum);pitch=(pitch+centerDelta*.0025).coerceIn((if(district!=null)4 else 24)*PI/180,64*PI/180)
+        distance=(distance*previous/current).coerceIn(minimum,maximum);pitch=(pitch+centerDelta*.0025).coerceIn((if(district!=null)1 else 24)*PI/180,64*PI/180)
     }
     private fun fit(reset:Boolean,opening:Boolean=false){
         val focus=targets.firstOrNull{it.id==selected}

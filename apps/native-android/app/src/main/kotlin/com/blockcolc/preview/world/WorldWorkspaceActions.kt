@@ -23,13 +23,14 @@ internal object WorldWorkspaceActions {
             "project"->"projects"
             "subtask"->"subtasks"
             "blueprints"->"new-project"
+            "countdown"->d.returnSection
             "owner"->d.returnSection
             "subtasks"->d.returnSection
             "setting"->"settings-group"
             "achievement"->"achievements"
             "reasons"->"end"
             "confirm"->d.returnSection
-            "plan","goal"->if(d.returnSection=="overview")"overview"else ""
+            "plan","goal"->d.returnSection.takeIf{it in setOf("overview","routes")}.orEmpty()
             else->""
         }
         val next=step(d,previous).copy(setting=if(d.section=="setting")WorldSettingsObjects.groupOf(d.setting)else d.setting)
@@ -72,7 +73,8 @@ internal object WorldWorkspaceActions {
     }
     fun reconcile(s:WorkspaceUiState,d:WorldWorkspaceDraft):WorldWorkspaceOutcome{
         val receipt=s.receipts.find{it.id==d.pending}?:return WorldWorkspaceOutcome(d)
-        val next=d.copy(pending=null,retryInput=null,message=if(receipt.saved)""else receipt.reason?:localized(s,"保存失败，请重试","Save failed. Retry."))
+        val next=d.copy(pending=null,retryInput=null,armed=if(receipt.saved&&d.startingQuick)false else d.armed,
+            startingQuick=false,message=if(receipt.saved)""else receipt.reason?:localized(s,"保存失败，请重试","Save failed. Retry."))
         return WorldWorkspaceOutcome(next,if(receipt.saved)null else d.retryInput)
     }
     fun activate(action:String,page:String,s:WorkspaceUiState,draft:WorldWorkspaceDraft,a:WorkspaceActions,now:Long):WorldWorkspaceOutcome{
@@ -86,10 +88,11 @@ internal object WorldWorkspaceActions {
         }
         fun ask(command:String,zh:String,en:String)=result(d.copy(section="confirm",returnSection=d.section,confirm=command,message=localized(s,zh,en)))
         fun edit(id:String,zh:String,en:String,initial:String="")=result(host=WorldHostAction("text",id,localized(s,zh,en),initial))
-        fun nav(key:String)=result(step(d,"").copy(returnSection="",fromOverview=key!="timer"&&(d.section=="overview"||d.fromOverview)),WorldHostAction("page",key))
+        fun nav(key:String)=result(step(d,"").copy(returnSection="",fromOverview=key!="timer"&&(d.section in setOf("overview","routes")||d.fromOverview)),WorldHostAction("page",key))
         val value=action.substringAfter('/')
         val project=selectedProject(s,d)
         if(action=="overview/open")return result(step(d,"overview").copy(fromOverview=false),WorldHostAction("page","timer"))
+        if(action=="overview/routes")return result(step(d,"routes"))
         if(action=="overview/back")return result(step(d,"").copy(fromOverview=false))
         if(action.startsWith("time/") && page=="timer" && d.section.isEmpty() && s.timer?.surface==TimerSurface.IDLE){
             if(action=="time/cancel")return result(d.copy(previewMinutes=null))
@@ -164,6 +167,9 @@ internal object WorldWorkspaceActions {
         }
         return when(action){
             "back"->result(back(d))
+            "note/previous"->result(d.copy(offset=(d.offset-1).coerceAtLeast(0)))
+            "note/next"->{val text=s.notes.find{it.id==d.note}?.text.orEmpty()
+                result(d.copy(offset=(d.offset+1).coerceAtMost(worldTextPages(text).lastIndex)))}
             "prev"->result(d.copy(offset=(d.offset-4).coerceAtLeast(0)))
             "next"->result(d.copy(offset=d.offset+4))
             "clock"->when(s.timer?.surface){
@@ -173,7 +179,9 @@ internal object WorldWorkspaceActions {
                 else->result()
             }
             "timer/start","start"->if(s.planId!=null&&s.timer?.surface in setOf(TimerSurface.WAITING,TimerSurface.PREPARED))write{a.startPlan(it)}
-                else if(s.timer?.surface==TimerSurface.IDLE){plan(s,d.copy(mode=PlanMode.ROUNDS,rounds=1,endAt=null),now)?.let{p->write{a.beginFocus(p.copy(focusMinutes=d.quickMinutes),it)}}?:result()}else result()
+                else if(s.timer?.surface==TimerSurface.IDLE){plan(s,d.copy(mode=PlanMode.ROUNDS,rounds=1,endAt=null),now)?.let{p->
+                    write(d.copy(startingQuick=true)){a.beginFocus(p.copy(focusMinutes=d.quickMinutes),it)}
+                }?:result()}else result()
             "minimal"->result(step(d,"plan").copy(mode=PlanMode.MINIMAL))
             "plan/mode"->{val modes=if(s.preferences.minimalMode)listOf(PlanMode.ROUNDS,PlanMode.MARATHON,PlanMode.MINIMAL)else listOf(PlanMode.ROUNDS,PlanMode.MARATHON)
                 result(d.copy(mode=modes[(modes.indexOf(d.mode)+1)%modes.size]))}
@@ -187,7 +195,7 @@ internal object WorldWorkspaceActions {
                 }
             }?:result(d.copy(message=localized(s,"请选择有效计划","Choose a valid plan")))
             "project/switch"->if(project!=null&&s.planId==null)write{a.dispatch(WorkspaceMutation.SwitchProject(project.id),it)}else result()
-            "view/building"->if(project==null)result()else result(host=WorldHostAction("building",project.id))
+            "view/building"->if(project==null)result()else result(step(d,"").copy(fromOverview=false),WorldHostAction("building",project.id))
             "text/note-add"->edit(action,"写一条便签","Write a note")
             "text/note-edit"->s.notes.find{it.id==d.note}?.let{edit("text/note-edit/"+it.id,"修改便签","Edit note",it.text)}?:result()
             "text/project-edit"->project?.let{edit("text/project-edit/"+it.id,"任务名称","Project name",it.title)}?:result()

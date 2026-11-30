@@ -25,6 +25,7 @@ internal data class WorldWorkspaceDraft(
     val setting:String="", val confirm:String="", val pending:String?=null, val message:String="",
     val returnSection:String="", val reason:String?=null, val retryInput:WorldHostAction?=null,
     val quickMinutes:Int?=null, val previewMinutes:Int?=null, val armed:Boolean=false, val fromOverview:Boolean=false,
+    val countdownName:String?=null, val startingQuick:Boolean=false,
     val editBlueprint:String="builtin-small-workshop", val createHabit:Boolean=false, val roomItem:String?=null,
 )
 
@@ -33,6 +34,22 @@ internal data class WorldHostAction(val kind:String,val id:String="",val label:S
 internal data class WorldWorkspaceOutcome(val draft:WorldWorkspaceDraft,val host:WorldHostAction?=null)
 
 private const val PAGE_SIZE=4
+internal fun worldTextPages(text:String):List<String>{
+    if(text.isEmpty())return listOf("")
+    val breaks=java.text.BreakIterator.getCharacterInstance(Locale.ROOT)
+    breaks.setText(text)
+    val pages=ArrayList<String>()
+    var start=0
+    var count=0
+    var last=breaks.next()
+    while(last!=java.text.BreakIterator.DONE){
+        count++
+        if(count==36){pages+=text.substring(start,last);start=last;count=0}
+        last=breaks.next()
+    }
+    if(start<text.length)pages+=text.substring(start)
+    return pages
+}
 internal fun worldClock(ms:Long):String{
     val seconds=(ms.coerceAtLeast(0)+999)/1000
     return "%02d:%02d".format(Locale.ROOT,seconds/60,seconds%60)
@@ -76,7 +93,7 @@ internal object WorldWorkspaceProjection {
         val b=Objects(s,draft)
         val report=page=="timer"&&s.reportPool!=null&&draft.section !in setOf("end","reasons","confirm")
         val site=when{
-            report&&draft.section!="overview"->WorldInterfaceSite.REPORT
+            report&&draft.section !in setOf("overview","routes")->WorldInterfaceSite.REPORT
             page=="tasks"->WorldInterfaceSite.TASKS
             page=="statistics"->WorldInterfaceSite.STATISTICS
             page=="friends"->WorldInterfaceSite.FRIENDS
@@ -125,7 +142,11 @@ internal object WorldWorkspaceProjection {
                 if(placed!=null)b.action("room/inspect","查看摆放位置","View placement")
                 if(item!=null)b.item("achievement/"+item.item.achievementId,b.tr("获得成就","Achievement"),item.unlockedAt?.take(10)?:"");b.back()}
             section=="notes"->{b.display(b.tr("便签","Notes"),s.notes.size.toString());b.entries(s.notes){n,_->b.item("select-note/"+n.id,n.text,if(n.completed)"✓"else"",selected=n.completed)};b.action("text/note-add","写一条便签","Write a note");b.back()}
-            section=="note"->{val n=s.notes.find{it.id==draft.note};b.display(n?.text?:b.tr("便签","Note"))
+            section=="note"->{val n=s.notes.find{it.id==draft.note}
+                val pages=worldTextPages(n?.text.orEmpty());val index=draft.offset.coerceIn(0,pages.lastIndex)
+                b.display(if(pages.size==1)b.tr("便签","Note")else "${index+1} / ${pages.size}",pages[index])
+                if(index>0)b.action("note/previous","前一段","Previous passage")
+                if(index<pages.lastIndex)b.action("note/next","后一段","Next passage")
                 if(n!=null){b.action("note/toggle",if(n.completed)"恢复便签"else"完成便签",if(n.completed)"Reopen note"else"Complete note");b.action("text/note-edit","编辑便签","Edit note");b.action("note/delete","删除便签","Delete note")};b.back()}
             section=="projects"->{b.display(b.tr("任务总览","Projects"));b.entries(s.choices){p,_->b.item("select-project/"+p.id,p.title,if(p.habit)b.tr("习惯","Habit")else"",selected=p.id==s.activeProject)};b.back()}
             section=="project"->{val p=selectedProject(s,draft);b.display(p?.title?:b.tr("施工清单","Construction"))
@@ -146,6 +167,11 @@ internal object WorldWorkspaceProjection {
                 b.entries(range?.targets.orEmpty()){a,i->b.item("total/"+i,a.title?:a.projectTitle,"${a.durationMs/60000} min",WorldInterfaceRole.METER,false)};b.back()}
             section=="settings-group"||section=="setting"->WorldSettingsObjects.project(b.s,b.d,b.list)
             section=="overview"->overview(b)
+            section=="routes"->{
+                b.display(b.tr("浏览聚落","Explore settlement"))
+                b.action("open/plan","计时计划","Focus plan")
+                b.action("overview/open","回到总览","Overview")
+            }
             report->{report(b);b.action("overview/open","聚落","Settlement")}
             site==WorldInterfaceSite.CLOCK->timer(b,now)
             site==WorldInterfaceSite.TASKS->{val p=selectedProject(s,draft);b.display(b.tr("任务","Tasks"),p?.title?:"")
@@ -170,14 +196,14 @@ internal object WorldWorkspaceProjection {
         if(s.error!=null||s.refreshRequired)b.action("retry","重试显示","Retry")
         val links=listOf("timer" to b.tr("计时","Timer"),"tasks" to b.tr("任务","Tasks"),"statistics" to b.tr("统计","Statistics"),
             "settings" to b.tr("设置","Settings"),"study" to b.tr("书房","Study"),"friends" to b.tr("好友","Friends"))
-        if(section=="overview") {
+        if(section=="routes") {
             for((key,label) in links)if(key!="timer")b.item("nav/"+key,label,role=WorldInterfaceRole.NAVIGATION)
         }else if(page!="timer"&&section.isEmpty()){
             b.action("overview/open","聚落总览","Settlement")
             b.action("nav/timer","回到计时","Timer")
         }
         val shot=when{
-            section=="overview"->WorldInterfaceShot.OVERVIEW
+            section in setOf("overview","routes")->WorldInterfaceShot.OVERVIEW
             section.isNotEmpty()||s.importSummary!=null->WorldInterfaceShot.STANDARD
             report->WorldInterfaceShot.REPORT
             page!="timer"->WorldInterfaceShot.STANDARD
@@ -211,8 +237,7 @@ internal object WorldWorkspaceProjection {
             WorldInterfaceRole.ENTRY,action="open/goal")
         b.item("overview/buildings",b.tr("已落成","Completed"),workspace?.memories?.buildings?.count{it.progress>=10000||it.status=="monument"}?.toString()?:"0",
             WorldInterfaceRole.ENTRY,action="nav/tasks")
-        b.action("open/plan","计时计划","Focus plan")
-        b.action("open/owner","当前项目","Project",selectedProject(b.s,b.d)?.title?:"")
+        b.action("overview/routes","浏览聚落","Explore settlement")
         b.action("overview/back","回到建筑","Return to building")
     }
 

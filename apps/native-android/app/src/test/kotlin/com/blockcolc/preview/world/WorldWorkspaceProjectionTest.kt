@@ -89,7 +89,9 @@ class WorldWorkspaceProjectionTest {
         val quick=WorldWorkspaceProjection.scene("timer",state,draft,now)
         val info=quick.objects.single{it.id=="clock/info"}
         assertTrue(quick.objects.none{it.id.startsWith("nav/")})
-        val scene=WorldWorkspaceProjection.scene("timer",state,click(info.action!!).draft,now)
+        val overview=click(info.action!!).draft
+        val routes=click("overview/routes",d=overview).draft
+        val scene=WorldWorkspaceProjection.scene("timer",state,routes,now)
         assertEquals("nav/friends",scene.objects.single{it.id=="nav/friends"}.action)
         val friends=WorldWorkspaceProjection.scene("friends",state,draft,now)
         assertEquals("尚未登录",friends.objects.single{it.role==WorldInterfaceRole.DISPLAY}.value)

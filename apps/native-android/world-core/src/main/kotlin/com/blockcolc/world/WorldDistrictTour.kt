@@ -1,6 +1,7 @@
 package com.blockcolc.world
 
 import kotlin.math.*
+import com.blockcolc.world.generation.BlockPoint
 
 /** Stable town addresses. Clock and reports use the active project, while public districts
  * choose different actual buildings around the town centre whenever enough buildings exist. */
@@ -25,9 +26,13 @@ object WorldDistrictTour {
                room:NativeInteriorPose?,shot:WorldInterfaceShot=WorldInterfaceShot.STANDARD):WorldInterfaceAnchor {
         val anchor=WorldInterfaceAnchor.place(site,camera,building,room)
         if(shot!=WorldInterfaceShot.OVERVIEW||room!=null)return anchor
-        val span=camera.volume.framingRadius.coerceIn(14.0,200.0)
-        val height=town.maxOfOrNull{it.position.y+it.height}?:camera.target.y+5.0
-        val sky=camera.target.copy(y=height+span*.22)
-        return anchor.copy(origin=sky,scale=span*.102,pivot=camera.target)
+        val homes=town.filterNot{it.id.startsWith("reward:")}.ifEmpty{town}
+        if(homes.isEmpty())return anchor.copy(scale=camera.volume.framingRadius*.09)
+        val minX=homes.minOf{it.position.x-it.width*.5};val maxX=homes.maxOf{it.position.x+it.width*.5}
+        val minZ=homes.minOf{it.position.z-it.depth*.5};val maxZ=homes.maxOf{it.position.z+it.depth*.5}
+        val span=max(maxX-minX,maxZ-minZ).coerceAtLeast(18.0)
+        val height=homes.maxOf{it.position.y+it.height}
+        val centre=BlockPoint((minX+maxX)*.5,height*.6,(minZ+maxZ)*.5)
+        return anchor.copy(origin=centre.copy(y=height+span*.15),scale=span*.084,pivot=centre)
     }
 }

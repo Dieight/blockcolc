@@ -191,6 +191,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     var onInterfaceAction:(String)->Unit = {}
     var onInterfacePresented:()->Unit = {}
     private var interfaceAnnounced=false
+    private var revealingDestination=false
     private var interfaceProjectionDirty=false
     private var lastInterfaceProjection=0L
     private var previousInterfaceFrame:NativeOrbitFrame?=null
@@ -205,6 +206,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         if(changed.isNotEmpty())check(active.replaceGeneratedMany(changed,changed.associate{it.owner to checkNotNull(active.ownerToken(it.owner))}).accepted)
         installedInterface=next
         navigation?.interfaceFraming(value?.layout?.framing)
+        if(revealingDestination && navigation?.transitionActive==true)active.revealWorldInk(0f)
         interfaceProjectionDirty=true;cameraDirty=true;requestFrame()
     }
     override fun reframeInterface(){render.post{
@@ -213,7 +215,10 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     }}
     fun worldInterface(value:WorldInterfacePackets?){hasWorldInterface=value!=null;render.post{
         if(closed||failed)return@post
-        val switched=interfacePackets?.layout?.framing?.site!=value?.layout?.framing?.site
+        val prior=interfacePackets?.layout?.framing
+        val next=value?.layout?.framing
+        val switched=prior?.site!=next?.site || prior?.shot!=next?.shot || prior?.anchor!=next?.anchor
+        if(switched)revealingDestination=value!=null
         if(switched || value==null){visibleInk=null;projectedInterface=emptyList();interfaceAnnounced=false}
         interfacePackets=value
         if(value==null)clearContour()
@@ -226,6 +231,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private var contourTask:java.util.concurrent.Future<*>?=null
     private var contourDrawn=false
     private fun setContour(source:com.blockcolc.world.NativePacketSource){
+        if(source.world==null&&!contourDrawn)return
         val renderer=packets?:return
         val token=renderer.ownerToken(PacketOwners.INTERFACE_CONTOUR)?:return
         if(renderer.replaceGenerated(source,token).accepted){contourDrawn=source.world!=null;requestFrame()}
@@ -255,10 +261,11 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private fun publishInterface(){
         val layout=interfacePackets?.layout?:return
         val orbit=navigation?:return
+        if(revealingDestination && orbit.transitionFraction<.88)return
         val window=NativeViewportWindow.clamped(viewportHeight,presentationTop,if(presentationHeight>0)presentationHeight else viewportHeight)
         val size=Triple(viewportWidth,window.height,presentationTop)
+        if(!interfaceProjectionDirty && previousInterfaceFrame==orbit.frame && previousInterfaceViewport==size && (contourKey!=null || !contourDrawn))return
         updateContour(orbit,viewportWidth,window.height)
-        if(!interfaceProjectionDirty && previousInterfaceFrame==orbit.frame && previousInterfaceViewport==size)return
         val now=System.nanoTime()
         if(!interfaceProjectionDirty&&orbit.transitionActive&&now-lastInterfaceProjection<90_000_000L)return
         lastInterfaceProjection=now
@@ -737,6 +744,12 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             .put("windowChanges",nativeWindowChanges).put("windowDetaches",nativeWindowDetaches).put("windowResizes",nativeWindowResizes)
             .put("windowRetirements",nativeWindowRetirements).put("windowRetirementFailures",nativeWindowRetirementFailures)
             .put("longestWindowRetirementMs",longestWindowRetirementNs/1e6).put("surfaceTicket",surfaceLease.frameTicket())
+            .put("interfaceLighting",sourceLighting?.let{lights->
+                val sun=lights.lights.firstOrNull{it.type=="DirectionalLight"}
+                JSONObject().put("exposure",lights.exposure.toDouble()).put("clearColor",org.json.JSONArray(lights.clearColor))
+                    .put("direction",sun?.let{org.json.JSONArray(it.direction)}).put("intensity",sun?.intensity?.toDouble())
+                    .put("color",sun?.let{org.json.JSONArray(it.color)})
+            })
             .put("interfaceOutline",contourDrawn)
             .put("interfaceShot",interfacePackets?.layout?.scene?.shot?.name)
             .put("interfaceBuilding",interfacePackets?.layout?.framing?.anchor?.subject?.id?:JSONObject.NULL)
@@ -899,7 +912,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         if(android.os.Build.VERSION.SDK_INT<24||closed||!surface.isAttachedToWindow||!surface.holder.surface.isValid)return false
         return try{android.view.PixelCopy.request(surface,target,{result->done(result==android.view.PixelCopy.SUCCESS)},handler);true}catch(_:IllegalArgumentException){false}
     }
-    fun pause() {render.post {clearContour();invalidatePicks();cancelProjectionFence(false);cancelInteriorFence(false);if(interiorReadySequence<interiorSequence)pendingInteriorFrame=true;active=false;gestureChangedCamera=false;clock.pause();navigation?.gesture(false);navigation?.pauseOpening();packets?.pauseRuntime();frameRequested=false;Choreographer.getInstance().removeFrameCallback(this)}}
+    fun pause() {render.post {clearContour();invalidatePicks();cancelProjectionFence(false);cancelInteriorFence(false);if(interiorReadySequence<interiorSequence)pendingInteriorFrame=true;active=false;interfaceProjectionDirty=true;gestureChangedCamera=false;clock.pause();navigation?.gesture(false);navigation?.pauseOpening();packets?.pauseRuntime();frameRequested=false;Choreographer.getInstance().removeFrameCallback(this)}}
     fun sampleRuntime(){render.post {
         if(closed||failed||!submitted)return@post
         val snapshot=JSONObject().put("fixture",fixture).put("package",context.packageName).put("sampleId",++runtimeSampleId)
@@ -984,6 +997,11 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         val c=camera?:return;val r=renderer?:return;val chain=swap?:return;val v=view?:return
         try {
             if((openingPlaying||navigation?.transitionActive==true)&&navigation?.advanceOpening(timestamp)==true)cameraDirty=true
+            if(revealingDestination){
+                val fraction=navigation?.transitionFraction?:1.0
+                packets?.revealWorldInk(((fraction-.72)/.28).coerceIn(0.0,1.0).toFloat())
+                if(fraction>=1.0){revealingDestination=false;interfaceProjectionDirty=true}
+            }
             if(openingPlaying&&navigation?.openingActive!=true){
                 openingPlaying=false;openingFinished?.let{main.post(it)};openingFinished=null
             }

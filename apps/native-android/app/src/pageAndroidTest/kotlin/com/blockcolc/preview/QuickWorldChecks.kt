@@ -64,12 +64,27 @@ private fun checkIdle(receipt: JSONObject, baseline: JSONObject) {
 }
 
 internal fun checkQuickOverview(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence) {
+    fun lighting(scene: String): JSONObject {
+        val frame = checkNotNull(readWorldFrame(test, includeResources = true))
+        val uniforms = frame.optJSONObject("resources")?.optJSONObject("nativeUniforms")
+        val lastAdopted = frame.optJSONObject("interfaceLighting")
+        check(uniforms != null || lastAdopted != null) { "No adopted renderer lighting uniforms for $scene" }
+        val result = JSONObject()
+        for (key in listOf("exposure", "nightFactor", "clearColor", "clearSky")) {
+            uniforms?.opt(key)?.let { result.put(key, it) }
+        }
+        uniforms?.optJSONObject("sky")?.opt("sunDirection")?.let { result.put("sunDirection", it) }
+        if (lastAdopted != null) result.put("adopted", lastAdopted)
+        evidence.observation(scene + "-lighting", result)
+        return result
+    }
     val before = evidence.database("quick")
     checkIdle(before, before)
     val quick = checkNotNull(readWorldFrame(test))
     val actualId = before.getString("activeProjectId")
     check(quick.optString("interfaceBuilding") == actualId) { "Quick camera did not reference the saved active project $actualId" }
     check(quick.getJSONObject("ownerIdentities").has("building:$actualId"))
+    val startLighting = lighting("quick")
     evidence.transition("quick", "overview", "overview/open", { evidence.tap("overview/open") }, {
         val frame = readWorldFrame(test)
         frame?.optString("interfaceShot") == "OVERVIEW" && frame.optBoolean("interfaceNoon") &&
@@ -77,6 +92,7 @@ internal fun checkQuickOverview(test: ImmersivePageInstrumentation, evidence: Wo
     })
     evidence.still("overview")
     val overview = checkNotNull(readWorldFrame(test))
+    val noonLighting = lighting("overview")
     val saved = before.getJSONArray("projectIds")
     val projects = before.getJSONArray("projects")
     check((0 until projects.length()).any { projects.getJSONObject(it).getString("status") == "monument" }) {
@@ -94,6 +110,12 @@ internal fun checkQuickOverview(test: ImmersivePageInstrumentation, evidence: Wo
     })
     evidence.still("quick-return")
     checkIdle(evidence.database("quick-return"), before)
+    val returnedLighting = lighting("quick-return")
+    val minute = test.arguments.getString("visualStartMinutes")?.toIntOrNull()
+    if (minute != null && (minute < 240 || minute > 1320)) {
+        check(startLighting.getDouble("nightFactor") > noonLighting.getDouble("nightFactor") + .2)
+        check(abs(returnedLighting.getDouble("nightFactor") - startLighting.getDouble("nightFactor")) < .1)
+    }
 }
 
 internal fun checkQuickCommit(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence) {

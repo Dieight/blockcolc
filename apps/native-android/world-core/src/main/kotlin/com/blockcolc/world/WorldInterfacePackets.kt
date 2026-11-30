@@ -23,8 +23,9 @@ class WorldInterfaceCompiler(private val rasterizer:WorldLetterRasterizer) {
     private var dynamicKey:List<SiteLettering>?=null
     private var structure=emptyStructure
     private var readout=emptyReadout
-    fun prepare(scene:WorldInterfaceScene,placement:WorldInterfaceAnchor,paper:Boolean,ground:NativePrecipitationGround?=null):WorldInterfacePackets {
-        val layout=WorldInterfaceArchitecture.layout(scene,placement)
+    fun prepare(scene:WorldInterfaceScene,placement:WorldInterfaceAnchor,paper:Boolean,ground:NativePrecipitationGround?=null,inkPlacement:WorldInkPlacement?=null):WorldInterfacePackets {
+        val raw=WorldInterfaceArchitecture.layout(scene,placement)
+        val layout=inkPlacement?.place(raw)?:raw
         val (dynamic,stable)=layout.lettering.partition{it.live}
         if(stable!=staticKey){structure=compile(PacketOwners.INTERFACE,stable);staticKey=stable}
         if(dynamic!=dynamicKey){readout=compile(PacketOwners.INTERFACE_READOUT,dynamic);dynamicKey=dynamic}

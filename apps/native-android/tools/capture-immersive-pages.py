@@ -118,7 +118,7 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--round", type=int, default=1)
-    parser.add_argument("--profile", choices=["smoke", "matrix", "adapt", "world-smoke", "world-tour"], default="world-smoke")
+    parser.add_argument("--profile", choices=["smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour"], default="world-smoke")
     parser.add_argument("--quality", choices=["paper", "cinematic", "both"], default="paper")
     parser.add_argument("--orientation", choices=["portrait", "landscape", "both"], default="both")
     parser.add_argument("--collect-only", action="store_true", help="Retrieve the existing run with the same parameters.")
@@ -147,14 +147,16 @@ def main():
         return
     if args.profile.startswith("world-") and args.quality == "both":
         parser.error("World tours use one physical renderer quality per run. Choose paper or cinematic.")
-    for orientation in orientations:
-        group = f"r{args.round}-{orientation}-{args.profile}-{args.quality}"
+    profiles = ["world-focus", "world-overview", "world-pages"] if args.profile == "world-smoke" else [args.profile]
+    failures = []
+    for profile, orientation in ((p, o) for p in profiles for o in orientations):
+        group = f"r{args.round}-{orientation}-{profile}-{args.quality}"
         run_ok = True
         video_error = False
         if not args.collect_only:
             command = base + ["shell", "am", "instrument", "-w",
                               "-e", "suite", "visuals", "-e", "visualGroup", group,
-                              "-e", "orientation", orientation, "-e", "visualProfile", args.profile,
+                              "-e", "orientation", orientation, "-e", "visualProfile", profile,
                               "-e", "visualQuality", args.quality, COMPONENT]
             if args.start_minutes is not None:
                 command[-1:-1] = ["-e", "visualStartMinutes", str(args.start_minutes)]
@@ -169,10 +171,11 @@ def main():
                 result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
             (args.output / f"{group}-instrumentation.txt").write_bytes(result.stdout)
             run_ok = result.returncode == 0 and b"PASS visuals" in result.stdout and b"INSTRUMENTATION_CODE: -1" in result.stdout
-        if args.profile.startswith("world-"):
+        if profile.startswith("world-"):
             receipt = get_world_bundle(group, read_file, args.output)
             if not run_ok or not receipt["complete"] or video_error:
-                raise RuntimeError(f"{group}: incomplete. Partial world evidence retrieved.")
+                failures.append(group)
+                print(f"{group}: incomplete. Retrieved the available evidence.", file=sys.stderr, flush=True)
             continue
         name = f"{group}-manifest.json"
         receipt = json.loads(read_file(name))
@@ -224,6 +227,8 @@ def main():
         print(f"Verified {len(unique)} PNGs from {group}", flush=True)
     if combined:
         (args.output / "captures.json").write_text(json.dumps(combined, ensure_ascii=False, indent=2), encoding="utf-8")
+    if failures:
+        raise RuntimeError("Incomplete world suites: " + ", ".join(failures))
 
 
 if __name__ == "__main__":

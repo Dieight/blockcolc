@@ -149,20 +149,45 @@ private fun WorldVisualEvidence.awaitTarget(action:String,timeout:Long=60_000):P
     return checkNotNull(target)
 }
 
-private fun WorldVisualEvidence.tapObject(action:String){
-    if(action.startsWith("nav/")){
-        repeat(8) {
-            waitForFact("visible navigation or return",120_000){
-                targets().any{it.action in setOf(action,"overview/open","back","cloud/back")}
+private fun WorldVisualEvidence.visitPage(test: ImmersivePageInstrumentation, page: String) {
+    val requested = "nav/$page"
+    repeat(8) {
+        waitForFact("current physical scene", 120_000) { targets().isNotEmpty() }
+        val shown = targets()
+        val controls = shown.map { it.action }.filter(String::isNotBlank).toSet()
+        if (page == "timer" && shown.any { it.id.startsWith("clock/") }) return
+        if (requested in controls) {
+            tap(requested)
+            val arrived = when (page) {
+                "timer" -> "clock/"
+                "tasks" -> "open/projects"
+                "statistics" -> "day/range"
+                "settings" -> "settings/appearance"
+                "friends" -> "account/open"
+                "study" -> "open/achievements"
+                else -> error("Unknown page $page")
             }
-            val controls=targets().map{it.action}.toSet()
-            if(action in controls){tap(action);return}
-            val exit=listOf("overview/open","back","cloud/back").first{it in controls}
-            tap(exit)
-            waitForFact("navigation response"){targets().map{it.action}.toSet()!=controls}
+            waitForFact("actual destination $page") { targets().any { it.id.startsWith(arrived) || it.action == arrived } }
+            return
         }
-        error("No physical route to "+action)
+        // The browser of settlement destinations is a distinct layer; nested forms own a local back action.
+        val visible = listOf("input/cancel", "cloud/back", "back", "overview/routes", "overview/open").firstOrNull { it in controls }
+        if (visible != null) tap(visible)
+        else {
+            check(shown.none { it.id.startsWith("clock/") || it.id == "overview/summary" }) {
+                "The world has no ray-visible affordance from its primary view to $page; visible $controls"
+            }
+            test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        }
+        waitForFact("return or overview route while visiting $page", 20_000) {
+            val next = targets().map { it.action }.filter(String::isNotBlank).toSet()
+            next.isNotEmpty() && next != controls
+        }
     }
+    error("Could not reach $page using the actual returns and overview inputs")
+}
+
+private fun WorldVisualEvidence.tapObject(action:String){
     awaitTarget(action)
     tap(action)
 }
@@ -228,11 +253,11 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
         val identity=facts(test).sha256
         test.click("设置");test.click("沉浸式界面")
         waitForFact("immersive"){runtime.latest.preferences.interfaceStyle=="immersive"&&!runtime.latest.preferencesSaving}
-        evidence.tapObject("nav/tasks");evidence.tapObject("open/notes");evidence.tapObject("text/note-add")
+        evidence.visitPage(test,"tasks");evidence.tapObject("open/notes");evidence.tapObject("text/note-add")
         waitForFact("shared draft"){evidence.targets().any{it.id=="input"&&it.text.contains(draft)}}
         hideKeyboard(test)
         evidence.still("unfinished-note")
-        evidence.tapObject("input/cancel");evidence.tapObject("nav/settings");evidence.tapObject("style/classic")
+        evidence.tapObject("input/cancel");evidence.visitPage(test,"settings");evidence.tapObject("style/classic")
         waitForFact("classic"){runtime.latest.preferences.interfaceStyle=="classic"&&!runtime.latest.preferencesSaving}
         check(runtime.latest.preferences.lightingQuality=="paper"&&facts(test).sha256==identity)
         test.click("任务");test.waitFor(draft)
@@ -335,7 +360,7 @@ private fun findClock(test:ImmersivePageInstrumentation):AccessibilityNodeInfo?{
 }
 
 private fun checkPortableBackup(test:ImmersivePageInstrumentation,runtime:PreviewRuntime,evidence:WorldVisualEvidence){
-    evidence.tapObject("nav/tasks");evidence.tapObject("open/notes");evidence.tapObject("text/note-add")
+    evidence.visitPage(test,"tasks");evidence.tapObject("open/notes");evidence.tapObject("text/note-add")
     enterWorldText(test,"备份前的草稿");hideKeyboard(test);evidence.tapObject("input/save")
     waitForFact("initial note"){runtime.latest.notes.singleOrNull()?.text=="备份前的草稿"}
     evidence.tapObject("select-note/"+runtime.latest.notes.single().id);evidence.tapObject("text/note-edit")
@@ -351,7 +376,7 @@ private fun checkPortableBackup(test:ImmersivePageInstrumentation,runtime:Previe
     check(ClientPreferences.parseText(checkNotNull(backup.preferences)).interfaceStyle=="immersive")
     evidence.tapObject("note/delete");evidence.tapObject("confirm/yes")
     waitForFact("saved deletion"){runtime.latest.notes.isEmpty()}
-    evidence.tapObject("nav/settings");evidence.tapObject("style/classic")
+    evidence.visitPage(test,"settings");evidence.tapObject("style/classic")
     waitForFact("classic receipt"){runtime.latest.preferences.interfaceStyle=="classic"&&!runtime.latest.preferencesSaving}
     val deleted=facts(test).sha256
     runtime.import(uri)
@@ -361,7 +386,7 @@ private fun checkPortableBackup(test:ImmersivePageInstrumentation,runtime:Previe
     waitForFact("portable settings and note"){!runtime.latest.busy&&runtime.latest.preferences.interfaceStyle=="immersive"&&
         runtime.latest.notes.singleOrNull()?.text=="给明天的便签"}
     check(facts(test).sha256==exported)
-    evidence.tapObject("nav/settings");evidence.tapObject("open/backups")
+    evidence.visitPage(test,"settings");evidence.tapObject("open/backups")
     waitForFact("rollback listing"){runtime.latest.backupListingReady&&runtime.latest.roots.any{it.reason=="before-import"}}
     val rollback=runtime.latest.roots.first{it.reason=="before-import"}
     evidence.tapObject("restore/"+rollback.id)
@@ -400,7 +425,7 @@ private fun checkRotation(test:ImmersivePageInstrumentation,runtime:PreviewRunti
     }
     try{
         rotate(0)
-        evidence.tapObject("nav/tasks");evidence.tapObject("open/notes");evidence.tapObject("text/note-add")
+        evidence.visitPage(test,"tasks");evidence.tapObject("open/notes");evidence.tapObject("text/note-add")
         val draft="转屏继续输入"
         enterWorldText(test,draft);hideKeyboard(test)
         waitForFact("visible draft"){evidence.targets().any{it.id=="input"&&it.text.contains(draft)}}
@@ -411,7 +436,7 @@ private fun checkRotation(test:ImmersivePageInstrumentation,runtime:PreviewRunti
         rotate(0)
         waitForFact("portrait draft restored"){evidence.targets().any{it.id=="input"&&it.text.contains(draft)}}
         check(facts(test).sha256==identity)
-        evidence.tapObject("input/cancel");evidence.tapObject("nav/timer")
+        evidence.tapObject("input/cancel");evidence.visitPage(test,"timer")
         checkQuickCommit(test,evidence)
         waitForFact("active timer"){runtime.latest.phase=="FOCUS"}
         val id=runtime.latest.planId
@@ -446,7 +471,7 @@ private fun checkWorldInput(test:ImmersivePageInstrumentation,evidence:WorldVisu
     waitForFact("first world frame",120000){residentWorld(test)?.let{frame(it).optLong("gpuReadyFrames")>0}==true}
     val world=checkNotNull(residentWorld(test))
     for(page in listOf("tasks","statistics","settings")){
-        evidence.tapObject("nav/"+page)
+        evidence.visitPage(test,page)
         evidence.awaitTarget(when(page){"tasks"->"open/projects";"statistics"->"day/range";else->"style/classic"})
         check(residentWorld(test)===world)
         val full=frame(world)

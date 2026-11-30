@@ -96,6 +96,20 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
     private var cloudPackets=emptyList<PacketGpu>()
     private var stormPackets=emptyList<PacketGpu>()
     private var paperPackets=emptyList<PacketGpu>()
+    private var inkPackets=emptyList<PacketGpu>()
+    private var inkReveal=1f
+    fun revealWorldInk(value:Float,force:Boolean=false){
+        if(!force && inkReveal==value)return
+        inkReveal=value
+        for(draw in inkPackets){
+            draw.material.setParameter("pointSize",value)
+            attach(draw,value>0f,false)
+        }
+    }
+    private fun updateWorldInk(draws:List<PacketGpu>){
+        inkPackets=draws.filter{it.packet.owner==PacketOwners.INTERFACE || it.packet.owner==PacketOwners.INTERFACE_READOUT}
+        revealWorldInk(inkReveal,true)
+    }
     private val stormUploads=mutableMapOf<Int,InstanceRowUploads>()
     private var stormElapsedMs=0.0
     private var stormPose= -1L
@@ -384,7 +398,7 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
             skyPackets=staged.filter{it.packet.layer=="sky"}
             stormPackets=staged.filter{it.coverage.optics.lightning}
             cloudPackets=staged.filter{it.coverage.optics.cloud!=null}
-            paperPackets=staged.filter{it.paper}
+            paperPackets=staged.filter{it.paper};updateWorldInk(staged)
             lodPackets=staged.filter{it.packet.lod!=null}.groupBy{it.packet.lod!!.id};lodSelector=ScenerySelector(sources.flatMap{it.world.packets})
             weatherPackets=staged.filter{it.weather!=null}
             animalPackets=staged.filter{it.entity in animalSlots}
@@ -617,7 +631,7 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
         weatherPackets=draws.filter{it.weather!=null};skyPackets=draws.filter{it.packet.layer=="sky"}
         stormPackets=draws.filter{it.coverage.optics.lightning}
         cloudPackets=draws.filter{it.coverage.optics.cloud!=null}
-        paperPackets=draws.filter{it.paper}
+        paperPackets=draws.filter{it.paper};updateWorldInk(draws)
         animalPackets=draws.filter{it.entity in animalSlots};animalPending=true
         hasAnimation=draws.any{it.coverage.optics.let{o->o.night.stars>0||o.cloud!=null||o.precipitation!=null||o.cascade!=null||o.atlas?.animated==true}||it.entity in animalSlots}||stormWeather?.thunderstorm==true
     }
@@ -1050,7 +1064,7 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
         nativeEnvironment=null
         nativeInventory=null
         weatherPackets=emptyList();weatherContext=null;weatherState=null;weatherFrame=null
-        paperPackets=emptyList()
+        paperPackets=emptyList();inkPackets=emptyList()
         animalRuntime?.close();animalRuntime=null;nativeAnimalPrepared=null;nativeAnimalPicking=null;animalPackets=emptyList();animalSlots.clear();for(upload in animalUploads.values)upload.close();animalUploads.clear()
         stormRuntime?.close();stormRuntime=null;stormWeather=null;stormPackets=emptyList();for(upload in stormUploads.values)upload.close();stormUploads.clear();stormVisible=false
         if(stormLight!=0){scene.removeEntity(stormLight);engine.destroyEntity(stormLight);EntityManager.get().destroy(stormLight);stormLight=0};stormFlash=NativeStormFlash.NONE;cloudPackets=emptyList()

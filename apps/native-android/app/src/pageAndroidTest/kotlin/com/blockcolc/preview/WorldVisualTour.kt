@@ -16,12 +16,12 @@ private val stations = linkedMapOf(
 private fun arrived(objects: List<PhysicalObject>, site: String): Boolean {
     val ids = objects.map { it.id }
     if (site == "quick") return "clock/scale" in ids && objects.any { it.action == "overview/open" }
-    if (site == "overview") return objects.any { it.action == "overview/back" }
+    if (site == "overview") return "overview/summary" in ids && objects.any { it.action == "overview/back" }
     if (site == "study") return "open/achievements" in ids && "day/range" !in ids && ids.none { it.startsWith("day/") }
     return stations.getValue(site) in ids
 }
 
-internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, extended: Boolean) {
+internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, profile: String) {
     val evidence = WorldVisualEvidence(test, group)
     fun live(): List<PhysicalObject> = runCatching { evidence.targets() }.getOrDefault(emptyList())
     fun has(id: String) = live().any { it.id == id }
@@ -53,17 +53,56 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, e
         check(readWorldFrame(test)?.optBoolean("interfaceOutline") == true) { "The active building's traced outline never reached the renderer" }
         val sites = stations.keys.toList()
         evidence.still("quick")
-        checkQuickOverview(test, evidence)
+        if (profile == "world-focus" || profile == "world-smoke") {
+            checkQuickCommit(test, evidence)
+            evidence.finish()
+            return
+        }
+        if (profile == "world-overview") {
+            checkQuickOverview(test, evidence)
+            evidence.finish()
+            return
+        }
+        fun visibleAction(from: String, action: String) {
+            val until = SystemClock.elapsedRealtime() + 5_000
+            while (live().none { it.action == action } && SystemClock.elapsedRealtime() < until) SystemClock.sleep(120)
+            if (live().none { it.action == action }) {
+                evidence.still("$from-missing-exit")
+                val controls = live().map { it.action }.filter { it.isNotBlank() }.distinct()
+                error("No ray-visible exit $action from $from; remaining physical targets: $controls")
+            }
+        }
+        var routesSeen = false
         fun go(from: String, to: String) {
             val action = when (to) { "overview" -> "overview/open"; "quick" -> "nav/timer"; else -> "nav/$to" }
-            if (action.startsWith("nav/") && live().none { it.action == action } && live().any { it.action == "overview/open" }) {
-                evidence.transition(from, "overview", "overview/open", { evidence.tap("overview/open") }, { arrived(live(), "overview") })
-                evidence.transition("overview", to, action, { evidence.tap(action) }, { arrived(live(), to) })
+            if (from in sites && to in sites && from != to) {
+                go(from, "overview")
+                go("overview", to)
                 return
             }
+            if (from == "overview" && to in sites) {
+                visibleAction("overview", "overview/routes")
+                evidence.transition("overview", "overview-routes", "overview/routes", { evidence.tap("overview/routes") },
+                    { live().any { it.action.startsWith("nav/") } })
+                if (!routesSeen) {
+                    evidence.still("overview-routes")
+                    routesSeen = true
+                    if (profile == "world-tour") {
+                        visibleAction("overview-routes", "overview/open")
+                        evidence.transition("overview-routes", "overview", "overview/open", { evidence.tap("overview/open") }, { arrived(live(), "overview") })
+                        evidence.transition("overview", "overview-routes", "overview/routes", { evidence.tap("overview/routes") },
+                            { live().any { it.action.startsWith("nav/") } })
+                    }
+                }
+                visibleAction("overview-routes", action)
+                evidence.transition("overview-routes", to, action, { evidence.tap(action) }, { arrived(live(), to) })
+                return
+            }
+            visibleAction(from, action)
             evidence.transition(from, to, action, { evidence.tap(action) }, { arrived(live(), to) })
         }
         go("quick", "overview")
+        evidence.still("overview")
         var position = "overview"
         for (to in sites) {
             go(position, to)
@@ -76,7 +115,7 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, e
             evidence.still(to)
             evidence.transition(to, from, "back", { evidence.tap("back") }, { arrived(live(), from) })
         }
-        if (extended) {
+        if (profile == "world-tour") {
             go("quick", "overview")
             go("overview", "tasks")
             inspect("tasks", "projects", "open/projects") { hasPrefix("select-project/") || hasPrefix("project/") }
@@ -106,7 +145,6 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, e
             }
             checkWorldGestures(test, evidence)
         }
-        checkQuickCommit(test, evidence)
         evidence.finish()
     } finally {
         if (environment != null) test.worldUi { environment.debug(NativeWorldDebug()) }
