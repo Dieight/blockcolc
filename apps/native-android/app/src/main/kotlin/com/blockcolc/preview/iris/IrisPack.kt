@@ -1,6 +1,7 @@
 package com.blockcolc.preview.iris
 
 import android.app.Activity
+import android.app.ActivityOptions
 import android.app.DownloadManager
 import android.app.PendingIntent
 import android.content.Context
@@ -187,7 +188,11 @@ internal class IrisPack(val context: Context) {
                 check(prefs.edit().putInt("installSession", id).putBoolean("removing", remove).remove("error").commit())
                 val intent = Intent(context, IrisInstallResult::class.java).setAction("com.blockcolc.IRIS_RESULT." + id)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-                val callback = PendingIntent.getActivity(context, id, intent, flags)
+                val options = if (Build.VERSION.SDK_INT >= 35) ActivityOptions.makeBasic().apply {
+                    // The foreground Settings action owns this explicit, session-specific callback.
+                    pendingIntentCreatorBackgroundActivityStartMode = ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                }.toBundle() else null
+                val callback = PendingIntent.getActivity(context, id, intent, flags, options)
                 s.commit(callback.intentSender)
             }
         } catch (e: Exception) {
@@ -195,6 +200,17 @@ internal class IrisPack(val context: Context) {
             prefs.edit().remove("installSession").remove("removing").commit()
             throw e
         }
+    }
+
+    fun cancelChange() {
+        val id=session
+        if (id<0) return
+        val info=installer.getSessionInfo(id)
+        if (info!=null) {
+            check(info.installerPackageName==context.packageName)
+            installer.abandonSession(id)
+        }
+        reconcile()
     }
 
     fun reconcile() {
@@ -257,8 +273,9 @@ class IrisInstallResult : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pack = IrisPack(applicationContext)
-        val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
-        if (id < 0 || id != pack.session) { finish(); return }
+        val requested = intent.action?.removePrefix("com.blockcolc.IRIS_RESULT.")?.toIntOrNull() ?: -1
+        val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, requested)
+        if (id < 0 || id != requested || id != pack.session) { finish(); return }
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)

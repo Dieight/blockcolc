@@ -119,6 +119,9 @@ internal fun IrisPackControls() {
             if (!authorized) pack.authorize() else runTask { withContext(Dispatchers.IO) { pack.requestChange(false) } }
         }) { Text(if (authorized) label("安装已校验的可选包", "Install verified pack") else label("允许系统安装可选包", "Authorize package installation")) }
     }
+    if (pending) TextButton(enabled=task==null,onClick={
+        runTask { withContext(Dispatchers.IO) { pack.cancelChange() } }
+    }) { Text(label("取消系统安装请求","Cancel installer request")) }
     val progress = transfer
     if (progress != null) {
         Text("${progress.bytes} / ${progress.total} B")
