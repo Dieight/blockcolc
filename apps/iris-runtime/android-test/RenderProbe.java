@@ -26,7 +26,7 @@ public final class RenderProbe extends Instrumentation implements ServiceConnect
     private Surface surface;
     private File root,bridge;
     private Messenger remote,inbox;
-    private boolean logsOnly, expectUnsupported, earlyGraphics, freshRuntime;
+    private boolean logsOnly, expectUnsupported, earlyGraphics, freshRuntime, classCacheOnly;
     private long extractedBytes;
 
     private boolean physical;
@@ -40,6 +40,7 @@ public final class RenderProbe extends Instrumentation implements ServiceConnect
         expectUnsupported="true".equals(args.getString("expectUnsupported"));
         earlyGraphics="true".equals(args.getString("earlyGraphics"));
         freshRuntime="true".equals(args.getString("freshRuntime"));
+        classCacheOnly="true".equals(args.getString("classCacheOnly"));
         start();
     }
 
@@ -67,6 +68,10 @@ public final class RenderProbe extends Instrumentation implements ServiceConnect
             app=getTargetContext();
             if(!"com.blockcolc.preview".equals(app.getPackageName()) || (!physical && !Build.MODEL.contains("sdk_gphone")))
                 throw new IOException("Requires the isolated preview on the named QA device");
+            if(classCacheOnly) {
+                result.putString("stream",ClassCacheProbe.check(app)+"\n");
+                return;
+            }
             root=new File(app.getNoBackupFilesDir(),"iris");
             if(logsOnly) { logs(); result.putString("stream","Read the previous isolated runtime logs\n"); return; }
             if (!root.isDirectory() && !root.mkdirs()) throw new IOException("Cannot prepare test directory");

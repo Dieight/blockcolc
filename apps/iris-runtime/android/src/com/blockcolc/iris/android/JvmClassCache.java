@@ -118,7 +118,9 @@ public final class JvmClassCache {
         ProcessBuilder pb = new ProcessBuilder("/system/bin/app_process64", "/system/bin",
             JvmClassCache.class.getName(), mode, image.toString(), result.toString(), String.valueOf(Process.myPid()));
         pb.environment().put("CLASSPATH", split);
-        pb.environment().put("LD_LIBRARY_PATH", new File(image, "native").toString());
+        // The active renderer exports its Mesa paths. app_process must bind the
+        // platform's libcutils before any optional native dependencies load.
+        pb.environment().remove("LD_LIBRARY_PATH");
         pb.directory(work).redirectErrorStream(true).redirectOutput(new File(work, mode + ".log"));
         java.lang.Process child = pb.start();
         try {
@@ -143,7 +145,7 @@ public final class JvmClassCache {
         File image = new File(args[1]), result = new File(args[2]);
         File jre = new File(image, "jre"), lib = new File(jre, "lib"), server = new File(lib, "server");
         File natives = new File(image, "native"), work = result.getParentFile();
-        String ld = server + ":" + lib + ":" + natives;
+        String ld = server + ":" + lib;
         Os.setenv("JAVA_HOME", jre.toString(), true);
         Os.setenv("HOME", work.toString(), true);
         Os.setenv("TMPDIR", work.toString(), true);
@@ -151,7 +153,7 @@ public final class JvmClassCache {
         Os.setenv("LD_LIBRARY_PATH", ld, true);
         System.load(new File(natives, "libpojavexec.so").getAbsolutePath());
         JREUtils.setLdLibraryPath(ld);
-        for (File f : Arrays.asList(new File(lib, "libjli.so"), new File(server, "libjvm.so"),
+        for (File f : Arrays.asList(new File(natives, "libc++_shared.so"), new File(lib, "libjli.so"), new File(server, "libjvm.so"),
                 new File(lib, "libverify.so"), new File(lib, "libjava.so"), new File(lib, "libnet.so"), new File(lib, "libnio.so"))) {
             if (!JREUtils.dlopen(f.toString())) throw new IOException("Cannot load " + f.getName());
         }

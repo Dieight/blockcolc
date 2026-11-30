@@ -92,6 +92,7 @@ jobs:
   iris-download:
     name: Exercise Android DownloadManager
     if: github.ref == 'refs/heads/issue-1-iris-rendering'
+    needs: iris-device-kit
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -102,7 +103,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Test a real system transfer on an isolated Android 15 device
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: iris-device-preview-x86_64
+          path: inputs/device-kit
+      - name: Test a real system transfer and the installed JDK archive in the preview UID
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "system-images;android-35;google_apis;x86_64" "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
           df -h "$RUNNER_TEMP"
@@ -113,11 +118,6 @@ jobs:
           serial=emulator-5586
           adb="$ANDROID_HOME/platform-tools/adb"
           printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name "$avd" --package "system-images;android-35;google_apis;x86_64"
-          keytool -genkeypair -keystore "$RUNNER_TEMP/qa.jks" -storepass android -keypass android \
-            -alias androiddebugkey -keyalg RSA -validity 2 -dname "CN=Iris Download QA"
-          python3 apps/iris-runtime/tools/smoke_android_render.py build \
-            --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
-            --debug-keystore "$RUNNER_TEMP/qa.jks" --output "$RUNNER_TEMP/probe.apk"
           "$adb" start-server
           setsid "$ANDROID_HOME/emulator/emulator" -avd "$avd" -port 5586 -no-window -no-audio -no-snapshot \
             -no-boot-anim -gpu software -memory 2048 -cores 2 -partition-size 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
@@ -149,13 +149,20 @@ jobs:
           "$adb" -s "$serial" shell svc data disable
           "$adb" -s "$serial" shell wm dismiss-keyguard
           python3 apps/iris-runtime/tools/smoke_android_download.py --adb "$adb" --serial "$serial" --avd "$avd" \
-            --probe "$RUNNER_TEMP/probe.apk" --report "$RUNNER_TEMP/download-result.txt"
+            --probe inputs/device-kit/probe.apk --report "$RUNNER_TEMP/download-result.txt"
+          "$adb" -s "$serial" install-multiple --no-incremental -r inputs/device-kit/base.apk inputs/device-kit/iris.apk
+          timeout 360 "$adb" -s "$serial" shell am instrument -w -r -e classCacheOnly true \
+            com.blockcolc.iris.test/.RenderProbe | tee "$RUNNER_TEMP/cds-result.txt"
+          grep -F "Production CDS verified in preview UID" "$RUNNER_TEMP/cds-result.txt"
+          grep -F "cleared=true" "$RUNNER_TEMP/cds-result.txt"
+          grep -F "INSTRUMENTATION_CODE: -1" "$RUNNER_TEMP/cds-result.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: iris-download-device-result
           path: |
             ${{ runner.temp }}/download-result.*
+            ${{ runner.temp }}/cds-result.txt
             ${{ runner.temp }}/emulator.log
           if-no-files-found: ignore
           retention-days: 7

@@ -218,6 +218,10 @@ public final class IrisRenderService extends Service {
         if (!options.exists()) Files.write(options.toPath(),("onboardAccessibility:false\nrenderDistance:4\nsimulationDistance:5\nmaxFps:30\npauseOnLostFocus:false\n").getBytes("UTF-8"));
         File glLibrary = new File(natives,"libglxshim.so");
         if (!earlyGraphics) checkGraphics(root,image);
+        else {
+            // On first install the earlier probe ran before the JRE directories existed.
+            JREUtils.setLdLibraryPath(jvm+":"+jlib+":"+natives);
+        }
         JREUtils.setupBridgeWindow(surface);
         CallbackBridge.nativeSendScreenSize(Math.max(1,width),Math.max(1,height));
         nativeReady = true;

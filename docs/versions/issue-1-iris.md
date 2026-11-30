@@ -25,6 +25,17 @@
 
 同签名预览包、拆分包、探针与个人测试素材准备好后，在专用模拟器用 `am instrument -w -r -e fixtureId <32位标识> -e expectUnsupported true -e freshRuntime true -e earlyGraphics true com.blockcolc.iris.test/.RenderProbe` 测量不兼容驱动的首次展开。将 `earlyGraphics` 在 false 和 true 之间交错切换。探针报告从准备显示控件到收到能力错误的时间与最近一次展开进度，freshRuntime 只重建测试专用的派生运行时。JVM 级的独立串口测试脚本可用 `python apps/iris-runtime/tools/smoke_android_vm.py --guest-script` 生成。
 
+同一 x86_64 Android 15 专用模拟器通过本机游戏文件校验，载入 Bliss 和世界输入，使用真实 TextureView。四轮均清除探针自己的派生运行时，保留用户输入与操作系统文件缓存，均收到包内 Mesa 的 EGL 0x3001。该项衡量首次展开时的回退等待。
+
+| 优先检测图形驱动 | 测前整机 CPU 均值 | 准备显示控件至能力错误 | 最近一次展开进度 |
+| --- | ---: | ---: | ---: |
+| 关 | 63.80% | 3.258 s | 219,265,199 B |
+| 开 | 86.20% | 0.854 s | 37,294,960 B |
+| 开 | 99.00% | 1.701 s | 37,294,960 B |
+| 关 | 96.47% | 2.195 s | 219,265,199 B |
+
+包内原生库合计 37,919,232 字节。提前探测在原生库全部校验后运行，实际跳过其余 181,345,967 字节；进度按约 1 MiB 间隔上报。四轮均未进入 MC 的活态光影呈现阶段。
+
 ### 四种聚落与进程冷启动
 
 八个项目共用真实工作区生成器，其中一个建筑施工进度为 50%。原生测试验证了施工推进、书房进入和退出、天气更新及损坏区块重建。[CI 结果与程序化聚落样本](https://github.com/Dieight/blockcolc/actions/runs/46350640366)

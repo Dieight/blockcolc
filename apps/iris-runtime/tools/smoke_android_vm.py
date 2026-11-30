@@ -32,8 +32,8 @@ work=$(mktemp -d "$scratch/blockcolc-cds.XXXXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 probe() {
-  CLASSPATH="$jar" LD_LIBRARY_PATH="$image/native" /system/bin/app_process64 /system/bin \\
-    com.blockcolc.iris.android.JvmClassCache "$1" "$image" "$work/classes.jsa" 0
+  (unset LD_LIBRARY_PATH; CLASSPATH="$jar" /system/bin/app_process64 /system/bin \\
+    com.blockcolc.iris.android.JvmClassCache "$1" "$image" "$work/classes.jsa" 0)
 }
 probe dump > dump.log 2>&1 || { tail -c 2500 dump.log; exit 1; }
 stat -c 'archiveBytes=%s' classes.jsa
@@ -85,9 +85,8 @@ def run(args):
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
     def probe(mode, timed=False):
-        env = ["CLASSPATH=" + root + "/probe.jar", "LD_LIBRARY_PATH=" + root + "/native"]
-        cmd = " ".join(env) + " " + shlex.join(["/system/bin/app_process64", "/system/bin",
-            class_name, mode, root, archive, "0"])
+        cmd = "(unset LD_LIBRARY_PATH; CLASSPATH=" + root + "/probe.jar " + shlex.join([
+            "/system/bin/app_process64", "/system/bin", class_name, mode, root, archive, "0"]) + ")"
         if not timed:
             return adb("shell", "cd " + root + " && " + cmd)
         out = adb("shell", "cd " + root + " && cat /proc/uptime && " + cmd + " && cat /proc/uptime")
