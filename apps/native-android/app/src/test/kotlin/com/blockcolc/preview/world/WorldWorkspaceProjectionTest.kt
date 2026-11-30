@@ -115,8 +115,12 @@ class WorldWorkspaceProjectionTest {
         val scene=WorldWorkspaceProjection.scene("statistics",s,first,now)
         assertEquals(com.blockcolc.world.WorldInterfaceShot.GALLERY,scene.shot)
         assertEquals("chapel",scene.buildingId)
-        assertEquals("60 分钟",scene.objects.single{it.id=="gallery/contribution"}.value)
-        assertEquals("1 / 2",scene.objects.single{it.id=="gallery/track"}.value)
+        assertEquals(setOf("gallery/subject", "gallery/track"), scene.objects.map { it.id }.toSet())
+        assertEquals("1 / 2",scene.objects.single{it.id=="gallery/track"}.text)
+        val detailed = click("gallery/details",s,first,"statistics").draft
+        assertTrue(WorldWorkspaceProjection.scene("statistics",s,detailed,now).objects.first().value.contains("60 min"))
+        val chosen = click("building/tap/workshop",s,range,"statistics").draft
+        assertEquals("workshop",WorldWorkspaceProjection.scene("statistics",s,chosen,now).buildingId)
         val next=click("gallery/next",s,first,"statistics").draft
         assertEquals("workshop",WorldWorkspaceProjection.scene("statistics",s,next,now).buildingId)
         val exited=click("gallery/exit",s,next,"statistics").draft
@@ -129,7 +133,12 @@ class WorldWorkspaceProjectionTest {
         assertTrue(quick.objects.none{it.id.startsWith("nav/")})
         val overview=click(info.action!!).draft
         val scene=WorldWorkspaceProjection.scene("timer",state,overview,now)
-        assertEquals("nav/friends",scene.objects.single{it.id=="nav/friends"}.action)
+        assertEquals(setOf("overview/summary", "overview/directory"), scene.objects.map { it.id }.toSet())
+        var directory = click("overview/directory",d=overview).draft
+        repeat(3) { directory = click("directory/next",d=directory).draft }
+        val destination = WorldWorkspaceProjection.scene("timer",state,directory,now).objects.single{it.id=="directory/destination"}
+        assertEquals("nav/friends", destination.action)
+        assertEquals("friends", click(destination.action!!,d=directory).host?.id)
         val friends=WorldWorkspaceProjection.scene("friends",state,draft,now)
         assertEquals("尚未登录",friends.objects.single{it.role==WorldInterfaceRole.DISPLAY}.value)
         assertEquals("account",click("account/open",p="friends").host!!.kind)
@@ -145,7 +154,8 @@ class WorldWorkspaceProjectionTest {
         assertEquals("45:00",face(cancelled).objects.single{it.id=="clock/idle"}.value)
         val armed=click("time/commit/32",d=cancelled).draft
         assertTrue(writer.commands.isEmpty())
-        assertTrue(face(armed).objects.none{it.id=="clock/info"})
+        assertEquals(setOf("clock/idle", "timer/start"), face(armed).objects.map { it.id }.toSet())
+        assertEquals(setOf("timer/start"), face(armed).objects.map { it.action }.toSet())
         val submitted=click("timer/start",d=armed).draft
         click("timer/start",d=submitted)
         val plan=writer.commands.single() as FocusDraft

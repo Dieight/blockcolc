@@ -12,9 +12,9 @@ import kotlin.math.*
 object WorldBuildingContour {
     private data class Edge(val x:Double,val y:Double,val depth:Double,val outX:Double,val outY:Double)
     private val feather by lazy {
-        val alpha=intArrayOf(95,237,255,245,196,116,49,0)
+        val alpha=intArrayOf(0,86,193,234,220,182,126,79,42,19,6,0)
         val pixels=ByteBuffer.allocate(4*alpha.size)
-        for(a in alpha)pixels.put(255.toByte()).put(229.toByte()).put(162.toByte()).put(a.toByte())
+        for(a in alpha)pixels.put(255.toByte()).put(255.toByte()).put(255.toByte()).put(a.toByte())
         pixels.flip()
         NativePixelTexture(alpha.size,1,pixels,mipmaps=false,wrapS=1001,wrapT=1001,minFilter=1006,magFilter=1006,anisotropy=1f)
     }
@@ -78,7 +78,7 @@ object WorldBuildingContour {
             }
         }
         val vertices=ArrayList<Float>();val uvs=ArrayList<Float>();val indices=ArrayList<Int>()
-        val width=(min(projection.width,projection.height)*.008).coerceIn(3.0,9.5)
+        val width=(min(projection.width,projection.height)*.0075).coerceIn(3.0,9.5)
         fun segment(a:Edge,b:Edge){
             val dx=b.x-a.x;val dy=b.y-a.y;val len=hypot(dx,dy)
             if(len<.15)return

@@ -1,0 +1,193 @@
+package com.blockcolc.preview
+
+import android.accessibilityservice.AccessibilityService
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.ViewConfiguration
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+
+internal fun isDirectorProfile(profile: String) =
+    profile == "world-director-focus" || profile == "world-director-overview"
+
+private val directorTime = Regex("""(?<!\d)(\d{1,3}):([0-5]\d)(?!\d)""")
+
+private fun directorSeconds(evidence: WorldVisualEvidence, id: String): Int? {
+    val text = evidence.targets().firstOrNull { it.id == id }?.text ?: return null
+    val time = directorTime.find(text) ?: return null
+    return time.groupValues[1].toInt() * 60 + time.groupValues[2].toInt()
+}
+
+private fun directorReady(test: ImmersivePageInstrumentation, shot: String): Boolean {
+    val state = readWorldFrame(test) ?: return false
+    return state.optBoolean("active") && state.optLong("gpuReadyFrames") > 0 &&
+        state.optString("interfaceShot") == shot && worldTravelSettled(state)
+}
+
+private fun directorAct(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, scene: String) {
+    evidence.still(scene)
+    val frame = checkNotNull(readWorldFrame(test, includeResources = true))
+    val objects = evidence.targets()
+    val uniforms = frame.optJSONObject("resources")?.optJSONObject("nativeUniforms")
+    val lighting = JSONObject().put("adopted", frame.opt("interfaceLighting"))
+    for (key in listOf("exposure", "nightFactor", "clearSky")) {
+        if (uniforms?.has(key) == true) lighting.put(key, uniforms.get(key))
+    }
+    evidence.observation(scene, JSONObject().put("renderer", shotReceipt(frame)).put("lighting", lighting)
+        .put("controls", JSONArray(objects.filter { it.action.isNotBlank() }.map { it.id }))
+        .put("visibleText", JSONArray(objects.map { it.text })))
+}
+
+internal fun checkWorldDirector(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, profile: String) {
+    val preferences = PreviewRuntime.get(test.targetContext).latest.preferences
+    check(preferences.fontStyle == "mixed" && preferences.lightingQuality == "cinematic" &&
+        !preferences.reduceMotion && preferences.interfaceStyle == "immersive")
+    val initial = readWorldWorkspace(test)
+    val saved = evidence.database("director-fixture")
+    val settings = initial.domain.json().getJSONObject("worldSettings")
+    val ids = saved.getJSONArray("projectIds")
+    check(settings.getString("worldSeed") == "world-village-memorial" &&
+        settings.getString("environmentStyle") == "mosaic-coast" &&
+        saved.getString("activeProjectId") == "archive-house" && saved.isNull("session"))
+    val projects = saved.getJSONArray("projects")
+    check((0 until projects.length()).any {
+        val project = projects.getJSONObject(it)
+        project.getString("id") == "archive-house" && project.getString("blueprintId") == "builtin-timber-house"
+    })
+    evidence.observation("director-fixture", JSONObject().put("seed", settings.getString("worldSeed"))
+        .put("terrainVersion", settings.getInt("terrainGenerationVersion")).put("environment", settings.getString("environmentStyle"))
+        .put("startMinutes", test.arguments.getString("visualStartMinutes", "1020").toInt())
+        .put("font", preferences.fontStyle).put("quality", preferences.lightingQuality).put("projects", ids))
+    waitForVisual("director QUICK on the saved timber house", 90_000) {
+        directorReady(test, "QUICK") && evidence.targets().map { it.id }.containsAll(listOf("clock/idle", "clock/info", "clock/scale")) &&
+            readWorldFrame(test)?.optString("interfaceBuilding") == "archive-house"
+    }
+    directorAct(test, evidence, "quick")
+    if (profile == "world-director-overview") {
+        checkDirectorOverview(test, evidence, saved)
+        return
+    }
+    val original = checkNotNull(directorSeconds(evidence, "clock/idle"))
+    val touch = DurationTouch(test, evidence.targets().single { it.id == "clock/scale" })
+    val selected: Int
+    try {
+        evidence.transition("quick", "adjusting", "time/preview", { touch.begin() }, {
+            directorSeconds(evidence, "clock/idle")?.let { it != original && it % 60 == 0 } == true
+        }, physicalId = "clock/scale")
+        selected = checkNotNull(directorSeconds(evidence, "clock/idle"))
+        evidence.transition("adjusting", "armed", "time/commit", { touch.end(false) }, {
+            directorReady(test, "ARMED") && evidence.targets().any { it.id == "timer/start" }
+        }, physicalId = "clock/scale")
+    } finally {
+        touch.end(true)
+    }
+    val armed = evidence.targets()
+    check(armed.none { it.id == "clock/scale" || it.id == "clock/info" } &&
+        armed.any { it.id == "timer/start" && it.action == "timer/start" })
+    // The shared start hit area may own the clock's center after the small push.
+    // If the clock remains independently ray-visible, its value must still agree.
+    directorSeconds(evidence, "clock/idle")?.let { check(it == selected) }
+    check(evidence.database("armed").isNull("session"))
+    directorAct(test, evidence, "armed")
+    val start = armed.single { it.id == "timer/start" }
+    evidence.transition("armed", "focus", "timer/start", { test.tap(start.x, start.y) }, {
+        directorReady(test, "FOCUS") && directorSeconds(evidence, "clock/focus") != null
+    }, physicalId = "timer/start")
+    val before = checkNotNull(directorSeconds(evidence, "clock/focus"))
+    check(before in 1..selected)
+    val settledAt = SystemClock.elapsedRealtime()
+    SystemClock.sleep(2_000)
+    waitForVisual("a subsequent visible FOCUS readout", 12_000) {
+        directorReady(test, "FOCUS") && directorSeconds(evidence, "clock/focus")?.let { it in 0 until before } == true
+    }
+    val after = checkNotNull(directorSeconds(evidence, "clock/focus"))
+    check(evidence.targets().filter { it.action.isNotBlank() }.map { it.id }.toSet() == setOf("clock/focus"))
+    val committed = evidence.database("focus")
+    val session = committed.getJSONObject("session")
+    val plan = committed.getJSONObject("plan")
+    check(session.getString("projectId") == "archive-house" && plan.getString("projectId") == "archive-house" &&
+        session.getLong("plannedDurationMs") == selected * 1_000L && plan.getLong("durationMs") == selected * 1_000L &&
+        plan.getString("sessionId") == session.getString("id") && plan.getString("phase") == "FOCUS")
+    evidence.observation("focus-readouts", JSONObject().put("selectedSeconds", selected)
+        .put("firstObservedSeconds", before).put("afterHoldSeconds", after)
+        .put("holdMs", SystemClock.elapsedRealtime() - settledAt))
+    directorAct(test, evidence, "focus")
+}
+
+private fun checkDirectorOverview(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, saved: JSONObject) {
+    fun overviewReady(): Boolean {
+        if (!directorReady(test, "OVERVIEW")) return false
+        val actions = evidence.targets().filter { it.action.isNotBlank() }.associate { it.id to it.action }
+        return actions == mapOf("overview/summary" to "nav/statistics", "overview/directory" to "overview/directory") &&
+            readWorldFrame(test)?.optBoolean("interfaceNoon") == true
+    }
+    checkDirectorParallax(test, evidence)
+    val entry = evidence.targets().single { it.id == "clock/info" }
+    check(entry.action == "overview/open")
+    evidence.transition("quick", "overview", "overview/open", { test.tap(entry.x, entry.y) }, ::overviewReady, "clock/info")
+    directorAct(test, evidence, "overview")
+    val frame = checkNotNull(readWorldFrame(test, includeResources = true))
+    val uniforms = frame.optJSONObject("resources")?.optJSONObject("nativeUniforms")
+    if (uniforms?.has("clearSky") == true) check(uniforms.getDouble("clearSky") > .5)
+    check(!frame.optBoolean("nightActive") && frame.getBoolean("interfaceNoon"))
+    val worlds = frame.getJSONObject("ownerIdentities")
+    val projects = saved.getJSONArray("projectIds")
+    for (i in 0 until projects.length()) check(worlds.has("building:" + projects.getString(i)))
+    check(evidence.database("overview").getString("domainSha256") == saved.getString("domainSha256"))
+    evidence.transition("overview", "directory", "overview/directory", { evidence.tap("overview/directory") }, {
+        evidence.targets().any { it.id == "directory/destination" && it.action.isNotBlank() }
+    }, physicalId = "overview/directory")
+    evidence.transition("directory", "overview", "system/back", {
+        check(test.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+    }, ::overviewReady)
+    val summary = evidence.targets().single { it.id == "overview/summary" }
+    evidence.transition("overview", "statistics", "nav/statistics", { test.tap(summary.x, summary.y) }, {
+        val actual = evidence.targets()
+        actual.any { it.id == "gallery/open" } && actual.any { it.id.startsWith("day/") }
+    }, physicalId = "overview/summary")
+    check(evidence.database("statistics").getString("domainSha256") == saved.getString("domainSha256"))
+}
+
+private fun checkDirectorParallax(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence) {
+    val startFrame = checkNotNull(readWorldFrame(test))
+    val width = startFrame.getInt("surfaceWidth")
+    val height = startFrame.getInt("surfaceHeight")
+    val origin = test.worldUi {
+        val view = checkNotNull(nativeWorld(test.activity.window.decorView))
+        IntArray(2).also(view::getLocationOnScreen)
+    }
+    val distance = max(width * .036f, ViewConfiguration.get(test.targetContext).scaledTouchSlop * 2f + 2f).toInt()
+    val objects = evidence.targets()
+    val points = listOf(.38f to .26f, .38f to .12f, .5f to .31f, .46f to .1f)
+    val (x, y) = points.map { (u, v) -> (origin[0] + width * u).toInt() to (origin[1] + height * v).toInt() }
+        .first { (sx, sy) -> objects.none { it.action.isNotBlank() && sy >= it.top && sy <= it.bottom &&
+            sx <= it.right && sx + distance >= it.left } }
+    fun heading() = checkNotNull(readWorldFrame(test)).getJSONObject("camera").getDouble("azimuth")
+    fun angle(a: Double, b: Double) = abs(atan2(sin(a - b), cos(a - b)))
+    fun swipe(from: Int, to: Int) {
+        val message = test.uiAutomation.executeShellCommand("input touchscreen swipe $from $y $to $y 360")
+        ParcelFileDescriptor.AutoCloseInputStream(message).use { it.readBytes() }
+    }
+    val initial = heading()
+    evidence.transition("quick", "parallax", "gesture/rotate", { swipe(x, x + distance) }, {
+        directorReady(test, "QUICK") && angle(heading(), initial) > .005
+    })
+    val displaced = heading()
+    val movedTargets = evidence.targets().associateBy { it.id }
+    evidence.observation("parallax", JSONObject().put("initialAzimuth", initial).put("displacedAzimuth", displaced)
+        .put("touch", JSONArray(listOf(x, y, x + distance, y))).put("projectedMovement", JSONArray(objects.mapNotNull { previous ->
+            movedTargets[previous.id]?.let { current -> JSONObject().put("id", current.id)
+                .put("beforeXY", JSONArray(listOf(previous.x, previous.y))).put("afterXY", JSONArray(listOf(current.x, current.y))) }
+        })))
+    directorAct(test, evidence, "parallax")
+    evidence.transition("parallax", "quick-restored", "gesture/rotate-back", { swipe(x + distance, x) }, {
+        directorReady(test, "QUICK") && angle(heading(), initial) < angle(displaced, initial) &&
+            evidence.targets().any { it.id == "clock/info" }
+    })
+    evidence.still("quick-restored")
+}

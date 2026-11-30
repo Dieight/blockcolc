@@ -54,6 +54,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         if(entering && old?.site==WorldInterfaceSite.STATISTICS)statisticsView=StatisticsView(frame,manualComposition,userBearing,aspect)
         val returnTo=statisticsView?.takeIf{leaving && value?.site==WorldInterfaceSite.STATISTICS && abs(aspect-it.aspect)<.0001}
         if(leaving || value==null)statisticsView=null
+        if(old?.shot!=value?.shot || old?.site!=value?.site)coastAt=0L
         district = value
         if (value == null){userBearing=null;roomBearing=null}
         if(value!=null && (old?.site!=value.site || old.shot!=value.shot ||
@@ -74,6 +75,21 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private var reduceCameraMotion = false
     private var manualComposition = false
     private var touching = false
+    private var coastX=0.0;private var coastY=0.0;private var coastAt=0L
+    val coasting get()=coastAt!=0L
+    fun coast(dxPerSecond:Double,dyPerSecond:Double,now:Long){
+        if(district==null || reduceCameraMotion || touching || !dxPerSecond.isFinite() || !dyPerSecond.isFinite())return
+        coastX=dxPerSecond.coerceIn(-390.0,390.0);coastY=dyPerSecond.coerceIn(-230.0,230.0)
+        coastAt=if(hypot(coastX,coastY)>20.0)now else 0L
+    }
+    fun advanceCoast(now:Long):Boolean{
+        if(!coasting)return false
+        val seconds=((now-coastAt).coerceAtLeast(0L)/1e9).coerceAtMost(.28)
+        val decay=exp(-seconds/.14)
+        drag(coastX*.14*(1-decay),coastY*.14*(1-decay))
+        coastX*=decay;coastY*=decay;coastAt=if(hypot(coastX,coastY)<4.0)0 else now
+        return true
+    }
     private var manualBeforeContact = false
     private data class ClassicPose(val selected: String?, val zoom: Double, val pitch: Double, val bearing: Double,
                                    val roomPitch: Double, val roomBearing: Double, val roomFov: Double)
@@ -269,6 +285,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     /** The render owner submits only presentation changes. A world touch
      * takes ownership immediately, even before it crosses touch slop. */
     fun gesture(active: Boolean) {
+        if(active)coastAt=0L
         if (active && !touching) manualBeforeContact = manualComposition
         touching = active
         if (active && cue != null) {
@@ -297,6 +314,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     fun direct(next: ImmersiveCameraCue?, reduceMotion: Boolean) {
         val previous = cue
         if (next == previous && (next == null || reduceCameraMotion == reduceMotion)) return
+        if(reduceMotion || next!=previous)coastAt=0L
         reduceCameraMotion = reduceMotion
         if(reduceMotion || next==null)roomCrossing=null
         if(next==null)roomManualEye=null
@@ -332,7 +350,13 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private fun composeShot(next: ImmersiveCameraCue, celebrate: Boolean) {
         val shot = next.shot
         val detail = next.detailOpen
-        val duration = if(district?.shot==WorldInterfaceShot.GALLERY)1_050_000_000L else if (celebrate) 640_000_000L else if (detail) 520_000_000L else 860_000_000L
+        val duration = when (district?.shot) {
+            WorldInterfaceShot.OVERVIEW -> 1_760_000_000L
+            WorldInterfaceShot.GALLERY -> 1_050_000_000L
+            WorldInterfaceShot.ARMED -> 510_000_000L
+            WorldInterfaceShot.FOCUS -> 920_000_000L
+            else -> 860_000_000L
+        }.let { if (celebrate) 640_000_000L else if (detail) 520_000_000L else it }
         val room = interior
         val transition = if (room != null) {
             val desk=district?.takeIf{it.anchor.indoors}
@@ -354,21 +378,36 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             val district = this.district
             val districtBearing = district?.let{if(it.shot==WorldInterfaceShot.OVERVIEW)it.anchor.bearing else userBearing?:it.anchor.bearing} ?: bearing
             val districtPitch = district?.let{Math.toRadians(when(it.shot){
-                WorldInterfaceShot.OVERVIEW->17.0
+                WorldInterfaceShot.OVERVIEW->19.0
                 WorldInterfaceShot.GALLERY->34.0
-                WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS->3.5
+                WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS->1.35
                 WorldInterfaceShot.REST,WorldInterfaceShot.REPORT->17.0
                 WorldInterfaceShot.STANDARD->14.0
             })} ?: toPitch
-            val to = district?.pivot ?: target
+            val close = district?.shot in setOf(WorldInterfaceShot.QUICK, WorldInterfaceShot.ARMED, WorldInterfaceShot.FOCUS)
+            val subject = district?.anchor?.subject
+            val to = if (close && district != null && subject != null) {
+                // Use the part actually constructed as the centre of the shot. The camera keeps
+                // its direction while it approaches, including a bearing chosen by touch.
+                val pivot = subject.position
+                val side = district.anchor.scale * .48
+                BlockPoint(pivot.x - sin(districtBearing) * side, pivot.y + subject.height * .43,
+                    pivot.z + cos(districtBearing) * side)
+            } else district?.pivot ?: target
             val toDistance = if (district == null) (fitted * (ratio + if (detail) .024 else 0.0)).coerceIn(minimum,maximum)
                 else if(district.shot==WorldInterfaceShot.OVERVIEW){
                     val halfAngle=atan(tan(camera.fov*PI/360)*min(1.0,aspect))
                     max(district.width/(2*tan(halfAngle)),district.height/(2*tan(camera.fov*PI/360)))*1.18+district.nearDepth
+                }else if(close && subject != null){
+                    val slope=tan(camera.fov*PI/360)
+                    val side=abs(sin(districtBearing))*subject.width+abs(cos(districtBearing))*subject.depth
+                    val front=(abs(cos(districtBearing))*subject.width+abs(sin(districtBearing))*subject.depth)*.5
+                    val envelope=max(side/(2*aspect*slope),subject.height/(2*slope))
+                    val quick=envelope*(if(aspect<1.0)1.26 else 1.42)+(if(orthographic)0.0 else front*.55)
+                    quick*when(district.shot){WorldInterfaceShot.ARMED->.948;WorldInterfaceShot.FOCUS->.843;else->1.0}
                 }else{
                     val slope=tan(camera.fov*PI/360)
-                    val push=when(district.shot){WorldInterfaceShot.ARMED->.95;WorldInterfaceShot.FOCUS->.85;else->1.0}
-                    max(district.width/(2*aspect*slope),district.height*push/(2*slope))*1.03 +
+                    max(district.width/(2*aspect*slope),district.height/(2*slope))*1.03 +
                         if(orthographic)0.0 else district.nearDepth*.45
                 }
             if (district != null) {
@@ -376,7 +415,9 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             }
             val gallery=district?.shot==WorldInterfaceShot.GALLERY
             val travel=hypot(to.x-fromTarget.x,to.z-fromTarget.z)
-            val arc=if(gallery)(travel*.14).coerceIn(0.0,5.8) else if(celebrate)(toDistance*.028).coerceIn(.35,2.0) else 0.0
+            val arc=if(gallery)(travel*.14).coerceIn(0.0,5.8)
+                else if(district?.shot==WorldInterfaceShot.OVERVIEW)(toDistance*.025).coerceIn(.5,3.5)
+                else if(celebrate)(toDistance*.028).coerceIn(.35,2.0) else 0.0
             target = fromTarget
             distance = fromDistance
             CameraTransition(fromTarget, to, fromDistance, toDistance, pitch, districtPitch, azimuth,

@@ -40,13 +40,14 @@ internal fun prepareImmersiveVisuals(test: ImmersivePageInstrumentation) {
     check(test.targetContext.packageName == "com.blockcolc.preview.pages")
     val style = test.arguments.getString("style", "immersive")
     require(style in setOf("classic", "immersive"))
-    val quality = test.arguments.getString("visualQuality", "paper").let { if (it == "both") "paper" else it }
+    val director = isDirectorProfile(test.arguments.getString("visualProfile", ""))
+    val quality = test.arguments.getString("visualQuality", if (director) "cinematic" else "paper").let { if (it == "both") "paper" else it }
     require(quality in setOf("paper", "cinematic"))
     val landscape = test.arguments.getString("orientation", "portrait") == "landscape"
     if (test.arguments.getString("suite", "visuals") == "visuals") {
         check(test.uiAutomation.setRotation(if (landscape) UiAutomation.ROTATION_FREEZE_90 else UiAutomation.ROTATION_FREEZE_0))
     }
-    initializePageWorkspace(test, immersiveVisualFixture(test.arguments.getString("visualProject", "glass-work")), ClientPreferences(
+    initializePageWorkspace(test, immersiveVisualFixture(test.arguments.getString("visualProject", if (director) "archive-house" else "glass-work")), ClientPreferences(
         interfaceStyle = style, themeMode = test.arguments.getString("visualTheme", "light"),
         reduceMotion = test.arguments.getString("visualMotion", "normal") == "reduced", fontStyle = "mixed", lightingQuality = quality,
         focusGlassTransparency = 100, quickNotesEnabled = true,
@@ -91,7 +92,7 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
     val profile = test.arguments.getString("visualProfile", "matrix")
     val group = test.arguments.getString("visualGroup", "visuals")
     val readability = profile == "world-readability"
-    require(group.matches(Regex("[a-z0-9-]{1,56}")) && profile in setOf("smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour", "world-readability", "world-fonts", "world-gallery", "world-gallery-entry", "world-fit-pages", "world-fit-business"))
+    require(group.matches(Regex("[a-z0-9-]{1,56}")) && (isDirectorProfile(profile) || profile in setOf("smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour", "world-readability", "world-fonts", "world-gallery", "world-gallery-entry", "world-fit-pages", "world-fit-business")))
     if (profile in setOf("world-fit-pages", "world-fit-business")) {
         checkWorldFit(test, group, business = profile == "world-fit-business")
         return

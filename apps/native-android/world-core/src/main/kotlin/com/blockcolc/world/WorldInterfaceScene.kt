@@ -7,7 +7,7 @@ enum class WorldInterfaceSite { CLOCK, TASKS, STATISTICS, FRIENDS, SETTINGS, STU
 enum class WorldInterfaceRole { DISPLAY, ACTION, ENTRY, METER, CELL, NAVIGATION }
 data class WorldInterfaceObject(val id: String, val role: WorldInterfaceRole, val text: String, val value: String = "",
                                 val action: String? = null, val level: Int = 0, val selected: Boolean = false,
-                                val rangeStart:Boolean=false,val rangeEnd:Boolean=false)
+                                val rangeStart:Boolean=false,val rangeEnd:Boolean=false,val samples:List<Int> = emptyList())
 enum class WorldInterfaceShot {
     STANDARD, QUICK, ARMED, FOCUS, REST, REPORT, OVERVIEW, GALLERY;
     fun atmosphere(live:NativeAtmosphereFacts):NativeAtmosphereFacts {
@@ -62,17 +62,20 @@ data class WorldInterfaceAnchor(val origin:BlockPoint, val bearing:Double, val s
 
 data class WorldInterfaceFraming(val site:WorldInterfaceSite,val anchor:WorldInterfaceAnchor,val pivot:BlockPoint,
                                  val width:Double,val height:Double,val nearDepth:Double,val shot:WorldInterfaceShot)
+enum class WorldInkType { TIMER, CAPTION, TITLE, LABEL, FIGURE, DATE }
+enum class WorldInkDetail { MAIN, CAPTION_ABOVE, CAPTION_BELOW, WEEK, ANCHOR, AIR }
 data class SiteLettering(val text:String,val center:BlockPoint,val width:Double,val height:Double,
-                         val live:Boolean=false,val tint:Int=0xffffff,val graphic:WorldTimeTicks?=null,val brightBackground:Boolean=false)
-data class SiteObject(val obj:WorldInterfaceObject,val center:BlockPoint,val width:Double,val height:Double)
+                         val live:Boolean=false,val tint:Int=0xffffff,val graphic:WorldInkGraphic?=null,val brightBackground:Boolean=false,
+                         val type:WorldInkType=WorldInkType.LABEL,val plane:WorldInkPlane?=null,
+                         val sourceId:String?=null,val detail:WorldInkDetail=WorldInkDetail.MAIN)
+data class SiteObject(val obj:WorldInterfaceObject,val center:BlockPoint,val width:Double,val height:Double,val plane:WorldInkPlane?=null)
 
-/** These axes match the GPU material. The small yaw keeps the translucent world glyphs on their physical plane. */
-class WorldInkPlane(frame:NativeOrbitFrame) {
-    private val back=NativeWorldNavigation.unit(NativeWorldNavigation.sub(frame.eye,frame.target))
-    private val horizontal=NativeWorldNavigation.unit(NativeWorldNavigation.cross(BlockPoint(0.0,1.0,0.0),back))
-    val up=NativeWorldNavigation.cross(back,horizontal)
-    val right=BlockPoint(horizontal.x*COS-back.x*SIN,horizontal.y*COS-back.y*SIN,horizontal.z*COS-back.z*SIN)
-    private val normal=NativeWorldNavigation.cross(right,up)
+/** The mesh transform, projected bounds, and ray intersection share this fixed basis.
+ * A camera orbit changes the apparent slope and distance of the lettering. */
+data class WorldInkPlane(val right:BlockPoint,val up:BlockPoint) {
+    constructor(frame:NativeOrbitFrame):this(fromNormal(NativeWorldNavigation.sub(frame.eye,frame.target),0.0,0.0))
+    private constructor(other:WorldInkPlane):this(other.right,other.up)
+    val normal=NativeWorldNavigation.cross(right,up)
     fun corner(c:BlockPoint,x:Double,y:Double)=BlockPoint(c.x+right.x*x+up.x*y,c.y+right.y*x+up.y*y,c.z+right.z*x+up.z*y)
     fun intersect(ray:NativePickRay,item:SiteObject):Double? {
         val denom=NativeWorldNavigation.dot(normal,ray.direction)
@@ -83,7 +86,18 @@ class WorldInkPlane(frame:NativeOrbitFrame) {
         val offset=BlockPoint(ray.direction.x*t-c.x,ray.direction.y*t-c.y,ray.direction.z*t-c.z)
         return t.takeIf{abs(NativeWorldNavigation.dot(offset,right))<=item.width*.5 && abs(NativeWorldNavigation.dot(offset,up))<=item.height*.5}
     }
-    private companion object { val COS=cos(Math.toRadians(3.0));val SIN=sin(Math.toRadians(3.0)) }
+    companion object {
+        fun fromNormal(direction:BlockPoint,yaw:Double,pitch:Double):WorldInkPlane {
+            val back=NativeWorldNavigation.unit(direction)
+            val right=NativeWorldNavigation.unit(NativeWorldNavigation.cross(BlockPoint(0.0,1.0,0.0),back))
+            val up=NativeWorldNavigation.cross(back,right)
+            val angle=Math.toRadians(yaw);val rise=Math.toRadians(pitch)
+            fun turn(a:BlockPoint,s:Double,b:BlockPoint,t:Double)=BlockPoint(a.x*s+b.x*t,a.y*s+b.y*t,a.z*s+b.z*t)
+            val tiltedRight=turn(right,cos(angle),back,-sin(angle))
+            val tiltedNormal=turn(right,sin(angle),back,cos(angle))
+            return WorldInkPlane(tiltedRight,turn(up,cos(rise),tiltedNormal,sin(rise)))
+        }
+    }
 }
 
 class WorldInterfaceLayout internal constructor(val scene:WorldInterfaceScene,val framing:WorldInterfaceFraming,
@@ -93,7 +107,9 @@ class WorldInterfaceLayout internal constructor(val scene:WorldInterfaceScene,va
         var nearest=Double.POSITIVE_INFINITY
         var hit:WorldInterfaceObject?=null
         for(item in objects){
-            val distance=plane.intersect(ray,item)?:continue
+            val face=item.plane?:plane
+            if(NativeWorldNavigation.dot(face.normal,ray.direction)>=-.025)continue
+            val distance=face.intersect(ray,item)?:continue
             if(distance<nearest){nearest=distance;hit=item.obj}
         }
         return hit?.let{it to nearest}
@@ -111,7 +127,8 @@ class WorldInterfaceLayout internal constructor(val scene:WorldInterfaceScene,va
             val ray=projection.ray(center.first,center.second)
             val hit=pick(ray,plane)?:continue
             if(hit.first.id!=item.obj.id || !arrived && (occlusion.blocked(ray,hit.second) || world.frontDistance(ray,hit.second-.025)!=null))continue
-            val points=(0..3).mapNotNull{bit->projection.screen(plane.corner(item.center,(if(bit and 1==0)-.5 else .5)*item.width,
+            val face=item.plane?:plane
+            val points=(0..3).mapNotNull{bit->projection.screen(face.corner(item.center,(if(bit and 1==0)-.5 else .5)*item.width,
                 (if(bit and 2==0)-.5 else .5)*item.height))}
             if(points.size!=4)continue
             result+=WorldInterfaceTarget(item.obj.id,item.obj.action.orEmpty(),listOf(item.obj.text,item.obj.value).filter{it.isNotBlank()}.joinToString(" "),

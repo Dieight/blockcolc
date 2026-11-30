@@ -54,6 +54,7 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
     private var closed = false
     data class GeneratedEnvironment(val uniforms:NativeSceneEnvironment,val camera:NativeSceneCamera)
     private var nativeEnvironment:GeneratedEnvironment?=null
+    val currentEnvironment:NativeSceneEnvironment? get()=nativeEnvironment?.uniforms
     private var nativeInventory:NativeSceneInventory?=null
     lateinit var metadata: JSONObject; private set
     var payloadBytes = 0; private set
@@ -98,6 +99,17 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
     private var paperPackets=emptyList<PacketGpu>()
     private var inkPackets=emptyList<PacketGpu>()
     private var inkReveal=1f
+    private var selectionPackets=emptyList<PacketGpu>()
+    private var selectionLight=com.blockcolc.world.WorldContourLight.Sample(0f,.4f)
+    fun lightContour(sample:com.blockcolc.world.WorldContourLight.Sample,force:Boolean=false){
+        if(!force && sample==selectionLight)return
+        selectionLight=sample
+        for(draw in selectionPackets){
+            if(draw.paper)draw.material.setParameter("opacity",sample.opacity)
+            else draw.material.setParameter("baseColor",1f,.98f-.08f*sample.warmth,.96f-.19f*sample.warmth,sample.opacity)
+            attach(draw,sample.opacity>.002f,false)
+        }
+    }
     fun revealWorldInk(value:Float,force:Boolean=false){
         if(!force && inkReveal==value)return
         inkReveal=value
@@ -108,6 +120,8 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
     }
     private fun updateWorldInk(draws:List<PacketGpu>){
         inkPackets=draws.filter{it.packet.owner==PacketOwners.INTERFACE || it.packet.owner==PacketOwners.INTERFACE_READOUT}
+        selectionPackets=draws.filter{it.packet.owner==PacketOwners.INTERFACE_CONTOUR}
+        lightContour(selectionLight,true)
         revealWorldInk(inkReveal,true)
     }
     private val stormUploads=mutableMapOf<Int,InstanceRowUploads>()

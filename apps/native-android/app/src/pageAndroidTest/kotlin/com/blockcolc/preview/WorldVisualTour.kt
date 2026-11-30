@@ -26,7 +26,8 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
     fun live(): List<PhysicalObject> = runCatching { evidence.targets() }.getOrDefault(emptyList())
     fun has(id: String) = live().any { it.id == id }
     fun hasPrefix(prefix: String) = live().any { it.id.startsWith(prefix) }
-    val startMinutes = test.arguments.getString("visualStartMinutes")?.toInt()
+    val director = isDirectorProfile(profile)
+    val startMinutes = test.arguments.getString("visualStartMinutes")?.toInt() ?: if (director) 1020 else null
     val sky = NativeDebugWeather.entries.single { it.wire == test.arguments.getString("visualWeather", "clear") }
     val environment = if (startMinutes != null) test.worldUi {
         require(startMinutes in 0..1439)
@@ -41,6 +42,14 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
             val first = readWorldFrame(test)
             first != null && first.optLong("gpuReadyFrames") > 0 &&
                 first.optJSONObject("ownerIdentities")?.keys()?.asSequence()?.any { it.startsWith("building:") } == true
+        }
+        if (director) {
+            require(startMinutes in setOf(1020, 1050) && sky == NativeDebugWeather.CLEAR)
+            val adopted = test.worldUi { checkNotNull(environment).latest }
+            check(adopted?.inputs?.timeMinutes == startMinutes && adopted?.inputs?.weather == sky.override)
+            checkWorldDirector(test, evidence, profile)
+            evidence.finish()
+            return
         }
         val localDeadline = SystemClock.elapsedRealtime() + 27_000
         evidence.still("first-presented")

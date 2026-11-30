@@ -33,7 +33,8 @@ class WorldInterfaceTest {
             val projected=quick.targets(orbit,w,h,0,NativeWorldPickIndex.EMPTY)
             assertEquals("$paper: ${w}x$h",setOf("clock/idle","clock/scale","clock/info"),projected.map{it.id}.toSet())
             val digits=projected.single{it.id=="clock/idle"}
-            assertEquals(.617,digits.y.toDouble()/h, .002)
+            assertTrue(digits.x.toDouble()/w in .15.. .38)
+            assertTrue(digits.y.toDouble()/h in .63.. .73)
             assertTrue(quick.objects.first{it.obj.id=="clock/idle"}.center.y > house.position.y+2.0)
             assertTrue(digits.bottom-digits.top > min(w,h)*.16)
             assertFalse("Paper ink uses an eye-level perspective lens for actual near-field parallax",orbit.orthographic)

@@ -38,38 +38,36 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             val rows=max(1,(items.size+cols-1)/cols)
             val x=(i%cols+.5)/cols
             val y=if(rows==1)(bottom+top)*.5 else top+(bottom-top)*(i/cols)/(rows-1)
-            return Mark(x,y,.85/cols,(if(wide).125 else .153).coerceAtMost((bottom-top+.10)*height/short/rows),.72+i/cols*.015)
+            return Mark(x,y,.84/cols,(if(wide).109 else .128).coerceAtMost((bottom-top+.10)*height/short/rows),.75+i/cols*.015)
         }
         fun mark(o:WorldInterfaceObject):Mark{
             val close=shot in setOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS,WorldInterfaceShot.REST)
             if(close){
-                if(o===hero)return Mark(if(wide).23 else .27,if(shot==WorldInterfaceShot.FOCUS).676 else .617,
-                    if(wide).37 else .55,if(shot==WorldInterfaceShot.FOCUS).175 else .24,.63)
-                if(o.id=="clock/scale")return Mark(if(wide).22 else .26,.695,if(wide).255 else .45,.073,.60)
-                if(o.id=="clock/info")return Mark(.771,.195,if(wide).27 else .39,.18,.99)
-                if(o.action=="timer/start")return Mark(if(wide).22 else .27,.787,if(wide).31 else .47,.102,.60)
+                val left=if(wide).22 else .29
+                if(o===hero)return Mark(left,.681,if(wide).31 else .52,if(shot==WorldInterfaceShot.FOCUS).181 else .215,.64)
+                if(o.id=="clock/scale")return Mark(left,if(wide).803 else .766,if(wide).24 else .42,.079,.61)
+                if(o.id=="clock/info")return Mark(if(wide).829 else .782,.168,if(wide).22 else .36,.129,.92)
+                if(o.id=="timer/start")return Mark(left,if(wide).827 else .785,if(wide).26 else .42,.094,.62)
                 if(o.action=="open/end")return Mark(if(wide).34 else .63,.755,.25,.08,.60)
                 return actions(ordinary.filterNot{it.id in setOf("clock/scale","clock/info")||it.action=="timer/start"},o,.64,.87)
             }
             if(shot==WorldInterfaceShot.GALLERY){
                 return when(o.id){
-                    "gallery/subject" -> {
-                        val x=if(wide).30 else .43;val y=if(wide).22 else .25
-                        val base=Mark(x,y,if(wide).43 else .66,.168,.80)
-                        val raster=depth?:return base
-                        listOf(base,base.copy(x=x+.08),base.copy(x=x-.05,y=y+.025),base.copy(y=y-.026))
-                            .minBy{m->raster.backdrop(m.x*width,m.y*height,m.w*width*.43,m.h*short*.46).second+
-                                9.0*(abs(m.x-x)+abs(m.y-y))}
-                    }
+                    "gallery/subject" -> Mark(if(wide).255 else .38,.738,if(wide).40 else .65,.255,.72)
                     "gallery/previous" -> Mark(.17,.79,if(wide).16 else .28,.15,.73)
                     "gallery/next" -> Mark(.82,.79,if(wide).16 else .28,.15,.73)
-                    "gallery/track" -> Mark(.5,.805,if(wide).31 else .39,.12,.74)
+                    "gallery/track" -> Mark(.822,.173,if(wide).19 else .29,.090,.91)
                     "gallery/exit" -> Mark(.50,.915,.37,.103,.69)
                     else -> actions(ordinary.filterNot{it.id in setOf("gallery/previous","gallery/next","gallery/track","gallery/exit")},o,.65,.705)
                 }
             }
             if(shot==WorldInterfaceShot.OVERVIEW){
-                if(o===hero)return Mark(.36,.17,.64,.205,.94)
+                if(o.id=="overview/summary")return Mark(if(wide).223 else .288,.229,if(wide).30 else .48,.168,.86)
+                if(o.id=="overview/directory")return Mark(if(wide).775 else .731,.686,if(wide).29 else .45,.125,.76)
+                if(o.id=="directory/destination")return Mark(.60,.703,if(wide).27 else .48,.143,.75)
+                if(o.id=="directory/previous")return Mark(if(wide).418 else .286,.705,if(wide).074 else .12,.105,.755)
+                if(o.id=="directory/next")return Mark(if(wide).784 else .921,.701,if(wide).074 else .12,.105,.765)
+                if(o===hero)return Mark(.36,.17,.54,.164,.94)
                 if(o.id=="overview/goal")return Mark(.26,.31,.43,.141,.87)
                 if(o.id=="overview/buildings")return Mark(.73,.31,.43,.141,.89)
                 val routes=ordinary.filter{it.id.startsWith("nav/")}
@@ -84,8 +82,10 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 val links=ordinary.filterNot{it in routes || it.id in setOf("overview/goal","overview/buildings")}
                 return if(routes.isNotEmpty())actions(links,o,.86,.93) else actions(links,o,.68,.86)
             }
-            if(o===hero && room!=null)return Mark(.39,.325,if(wide).43 else .65,.134,.42)
-            if(o===hero)return Mark(if(wide).28 else .46,.15,if(wide).47 else .77,.168,.94)
+            if(o===hero && room!=null)return Mark(.355,.292,if(wide).38 else .59,.129,.55)
+            if(o===hero)return Mark(if(wide).27 else .388,.155,if(wide).42 else .672,.142,.90)
+            if(cells.isNotEmpty() && o.id in setOf("stats/directory","gallery/open"))
+                return Mark(if(o.id=="gallery/open").744 else .27,.702,if(wide).27 else .44,.121,.73)
             if(o.role==WorldInterfaceRole.CELL){
                 val i=cells.indexOf(o)
                 val cellW=if(wide).073 else .122
@@ -138,20 +138,63 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
         }
         val close=room==null && shot in setOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS,WorldInterfaceShot.REST)
         val readoutOffset=if(close && depth!=null){
-            val candidates=listOf(0.0 to 0.0,.025 to -.09,.07 to -.16,.11 to -.21)
+            val candidates=listOf(0.0 to 0.0,.022 to -.033,.035 to .016,-.014 to -.041)
             candidates.maxBy{(dx,dy)->
-                val free=depth.nearest((.285+dx)*width,(.655+dy)*height,.235*width,.115*height)
+                val free=depth.nearest(((if(wide).22 else .29)+dx)*width,(.681+dy)*height,.235*width,.106*height)
                 min(subject,free)-subject*(abs(dx)*.16+abs(dy)*.12)
             }
         }else 0.0 to 0.0
         fun offset(m:Mark):Mark=if(close && m.y>=.48 && m.x<.6)m.copy(x=m.x+readoutOffset.first,y=m.y+readoutOffset.second)else m
-        val marks=layout.objects.associate{it.obj.id to position(offset(mark(it.obj)))}
-        val byOriginal=layout.objects.associateBy{it.center}
-        val objects=layout.objects.map{item->val p=marks.getValue(item.obj.id);item.copy(center=p.center,width=p.width,height=p.height)}
+        val back=NativeWorldNavigation.sub(projection.frame.eye,projection.frame.target)
+        data class Anchor(val mark:Mark,val position:Position,val plane:WorldInkPlane)
+        val marks=layout.objects.associate{item->
+            val m=offset(mark(item.obj))
+            val plane=WorldInkPlane.fromNormal(back,when{m.x<.46->-6.7;m.x>.63->7.8;else->3.1},if(m.y<.42)-2.2 else 2.7)
+            item.obj.id to Anchor(m,position(m),plane)
+        }
+        val objects=layout.objects.map{item->
+            val anchor=marks.getValue(item.obj.id);val p=anchor.position
+            item.copy(center=p.center,width=p.width,height=p.height,plane=anchor.plane)
+        }
         val letters=layout.lettering.map{word->
-            val item=byOriginal[word.center]
-            val p=if(item!=null)marks.getValue(item.obj.id) else position(offset(Mark(if(wide).24 else .27,.542,if(wide).35 else .48,.067,.67)))
-            word.copy(center=p.center,width=p.width,height=p.height,brightBackground=p.bright)
+            val source=marks[word.sourceId]?:return@map word
+            val p=source.position;val plane=source.plane
+            val field=word.detail==WorldInkDetail.AIR
+            val calendarField=field && cells.isNotEmpty() && word.sourceId==hero?.id
+            // Decorative ink is coplanar with its inscription. Offset it along that face,
+            // so orbiting reveals a coherent group and never leaves a caption on the glass.
+            val dimensions=when(word.detail){
+                WorldInkDetail.MAIN -> when(word.type){
+                    WorldInkType.TIMER -> .93 to .84
+                    WorldInkType.CAPTION -> .84 to .74
+                    WorldInkType.DATE -> .83 to .81
+                    WorldInkType.LABEL -> .85 to .74
+                    else -> .93 to .87
+                }
+                WorldInkDetail.CAPTION_ABOVE -> .86 to .255
+                WorldInkDetail.CAPTION_BELOW -> .88 to .55
+                WorldInkDetail.WEEK -> .53 to .31
+                WorldInkDetail.ANCHOR -> .155 to .135
+                WorldInkDetail.AIR -> when{
+                    calendarField -> 1.5 to 3.8
+                    word.sourceId==hero?.id && close -> 1.29 to 2.28
+                    else -> 1.34 to 1.77
+                }
+            }
+            val dy=when(word.detail){
+                WorldInkDetail.CAPTION_ABOVE -> .65
+                WorldInkDetail.CAPTION_BELOW -> -.72
+                WorldInkDetail.WEEK -> -.65
+                WorldInkDetail.ANCHOR -> .52
+                WorldInkDetail.AIR -> when{calendarField->-1.45;word.sourceId==hero?.id && close -> -.23;else->0.0}
+                else -> 0.0
+            }
+            val dx=if(word.detail==WorldInkDetail.ANCHOR)-.24*p.width else 0.0
+            val c=plane.corner(p.center,dx,dy*p.height)
+            val separation=if(field)p.height*.073 else 0.0
+            val center=BlockPoint(c.x-plane.normal.x*separation,c.y-plane.normal.y*separation,c.z-plane.normal.z*separation)
+            word.copy(center=center,width=p.width*dimensions.first,height=p.height*dimensions.second,
+                brightBackground=p.bright,plane=plane)
         }
         return WorldInterfaceLayout(layout.scene,framing,letters,objects,projection)
     }

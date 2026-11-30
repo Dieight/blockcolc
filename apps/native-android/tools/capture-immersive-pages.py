@@ -12,6 +12,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -23,6 +24,7 @@ import uuid
 PACKAGE = "com.blockcolc.preview.pages"
 COMPONENT = f"{PACKAGE}.test/com.blockcolc.preview.ImmersivePageInstrumentation"
 REMOTE = "files/page-instrumentation"
+DIRECTOR_PROFILES = ("world-director-focus", "world-director-overview")
 
 
 class DisplayRecording:
@@ -107,6 +109,13 @@ def get_world_bundle(group, read_file, output):
             raise ValueError(f"Unexpected dimensions {filename}")
         (output / filename).write_bytes(data)
         part["sha256"] = hashlib.sha256(data).hexdigest()
+    if any("-" + profile + "-" in group for profile in DIRECTOR_PROFILES):
+        for still in manifest["stills"]:
+            if still["scene"] in {"quick", "armed", "focus", "overview", "parallax"}:
+                original = output / still["screen"]["file"]
+                destination = output / (group + "-" + still["scene"] + ".png")
+                shutil.copyfile(original, destination)
+                still["reviewOriginal"] = destination.name
     (output / name).write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"{group}: {len(manifest['stills'])} scenes, {len(manifest['transitions'])} transitions, {len(seen)} PNGs", flush=True)
     return manifest
@@ -118,20 +127,30 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--round", type=int, default=1)
-    parser.add_argument("--profile", choices=["smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour", "world-readability", "world-fonts", "world-gallery", "world-gallery-entry", "world-fit-pages", "world-fit-business"], default="world-smoke")
-    parser.add_argument("--quality", choices=["paper", "cinematic", "both"], default="paper")
-    parser.add_argument("--orientation", choices=["portrait", "landscape", "both"], default="both")
+    parser.add_argument("--profile", choices=["smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour", "world-readability", "world-fonts", "world-gallery", "world-gallery-entry", "world-fit-pages", "world-fit-business", *DIRECTOR_PROFILES], default="world-smoke")
+    parser.add_argument("--quality", choices=["paper", "cinematic", "both"])
+    parser.add_argument("--orientation", choices=["portrait", "landscape", "both"])
     parser.add_argument("--collect-only", action="store_true", help="Retrieve the existing run with the same parameters.")
     parser.add_argument("--collect-group", metavar="GROUP", help="Retrieve existing world-evidence files without running the app.")
     parser.add_argument("--video", action="store_true", help="Also record a continuous Android MP4 with device-time brackets for every clip.")
     parser.add_argument("--case-id", default="", help="Optional short scenario ID used in device filenames.")
     parser.add_argument("--theme", choices=["light", "dark", "system"], default="light")
     parser.add_argument("--motion", choices=["normal", "reduced"], default="normal")
-    parser.add_argument("--project", choices=["glass-work", "archive-house"], default="glass-work",
+    parser.add_argument("--project", choices=["glass-work", "archive-house"],
                         help="Choose the active persisted building. Default workshops and timber-house runs get distinct filenames.")
     parser.add_argument("--start-weather", choices=["clear", "snow", "rain", "storm", "cloudy", "mist"], default="clear")
     parser.add_argument("--start-minutes", type=int, help="Use an initial clear sky at this minute of the day for a world tour (for example 60 for 1 am).")
     args = parser.parse_args()
+    director = args.profile in DIRECTOR_PROFILES
+    args.quality = args.quality or ("cinematic" if director else "paper")
+    args.orientation = args.orientation or ("portrait" if director else "both")
+    args.project = args.project or ("archive-house" if director else "glass-work")
+    if director:
+        args.video = True
+        args.start_minutes = args.start_minutes if args.start_minutes is not None else 1020
+        if (args.project != "archive-house" or args.quality != "cinematic" or args.motion != "normal"
+                or args.start_weather != "clear" or args.start_minutes not in (1020, 1050)):
+            parser.error("Director films use the saved timber house, cinematic quality, normal motion and clear 17:00 or 17:30.")
     if args.case_id and not re.fullmatch(r"[a-z0-9-]{1,10}", args.case_id):
         parser.error("--case-id must be 1 to 10 lowercase letters, numbers, or hyphens")
     if args.start_weather != "clear" and args.start_minutes is None:

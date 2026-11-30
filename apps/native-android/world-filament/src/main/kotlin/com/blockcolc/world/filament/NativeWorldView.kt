@@ -202,15 +202,17 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             return targets.find{it.id==hit.first.id}
         }
     }
-    private data class ScaleDrag(val scale:com.blockcolc.world.WorldInterfaceTimeScale,val bounds:WorldInterfaceTarget)
+    private data class ScaleDrag(val scale:com.blockcolc.world.WorldInterfaceTimeScale,val bounds:WorldInterfaceTarget,val startOnTap:Boolean)
     private data class DayDrag(val hit:InkHit,val first:String,var last:String=first)
     @Volatile private var visibleInk:InkHit?=null
     private var heldScale:ScaleDrag?=null
-    private data class GalleryDrag(val track:WorldInterfaceTarget,val x:Float,val y:Float)
+    private data class GalleryDrag(val track:WorldInterfaceTarget?,val building:String?,val x:Float,val y:Float)
     private var heldGallery:GalleryDrag?=null
     private var heldDay:DayDrag?=null
     private var scaleStartX=0f
     private var scaleMinutes=0
+    private var scaleMoved=false
+    private var motionTime=0L;private var flingX=0.0;private var flingY=0.0
     private var installedInterface=listOf<Long>()
     @Volatile private var projectedInterface:List<WorldInterfaceTarget> = emptyList()
     @Volatile var outdoorUserBearing:Double?=null
@@ -231,11 +233,40 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         navigation?.interfaceFraming(address)
         cameraDirty=true;requestFrame()
     }}
-    fun beginInterfaceTravel(){render.post{
+    private var directedShot:com.blockcolc.world.WorldInterfaceShot?=null
+    private val contourLight=com.blockcolc.world.WorldContourLight()
+    private var changeDaylight=false
+    private data class SkyFlight(val presentation:Long,val from:NativeSceneEnvironment,var to:NativeSceneEnvironment,
+                                 var firstNs:Long=0L,var step:Int=0)
+    private var skyFlight:SkyFlight?=null
+    private var lightingFraction=1.0
+    private fun directShot(shot:com.blockcolc.world.WorldInterfaceShot?){
+        if(shot==directedShot)return
+        changeDaylight=shot!=null && directedShot!=null &&
+            ((shot==com.blockcolc.world.WorldInterfaceShot.OVERVIEW)!=(directedShot==com.blockcolc.world.WorldInterfaceShot.OVERVIEW))
+        directedShot=shot;contourLight.change(shot,System.nanoTime())
+        if(shot==null){skyFlight=null;lightingFraction=1.0}
+    }
+    private fun advanceDaylight(time:Long){
+        val flight=skyFlight?:return
+        val renderer=packets?:return
+        if(flight.presentation!=generatedPresentation){skyFlight=null;lightingFraction=1.0;return}
+        if(flight.firstNs==0L)flight.firstNs=time
+        val fraction=if(immersiveStill)1.0 else ((time-flight.firstNs)/1_440_000_000.0).coerceIn(0.0,1.0)
+        val step=(fraction*12).toInt()
+        if(step<=flight.step)return
+        flight.step=step;lightingFraction=fraction
+        adoptGeneratedEnvironment(renderer,com.blockcolc.world.WorldDaylightFlight.mix(flight.from,flight.to,fraction))
+        if(fraction>=1.0)skyFlight=null
+    }
+    fun beginInterfaceTravel(shot:com.blockcolc.world.WorldInterfaceShot){render.post{
         if(closed || failed)return@post
+        directShot(shot)
         awaitingInterfacePlacement=true;travellingToAddress=false
         projectedInterface=emptyList();visibleInk=null;interfaceAnnounced=false
-        packets?.revealWorldInk(0f);clearContour();invalidatePicks();cameraDirty=true;requestFrame()
+        packets?.revealWorldInk(0f)
+        if(shot !in setOf(com.blockcolc.world.WorldInterfaceShot.ARMED,com.blockcolc.world.WorldInterfaceShot.FOCUS)) clearContour()
+        invalidatePicks();cameraDirty=true;requestFrame()
     }}
     private var interfaceProjectionDirty=false
     private var lastInterfaceProjection=0L
@@ -264,6 +295,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     }}
     fun worldInterface(value:WorldInterfacePackets?){hasWorldInterface=value!=null;render.post{
         if(closed||failed)return@post
+        directShot(value?.layout?.scene?.shot)
         val prior=interfacePackets?.layout?.framing
         val next=value?.layout?.framing
         val switched=prior?.site!=next?.site || prior?.shot!=next?.shot || prior?.anchor!=next?.anchor
@@ -294,8 +326,10 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private fun updateContour(orbit:NativeWorldNavigation,w:Int,h:Int){
         val layout=interfacePackets?.layout
         val id=layout?.framing?.anchor?.subject?.id
+        if(directedShot==com.blockcolc.world.WorldInterfaceShot.FOCUS)return
         if(id==null || currentInterior!=null || layout.scene.shot !in setOf(com.blockcolc.world.WorldInterfaceShot.QUICK,
-                com.blockcolc.world.WorldInterfaceShot.ARMED) || orbit.transitionActive){clearContour();return}
+                com.blockcolc.world.WorldInterfaceShot.ARMED)){clearContour();return}
+        if(orbit.transitionActive)return
         val key=ContourKey(pickIndex,id,orbit.frame,w,h)
         if(key==contourKey)return
         clearContour();contourKey=key
@@ -792,14 +826,24 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 require(environment.directColor==colorPipeline?.configuration?.direct){"Environment sample cannot change the active colour path"}
                 val changed=listOfNotNull(clouds,precipitation).filter{generatedOwners[it.owner]!=it.ownerIdentity}
                 for(source in changed)source.validateRuntime(environment)
-                val previous=adoptGeneratedEnvironment(current,environment)
+                val old=current.currentEnvironment
+                val tween=old!=null && !immersiveStill && hasWorldInterface &&
+                    (changeDaylight || skyFlight?.presentation==presentation)
+                val previous=if(tween){
+                    if(changeDaylight || skyFlight==null){skyFlight=SkyFlight(presentation,checkNotNull(old),environment);lightingFraction=0.0}
+                    else skyFlight?.to=environment
+                    null
+                }else adoptGeneratedEnvironment(current,environment)
+                changeDaylight=false
                 try{
                     if(changed.isNotEmpty()){
                         check(current.replaceGeneratedMany(changed,changed.associate{it.owner to checkNotNull(current.ownerToken(it.owner))}).accepted)
                         generatedOwners=generatedOwners+changed.associate{it.owner to it.ownerIdentity}
                         if(changed.any{it.owner==PacketOwners.PRECIPITATION})cameraDirty=true
                     }
-                }catch(error:Throwable){try{adoptGeneratedEnvironment(current,previous.uniforms,previous.camera)}catch(rollback:Throwable){error.addSuppressed(rollback)};throw error}
+                }catch(error:Throwable){skyFlight=null;lightingFraction=1.0
+                    try{if(previous!=null)adoptGeneratedEnvironment(current,previous.uniforms,previous.camera)}catch(rollback:Throwable){error.addSuppressed(rollback)}
+                    throw error}
                 generatedEnvironmentVersion=version;generatedEnvironmentUpdates++;requestFrame();result(true)
             }
             catch(error:Throwable){generatedEnvironmentFailures++;android.util.Log.e("BlockcolcP3","Native environment adoption failed",error);result(false)}
@@ -840,7 +884,8 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                     .put("direction",sun?.let{org.json.JSONArray(it.direction)}).put("intensity",sun?.intensity?.toDouble())
                     .put("color",sun?.let{org.json.JSONArray(it.color)})
             })
-            .put("interfaceOutline",contourDrawn)
+            .put("interfaceOutline",contourDrawn).put("interfaceContourOpacity",contourLight.sample(System.nanoTime(),immersiveStill).opacity.toDouble())
+            .put("interfaceDaylightBlend",lightingFraction).put("interfaceDaylightInFlight",skyFlight!=null)
             .put("interfaceShot",interfacePackets?.layout?.scene?.shot?.name)
             .put("interfaceBuilding",interfacePackets?.layout?.framing?.anchor?.subject?.id?:JSONObject.NULL)
             .put("interfacePlacementMs",fullInterfaceCost?.placeNs?.div(1e6)).put("interfaceShapingMs",fullInterfaceCost?.shapeNs?.div(1e6))
@@ -1094,6 +1139,11 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         val surfaceTicket=surfaceLease.frameTicket()?:return
         val c=camera?:return;val r=renderer?:return;val chain=swap?:return;val v=view?:return
         try {
+            advanceDaylight(timestamp)
+            if(navigation?.advanceCoast(timestamp)==true)cameraDirty=true
+            val edge=contourLight.sample(timestamp,immersiveStill)
+            packets?.lightContour(edge)
+            if(directedShot==com.blockcolc.world.WorldInterfaceShot.FOCUS && edge.opacity<=.002f && contourDrawn)clearContour()
             val mayTravel=!awaitingInterfacePlacement || travellingToAddress || navigation?.crossingRoom==true
             if(!mayTravel)navigation?.pauseOpening()
             else if((openingPlaying||navigation?.transitionActive==true)&&navigation?.advanceOpening(timestamp)==true)cameraDirty=true
@@ -1163,7 +1213,8 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                     File(context.filesDir,"p2-construction-$fixture.json").writeText(result.toString());pendingBusinessReport=null
                 }
             }else requestFrame()
-            if(animated || mayTravel && navigation?.transitionActive==true)requestFrame()
+            if(animated || skyFlight!=null || navigation?.coasting==true || mayTravel && navigation?.transitionActive==true ||
+                sceneMotion && contourDrawn && edge.opacity>.002f)requestFrame()
             if(measure!=null&&!measure.completed)requestFrame()
         } catch(error:Throwable){
             android.util.Log.e("BlockcolcWorld","World frame failed",error)
@@ -1193,10 +1244,18 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         if(event.actionMasked==MotionEvent.ACTION_DOWN&&(visibleBottom?.let{event.y>=it}==true||event.y<0f))return false
         if(event.actionMasked==MotionEvent.ACTION_DOWN){
             val touch=visibleInk
-            touch?.target(event.x,event.y){it=="gallery/track"}?.let{track->
-                heldGallery=GalleryDrag(track,event.x,event.y)
-                parent?.requestDisallowInterceptTouchEvent(true);render.post{navigation?.gesture(true)}
-                return true
+            motionTime=event.eventTime;flingX=0.0;flingY=0.0
+            if(touch?.packets?.layout?.scene?.shot==com.blockcolc.world.WorldInterfaceShot.GALLERY){
+                val track=touch.target(event.x,event.y){it=="gallery/track"}
+                val ray=touch.projection.ray(event.x.toDouble(),event.y.toDouble()-touch.top)
+                val hit=if(track==null)touch.world.pick(ray) else null
+                val letter=touch.packets.layout.pick(ray,com.blockcolc.world.WorldInkPlane(touch.projection.frame))
+                if(track!=null || hit!=null && hit.id==touch.packets.layout.scene.buildingId &&
+                    (letter==null || letter.second>hit.distance) && !touch.packets.occlusion.blocked(ray,hit.distance) && !touch.world.occluded(ray,hit.distance)){
+                    heldGallery=GalleryDrag(track,hit?.id,event.x,event.y)
+                    parent?.requestDisallowInterceptTouchEvent(true);render.post{navigation?.gesture(true)}
+                    return true
+                }
             }
             heldDay=touch?.target(event.x,event.y){it.startsWith("day/")}?.let{DayDrag(touch,it.id.removePrefix("day/"))}
             if(heldDay!=null){
@@ -1204,26 +1263,38 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 return true
             }
             heldScale=touch?.packets?.layout?.scene?.timeScale?.let{scale->
-                touch.target(event.x,event.y){it=="clock/scale"}?.let{ScaleDrag(scale,it)}
+                touch.target(event.x,event.y){it=="clock/scale" || touch.packets.layout.scene.shot==com.blockcolc.world.WorldInterfaceShot.ARMED && it=="clock/idle"}?.let{ScaleDrag(scale,it,touch.packets.layout.scene.shot==com.blockcolc.world.WorldInterfaceShot.ARMED && it.id=="clock/idle")}
             }
             heldScale?.let{
-                scaleStartX=event.x;scaleMinutes=it.scale.minutes
+                scaleStartX=event.x;scaleMinutes=it.scale.minutes;scaleMoved=false
+                render.post{contourLight.drag(.40f);requestFrame()}
                 parent?.requestDisallowInterceptTouchEvent(true)
-                render.post{navigation?.gesture(true);lastPickId="clock/scale";pickCount++}
+                render.post{navigation?.gesture(true);lastPickId=it.bounds.id;pickCount++}
                 return true
             }
         }
         heldGallery?.let{drag->
             when(event.actionMasked){
+                MotionEvent.ACTION_MOVE -> {
+                    val dx=event.x-drag.x;val dy=event.y-drag.y
+                    if(drag.building!=null && abs(dy)>touchSlop && abs(dy)>abs(dx)*1.3){
+                        heldGallery=null;touchMoved=true;multiTouch=false
+                        downX=drag.x;downY=drag.y;lastX=event.x;lastY=event.y;onCameraMoved?.invoke()
+                        render.post{moveCamera{drag(dx/density,dy/density)}}
+                    }
+                }
                 MotionEvent.ACTION_UP -> {
                     heldGallery=null;parent?.requestDisallowInterceptTouchEvent(false)
                     val dx=event.x-drag.x;val dy=event.y-drag.y
                     val action=when{
-                        abs(dx)>18*density && abs(dx)>abs(dy) -> if(dx<0)"gallery/next" else "gallery/previous"
-                        hypot(dx,dy)<=touchSlop -> if(event.x<drag.track.x)"gallery/previous" else "gallery/next"
+                        abs(dx)>18*density && abs(dx)>abs(dy) -> if(drag.building!=null){
+                            if(dx<0)"gesture/next" else "gesture/previous"
+                        } else if(dx<0)"gallery/next" else "gallery/previous"
+                        hypot(dx,dy)<=touchSlop -> drag.building?.let{"building/tap/"+it} ?:
+                            if(event.x<checkNotNull(drag.track).x)"gallery/previous" else "gallery/next"
                         else -> null
                     }
-                    render.post{navigation?.releaseTap();lastPickId=drag.track.id;pickCount++}
+                    render.post{navigation?.releaseTap();lastPickId=drag.building?:drag.track?.id;pickCount++}
                     action?.let(onInterfaceAction)
                 }
                 MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_POINTER_DOWN -> {
@@ -1262,15 +1333,28 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 MotionEvent.ACTION_MOVE,MotionEvent.ACTION_UP->{
                     val width=(held.bounds.right-held.bounds.left).coerceAtLeast(1f)
                     val minutes=held.scale.move(((event.x-scaleStartX)/width).toDouble())
-                    if(minutes!=scaleMinutes){scaleMinutes=minutes;onInterfaceAction("time/preview/"+minutes)}
+                    if(abs(event.x-scaleStartX)>touchSlop)scaleMoved=true
+                    if(held.startOnTap && !scaleMoved){
+                        if(event.actionMasked==MotionEvent.ACTION_UP){
+                            heldScale=null;parent?.requestDisallowInterceptTouchEvent(false)
+                            render.post{contourLight.drag(null);navigation?.releaseTap()};onInterfaceAction("timer/start")
+                        }
+                        return true
+                    }
+                    if(minutes!=scaleMinutes){
+                        scaleMinutes=minutes
+                        val progress=(minutes-held.scale.minMinutes).toFloat()/(held.scale.maxMinutes-held.scale.minMinutes).coerceAtLeast(1)
+                        render.post{contourLight.drag(progress);requestFrame()}
+                        onInterfaceAction("time/preview/"+minutes)
+                    }
                     if(event.actionMasked==MotionEvent.ACTION_UP){
                         heldScale=null;parent?.requestDisallowInterceptTouchEvent(false)
-                        render.post{navigation?.releaseTap()};onInterfaceAction("time/commit/"+minutes)
+                        render.post{contourLight.drag(null);navigation?.releaseTap()};onInterfaceAction("time/commit/"+minutes)
                     }
                 }
                 MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_POINTER_DOWN->{
                     heldScale=null
-                    parent?.requestDisallowInterceptTouchEvent(false);render.post{navigation?.releaseTap()}
+                    parent?.requestDisallowInterceptTouchEvent(false);render.post{contourLight.drag(null);navigation?.releaseTap()}
                     onInterfaceAction("time/cancel")
                     if(event.actionMasked==MotionEvent.ACTION_POINTER_DOWN){
                         multiTouch=true;touchMoved=true;pinchReference(event);chordPinched=true
@@ -1304,13 +1388,21 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 else if(event.pointerCount==1&&!multiTouch){val dx=(event.x-lastX)/density;val dy=(event.y-lastY)/density;lastX=event.x;lastY=event.y
                     if(hypot(event.x-downX,event.y-downY)>touchSlop)touchMoved=true
                     if(touchMoved){
+                        val dt=((event.eventTime-motionTime).coerceIn(5L,100L))/1000.0
+                        flingX=flingX*.46+dx/dt*.54;flingY=flingY*.46+dy/dt*.54;motionTime=event.eventTime
                         if(!cameraMovedNotified){cameraMovedNotified=true;onCameraMoved?.invoke()}
                         render.post{moveCamera{drag(dx,dy)}}
                     }}
             }
             MotionEvent.ACTION_UP->{parent?.requestDisallowInterceptTouchEvent(false)
                 val plainTap=!touchMoved&&!multiTouch
-                render.post{if(plainTap)navigation?.releaseTap() else navigation?.gesture(false);if(optimizeRendering)gestureChangedCamera=false}
+                val drift=touchMoved && !multiTouch && event.eventTime-motionTime in 0..80L && hasWorldInterface
+                val vx=flingX;val vy=flingY
+                render.post{
+                    if(plainTap)navigation?.releaseTap() else navigation?.gesture(false)
+                    if(drift && !immersiveStill){navigation?.coast(vx,vy,System.nanoTime());requestFrame()}
+                    if(optimizeRendering)gestureChangedCamera=false
+                }
                 if(!touchMoved&&!multiTouch&&hypot(event.x-downX,event.y-downY)<=touchSlop){performClick();onWorldTap?.invoke();val x=event.x.toDouble();val y=event.y.toDouble()
                     val held=event.eventTime-downTimeMs>=android.view.ViewConfiguration.getLongPressTimeout()
                     render.post{if(!closed&&active&&!failed)queryPick(x,y,held)}
@@ -1362,7 +1454,8 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                             // when the user pauses on them. Summary text can open page details.
                             if(held && furnishing.role in setOf(WorldInterfaceRole.DISPLAY,WorldInterfaceRole.METER))
                                 onInterfaceAction("gesture/detail")
-                            else if(district?.framing?.site==WorldInterfaceSite.CLOCK && furnishing.role==WorldInterfaceRole.DISPLAY){
+                            else if(district?.scene?.shot==com.blockcolc.world.WorldInterfaceShot.QUICK &&
+                                furnishing.role==WorldInterfaceRole.DISPLAY && furnishing.id=="clock/idle"){
                                 val now=android.os.SystemClock.uptimeMillis()
                                 val timeout=android.view.ViewConfiguration.getDoubleTapTimeout().toLong()
                                 deferredClockTap?.let(main::removeCallbacks)
@@ -1378,7 +1471,12 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                     }else if(placed!=null){main.post{if(!closed&&pickGate.accepts(ticket))onInterfaceAction("furniture/"+placed)}}
                     else if(animal!=null){
                         if(packets?.tapAnimal(animal.id)==true)requestFrame()
-                    }else if(hit!=null)main.post{if(!closed&&pickGate.accepts(ticket))generatedSelection?.invoke(generation,revision,presentation,hit.id)}
+                    }else if(hit!=null)main.post{if(!closed&&pickGate.accepts(ticket)){
+                        if(district?.scene?.shot in setOf(com.blockcolc.world.WorldInterfaceShot.OVERVIEW,com.blockcolc.world.WorldInterfaceShot.GALLERY) ||
+                            district?.scene?.site==WorldInterfaceSite.STATISTICS && district.scene.shot==com.blockcolc.world.WorldInterfaceShot.STANDARD)
+                            onInterfaceAction("building/tap/"+hit.id)
+                        else generatedSelection?.invoke(generation,revision,presentation,hit.id)
+                    }}
                 }}
             }catch(_:java.util.concurrent.CancellationException){}catch(error:Exception){
                 render.post{if(!closed&&pickGate.accepts(ticket)){pickFuture=null;android.util.Log.e("BlockcolcP3","Native pick failed",error)}}

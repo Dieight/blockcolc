@@ -18,6 +18,7 @@ internal class WorldSceneAccessibility(
     private val view: View,
     private val controls: WorldInterfaceControls,
     private val activate: (String) -> Unit,
+    private val english: Boolean,
     private val scale: () -> com.blockcolc.world.WorldInterfaceTimeScale?
 ) : View.AccessibilityDelegate() {
     private val manager = view.context.getSystemService(AccessibilityManager::class.java)
@@ -29,6 +30,12 @@ internal class WorldSceneAccessibility(
 
     private fun number(key: String) = ids.getOrPut(key) { next++ }
     private fun target(id: Int) = controls.interfaceTargets().firstOrNull { number(it.id) == id }
+    private fun spokenName(item: WorldInterfaceTarget) = when (item.id) {
+        "directory/previous" -> if (english) "Previous destination" else "前一个目的地"
+        "directory/next" -> if (english) "Next destination" else "后一个目的地"
+        "gallery/track" -> if (english) "Next building, ${item.text}" else "切换建筑，${item.text}"
+        else -> item.text
+    }
     private fun bounds(item: WorldInterfaceTarget) = Rect(floor(item.left).toInt(), floor(item.top).toInt(),
         ceil(item.right).toInt(), ceil(item.bottom).toInt())
 
@@ -50,7 +57,7 @@ internal class WorldSceneAccessibility(
                 setParent(view)
                 packageName = view.context.packageName
                 className = if (item.action.isEmpty()) "android.widget.TextView" else "android.widget.Button"
-                contentDescription = item.text
+                contentDescription = spokenName(item)
                 viewIdResourceName = "${view.context.packageName}:id/world_${item.id.replace(Regex("[^a-zA-Z0-9_]"), "_")}"
                 setBoundsInParent(rect)
                 rect.offset(location[0], location[1])
@@ -159,7 +166,7 @@ internal class WorldSceneAccessibility(
         val event = AccessibilityEvent.obtain(type)
         event.setSource(view, id)
         event.packageName = view.context.packageName
-        event.contentDescription = target(id)?.text
+        event.contentDescription = target(id)?.let(::spokenName)
         view.parent?.requestSendAccessibilityEvent(view, event)
     }
 

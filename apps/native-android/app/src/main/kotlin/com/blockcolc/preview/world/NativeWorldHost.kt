@@ -402,7 +402,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 value.shot==gallery -> view?.outdoorUserBearing?:districtPackets?.layout?.framing?.anchor?.bearing?:Math.toRadians(52.0)
                 else -> view?.outdoorUserBearing
             }
-            cancelDistrictPlacement();view?.beginInterfaceTravel()
+            cancelDistrictPlacement();view?.beginInterfaceTravel(value.shot)
         }
         districtScene=value;districtBuilding=buildingId
         if(value==null){
@@ -416,7 +416,10 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         val camera=roomCamera?:return
         val building=if(value.shot==com.blockcolc.world.WorldInterfaceShot.GALLERY)
             roomTargets.firstOrNull{it.id==value.buildingId && !it.id.startsWith("reward:")}
-            else com.blockcolc.world.WorldDistrictTour.building(value.site,districtBuilding,roomTargets)
+            else com.blockcolc.world.WorldDistrictTour.building(value.site,districtBuilding,roomTargets)?.let { selected ->
+                if(value.shot in setOf(com.blockcolc.world.WorldInterfaceShot.QUICK,com.blockcolc.world.WorldInterfaceShot.ARMED,
+                        com.blockcolc.world.WorldInterfaceShot.FOCUS)) com.blockcolc.world.WorldDistrictTour.constructed(selected,districtPick) else selected
+            }
         val manual=arrivalBearing
         val grazers=districtLivestock
         val meshes=districtMeshes

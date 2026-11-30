@@ -22,6 +22,15 @@ object WorldDistrictTour {
         }
         return home
     }
+    /** Building metadata describes its completed blueprint. A construction close-up frames the
+     * installed mesh, including the current wall heights. Saved identity and address stay intact. */
+    fun constructed(subject: NativeOrbitTarget, pick: NativeWorldPickIndex): NativeOrbitTarget {
+        val extent=pick.owner(subject.id)?.extent() ?: return subject
+        val lo=extent.low; val hi=extent.high
+        if ((0..2).any { !lo[it].isFinite() || !hi[it].isFinite() || hi[it] <= lo[it] }) return subject
+        return subject.copy(position=BlockPoint((lo[0]+hi[0])*.5,lo[1],(lo[2]+hi[2])*.5),
+            width=hi[0]-lo[0],height=hi[1]-lo[1],depth=hi[2]-lo[2])
+    }
     /** Inspect the installed walls, nearby houses and grazing positions once when an actual
      * construction owner changes. This only selects a vantage point, never edits a building. */
     fun facadeBearing(camera:NativeSceneCamera,building:NativeOrbitTarget,town:List<NativeOrbitTarget>,
@@ -56,11 +65,16 @@ object WorldDistrictTour {
             }==true}
             if(beside || (occlusion.groundHeight(eye)?:-1000.0)>eye.y-1.5)score-=600.0
             sun?.let{light->val horizontal=hypot(light.x,light.z)
-                if(light.y>-.04 && horizontal>.12)score+=10.0*(cos(angle)*light.x+sin(angle)*light.z)/horizontal}
+                if(light.y>-.04 && horizontal>.12){
+                    val facing=(cos(angle)*light.x+sin(angle)*light.z)/horizontal
+                    // Three-quarter side light gives timber/stone a readable relief. A dark wall
+                    // pointed away from the setting sun loses to an equally clear lit facade.
+                    score+=34.0*(1.0-abs(facing-.64)*.72) - 28.0*max(0.0,-facing)
+                }}
             if(selected!=null){
                 val face=WorldMeshDepth(projection,44).apply{add(selected,false)}
                 val neighbors=WorldMeshDepth(projection,44).apply{for(other in buildings)if(other!==selected)add(other)}
-                var silhouette=0;var hidden=0;var foreground=0
+                var silhouette=0;var hidden=0;var foreground=0;var lit=0.0;var normals=0
                 for(row in 1..12){
                     var before=Double.NaN;var last=Double.NaN
                     for(col in 1..15){
@@ -69,6 +83,21 @@ object WorldDistrictTour {
                         if(surface.isFinite()){
                             silhouette++
                             if(neighbor<surface-.05)hidden++
+                            else if(sun!=null && sun.y>-.04){
+                                val sx=x+width*.009;val sy=y+height*.009
+                                val dzx=face.at(sx,y);val dzy=face.at(x,sy)
+                                if(dzx.isFinite() && dzy.isFinite() && abs(dzx-surface)<.6 && abs(dzy-surface)<.6){
+                                    val pos=projection.at(x,y,surface)
+                                    val ex=NativeWorldNavigation.sub(projection.at(sx,y,dzx),pos)
+                                    val ey=NativeWorldNavigation.sub(projection.at(x,sy,dzy),pos)
+                                    val raw=NativeWorldNavigation.cross(ex,ey)
+                                    val length=sqrt(NativeWorldNavigation.dot(raw,raw))
+                                    if(length>1e-7){
+                                        val sign=if(NativeWorldNavigation.dot(raw,NativeWorldNavigation.sub(eye,pos))>=0)1 else -1
+                                        lit+=max(0.0,sign*NativeWorldNavigation.dot(raw,sun)/length);normals++
+                                    }
+                                }
+                            }
                             if(last.isFinite() && before.isFinite() && last-max(before,surface)>.48)score+=1.0
                         }
                         if(col<10 && row>=6 && min(surface,neighbor)<projection.frame.distance*.59)foreground++
@@ -76,6 +105,7 @@ object WorldDistrictTour {
                     }
                 }
                 val obscured=hidden.toDouble()/max(1,silhouette)
+                score+=42.0*lit/max(1,normals)
                 score-=obscured*190.0+foreground*3.6
                 if(obscured>.27 || foreground>20)score-=170.0
             }else{

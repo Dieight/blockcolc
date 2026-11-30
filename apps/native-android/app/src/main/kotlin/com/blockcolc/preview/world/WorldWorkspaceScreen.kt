@@ -209,9 +209,13 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             "gesture/next","gesture/previous"->{
                 if(memory.edit!=null||post.route.isNotEmpty())return
                 val delta=if(raw=="gesture/next")1 else -1
-                if(page=="statistics"&&memory.draft.section=="gallery"){
+                if (memory.draft.section in setOf("overview-directory", "stats-directory")) {
+                    if (delta > 0) "directory/next" else "directory/previous"
+                } else if(page=="statistics"&&memory.draft.section in setOf("gallery", "gallery-detail")){
                     if(delta>0)"gallery/next"else"gallery/previous"
-                }else "nav/"+sites[(sites.indexOf(page)+delta+sites.size)%sites.size]
+                } else if (page == "statistics" && memory.draft.section.isEmpty()) {
+                    if (delta > 0) "week/next" else "week/prev"
+                } else "nav/"+sites[(sites.indexOf(page)+delta+sites.size)%sites.size]
             }
             "gesture/primary"->if(memory.edit!=null)"input/save" else primary
             "gesture/detail"->when(page){
@@ -225,6 +229,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             "gesture/back"->when{
                 memory.edit!=null->"input/cancel"
                 post.route.isNotEmpty()->"cloud/back"
+                memory.draft.section=="gallery-detail"->"gallery/details"
                 memory.draft.section=="gallery"->"gallery/exit"
                 memory.draft.section=="overview"->"overview/back"
                 memory.draft.section.isNotEmpty()->"back"
@@ -254,10 +259,16 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         if(id=="input/cancel"){memory.dismiss();return}
         if(id.startsWith("cloud/")){post.activate(id,cloud,cloudView,english)?.let(memory::start);return}
         val scrub=scene.timeScale!=null && (id.startsWith("time/preview/")||id.startsWith("time/commit/")||id=="time/cancel")
-        val gestureTravel=raw.startsWith("gesture/") && (id.startsWith("nav/")||id=="overview/open")
+        val gestureTravel = raw.startsWith("gesture/") && (
+            id.startsWith("nav/") || id == "overview/open" ||
+            id == "overview/back" && scene.shot == WorldInterfaceShot.OVERVIEW ||
+            id.startsWith("gallery/") && scene.shot == WorldInterfaceShot.GALLERY ||
+            id.startsWith("week/") && page == "statistics" && memory.draft.section.isEmpty())
+        val buildingTap = id.startsWith("building/tap/") && (scene.shot in setOf(WorldInterfaceShot.OVERVIEW, WorldInterfaceShot.GALLERY) ||
+            page == "statistics" && memory.draft.section.isEmpty())
         val days=if(id.startsWith("day-range/"))id.split('/').drop(1) else emptyList()
         val dateRange=days.size==2 && days.all{day->scene.objects.any{it.id=="day/"+day&&it.role==WorldInterfaceRole.CELL}}
-        if(!scrub && !dateRange && !gestureTravel && scene.objects.none{it.action==id} && !(id=="back"&&memory.draft.section.isNotEmpty()))return
+        if(!scrub && !dateRange && !gestureTravel && !buildingTap && scene.objects.none{it.action==id} && !(id=="back"&&memory.draft.section.isNotEmpty()))return
         if(id=="countdown/remove"){memory.draft=countdown.submit(id,"",memory.draft);return}
         countdown.input(id,memory.draft,today)?.let{memory.start(it);return}
         if(id=="style/classic" && page !in setOf("timer","tasks","statistics","settings"))pageSelection.value="timer"
@@ -273,7 +284,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         if(surface?.view!==next || surface?.controls!==controls)surface=WorldInputSurface(next,controls)
     } }
     val currentScale=rememberUpdatedState(scene.timeScale)
-    val accessibility=remember(surface){surface?.let{WorldSceneAccessibility(it.view,it.controls,callback){currentScale.value}}}
+    val accessibility=remember(surface,english){surface?.let{WorldSceneAccessibility(it.view,it.controls,callback,english){currentScale.value}}}
     DisposableEffect(accessibility){accessibility?.install();onDispose{accessibility?.close()}}
     // Refresh the virtual tree on a settled camera or changed visibility. Animation frames
     // share one notification window so a screen reader can finish speaking its current node.

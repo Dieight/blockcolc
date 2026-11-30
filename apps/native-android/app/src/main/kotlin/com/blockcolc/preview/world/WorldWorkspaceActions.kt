@@ -29,8 +29,10 @@ internal object WorldWorkspaceActions {
             "setting"->"settings-group"
             "achievement"->"achievements"
             "reasons"->"end"
+            "overview-directory" -> "overview"
+            "stats-directory" -> ""
             "confirm"->d.returnSection
-            "plan","goal"->if(d.returnSection=="overview")"overview" else ""
+            "plan","goal"->if(d.returnSection in setOf("overview", "overview-directory")) d.returnSection else ""
             else->""
         }
         val next=step(d,previous).copy(setting=if(d.section=="setting")WorldSettingsObjects.groupOf(d.setting)else d.setting)
@@ -88,11 +90,43 @@ internal object WorldWorkspaceActions {
         }
         fun ask(command:String,zh:String,en:String)=result(d.copy(section="confirm",returnSection=d.section,confirm=command,message=localized(s,zh,en)))
         fun edit(id:String,zh:String,en:String,initial:String="")=result(host=WorldHostAction("text",id,localized(s,zh,en),initial))
-        fun nav(key:String)=result(step(d,"").copy(returnSection="",fromOverview=key!="timer"&&(d.section=="overview"||d.fromOverview)),WorldHostAction("page",key))
+        fun nav(key:String)=result(step(d,"").copy(returnSection="",fromOverview=key!="timer"&&(d.section in setOf("overview", "overview-directory")||d.fromOverview)),WorldHostAction("page",key))
         val value=action.substringAfter('/')
         val project=selectedProject(s,d)
         if(action=="overview/open")return result(step(d,"overview").copy(fromOverview=false),WorldHostAction("page","timer"))
         if(action=="overview/back")return result(step(d,"").copy(fromOverview=false))
+        if (action == "overview/directory" && d.section == "overview") {
+            return result(step(d, "overview-directory").copy(destinationIndex = 0))
+        }
+        if (action == "stats/directory" && page == "statistics" && d.section.isEmpty()) {
+            return result(step(d, "stats-directory").copy(destinationIndex = 0))
+        }
+        if (d.section == "overview-directory" || d.section == "stats-directory") {
+            val stops = worldDestinations(d.section, s, d)
+            if (action in setOf("directory/next", "directory/previous")) {
+                val offset = if (action == "directory/next") 1 else -1
+                return result(d.copy(destinationIndex = Math.floorMod(d.destinationIndex + offset, stops.size)))
+            }
+            if (d.section == "stats-directory" && (action.startsWith("week/") || action == "day/range")) {
+                return activate(action, page, s, step(d, ""), a, now)
+            }
+        }
+        if (action.startsWith("building/tap/")) {
+            val id = action.removePrefix("building/tap/")
+            val building = s.workspace?.memories?.buildings?.find { it.id == id } ?: return result()
+            if (d.section in setOf("overview", "overview-directory") && building.projectId == s.activeProject) {
+                return result(step(d, "").copy(fromOverview = false), WorldHostAction("page", "timer"))
+            }
+            if (page == "statistics" || d.section in setOf("overview", "overview-directory")) {
+                val gallery = WorldBuildingGallery(s, building.id)
+                if (gallery.current?.id != building.id) return result()
+                if (d.section in setOf("gallery", "gallery-detail") && d.galleryBuilding == building.id) {
+                    return result(step(d, "").copy(galleryBuilding = null))
+                }
+                return result(step(d, "gallery").copy(galleryBuilding = building.id,
+                    fromOverview = d.fromOverview || d.section in setOf("overview", "overview-directory")), WorldHostAction("page", "statistics"))
+            }
+        }
         if(action.startsWith("time/") && page=="timer" && d.section.isEmpty() && s.timer?.surface==TimerSurface.IDLE){
             if(action=="time/cancel")return result(d.copy(previewMinutes=null))
             if(action=="time/arm")return result(d.copy(armed=true,quickMinutes=quickDuration(s,d),previewMinutes=null))
@@ -108,8 +142,10 @@ internal object WorldWorkspaceActions {
             return when(action){
                 "gallery/open"->result(step(d,"gallery").copy(galleryBuilding=gallery.buildings.firstOrNull()?.id))
                 "gallery/exit"->result(step(d,"").copy(galleryBuilding=null))
+                "gallery/details" -> result(step(d, if(d.section=="gallery-detail") "gallery" else "gallery-detail"))
                 "gallery/previous"->result(d.copy(galleryBuilding=gallery.adjacent(-1)?.id?:gallery.current?.id))
-                "gallery/next","gallery/track"->result(d.copy(galleryBuilding=gallery.adjacent(1)?.id?:gallery.current?.id))
+                "gallery/next"->result(d.copy(galleryBuilding=gallery.adjacent(1)?.id?:gallery.current?.id))
+                "gallery/track"->result(d.copy(galleryBuilding=gallery.adjacent(1)?.id?:gallery.buildings.firstOrNull()?.id))
                 else->result()
             }
         }

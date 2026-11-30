@@ -144,7 +144,9 @@ vertex {
             material.worldPosition = getWorldFromModelMatrix() * vec4(p,1.0);
         }
         #endif
-        if (materialParams.billboardMode != 0) {
+        // World lettering (3) uses the complete instance basis supplied by the
+        // layout. Unlike sprites and points, it keeps its pose when the eye moves.
+        if (materialParams.billboardMode == 1 || materialParams.billboardMode == 2) {
             mat4 model = getWorldFromModelMatrix() * transform;
             vec3 center = model[3].xyz;
             if (materialParams.nativeSkyData[0].w > 1.5) center =
@@ -157,12 +159,7 @@ vertex {
             }
             mat3 cameraAxes = transpose(mat3(getViewFromWorldMatrix()));
             vec2 offset = (localPosition.xy + vec2(0.5) - materialParams.billboardCenter) * scale;
-            // A subtle yaw gives the flat lettering a physical viewing angle.
-            // Its world centre and physical size remain fixed for both camera projections.
-            vec3 horizontal = materialParams.billboardMode == 3
-                ? cameraAxes[0] * 0.99862953 - cameraAxes[2] * 0.05233596 : cameraAxes[0];
-            vec3 thickness = materialParams.billboardMode == 3 ? cameraAxes[2] * localPosition.z * scale.y : vec3(0.0);
-            material.worldPosition = vec4(center + horizontal * offset.x + cameraAxes[1] * offset.y + thickness, 1.0);
+            material.worldPosition = vec4(center + cameraAxes[0] * offset.x + cameraAxes[1] * offset.y, 1.0);
         }
         @NORMAL@
         float4 vertexTint = materialParams.vertexColors ? material.color : float4(1.0);
