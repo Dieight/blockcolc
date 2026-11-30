@@ -12,8 +12,9 @@ import org.json.JSONObject;
 
 final class RuntimeImage {
     interface Progress { void update(long written, long total); }
+    interface GraphicsCheck { void run(File image) throws Exception; }
 
-    static File prepare(Context context, File root, Progress progress) throws Exception {
+    static File prepare(Context context, File root, Progress progress, GraphicsCheck earlyCheck) throws Exception {
         ApplicationInfo app = context.getPackageManager().getApplicationInfo(context.getPackageName(), 0);
         int index = Arrays.asList(app.splitNames).indexOf("blockcolc_iris");
         if (index < 0) throw new IOException("Iris split missing");
@@ -22,10 +23,17 @@ final class RuntimeImage {
         if (!images.isDirectory() && !images.mkdirs()) throw new IOException("Runtime directory unavailable");
         String key = UUID.nameUUIDFromBytes((apk.getAbsolutePath()+":"+apk.length()+":"+apk.lastModified()).getBytes("UTF-8")).toString();
         File dest = new File(images,key);
-        if (new File(dest, "complete").isFile()) return dest;
+        if (new File(dest, "complete").isFile()) {
+            if (earlyCheck != null) earlyCheck.run(dest);
+            return dest;
+        }
         File[] stale = images.listFiles();
         if (stale != null) for (File dir : stale) remove(dir);
-        File temp = Files.createTempDirectory(images.toPath(),".setup-").toFile();
+        // Mesa retains its driver path after dlopen. Early probing uses the final path
+        // from the outset. Only the completion marker makes the image reusable.
+        File temp = earlyCheck == null ? Files.createTempDirectory(images.toPath(),".setup-").toFile()
+            : Files.createDirectory(dest.toPath()).toFile();
+        boolean completed = false;
         try (ZipFile zip = new ZipFile(apk)) {
             String prefix = "assets/blockcolc-iris/";
             String pack;
@@ -40,6 +48,12 @@ final class RuntimeImage {
             long total = spec.getLong("imageBytes") + spec.getLong("nativeBytes") + pack.getBytes("UTF-8").length;
             long written = 0, reported = 0;
             Enumeration<? extends ZipEntry> members = zip.entries();
+            if (earlyCheck != null) {
+                List<? extends ZipEntry> entries = Collections.list(members);
+                entries.sort(Comparator.comparingInt(e -> e.getName().startsWith(nativePrefix) ? 0 : 1));
+                members = Collections.enumeration(entries);
+            }
+            boolean checked = false;
             while (members.hasMoreElements()) {
                 ZipEntry entry = members.nextElement();
                 String path = entry.getName(), relative;
@@ -47,6 +61,10 @@ final class RuntimeImage {
                 if (path.startsWith(prefix)) relative = path.substring(prefix.length());
                 else if (path.startsWith(nativePrefix)) relative = "native/" + path.substring(nativePrefix.length());
                 else continue;
+                if (earlyCheck != null && !checked && path.startsWith(prefix)) {
+                    earlyCheck.run(temp);
+                    checked = true;
+                }
                 File out = new File(temp,relative);
                 if (!out.getCanonicalPath().startsWith(temp.getCanonicalPath()+File.separator)) throw new IOException("Invalid pack member");
                 Files.createDirectories(out.getParentFile().toPath());
@@ -64,12 +82,13 @@ final class RuntimeImage {
                 }
                 Os.chmod(out.getAbsolutePath(), relative.endsWith(".so") ? 0500 : 0400);
             }
-            if (written!=total) throw new IOException("Incomplete runtime image");
+            if (written!=total || (earlyCheck != null && !checked)) throw new IOException("Incomplete runtime image");
             Files.createFile(new File(temp,"complete").toPath());
-            Files.move(temp.toPath(),dest.toPath(),StandardCopyOption.ATOMIC_MOVE);
+            if (earlyCheck == null) Files.move(temp.toPath(),dest.toPath(),StandardCopyOption.ATOMIC_MOVE);
+            completed = true;
             progress.update(total,total);
             return dest;
-        } finally { remove(temp); }
+        } finally { if (!completed) remove(temp); }
     }
 
     static void remove(File file) throws IOException {

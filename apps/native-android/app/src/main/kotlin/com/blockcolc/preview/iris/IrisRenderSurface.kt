@@ -131,7 +131,12 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
         remote=Messenger(service)
         val start=Message.obtain(null,1,width,height)
         start.replyTo=inbox
-        start.data=Bundle().apply { putParcelable("surface",surface) }
+        start.data=Bundle().apply {
+            putParcelable("surface",surface)
+            for (option in IrisStartupOption.values()) {
+                if (pack.prefs.getBoolean(option.wireKey, false)) putBoolean(option.wireKey, true)
+            }
+        }
         try { remote?.send(start) } catch(e: RemoteException) { fallback("Iris runtime connection lost") }
     }
     override fun onServiceDisconnected(name: ComponentName) { if (!closed) fallback("Iris 渲染进程退出 / Renderer exited") }

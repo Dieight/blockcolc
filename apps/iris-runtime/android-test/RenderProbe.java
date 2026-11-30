@@ -26,7 +26,8 @@ public final class RenderProbe extends Instrumentation implements ServiceConnect
     private Surface surface;
     private File root,bridge;
     private Messenger remote,inbox;
-    private boolean logsOnly, expectUnsupported;
+    private boolean logsOnly, expectUnsupported, earlyGraphics, freshRuntime;
+    private long extractedBytes;
 
     private boolean physical;
     private String fixturePrefix="blockcolc-probe-";
@@ -37,6 +38,8 @@ public final class RenderProbe extends Instrumentation implements ServiceConnect
         if(fixtureId.matches("[a-f0-9]{32}")) fixturePrefix="blockcolc-probe-"+fixtureId+"-";
         logsOnly="true".equals(args.getString("logsOnly"));
         expectUnsupported="true".equals(args.getString("expectUnsupported"));
+        earlyGraphics="true".equals(args.getString("earlyGraphics"));
+        freshRuntime="true".equals(args.getString("freshRuntime"));
         start();
     }
 
@@ -70,6 +73,14 @@ public final class RenderProbe extends Instrumentation implements ServiceConnect
             File marker=new File(root,".render-probe-owned");
             if (!marker.isFile() && root.list().length>0) throw new IOException("Refusing to overwrite existing optional user data");
             if (!marker.isFile()) marker.createNewFile();
+            if (freshRuntime) {
+                if (physical) throw new IOException("Fresh runtime measurement requires the isolated AVD");
+                Path images = new File(root,"images").toPath();
+                if (Files.exists(images)) try (java.util.stream.Stream<Path> files = Files.walk(images)) {
+                    for (Path file : (Iterable<Path>) files.sorted(java.util.Comparator.reverseOrder())::iterator)
+                        Files.delete(file);
+                }
+            }
             File imports=new File(root,"imports");
             if (IrisGameImport.current(imports)==null) {
                 String recipe;
@@ -110,7 +121,8 @@ public final class RenderProbe extends Instrumentation implements ServiceConnect
             if(expectUnsupported) {
                 if(received || error==null || !error.contains("Iris GL 4.3"))
                     throw new IOException("Expected an explicit GL capability error; received "+error);
-                result.putString("stream","GL capability rejected after "+(SystemClock.elapsedRealtime()-startTime)+" ms: "+error+"\n");
+                result.putString("stream","GL capability rejected after "+(SystemClock.elapsedRealtime()-startTime)
+                    +" ms: "+error+"; extraction progress bytes="+extractedBytes+"; earlyGraphics="+earlyGraphics+"\n");
                 return;
             }
             if(error!=null) throw new IOException(error);
@@ -129,6 +141,7 @@ public final class RenderProbe extends Instrumentation implements ServiceConnect
     }
 
     private boolean message(Message msg) {
+        if(msg.what==10) extractedBytes=msg.getData().getLong("bytes");
         if(msg.what==13) stage("Android runtime prepared; starting embedded JVM");
         if(msg.what==15) {
             try { Files.write(new File(bridge,"demo-accept").toPath(),new byte[]{1}); }
@@ -148,7 +161,7 @@ public final class RenderProbe extends Instrumentation implements ServiceConnect
     @Override public void onServiceConnected(ComponentName name, IBinder service) {
         remote=new Messenger(service);
         Message m=Message.obtain(null,1,640,480);m.replyTo=inbox;
-        Bundle b=new Bundle();b.putParcelable("surface",surface);m.setData(b);
+        Bundle b=new Bundle();b.putParcelable("surface",surface);b.putBoolean("irisEarlyGraphics",earlyGraphics);m.setData(b);
         try{remote.send(m);}catch(RemoteException e){fail(e.toString());}
     }
     @Override public void onServiceDisconnected(ComponentName name){if(!finished)fail("Render process disconnected");}

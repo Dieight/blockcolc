@@ -68,6 +68,14 @@ def build(mc_root, instance, output):
     compile_bridge(*artifacts(mc_root, instance), output)
 
 
+def javac(work, destination, classpath, sources):
+    # Argument files avoid the Windows process command-line size limit.
+    args = ["--release","25","-encoding","UTF-8","-proc:none","-cp",classpath,"-d",str(destination),*map(str,sources)]
+    argfile = work / "javac.args"
+    argfile.write_text("\n".join('"' + a.replace("\\","/").replace('"','\\"') + '"' for a in args), "utf-8")
+    subprocess.run(["javac","-J-Dfile.encoding=UTF-8","@"+str(argfile)],check=True)
+
+
 def compile_bridge(client, libraries, mods, output):
     libs = list(libraries)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -83,11 +91,13 @@ def compile_bridge(client, libraries, mods, output):
                 libs.append(nested)
         sources = sorted((ROOT / "src/main/java").rglob("*.java"))
         classpath = os.pathsep.join(str(p) for p in [client, *libs, *mods.values()])
-        # Argument files avoid the Windows process command-line size limit.
-        args = ["--release","25","-encoding","UTF-8","-proc:none","-cp",classpath,"-d",str(classes),*map(str,sources)]
-        argfile = work / "javac.args"
-        argfile.write_text("\n".join('"' + a.replace("\\","/").replace('"','\\"') + '"' for a in args), "utf-8")
-        subprocess.run(["javac","-J-Dfile.encoding=UTF-8","@"+str(argfile)],check=True)
+        javac(work, classes, classpath, sources)
+        test_classes = work / "test-classes"
+        test_classes.mkdir()
+        test_classpath = os.pathsep.join([str(classes), classpath])
+        javac(work, test_classes, test_classpath, [ROOT / "src/test/java/com/blockcolc/iris/EarlySceneDecodeTest.java"])
+        subprocess.run(["java","com.blockcolc.iris.EarlySceneDecodeTest",str(work / "fixture")],
+                       env={**os.environ, "CLASSPATH": str(test_classes) + os.pathsep + test_classpath}, check=True)
         jar_path = work / "bridge.jar"
         with zipfile.ZipFile(jar_path,"w",compression=zipfile.ZIP_DEFLATED) as jar:
             write_resources(jar)

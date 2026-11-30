@@ -7,6 +7,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.Optional;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.irisshaders.iris.Iris;
@@ -55,6 +56,10 @@ public final class BlockcolcView implements ClientModInitializer {
             Files.deleteIfExists(control.resolve("frame.json"));
             Files.deleteIfExists(control.resolve("failure.txt"));
             world = new ViewWorld(control,game.resolve("saves").resolve(LEVEL));
+            if (Boolean.getBoolean("blockcolc.earlySceneDecode")) {
+                world.startEarlyDecode();
+                ClientLifecycleEvents.CLIENT_STOPPING.register(client -> world.cancelEarlyDecode());
+            }
             startupStage(1);
         } catch (IOException e) { throw new IllegalStateException(e); }
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
@@ -227,6 +232,7 @@ public final class BlockcolcView implements ClientModInitializer {
 
     private synchronized void fail(Exception e) {
         failed = true;
+        if (world != null) world.cancelEarlyDecode();
         try { publish(control.resolve("failure.txt"), e.getClass().getSimpleName() + ": " + e.getMessage()); }
         catch (IOException ignored) { System.err.println("Could not write Blockcolc runtime error"); }
         e.printStackTrace();

@@ -16,6 +16,10 @@ import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 
 /** Applies complete section images to the integrated server. Vanilla sends the changes to the Sodium client. */
 final class ViewWorld {
@@ -53,6 +57,7 @@ final class ViewWorld {
     private final Map<Tile,String> resident = new HashMap<>();
     private final Set<Tile> owned;
     private CompletableFuture<Pending> reading;
+    private FutureTask<Pending> earlyDecode;
     private Pending applying;
     private Iterator<Tile> tiles;
     private Tile tile;
@@ -73,6 +78,63 @@ final class ViewWorld {
         owned=ViewOwnership.restore(control.resolve("owned.json"),save.resolve("dimensions/minecraft/overworld/region"));
     }
 
+    // Only content-addressed bridge objects are read here. Registries, chunk
+    // ownership and world mutations remain confined to the integrated server.
+    synchronized Future<?> startEarlyDecode() {
+        cancelEarlyDecode();
+        earlyDecode = new FutureTask<>(() -> {
+            String digest = currentDigest();
+            String options = new String(read(control.resolveSibling("options.txt"), 128 << 10),
+                java.nio.charset.StandardCharsets.UTF_8);
+            for (String line : options.split("\\R")) {
+                if (line.startsWith("renderDistance:")) {
+                    int distance = Integer.parseInt(line.substring("renderDistance:".length()));
+                    if (distance >= 2 && distance <= 32)
+                        return load(digest, null, null, distance, Map.of(), true);
+                    break;
+                }
+            }
+            return null;
+        });
+        Thread.ofPlatform().name("blockcolc-early-scene").daemon(true)
+            .priority(Thread.NORM_PRIORITY - 1).start(earlyDecode);
+        return earlyDecode;
+    }
+
+    synchronized void cancelEarlyDecode() {
+        if (earlyDecode != null) {
+            earlyDecode.cancel(true);
+            earlyDecode = null;
+        }
+    }
+
+    synchronized Pending takeEarlyDecode(String digest, int distance) {
+        if (earlyDecode == null) return null;
+        boolean reused = false;
+        try {
+            if (!earlyDecode.isDone() || currentCatalog != null || !resident.isEmpty()) return null;
+            Pending result = earlyDecode.get();
+            if (result == null || !result.catalog.digest.equals(digest)) return null;
+            Camera camera = result.catalog.scene.camera;
+            reused = result.window.equals(Window.at(camera.x, camera.z, distance));
+            return reused ? result : null;
+        } catch (CancellationException | ExecutionException miss) {
+            // Normal loading retries with the current pointer and reports real errors.
+            return null;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return null;
+        } finally {
+            cancelEarlyDecode();
+            if (Boolean.getBoolean("blockcolc.iris.diagnostics"))
+                System.out.println("Blockcolc early scene decode " + (reused ? "reused" : "missed"));
+        }
+    }
+
+    private String currentDigest() throws IOException {
+        return new String(read(control.resolve("current"), 80), java.nio.charset.StandardCharsets.US_ASCII).trim();
+    }
+
     private static byte[] read(Path path, int max) throws IOException {
         try (var in = Files.newInputStream(path)) {
             byte[] bytes = in.readNBytes(max + 1);
@@ -89,8 +151,8 @@ final class ViewWorld {
         return bytes;
     }
 
-    private Catalog catalog(String digest) throws Exception {
-        var scene = gson.fromJson(new String(object(digest, ".json", 32<<20), java.nio.charset.StandardCharsets.UTF_8), Manifest.class);
+    private Catalog catalog(String digest, boolean speculative) throws Exception {
+        var scene = gson.fromJson(new String(object(digest, ".json", speculative ? 8<<20 : 32<<20), java.nio.charset.StandardCharsets.UTF_8), Manifest.class);
         if (scene.format != 1 || scene.sections == null || scene.sections.length > 131072 || scene.camera == null)
             throw new IOException("unsupported world manifest");
         var c = scene.camera;
@@ -100,6 +162,7 @@ final class ViewWorld {
         var columns=new HashMap<Long,List<Section>>();
         var seen=new HashSet<Tile>();
         for (Section section:scene.sections) {
+            if (speculative && Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
             var key=section.tile();
             key.validate();
             if (section.hash==null || !DIGEST.matcher(section.hash).matches() || !seen.add(key))
@@ -113,8 +176,9 @@ final class ViewWorld {
 
     // The manifest covers the whole settlement. Only decode columns the client can
     // currently see. A camera move pages in new columns without resetting the view.
-    private Pending load(String digest, Catalog cached, Window window, int distance, Map<Tile,String> previous) throws Exception {
-        Catalog index=cached!=null && cached.digest.equals(digest) ? cached : catalog(digest);
+    private Pending load(String digest, Catalog cached, Window window, int distance, Map<Tile,String> previous,
+                         boolean speculative) throws Exception {
+        Catalog index=cached!=null && cached.digest.equals(digest) ? cached : catalog(digest, speculative);
         var scene=index.scene;
         boolean newScene=index!=cached;
         if (newScene) window=Window.at(scene.camera.x,scene.camera.z,distance);
@@ -128,7 +192,9 @@ final class ViewWorld {
         var wanted = new LinkedHashMap<Tile,String>();
         var changed = new LinkedHashMap<Tile,Image>();
         var images = new HashMap<String,Image>();
+        long estimatedImageBytes = 0;
         for (var section : visible) {
+            if (speculative && Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
             var key=section.tile();
             wanted.put(key,section.hash);
             if (Objects.equals(previous.get(key),section.hash)) continue;
@@ -142,6 +208,11 @@ final class ViewWorld {
                     for (int j=0;j<count;j++) {
                         names[j] = in.readUTF();
                         if (names[j].length() > 512) throw new IOException("invalid block state");
+                        if (speculative) estimatedImageBytes += 48L + 2L * names[j].length();
+                    }
+                    if (speculative) {
+                        estimatedImageBytes += 4096L * Short.BYTES + 64;
+                        if (estimatedImageBytes > (16L << 20)) return null;
                     }
                     var indices = new short[4096];
                     for (int j=0;j<4096;) {
@@ -181,18 +252,23 @@ final class ViewWorld {
             if (now-lastPoll < 100_000_000L) return;
             lastPoll=now;
             var pointer=control.resolve("current");
-            if (!Files.exists(pointer)) return;
-            String digest = new String(read(pointer, 80),java.nio.charset.StandardCharsets.US_ASCII).trim();
+            if (!Files.exists(pointer)) { cancelEarlyDecode(); return; }
+            String digest = currentDigest();
             var player=server.getPlayerList().getPlayers().getFirst();
             int distance=server.getPlayerList().getViewDistance();
             Window window=Window.at(player.getX(),player.getZ(),distance);
             if (applied!=null && applied.revision.equals(digest) && window.equals(currentWindow)) return;
-            var cached=currentCatalog;
-            var previous = Map.copyOf(resident);
-            reading = CompletableFuture.supplyAsync(() -> {
-                try { return load(digest,cached,window,distance,previous); }
-                catch (Exception e) { throw new java.util.concurrent.CompletionException(e); }
-            });
+            applying = takeEarlyDecode(digest, distance);
+            if (applying != null) {
+                begin();
+            } else {
+                var cached=currentCatalog;
+                var previous = Map.copyOf(resident);
+                reading = CompletableFuture.supplyAsync(() -> {
+                    try { return load(digest,cached,window,distance,previous,false); }
+                    catch (Exception e) { throw new java.util.concurrent.CompletionException(e); }
+                });
+            }
         }
         if (reading != null) {
             if (!reading.isDone()) return;

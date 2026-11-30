@@ -29,6 +29,13 @@ internal data class IrisAsset(val url: String, val bytes: Long, val digest: Stri
 internal data class IrisImage(val abi: String, val disk: Long, val bytes: Long)
 internal typealias IrisTransfer = IrisDownloads.Transfer
 
+internal enum class IrisStartupOption(val wireKey: String, val title: String, val description: String) {
+    EARLY_GRAPHICS("irisEarlyGraphics", "优先检测图形驱动", "先验证桌面 GL 4.3。首次安装时，驱动不兼容即可跳过 Java 运行时的展开。"),
+    QUICK_JIT("irisQuickJit", "优先 JVM 启动速度", "仅使用第一级即时编译，长时间运行时帧率可能降低。"),
+    CLASS_CACHE("irisClassCache", "缓存 JVM 基础类", "成功渲染后尝试生成本机类归档，供以后启动复用，占用额外存储空间。"),
+    EARLY_SCENE("irisEarlySceneDecode", "提前解码可视区块", "客户端启动时预读当前视野，额外使用 CPU 和内存。")
+}
+
 /** All file operations here are confined to the optional renderer. PackageInstaller
  * enforces the base APK's signing identity before adding or removing the split. */
 @android.annotation.TargetApi(26)

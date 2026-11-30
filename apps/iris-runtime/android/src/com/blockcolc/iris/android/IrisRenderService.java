@@ -25,6 +25,8 @@ public final class IrisRenderService extends Service {
     private volatile boolean nativeReady;
     private int width, height;
     private boolean demoRequested;
+    private boolean useClassCache, useQuickJit, useEarlySceneDecode;
+    private volatile JvmClassCache classCache;
     private int lastStartupStage;
     private Handler main;
     private Messenger binder;
@@ -49,6 +51,10 @@ public final class IrisRenderService extends Service {
         client = msg.replyTo;
         Bundle process = new Bundle(); process.putInt("pid",android.os.Process.myPid()); report(16,process);
         Bundle data = msg.getData();
+        useClassCache = data.getBoolean("irisClassCache", false);
+        useQuickJit = data.getBoolean("irisQuickJit", false);
+        useEarlySceneDecode = data.getBoolean("irisEarlySceneDecode", false);
+        boolean earlyGraphics = data.getBoolean("irisEarlyGraphics", false);
         Surface surface = data.getParcelable("surface");
         width = msg.arg1; height = msg.arg2;
         Thread worker = new Thread(() -> {
@@ -57,8 +63,8 @@ public final class IrisRenderService extends Service {
                 File root = new File(getNoBackupFilesDir(),"iris");
                 File image = RuntimeImage.prepare(this,root,(done,total) -> {
                     Bundle b = new Bundle(); b.putLong("bytes",done); b.putLong("total",total); report(10,b);
-                });
-                launch(surface,root,image);
+                }, earlyGraphics ? candidate -> checkGraphics(root,candidate) : null);
+                launch(surface,root,image,earlyGraphics);
                 throw new IOException("Minecraft renderer exited");
             } catch(Throwable e) {
                 android.util.Log.e("BlockcolcIris","Runtime stopped",e);
@@ -121,6 +127,7 @@ public final class IrisRenderService extends Service {
                     previous = "";
                 } else if (!data.equals(previous) && currentFrame) {
                     Bundle b = new Bundle(); b.putString("frame",data); report(11,b);
+                    if (classCache != null) classCache.trainAfterFrame();
                     previous = data;
                 }
             } else if(!previous.isEmpty()) {
@@ -144,7 +151,31 @@ public final class IrisRenderService extends Service {
             ? config.getProperty("shaderPack","") : "";
     }
 
-    private void launch(Surface surface, File root, File image) throws Exception {
+    private void checkGraphics(File root, File image) throws Exception {
+        File jre = new File(image,"jre"), jlib = new File(jre,"lib");
+        File jvm = new File(jlib,"server"), natives = new File(image,"native");
+        File game = new File(root,"game"), temp = new File(root,"tmp");
+        Files.createDirectories(temp.toPath());
+        String ld=jvm+":"+jlib+":"+natives;
+        String[][] env={{"JAVA_HOME",jre.toString()},{"HOME",game.toString()},{"TMPDIR",temp.toString()},
+            {"LD_LIBRARY_PATH",ld},{"POJAV_NATIVEDIR",natives.toString()},
+            {"AMETHYST_RENDERER","opengles3_desktopgl_zink_kopper"},{"POJAVEXEC_EGL","libEGL_mesa.so"},
+            {"FORCE_VSYNC","true"},{"LIBGL_ES","3"},
+            {"MESA_LOADER_DRIVER_OVERRIDE","zink"},{"GALLIUM_DRIVER","zink"},{"LIBGL_DRIVERS_PATH",natives.toString()},
+            {"MESA_SHADER_CACHE_DIR",temp.toString()},{"AWTSTUB_WIDTH",String.valueOf(width)},{"AWTSTUB_HEIGHT",String.valueOf(height)}};
+        for(String[] pair:env) Os.setenv(pair[0],pair[1],true);
+        CallbackBridge.densityDpi=getResources().getDisplayMetrics().densityDpi;
+        System.load(new File(natives,"libpojavexec.so").getAbsolutePath());
+        JREUtils.setLdLibraryPath(ld);
+        if (!JREUtils.dlopen(new File(natives,"libglapi.so").getAbsolutePath()))
+            throw new IOException("Mesa GL dispatch library unavailable");
+        System.load(new File(natives,"libblockcolc_iris_probe.so").getAbsolutePath());
+        String capability=probeGraphics(natives.getAbsolutePath());
+        if(!capability.startsWith("OK ")) throw new IOException("Iris GL 4.3 · "+capability);
+        Bundle graphics=new Bundle(); graphics.putString("device",capability.substring(3)); report(17,graphics);
+    }
+
+    private void launch(Surface surface, File root, File image, boolean earlyGraphics) throws Exception {
         File imports = new File(root,"imports");
         String id = read(new File(imports,"current"),36);
         if (!UUID.fromString(id).toString().equals(id)) throw new IOException("Invalid game import");
@@ -181,24 +212,8 @@ public final class IrisRenderService extends Service {
         mods.add(new File(image,"mods/blockcolc-view.jar").getAbsolutePath());
         File options = new File(game,"options.txt");
         if (!options.exists()) Files.write(options.toPath(),("onboardAccessibility:false\nrenderDistance:4\nsimulationDistance:5\nmaxFps:30\npauseOnLostFocus:false\n").getBytes("UTF-8"));
-        String ld=jvm+":"+jlib+":"+natives;
         File glLibrary = new File(natives,"libglxshim.so");
-        String[][] env={{"JAVA_HOME",jre.toString()},{"HOME",game.toString()},{"TMPDIR",temp.toString()},
-            {"LD_LIBRARY_PATH",ld},{"POJAV_NATIVEDIR",natives.toString()},
-            {"AMETHYST_RENDERER","opengles3_desktopgl_zink_kopper"},{"POJAVEXEC_EGL","libEGL_mesa.so"},
-            {"FORCE_VSYNC","true"},{"LIBGL_ES","3"},
-            {"MESA_LOADER_DRIVER_OVERRIDE","zink"},{"GALLIUM_DRIVER","zink"},{"LIBGL_DRIVERS_PATH",natives.toString()},
-            {"MESA_SHADER_CACHE_DIR",temp.toString()},{"AWTSTUB_WIDTH",String.valueOf(width)},{"AWTSTUB_HEIGHT",String.valueOf(height)}};
-        for(String[] pair:env) Os.setenv(pair[0],pair[1],true);
-        CallbackBridge.densityDpi=getResources().getDisplayMetrics().densityDpi;
-        System.load(new File(natives,"libpojavexec.so").getAbsolutePath());
-        JREUtils.setLdLibraryPath(ld);
-        if (!JREUtils.dlopen(new File(natives,"libglapi.so").getAbsolutePath()))
-            throw new IOException("Mesa GL dispatch library unavailable");
-        System.load(new File(natives,"libblockcolc_iris_probe.so").getAbsolutePath());
-        String capability=probeGraphics(natives.getAbsolutePath());
-        if(!capability.startsWith("OK ")) throw new IOException("Iris GL 4.3 · "+capability);
-        Bundle graphics=new Bundle(); graphics.putString("device",capability.substring(3)); report(17,graphics);
+        if (!earlyGraphics) checkGraphics(root,image);
         JREUtils.setupBridgeWindow(surface);
         CallbackBridge.nativeSendScreenSize(Math.max(1,width),Math.max(1,height));
         nativeReady = true;
@@ -225,7 +240,20 @@ public final class IrisRenderService extends Service {
             "--graphicsBackend","opengl","--width",String.valueOf(width),"--height",String.valueOf(height)};
         report(13,new Bundle());
         main.post(() -> watch(bridge,""));
-        int code=VMLauncher.launchJVM(args);
+        List<String> launchArgs = new ArrayList<>(Arrays.asList(args));
+        List<String> vmOptions = new ArrayList<>();
+        if (useQuickJit) vmOptions.add("-XX:TieredStopAtLevel=1");
+        if (useEarlySceneDecode) vmOptions.add("-Dblockcolc.earlySceneDecode=true");
+        try {
+            if (useClassCache) {
+                classCache = new JvmClassCache(this, image);
+                classCache.addOptions(vmOptions);
+            } else JvmClassCache.clear(image);
+        } catch (Exception e) {
+            android.util.Log.w("BlockcolcIris", "JDK class cache unavailable", e);
+        }
+        launchArgs.addAll(1, vmOptions);
+        int code=VMLauncher.launchJVM(launchArgs.toArray(new String[0]));
         throw new IOException("Minecraft VM exit code "+code);
     }
 

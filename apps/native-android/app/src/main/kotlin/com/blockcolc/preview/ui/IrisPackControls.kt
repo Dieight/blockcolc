@@ -147,6 +147,14 @@ internal fun IrisPackControls() {
         TextButton(onClick = { task?.cancel(); imports.job?.cancel() }) { Text(ui.text("取消当前操作")) }
     }
     if (installed) {
+        Text(ui.text("启动优化（下次启动 Iris 时生效）"), style = MaterialTheme.typography.titleMedium)
+        for (option in IrisStartupOption.values()) {
+            var selected by remember(pack, option) { mutableStateOf(pack.prefs.getBoolean(option.wireKey, false)) }
+            NativeToggle(ui.text(option.title), ui.text(option.description), selected, enabled = ready) { value ->
+                pack.prefs.edit().putBoolean(option.wireKey, value).apply()
+                selected = value
+            }
+        }
         Text(if (gameReady) ui.text("MC 26.2 本机游戏文件已就绪。")
             else ui.text("导入由 prepare_android_game.py 从你的 MC 26.2 实例生成的个人 ZIP。"))
         TextButton(enabled = ready && !enabled, onClick = { imports.choose(IrisFileKind.GAME) }) {

@@ -79,6 +79,8 @@ def run(args, temp):
             adb("push",path,target)
         adb("shell","wm","dismiss-keyguard")
         extra=["-e","expectUnsupported","true"] if args.expect_unsupported else []
+        if args.early_graphics: extra+=["-e","earlyGraphics","true"]
+        if args.fresh_runtime: extra+=["-e","freshRuntime","true"]
         if args.physical: extra+=["-e","physical","true"]
         output=adb("shell","am","instrument","-w","-r","-e","fixtureId",fixture_id,*extra,PROBE,timeout=360)
         args.report.write_text(output,encoding="utf-8")
@@ -104,6 +106,8 @@ if __name__=="__main__":
     target.add_argument("--avd",help="Exact name of the isolated emulator")
     target.add_argument("--physical",action="store_true",help="Use the specified physical arm64 QA device and its isolated preview package")
     r.add_argument("--expect-unsupported",action="store_true",help="Verify explicit GPU rejection on a known unsupported device")
+    r.add_argument("--early-graphics",action="store_true",help="Enable the same early GL check as the optional settings switch")
+    r.add_argument("--fresh-runtime",action="store_true",help="Reset only the derived runtime image in a probe-owned AVD fixture before measuring")
     args=p.parse_args()
     with tempfile.TemporaryDirectory() as folder:
         (build if args.mode=="build" else run)(args,Path(folder))

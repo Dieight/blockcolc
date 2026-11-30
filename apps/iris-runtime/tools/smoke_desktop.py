@@ -13,6 +13,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -242,7 +243,7 @@ def verify_resources(proc,bridge,scene,shader,folder):
     return results
 
 
-def verify_camera(bridge,scene):
+def verify_camera(bridge,scene,process_started=None):
     data=json.loads((bridge/"objects"/(scene["revision"]+".json")).read_bytes())
     cam=data["camera"]
     source=hashlib.sha256(data["source"].encode()).digest()
@@ -266,7 +267,11 @@ def verify_camera(bridge,scene):
                     delta=abs((p["yaw"]-yaw+180)%360-180)
                     if (observed["revision"]==scene["revision"] and delta<.1 and abs(p["pitch"]-pitch)<.1
                             and math.dist((p["x"],p["y"],p["z"]),(x,y,z))<.12):
-                        results.append({"action":label,"clientResponseMs":round((time.monotonic()-started)*1000)})
+                        confirmed = time.monotonic()
+                        pose = {"action":label,"clientResponseMs":round((confirmed-started)*1000)}
+                        if process_started is not None:
+                            pose["fromProcessStartMs"] = round((confirmed-process_started)*1000)
+                        results.append(pose)
                         break
                 time.sleep(.025)
             else:
@@ -274,6 +279,100 @@ def verify_camera(bridge,scene):
     finally:
         (bridge/"sample-camera").unlink(missing_ok=True)
     return results
+
+
+STARTUP_OPTIONS = {
+    "baseline": [],
+    "early-decode": ["-Dblockcolc.earlySceneDecode=true"],
+    "quick-jit": ["-XX:TieredStopAtLevel=1"],
+    "both": ["-Dblockcolc.earlySceneDecode=true", "-XX:TieredStopAtLevel=1"],
+}
+
+
+def write_vm_args(path, vm, mode):
+    args = [*STARTUP_OPTIONS[mode], *vm]
+    path.write_text("\n".join('"'+s.replace("\\","/").replace('"','\\"')+'"' for s in args), "utf-8")
+
+
+def stop_client(proc):
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def save_seed(proc, bridge):
+    marker = bridge / "verify-region-saved"
+    marker.unlink(missing_ok=True)
+    (bridge / "verify-region-save").touch()
+    end = time.monotonic() + 60
+    while not marker.exists():
+        if time.monotonic() >= end or proc.poll() is not None:
+            raise RuntimeError("MC region save did not complete")
+        time.sleep(.1)
+
+
+def startup_order(rounds):
+    # A Williams design balances positions and preceding modes in four rounds.
+    modes = tuple(STARTUP_OPTIONS)
+    for cycle in range(rounds):
+        for index in (0, 1, 3, 2):
+            yield cycle + 1, modes[(index + cycle) % len(modes)]
+
+
+def run_startup_suite(work, seed, scene, shader, vm, rounds, record):
+    failed_runs = []
+    def fingerprint(path):
+        with path.open("rb") as file:
+            return hashlib.file_digest(file, "sha256").hexdigest()
+    version = subprocess.run(["java", "-version"], capture_output=True, text=True, check=True)
+    record({"operation":"suite configuration", "rounds":rounds, "sceneRevision":scene["revision"],
+            "java":(version.stderr or version.stdout).splitlines()[0],
+            "shaderSha256":fingerprint(seed / "shaderpacks" / shader),
+            "bridgeSha256":fingerprint(seed / "mods/blockcolc-view.jar")})
+    for run, (cycle, mode) in enumerate(startup_order(rounds), start=1):
+        name = f"suite-{run:03d}-{mode}"
+        log_path = work / (name + ".log")
+        sample = {**scene, "operation":"desktop cold process", "cycle":cycle, "run":run,
+                  "startupMode":mode, "jvmOptions":STARTUP_OPTIONS[mode], "log":log_path.name}
+        # Each fully stopped process gets a copy of the same saved chunks,
+        # Fabric caches, runtime options and shader. Copy time is outside the timer.
+        with tempfile.TemporaryDirectory(dir=work) as directory:
+            trial = Path(directory)
+            profile = shutil.copytree(seed, trial / "game")
+            bridge = profile / "bridge"
+            for filename in ("frame.json","failure.txt","startup-stage","client-camera.json"):
+                (bridge / filename).unlink(missing_ok=True)
+            write_vm_args(trial / "vm.args", vm, mode)
+            with log_path.open("wb") as log:
+                started = time.monotonic()
+                proc = subprocess.Popen(["java","-Dfile.encoding=UTF-8","-Dfabric.noGui=true","@../vm.args"],
+                                        cwd=profile, stdout=log, stderr=subprocess.STDOUT)
+                print(f"Desktop trial {run}, {mode}, PID {proc.pid}", flush=True)
+                try:
+                    sample.update(wait_frame(proc, bridge, scene["revision"], shader, started, startup=True))
+                    sample["camera"] = verify_camera(bridge, scene, started)
+                    sample["firstCameraConfirmedMs"] = sample["camera"][0]["fromProcessStartMs"]
+                except (ValueError, RuntimeError, TimeoutError, OSError) as error:
+                    sample["error"] = str(error)
+                    failed_runs.append(run)
+                finally:
+                    stop_client(proc)
+        if mode in ("early-decode", "both"):
+            sample["earlyDecode"] = "unobserved"
+            with log_path.open("r", encoding="utf-8", errors="replace") as log:
+                for line in log:
+                    for outcome in ("reused", "missed"):
+                        if "Blockcolc early scene decode " + outcome in line:
+                            sample["earlyDecode"] = outcome
+        else:
+            sample["earlyDecode"] = "disabled"
+        record(sample)
+    if failed_runs:
+        raise RuntimeError(f"Desktop startup trials failed: {failed_runs}")
 
 
 def main():
@@ -284,12 +383,24 @@ def main():
     parser.add_argument("--verify-invalid", action="store_true", help="Require a failure receipt on a deliberately damaged final pack")
     parser.add_argument("--towns",type=Path,help="CI fixture directory containing all four procedural settlements")
     parser.add_argument("--cold-runs",type=int,default=0,help="Additional process starts using the built world cache")
+    parser.add_argument("--startup-mode", choices=STARTUP_OPTIONS, default="baseline",
+                        help="JVM startup options for a single smoke run and its cold restarts")
+    parser.add_argument("--startup-suite", type=int, default=0, metavar="ROUNDS",
+                        help="Test all four JVM modes per round from an identical restored town; use 4 for balanced order")
     parser.add_argument("--verify-journal-repair",action="store_true",help="Corrupt the derived ownership journal before a cold restart and verify its repair")
     parser.add_argument("--verify-resources",type=Path,help="Exercise the two layers from the native CI resource-stack fixture")
     parser.add_argument("--verify-night", action="store_true", help="Compare final client sky pixels with galaxy/aurora off/on/off (requires Pillow)")
     parser.add_argument("--verify-study-weather", action="store_true", help="Enter the native study and observe real client time, rain and snow")
     parser.add_argument("--verify-camera",action="store_true",help="Observe real client orbit, zoom and reset on the first town")
     args = parser.parse_args()
+    if args.startup_suite < 0:
+        parser.error("--startup-suite cannot be negative")
+    if args.startup_suite:
+        if not args.towns:
+            parser.error("--startup-suite needs native --towns fixtures to verify actual camera motion")
+        if (args.startup_mode != "baseline" or args.cold_runs or args.second_shader or args.verify_invalid or
+            args.verify_journal_repair or args.verify_resources or args.verify_night or args.verify_study_weather):
+            parser.error("Run the startup suite separately from individual modes, cold restarts, and mutation tests")
     if args.verify_journal_repair and args.cold_runs<1: parser.error("Journal recovery requires a cold restart")
     if args.cold_runs<0:
         parser.error("--cold-runs cannot be negative")
@@ -333,8 +444,7 @@ def main():
           "--assetIndex",metadata["assetIndex"]["id"],"--accessToken","0","--username","Player",
           "--graphicsBackend","opengl","--width","640","--height","480"]
     if args.verify_resources: vm.insert(1,"-Dblockcolc.iris.verifyResourceStack=true")
-    argfile = work/"vm.args"
-    argfile.write_text("\n".join('"'+s.replace("\\","/").replace('"','\\"')+'"' for s in vm), "utf-8")
+    write_vm_args(work / "vm.args", vm, args.startup_mode)
     receipts=[]
     selected="local-smoke.zip"
     def select_shader(name):
@@ -348,6 +458,8 @@ def main():
         print(json.dumps(data),flush=True)
     for run in range(1+args.cold_runs):
         scenes=phases if run==0 else [phases[0]]
+        if args.startup_suite:
+            scenes = [phases[0]]
         if args.verify_journal_repair and run==1:
             (bridge/"recovered-section-count").unlink(missing_ok=True)
             (bridge/"owned.json").write_text("corrupt fixture","utf8")
@@ -366,7 +478,8 @@ def main():
                     receipt=wait_frame(proc,bridge,scene["revision"],selected,started,startup=index==0)
                     if "expectedFurnishings" in scene and scene["expectedFurnishings"]!=receipt["furnishingParts"]:
                         raise ValueError("Client furnishing count differs from the native study")
-                    record({**scene,**receipt,"operation":"world switch" if index else "process start","run":run})
+                    record({**scene,**receipt,"operation":"suite seed" if args.startup_suite else "world switch" if index else "process start",
+                            "startupMode":args.startup_mode,"run":run})
                     if args.verify_resources and run==0 and index==0:
                         record({"operation":"resource pack selection","samples":verify_resources(proc,bridge,scene,selected,args.verify_resources)})
                     if args.verify_night and run==0 and index==0:
@@ -380,12 +493,8 @@ def main():
                     started=time.monotonic()
                     select_shader(selected)
                     record({**scenes[-1],**wait_frame(proc,bridge,scenes[-1]["revision"],selected,started),"operation":"shader switch","run":run})
-                if args.verify_journal_repair and run==0:
-                    (bridge/"verify-region-save").touch()
-                    end=time.monotonic()+60
-                    while not (bridge/"verify-region-saved").exists():
-                        if time.monotonic()>=end or proc.poll() is not None: raise RuntimeError("MC region save did not complete")
-                        time.sleep(.1)
+                if (args.verify_journal_repair or args.startup_suite) and run==0:
+                    save_seed(proc, bridge)
                 if args.verify_journal_repair and run==1:
                     repaired=json.loads((bridge/"owned.json").read_bytes())
                     recovered=int((bridge/"recovered-section-count").read_text())
@@ -402,12 +511,9 @@ def main():
                         time.sleep(.1)
                     print("Damaged shader rejected: "+(bridge/"failure.txt").read_text("utf-8"),flush=True)
             finally:
-                if proc.poll() is None:
-                    proc.terminate()
-                    try: proc.wait(10)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                        proc.wait()
+                stop_client(proc)
+    if args.startup_suite:
+        run_startup_suite(work, profile, phases[0], selected, vm, args.startup_suite, record)
 
 
 if __name__ == "__main__":
