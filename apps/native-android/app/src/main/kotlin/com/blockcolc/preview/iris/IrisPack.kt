@@ -2,7 +2,6 @@ package com.blockcolc.preview.iris
 
 import android.app.Activity
 import android.app.ActivityOptions
-import android.app.DownloadManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -14,7 +13,6 @@ import android.provider.Settings
 import com.blockcolc.world.iris.IrisSplitManifest
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.URL
@@ -29,14 +27,15 @@ import javax.net.ssl.HttpsURLConnection
 
 internal data class IrisAsset(val url: String, val bytes: Long, val digest: String)
 internal data class IrisImage(val abi: String, val disk: Long, val bytes: Long)
-internal data class IrisTransfer(val status: Int, val bytes: Long, val total: Long)
+internal typealias IrisTransfer = IrisDownloads.Transfer
 
 /** All file operations here are confined to the optional renderer. PackageInstaller
  * enforces the base APK's signing identity before adding or removing the split. */
+@android.annotation.TargetApi(26)
 internal class IrisPack(val context: Context) {
     val prefs = context.getSharedPreferences("iris-renderer", Context.MODE_PRIVATE)
     private val installer = context.packageManager.packageInstaller
-    private val downloads get() = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    private val downloads by lazy { IrisDownloads(context) }
     val root = File(context.noBackupFilesDir, "iris")
     private val staging = File(context.cacheDir, "iris-install")
     val staged = File(staging, "verified.apk")
@@ -83,41 +82,14 @@ internal class IrisPack(val context: Context) {
         throw IOException("此版本与设备架构尚无可下载的 Iris 包 / No matching Iris package has been published")
     }
 
-    val downloadId get() = prefs.getLong("downloadId", -1)
-    fun download(asset: IrisAsset) {
-        cancelDownload()
-        val request = DownloadManager.Request(Uri.parse(asset.url)).setTitle("Blockcolc · Iris")
-            .setAllowedOverRoaming(false).setMimeType("application/vnd.android.package-archive")
-            .setDestinationInExternalFilesDir(context, "iris-download", "runtime.apk")
-        val id = downloads.enqueue(request)
-        if (!prefs.edit().putLong("downloadId", id).putLong("assetBytes", asset.bytes)
-                .putString("assetHash", asset.digest).commit()) {
-            downloads.remove(id)
-            throw IOException("Could not save download")
-        }
-    }
-
-    fun transfer(): IrisTransfer? {
-        val id = downloadId
-        if (id < 0) return null
-        downloads.query(DownloadManager.Query().setFilterById(id))?.use { c ->
-            if (c.moveToFirst()) return IrisTransfer(c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
-                c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)), prefs.getLong("assetBytes", 0))
-        }
-        return IrisTransfer(DownloadManager.STATUS_FAILED, 0, prefs.getLong("assetBytes", 0))
-    }
-
-    fun cancelDownload() {
-        if (downloadId >= 0) downloads.remove(downloadId)
-        check(prefs.edit().remove("downloadId").remove("assetHash").remove("assetBytes").commit())
-        context.getExternalFilesDir("iris-download")?.let { File(it, "runtime.apk").delete() }
-    }
+    fun download(asset: IrisAsset) = downloads.start(Uri.parse(asset.url),asset.bytes,asset.digest)
+    fun transfer():IrisTransfer? = downloads.state()
+    fun cancelDownload() = downloads.cancel()
 
     fun importDownload(checkpoint: () -> Unit): IrisImage {
-        val uri = downloads.getUriForDownloadedFile(downloadId) ?: throw IOException("Download incomplete")
         val expected = prefs.getLong("assetBytes", 0)
         val digest = prefs.getString("assetHash", null) ?: throw IOException("Missing download digest")
-        val result = context.contentResolver.openInputStream(uri)!!.use { stage(it, expected, digest, checkpoint) }
+        val result = downloads.completed().use { stage(it,expected,digest,checkpoint) }
         cancelDownload()
         return result
     }
@@ -128,23 +100,7 @@ internal class IrisPack(val context: Context) {
         clearIncoming()
         val temp = File.createTempFile("incoming-", ".part", staging)
         try {
-            val sha = MessageDigest.getInstance("SHA-256")
-            var bytes = 0L
-            FileOutputStream(temp).use { out ->
-                val buffer = ByteArray(128*1024)
-                while (true) {
-                    checkpoint()
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    bytes += read
-                    if (bytes > (size ?: MAX_BYTES)) throw IOException("Package size exceeded")
-                    out.write(buffer, 0, read)
-                    sha.update(buffer, 0, read)
-                }
-                out.fd.sync()
-            }
-            require(size == null || bytes == size)
-            require(digest == null || hex(sha.digest()) == digest)
+            IrisDownloads.copyVerified(input,temp,size ?: -1L,digest,MAX_BYTES) { checkpoint() }
             val image = inspect(temp)
             checkpoint()
             android.system.Os.rename(temp.path, staged.path)
@@ -319,6 +275,7 @@ class IrisInstallResult : Activity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT<26) { finish(); return }
         val pack = IrisPack(applicationContext)
         val requested = intent.action?.removePrefix("com.blockcolc.IRIS_RESULT.")?.toIntOrNull() ?: -1
         val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, requested)

@@ -15,6 +15,7 @@ import java.util.zip.ZipOutputStream
 
 /** Reuse the validated, ordered native resource stack. Only pack data reaches
  * Minecraft. A locally imported client JAR never becomes a mod or classpath entry. */
+@android.annotation.TargetApi(26)
 internal fun irisResourcePacks(game: File, resources: NativeResourceWorldAssets?, cancelled: ()->Boolean): JSONArray {
     val selected=JSONArray()
     val layers=resources?.stack?.layers ?: return selected

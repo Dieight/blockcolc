@@ -26,6 +26,7 @@ internal class IrisFileImports {
     var revision by mutableIntStateOf(0)
 
     suspend fun read(context: Context, kind: IrisFileKind, uri: Uri) = withContext(Dispatchers.IO) {
+        if(android.os.Build.VERSION.SDK_INT<26) throw IOException("Iris needs Android 8 or later")
         val pack = IrisPack(context)
         val resolver = context.contentResolver
         val operation = coroutineContext.job

@@ -1,0 +1,85 @@
+package com.blockcolc.iris.test;
+
+import android.app.Activity;
+import android.app.DownloadManager;
+import android.app.Instrumentation;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.SystemClock;
+import com.blockcolc.preview.iris.IrisDownloads;
+import java.io.*;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.Locale;
+
+/** The self-targeted QA package receives a host-served loopback fixture. The preview and
+ * published app keep their HTTPS-only policy. The production transfer, cancel
+ * and digest code is used unchanged with Android's real DownloadManager. */
+public final class DownloadProbe extends Instrumentation {
+    private static final int BYTES=12*1024*1024;
+    private static final byte[] PAGE=new byte[65536];
+    private int port;
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        port=Integer.parseInt(args.getString("port","0"));
+        start();
+    }
+
+    private long await(IrisDownloads downloads,int status,boolean partial) throws Exception {
+        long end=SystemClock.elapsedRealtime()+60000;
+        while(SystemClock.elapsedRealtime()<end) {
+            var state=downloads.state();
+            if(state!=null && state.status==status && (!partial || state.bytes>0 && state.bytes<BYTES)) return state.bytes;
+            if(state!=null && state.status==DownloadManager.STATUS_FAILED && status!=state.status)
+                throw new IOException("System download failed unexpectedly");
+            SystemClock.sleep(65);
+        }
+        throw new IOException("DownloadManager did not reach state "+status);
+    }
+    @Override public void onStart() {
+        Bundle result=new Bundle();
+        var app=getTargetContext();
+        var downloads=new IrisDownloads(app);
+        File verified=new File(app.getCacheDir(),"qa-verified");
+        try {
+            if(!app.getPackageName().equals("com.blockcolc.iris.test")) throw new IOException("Requires the QA package");
+            for(int i=0;i<PAGE.length;i++) PAGE[i]=(byte)(i*29+7);
+            var sha=MessageDigest.getInstance("SHA-256");
+            for(int i=0;i<BYTES/PAGE.length;i++) sha.update(PAGE);
+            StringBuilder hash=new StringBuilder();
+            for(byte b:sha.digest()) hash.append(String.format(Locale.ROOT,"%02x",b&255));
+            if (port<1024 || port>65535) throw new IOException("Missing host fixture port");
+            String base="http://127.0.0.1:"+port;
+            Uri good=Uri.parse(base+"/pack");
+            downloads.start(good,BYTES,hash.toString());
+            long partial=await(downloads,DownloadManager.STATUS_RUNNING,true);
+            long firstId=downloads.id();
+            downloads=new IrisDownloads(app);
+            if(downloads.id()!=firstId) throw new IOException("Lost pending transfer after reopening");
+            downloads.cancel();
+            if(downloads.state()!=null || new File(app.getExternalFilesDir("iris-download"),"runtime.apk").exists())
+                throw new IOException("Cancelled transfer left a file");
+            downloads.start(Uri.parse(base+"/missing"),BYTES,hash.toString());
+            await(downloads,DownloadManager.STATUS_FAILED,false);
+            downloads.start(good,BYTES,hash.toString());
+            long received=await(downloads,DownloadManager.STATUS_SUCCESSFUL,false);
+            if(received!=BYTES) throw new IOException("Incorrect byte progress");
+            boolean rejected=false;
+            try(InputStream input=downloads.completed()) {
+                try { IrisDownloads.copyVerified(input,verified,BYTES,"ff",BYTES,()->{}); }
+                catch(IOException e) { rejected="Package checksum mismatch".equals(e.getMessage()); }
+            }
+            if(!rejected) throw new IOException("Corrupt digest accepted");
+            try(InputStream input=downloads.completed()) {
+                IrisDownloads.copyVerified(input,verified,BYTES,hash.toString(),BYTES,()->{});
+            }
+            if(verified.length()!=BYTES) throw new IOException("Incomplete verified file");
+            result.putString("stream","DownloadManager retry, cancel, cleanup and checksum passed. Partial "+partial+"; complete "+received+" bytes.\n");
+        } catch(Exception e) { result.putString("error",e.toString()); result.putString("stream",e+"\n"); }
+        finally {
+            try { downloads.cancel(); Files.deleteIfExists(verified.toPath()); }
+            catch(IOException e) { result.putString("error",e.toString()); }
+            finish(result.containsKey("error") ? Activity.RESULT_CANCELED : Activity.RESULT_OK,result);
+        }
+    }
+}

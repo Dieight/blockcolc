@@ -74,6 +74,11 @@ jobs:
               for case in ElementTree.parse(path).iter("testcase"):
                   for error in case.findall("failure"):
                       print(case.get("classname"), case.get("name"), (error.text or "")[:3500])
+          for path in Path("apps/native-android").glob("*/build/reports/lint-results-*.xml"):
+              for issue in ElementTree.parse(path).iter("issue"):
+                  if issue.get("severity") in ("Fatal","Error"):
+                      loc=issue.find("location")
+                      print(issue.get("id"), loc.get("file") if loc is not None else "", loc.get("line") if loc is not None else "", issue.get("message"))
           PY
       - name: Retain procedural towns for Iris device tests
         if: github.ref == 'refs/heads/issue-1-iris-rendering'

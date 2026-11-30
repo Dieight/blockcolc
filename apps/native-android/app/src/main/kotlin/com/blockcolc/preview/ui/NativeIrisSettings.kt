@@ -17,6 +17,7 @@ internal fun NativeIrisSettings() {
     val ui = LocalNativeUi.current
     NativeSettingGroup("Iris 光影渲染可选包", "") {
         IrisPackControls()
+        if(android.os.Build.VERSION.SDK_INT<26) return@NativeSettingGroup
         val library = remember(context) { IrisShaderLibrary(File(context.noBackupFilesDir, "iris/game")) }
         val scope = rememberCoroutineScope()
         var packs by remember { mutableStateOf(emptyList<String>()) }

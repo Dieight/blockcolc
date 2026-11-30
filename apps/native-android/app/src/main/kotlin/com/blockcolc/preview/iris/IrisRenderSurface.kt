@@ -9,6 +9,7 @@ import java.util.UUID
 
 /** The original live view stays visible during startup. Only a current MC chunk
  * receipt followed by a new SurfaceTexture buffer reveals the optional surface. */
+@android.annotation.TargetApi(26)
 internal class IrisRenderSurface(context: Context, private val touch: (MotionEvent) -> Boolean,
     private val status: (String?) -> Unit) : TextureView(context), TextureView.SurfaceTextureListener, ServiceConnection {
     private val app = context.applicationContext

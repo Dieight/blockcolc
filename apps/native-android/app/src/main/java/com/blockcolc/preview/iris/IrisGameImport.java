@@ -22,6 +22,7 @@ import java.util.zip.ZipInputStream;
 
 /** Imports only names and digests rooted in the installed, signed feature's recipe.
  * A fully verified generation becomes visible through one atomic pointer replacement. */
+@android.annotation.TargetApi(26)
 public final class IrisGameImport {
     public interface Progress { void update(long done, long total); }
     private static final String INDEX = "assets/indexes/32.json";

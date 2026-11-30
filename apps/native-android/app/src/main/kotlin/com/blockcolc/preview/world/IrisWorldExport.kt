@@ -20,6 +20,7 @@ import kotlin.math.*
 internal fun WorldRequestIdentity.irisSource() = "$replacementGeneration/$revision/$database"
 
 /** Immutable block sections shared with the optional MC process; current is the only publication point. */
+@android.annotation.TargetApi(26)
 internal class IrisWorldExport(private val bridge: File, private val onPublished:(String,String)->Unit={ _,_ -> }) {
     private val digestFormat=Regex("[0-9a-f]{64}")
     private val objects get() = File(bridge,"objects")

@@ -21,6 +21,7 @@ def build(args, temp):
     tools = args.build_tools
     suffix = ".exe" if os.name == "nt" else ""
     sources = [*sorted((ROOT / "android-test").glob("*.java")),
+               ANDROID / "app/src/main/java/com/blockcolc/preview/iris/IrisDownloads.java",
                ANDROID / "app/src/main/java/com/blockcolc/preview/iris/IrisGameImport.java",
                ANDROID / "world-core/src/main/java/com/blockcolc/world/iris/IrisShaderLibrary.java"]
     classes = temp / "classes"
