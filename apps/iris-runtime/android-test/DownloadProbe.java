@@ -3,6 +3,7 @@ package com.blockcolc.iris.test;
 import android.app.Activity;
 import android.app.DownloadManager;
 import android.app.Instrumentation;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -48,9 +49,11 @@ public final class DownloadProbe extends Instrumentation {
         Bundle result=new Bundle();
         var app=getTargetContext();
         var downloads=new IrisDownloads(app);
+        Activity foreground=null;
         File verified=new File(app.getCacheDir(),"qa-verified");
         try {
             if(!app.getPackageName().equals("com.blockcolc.iris.test")) throw new IOException("Requires the QA package");
+            foreground=startActivitySync(new Intent(app,Activity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             for(int i=0;i<PAGE.length;i++) PAGE[i]=(byte)(i*29+7);
             var sha=MessageDigest.getInstance("SHA-256");
             for(int i=0;i<BYTES/PAGE.length;i++) sha.update(PAGE);
@@ -85,6 +88,7 @@ public final class DownloadProbe extends Instrumentation {
             result.putString("stream","DownloadManager retry, cancel, cleanup and checksum passed. Partial "+partial+"; complete "+received+" bytes.\n");
         } catch(Exception e) { result.putString("error",e.toString()); result.putString("stream",e+"\n"); }
         finally {
+            if(foreground!=null) foreground.finish();
             try { downloads.cancel(); Files.deleteIfExists(verified.toPath()); }
             catch(IOException e) { result.putString("error",e.toString()); }
             finish(result.containsKey("error") ? Activity.RESULT_CANCELED : Activity.RESULT_OK,result);

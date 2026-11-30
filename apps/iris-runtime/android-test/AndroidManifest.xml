@@ -4,5 +4,7 @@
     <instrumentation android:name=".DownloadProbe" android:targetPackage="com.blockcolc.iris.test" />
     <instrumentation android:name=".RenderProbe" android:targetPackage="com.blockcolc.preview" />
     <instrumentation android:name=".WorkspaceProbe" android:targetPackage="com.blockcolc.preview" />
-    <application android:label="Blockcolc Iris render test" android:hasCode="true" android:usesCleartextTraffic="true" />
+    <application android:label="Blockcolc Iris render test" android:hasCode="true" android:usesCleartextTraffic="true">
+        <activity android:name="android.app.Activity" android:exported="false" />
+    </application>
 </manifest>

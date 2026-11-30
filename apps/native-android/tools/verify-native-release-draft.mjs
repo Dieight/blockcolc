@@ -27,8 +27,17 @@ assert.ok(verification.alignedFor16KiB);
 assert.equal(verification.rehearsalVerified, rehearsal);
 assert.equal(verification.upgradeCandidateVerified, !rehearsal);
 assert.equal(candidate.apk, rehearsal ? 'Blockcolc-Actions-Rehearsal.apk' : `Blockcolc-v${candidate.version}.apk`);
-const apk = readFileSync(resolve(directory, candidate.apk));
-assert.equal(hash(apk), candidate.apkSha256);
+const assets = [{ apk: candidate.apk, sha256: candidate.apkSha256 }];
+if (process.env.CANDIDATE_HAS_IRIS === 'true') {
+  const splits = JSON.parse(readFileSync(resolve(directory, 'iris-verification.json'), 'utf8'));
+  assert.deepEqual(splits.map(split => split.abi), ['arm64-v8a', 'x86_64']);
+  for (const split of splits) {
+    assert.equal(split.apk, `Blockcolc-Iris-${candidate.version}-${split.abi}.apk`);
+    assert.match(split.sha256, /^[0-9a-f]{64}$/);
+    assert.ok(Number.isSafeInteger(split.bytes) && split.bytes > 0 && split.bytes <= 250_000_000);
+    assets.push(split);
+  }
+}
 
 const prerelease = rehearsal || candidate.version.includes('-beta.');
 assert.ok(!publish || (prerelease && !rehearsal));
@@ -89,16 +98,23 @@ try {
   assert.equal(draft.tag_name, tag);
   assert.equal(draft.target_commitish, candidate.commit);
 
-  const assetUrl = new URL(`https://uploads.github.com/repos/${repository}/releases/${draft.id}/assets`);
-  assetUrl.searchParams.set('name', candidate.apk);
-  const asset = await request(assetUrl, { method: 'POST', body: apk, contentType: 'application/vnd.android.package-archive' });
-  assert.equal(asset.name, candidate.apk);
-  assert.equal(asset.state, 'uploaded');
-  assert.equal(asset.size, apk.length);
-  assert.equal(asset.digest, `sha256:${candidate.apkSha256}`);
-  assert.ok(Number.isSafeInteger(asset.id) && asset.id > 0);
-  const downloaded = await request(`${base}/releases/assets/${asset.id}`, { octets: true });
-  assert.equal(hash(downloaded), candidate.apkSha256, 'The downloaded release file differs from the signed candidate');
+  const verifiedAssets = [];
+  for (const expected of assets) {
+    const apk = readFileSync(resolve(directory, expected.apk));
+    assert.equal(hash(apk), expected.sha256);
+    if (expected.bytes !== undefined) assert.equal(apk.length, expected.bytes);
+    const assetUrl = new URL(`https://uploads.github.com/repos/${repository}/releases/${draft.id}/assets`);
+    assetUrl.searchParams.set('name', expected.apk);
+    const asset = await request(assetUrl, { method: 'POST', body: apk, contentType: 'application/vnd.android.package-archive' });
+    assert.equal(asset.name, expected.apk);
+    assert.equal(asset.state, 'uploaded');
+    assert.equal(asset.size, apk.length);
+    assert.equal(asset.digest, `sha256:${expected.sha256}`);
+    assert.ok(Number.isSafeInteger(asset.id) && asset.id > 0);
+    const downloaded = await request(`${base}/releases/assets/${asset.id}`, { octets: true });
+    assert.equal(hash(downloaded), expected.sha256, 'The downloaded release file differs from its signed candidate');
+    verifiedAssets.push({ name: expected.apk, bytes: apk.length, sha256: expected.sha256, assetId: asset.id });
+  }
 
   if (publish) {
     publishStarted = true;
@@ -118,8 +134,9 @@ try {
   }
 
   const result = {
-    tag, releaseId: draft.id, assetId: asset.id, draft: draft.draft, rehearsal,
-    sourceBranch, commit: candidate.commit, apk: candidate.apk, bytes: apk.length, sha256: candidate.apkSha256,
+    tag, releaseId: draft.id, assetId: verifiedAssets[0].assetId, draft: draft.draft, rehearsal,
+    sourceBranch, commit: candidate.commit, apk: candidate.apk, bytes: verifiedAssets[0].bytes, sha256: candidate.apkSha256,
+    assets: verifiedAssets,
     signerSha256: verification.signerSha256,
   };
   writeFileSync(resolve(directory, 'draft-verification.json'), JSON.stringify(result, null, 2) + '\n');

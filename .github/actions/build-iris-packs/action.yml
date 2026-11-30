@@ -1,0 +1,36 @@
+name: Build optional Iris splits
+description: Compile the project bridge and package both Android ABIs from pinned inputs
+inputs:
+  source:
+    required: true
+    description: Source checkout directory
+  package:
+    required: true
+    description: Matching base application ID
+  code:
+    required: true
+    description: Matching base versionCode
+  output:
+    required: true
+    description: Absolute artifact output directory
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: '25'
+    - name: Build aligned splits
+      shell: bash
+      working-directory: ${{ inputs.source }}
+      env:
+        APP_PACKAGE: ${{ inputs.package }}
+        VERSION_CODE: ${{ inputs.code }}
+        DESTINATION: ${{ inputs.output }}
+      run: |
+        sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
+        python3 apps/iris-runtime/android/build_candidate.py \
+          --cache "$RUNNER_TEMP/iris-compile-inputs" --output "$DESTINATION" \
+          --android-jar "$ANDROID_HOME/platforms/android-36/android.jar" \
+          --ndk "$ANDROID_HOME/ndk/29.0.14206865" --tools "$ANDROID_HOME/build-tools/36.0.0" \
+          --package "$APP_PACKAGE" --code "$VERSION_CODE"

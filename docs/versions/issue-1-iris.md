@@ -51,6 +51,12 @@
 
 候选增加 65,656 字节。可用 `apps/iris-runtime/tools/smoke_android_cold.py --help` 查看复现参数。开启 Iris 时还需单独测量真实光影呈现时间。模拟器在能力探测阶段回退，因此此列没有 Android 样本。
 
+### 可选包构建与发布
+
+两个架构可以通过 `apps/iris-runtime/android/build_candidate.py` 从固定摘要的公开输入构建。编译目录中的 MC 客户端和 Fabric 模组只参与编译；最终拆分的内容清单由 `build_pack.py` 和 `verify_split.py` 核对。本机使用相同摘要输入构建的 arm64-v8a 为 120,151,645 字节，x86_64 为 112,446,466 字节，均为签名前的对齐 APK。
+
+分支 CI 单独构建、检查并保留两个未签名测试拆分。正式分发需要受保护的发布工作流用基础包证书签署两个 ABI，再从 GitHub 草稿逐个下载并校验摘要。公共发布渠道以该流程通过并实际发布的记录为准。[完整原生发布门禁、静态质量检查和基础包构建](https://github.com/Dieight/blockcolc/actions/runs/46356474578)
+
 ### 构建和检查命令
 
 - `apps/iris-runtime/build_bridge.py --help` 列出使用本机合法 MC 26.2 实例编译桥接模组的参数。`tools/smoke_desktop.py` 位于同一目录，使用隔离的官方 demo 配置验证桌面光影。

@@ -89,6 +89,92 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  iris-download:
+    name: Exercise Android DownloadManager
+    if: github.ref == 'refs/heads/issue-1-iris-rendering'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test a real system transfer on an isolated Android 15 device
+        run: |
+          sdkmanager --install "system-images;android-35;google_apis;x86_64" "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          avd=BlockcolcIrisDownloadQA
+          serial=emulator-5586
+          adb="$ANDROID_HOME/platform-tools/adb"
+          printf 'no\n' | avdmanager create avd --name "$avd" --package "system-images;android-35;google_apis;x86_64"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/qa.jks" -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -validity 2 -dname "CN=Iris Download QA"
+          python3 apps/iris-runtime/tools/smoke_android_render.py build \
+            --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
+            --debug-keystore "$RUNNER_TEMP/qa.jks" --output "$RUNNER_TEMP/probe.apk"
+          "$adb" start-server
+          setsid "$ANDROID_HOME/emulator/emulator" -avd "$avd" -port 5586 -no-window -no-audio -no-snapshot \
+            -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          cleanup() {
+            ps -o pid,pgid,args -g "$pid" || true
+            if [[ "$("$adb" -s "$serial" emu avd name 2>/dev/null | head -1 | tr -d '\r')" == "$avd" ]]; then
+              "$adb" -s "$serial" emu kill || true
+            fi
+            for i in {1..15}; do kill -0 -- "-$pid" 2>/dev/null || break; sleep 1; done
+            if kill -0 -- "-$pid" 2>/dev/null; then kill -TERM -- "-$pid" || true; fi
+            wait "$pid" || true
+            ! ps -o args= -g "$pid" | grep -E "qemu-system|/emulator "
+          }
+          trap cleanup EXIT
+          timeout 120 "$adb" -s "$serial" wait-for-device
+          for i in {1..90}; do
+            if [[ "$("$adb" -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$("$adb" -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" = 1
+          "$adb" -s "$serial" shell wm dismiss-keyguard
+          python3 apps/iris-runtime/tools/smoke_android_download.py --adb "$adb" --serial "$serial" --avd "$avd" \
+            --probe "$RUNNER_TEMP/probe.apk" --report "$RUNNER_TEMP/download-result.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: iris-download-device-result
+          path: ${{ runner.temp }}/download-result.*
+          if-no-files-found: ignore
+          retention-days: 7
+
+  iris-packages:
+    name: Build both optional Iris packages
+    if: github.ref == 'refs/heads/issue-1-iris-rendering'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-iris-packs
+        with:
+          source: .
+          package: com.blockcolc.preview
+          code: '19'
+          output: ${{ runner.temp }}/iris-packages
+      - name: Verify package metadata and the 250 MB download limit
+        run: |
+          for abi in arm64-v8a x86_64; do
+            python3 apps/iris-runtime/android/verify_split.py --tools "$ANDROID_HOME/build-tools/36.0.0" \
+              --package com.blockcolc.preview --code 19 --abi "$abi" "$RUNNER_TEMP/iris-packages/iris-$abi.apk"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: iris-unsigned-preview-splits
+          path: ${{ runner.temp }}/iris-packages/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
   preview:
     name: Build isolated Android APK
     runs-on: ubuntu-24.04

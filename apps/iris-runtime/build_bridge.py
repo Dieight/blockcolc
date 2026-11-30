@@ -65,7 +65,11 @@ def artifacts(mc_root, instance):
 
 
 def build(mc_root, instance, output):
-    client, libs, mods = artifacts(mc_root, instance)
+    compile_bridge(*artifacts(mc_root, instance), output)
+
+
+def compile_bridge(client, libraries, mods, output):
+    libs = list(libraries)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         work = Path(temp)

@@ -23,6 +23,7 @@ JRE = {
     "arm64-v8a": "d3eb7afe2240c26728a1bb440502c5f18ac3883e932d202dd7f0c9bcbbce4c37",
     "x86_64": "7fca862ee1b2d5fe23cd9c9c3d9b7ad3c241947ad1a6cc9464ef2e674867105d",
 }
+LICENSE = "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 ROOT = "assets/blockcolc-iris/"
 NATIVE = {
@@ -98,7 +99,7 @@ def write_jre(out, archive):
 def package(args, work):
     verify(args.amethyst, AMETHYST)
     verify(args.jre, JRE[args.abi])
-    verify(args.license, "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118")
+    verify(args.license, LICENSE)
     # The bridge is built locally. Refuse a client jar or a modpack passed by mistake.
     verify_bridge(args.bridge)
     ET.register_namespace("android", ANDROID[1:-1])

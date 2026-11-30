@@ -43,19 +43,29 @@ def run(a):
     with ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
         worker=threading.Thread(target=server.serve_forever,daemon=True)
         worker.start()
+        captured=[]
+        def capture_job():
+            try:
+                captured.append(adb("shell","dumpsys","jobscheduler","com.android.providers.downloads"))
+            except (subprocess.SubprocessError,OSError) as error:
+                captured.append(str(error))
+        timer=threading.Timer(40,capture_job)
         bound=False
         try:
             adb("reverse","--no-rebind",remote,"tcp:"+str(server.server_port))
             bound=True
+            timer.start()
             result=adb("shell","am","instrument","-w","-r","-e","port",str(a.port),
                        "com.blockcolc.iris.test/.DownloadProbe",timeout=205)
             a.report.write_text(result,"utf8")
             print(result)
             if "INSTRUMENTATION_CODE: -1" not in result or "retry, cancel, cleanup and checksum passed" not in result:
                 log=adb("logcat","-d","-s","DownloadManager","DownloadThread","DownloadJobService","ConnectivityService")
-                a.report.with_suffix(".log").write_text(log,"utf8")
+                a.report.with_suffix(".log").write_text(log+"\n"+"\n".join(captured),"utf8")
                 raise RuntimeError("Download test did not pass")
         finally:
+            timer.cancel()
+            if timer.is_alive(): timer.join()
             if bound: adb("reverse","--remove",remote)
             server.shutdown()
             worker.join()
