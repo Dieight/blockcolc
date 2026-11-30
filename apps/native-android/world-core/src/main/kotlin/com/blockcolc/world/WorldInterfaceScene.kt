@@ -87,7 +87,8 @@ class WorldInkPlane(frame:NativeOrbitFrame) {
 }
 
 class WorldInterfaceLayout internal constructor(val scene:WorldInterfaceScene,val framing:WorldInterfaceFraming,
-                                                val lettering:List<SiteLettering>, val objects:List<SiteObject>) {
+                                                val lettering:List<SiteLettering>, val objects:List<SiteObject>,
+                                                val arrival:WorldScreenProjection?=null) {
     fun pick(ray:NativePickRay,plane:WorldInkPlane):Pair<WorldInterfaceObject,Double>? {
         var nearest=Double.POSITIVE_INFINITY
         var hit:WorldInterfaceObject?=null
@@ -102,13 +103,14 @@ class WorldInterfaceLayout internal constructor(val scene:WorldInterfaceScene,va
         val result=ArrayList<WorldInterfaceTarget>()
         val projection=orbit.projection(width,height)
         val plane=WorldInkPlane(projection.frame)
+        val arrived=arrival?.let{p->p.width==width && p.height==height && abs(p.frame.fov-projection.frame.fov)<.001 &&
+            (0..2).all{axis->abs(p.frame.eye[axis]-projection.frame.eye[axis])<.001 && abs(p.forward[axis]-projection.forward[axis])<.00001}}==true
         for(item in objects){
             val center=projection.screen(item.center)?:continue
             if(center.first !in 0.0..width.toDouble() || center.second !in 0.0..height.toDouble())continue
             val ray=projection.ray(center.first,center.second)
             val hit=pick(ray,plane)?:continue
-            if(hit.first.id!=item.obj.id || occlusion.blocked(ray,hit.second) || world.occluded(ray,hit.second) ||
-                (world.pick(ray)?.distance ?: Double.POSITIVE_INFINITY)<hit.second-.02)continue
+            if(hit.first.id!=item.obj.id || !arrived && (occlusion.blocked(ray,hit.second) || world.frontDistance(ray,hit.second-.025)!=null))continue
             val points=(0..3).mapNotNull{bit->projection.screen(plane.corner(item.center,(if(bit and 1==0)-.5 else .5)*item.width,
                 (if(bit and 2==0)-.5 else .5)*item.height))}
             if(points.size!=4)continue

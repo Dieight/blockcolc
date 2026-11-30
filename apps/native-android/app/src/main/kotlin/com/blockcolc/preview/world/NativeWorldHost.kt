@@ -354,6 +354,11 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private val districtWorker=java.util.concurrent.Executors.newSingleThreadExecutor{task->Thread(task,"blockcolc-district")}
     private var districtTask:java.util.concurrent.Future<*>?=null
     private var districtEpoch=0L
+    private var placingDistrict=false
+    private var pendingReadout=false
+    private fun cancelDistrictPlacement(){
+        districtEpoch++;districtTask?.cancel(true);districtTask=null;placingDistrict=false;pendingReadout=false
+    }
     private var districtScene:WorldInterfaceScene?=null
     private var districtPick=com.blockcolc.world.NativeWorldPickIndex.EMPTY
     private var placedViewport=0 to 0
@@ -361,6 +366,12 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private var districtLivestock=listOf<com.blockcolc.world.AnimalPoint>()
     private data class FacadeSurvey(val index:com.blockcolc.world.NativeWorldPickIndex,val building:String,val aspect:Double)
     private var cachedFacade:Pair<FacadeSurvey,Double>?=null
+    private var districtSun:com.blockcolc.world.generation.BlockPoint?=null
+    private var districtMeshes=listOf<com.blockcolc.world.NativePacketSource>()
+    private data class InkPreparation(val camera:com.blockcolc.world.NativeSceneCamera,val width:Int,val height:Int,
+        val picking:com.blockcolc.world.NativeWorldPickIndex,val room:com.blockcolc.world.NativePacketSource?,
+        val pose:com.blockcolc.world.NativeInteriorPose?,val ground:com.blockcolc.world.NativePrecipitationGround?)
+    private var cachedInk:Pair<InkPreparation,com.blockcolc.world.WorldInkPlacement>?=null
     private var districtBuilding:String?=null
     private var arrivalBearing:Double?=null
     private var statisticsBearing:Double?=null
@@ -388,11 +399,11 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 value.shot==gallery -> view?.outdoorUserBearing?:districtPackets?.layout?.framing?.anchor?.bearing?:Math.toRadians(52.0)
                 else -> view?.outdoorUserBearing
             }
-            districtEpoch++;districtTask?.cancel(false);view?.beginInterfaceTravel()
+            cancelDistrictPlacement();view?.beginInterfaceTravel()
         }
         districtScene=value;districtBuilding=buildingId
         if(value==null){
-            districtEpoch++;districtTask?.cancel(true);districtTask=null;districtPackets=null;districtAnchor=null;view?.worldInterface(null)
+            cancelDistrictPlacement();districtPackets=null;districtAnchor=null;view?.worldInterface(null)
         }else prepareDistrict(force=true)
     }
     private fun prepareDistrict(force:Boolean=false){
@@ -405,6 +416,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
             else com.blockcolc.world.WorldDistrictTour.building(value.site,districtBuilding,roomTargets)
         val manual=arrivalBearing
         val grazers=districtLivestock
+        val meshes=districtMeshes
         val anchor=com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,roomTargets,roomScene?.pose,value.shot,manual)
         val ground=if(roomScene==null)precipitationContext?.ground else null
         val roomSource=roomScene?.source
@@ -413,30 +425,41 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         val pose=roomScene?.pose
         val town=roomTargets
         val font=labelFont
-        if(!force && placedViewport==viewport && placedPick===realWorld && districtAnchor==anchor && districtPaper==camera.paper && ground===districtGround && roomSource===districtRoom)return
+        val samePlacement=placedViewport==viewport && placedPick===realWorld && districtAnchor==anchor && districtPaper==camera.paper && ground===districtGround && roomSource===districtRoom
+        if(placingDistrict && samePlacement){
+            pendingReadout=pendingReadout||force
+            return
+        }
+        if(!force && samePlacement)return
         placedViewport=viewport;placedPick=realWorld
         districtGround=ground;districtRoom=roomSource
         districtAnchor=anchor;districtPaper=camera.paper
         val ticket=++districtEpoch
-        districtTask?.cancel(false)
+        districtTask?.cancel(true)
+        placingDistrict=true;pendingReadout=false
+        val sun=districtSun
         districtTask=districtWorker.submit{
             runCatching{
                 val roomPick=roomSource?.let{roomPickCompiler.prepare(listOf(it),true)}?:com.blockcolc.world.NativeWorldPickIndex.EMPTY
                 val occlusion=com.blockcolc.world.WorldInterfaceOcclusion(ground,roomPick)
-                val ink=com.blockcolc.world.WorldInkPlacement(camera,town,pose,viewport.first,viewport.second,realWorld,occlusion)
+                val preparation=InkPreparation(camera,viewport.first,viewport.second,realWorld,roomSource,pose,ground)
+                val ink=cachedInk?.takeIf{it.first==preparation}?.second?:com.blockcolc.world.WorldInkPlacement(camera,town,pose,viewport.first,viewport.second,realWorld,occlusion,if(roomSource==null)meshes else listOf(roomSource)).also{cachedInk=preparation to it}
                 val address=if(manual==null && building!=null && value.site==WorldInterfaceSite.CLOCK && viewport.first>0 && viewport.second>0){
                     val ratio=viewport.first.toDouble()/viewport.second
                     val key=FacadeSurvey(realWorld,building.id,ratio)
-                    val heading=cachedFacade?.takeIf{it.first==key}?.second?:com.blockcolc.world.WorldDistrictTour.facadeBearing(camera,building,town,realWorld,grazers,ratio).also{cachedFacade=key to it}
+                    val heading=cachedFacade?.takeIf{it.first==key}?.second?:com.blockcolc.world.WorldDistrictTour.facadeBearing(camera,building,town,realWorld,grazers,ratio,occlusion,sun,meshes).also{cachedFacade=key to it}
                     com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,town,pose,value.shot,heading)
                 }else anchor
                 val compiler=cachedLabelCompiler?.takeIf{it.first==font}?.second?:WorldInterfaceCompiler(AndroidWorldLettering(appContext,font)).also{cachedLabelCompiler=font to it}
-                compiler.prepare(value,address,camera.paper,ground,ink).copy(occlusion=occlusion)
+                compiler.prepare(value,address,camera.paper,ground,ink).copy(occlusion=occlusion,contourSource=meshes.find{it.owner=="building:"+building?.id})
             }.onSuccess{result->main.post{
                 if(!closed&&ticket==districtEpoch){
                     districtPackets=result;view?.worldInterface(result)
+                    placingDistrict=false
+                    if(pendingReadout){pendingReadout=false;prepareDistrict(force=true)}
                 }
             }}.onFailure{e->main.post{if(!closed&&ticket==districtEpoch){
+                placingDistrict=false;pendingReadout=false
                 android.util.Log.e("BlockcolcWorld","District geometry preparation failed",e)
                 onInterfaceFailure()
             }}}
@@ -679,7 +702,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         this.visible=visible;keepPreparingHidden=prepareHidden
         active=visible||prepareHidden&&(settlementChanging||qualityChanging)&&!error
         if(!active){
-            if(wasActive){districtEpoch++;districtTask?.cancel(true);districtTask=null;session.cancelPending();stopEnvironment();singleSwitching=false;queued=null;if(residentKey==null)pendingPresentation= -1;view?.pause()}
+            if(wasActive){cancelDistrictPlacement();session.cancelPending();stopEnvironment();singleSwitching=false;queued=null;if(residentKey==null)pendingPresentation= -1;view?.pause()}
             return
         }
         if(!wasActive)prepareDistrict(force=true)
@@ -712,6 +735,8 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 val frame=checkNotNull(prepared.frame);val changedDatabase=database!=prepared.identity.database;pendingKey=key;pendingPresentation=frame.scene.presentationIdentity
                 appliedAtmosphere=null
                 districtPick=frame.scene.picking
+                districtSun=frame.scene.environment.sky?.sunDirection
+                districtMeshes=if(includeInterface)frame.scene.sources.filter{it.layer==com.blockcolc.world.NativePacketLayer.STATIC && it.world!=null} else emptyList()
                 districtLivestock=frame.scene.animals?.initial?.agents?.filter{it.kind=="land"}?.map{it.position}.orEmpty()
                 targetIds=frame.scene.orbitTargets.map{it.id}
                 val roomChanged=roomCamera?.target!=frame.scene.camera.target||roomTargets!=frame.scene.orbitTargets

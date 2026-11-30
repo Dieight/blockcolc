@@ -8,7 +8,7 @@ import kotlin.math.*
  * parallax and intervening meshes can occlude them. */
 class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:List<NativeOrbitTarget>,
                         private val room:NativeInteriorPose?,private val width:Int,private val height:Int,
-                        private val world:NativeWorldPickIndex,private val occlusion:WorldInterfaceOcclusion) {
+                        private val world:NativeWorldPickIndex,private val occlusion:WorldInterfaceOcclusion,private val meshes:List<NativePacketSource> = emptyList()) {
     private data class Mark(val x:Double,val y:Double,val w:Double,val h:Double,val depth:Double=1.0)
     fun place(layout:WorldInterfaceLayout):WorldInterfaceLayout{
         if(width<=0 || height<=0)return layout
@@ -17,6 +17,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
         orbit.interfaceFraming(layout.framing)
         orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,layout.framing.anchor.subject?.id),true)
         val projection=orbit.projection(width,height)
+        val depth=if(meshes.isEmpty())null else WorldMeshDepth(projection,144).apply{for(mesh in meshes)add(mesh)}
         val framing=layout.framing
         val shot=framing.shot
         val short=min(width,height).toDouble()
@@ -89,7 +90,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 val ray=projection.ray(px,py)
                 val forward=NativeWorldNavigation.dot(ray.direction,projection.forward)
                 val distance=(subject*m.depth+projection.eyeOffset)/forward
-                val nearest=min(world.pick(ray)?.distance?:distance,world.nearestOpaque(ray,distance)?:distance)
+                val nearest=if(depth!=null)distance else world.frontDistance(ray,distance)?:distance
                 var limit=min(nearest,distance)
                 if(occlusion.blocked(ray,limit)){
                     var low=0.0;var high=limit
@@ -101,8 +102,10 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             // A roof can cover the last word while the centre ray is clear. Check the complete
             // physical lettering footprint at both ends, upper/lower edges and the centre.
             var safe=Double.POSITIVE_INFINITY
-            for(column in -1..1)for(row in -1..1){
-                safe=min(safe,frontAt(x+column*m.w*width*.52,y+row*m.h*short*.53))
+            for(column in -1..1)for(row in -1..1)safe=min(safe,frontAt(x+column*m.w*width*.52,y+row*m.h*short*.53))
+            depth?.let{map->
+                val surface=map.nearest(x,y,m.w*width*.55,m.h*short*.58)
+                if(surface.isFinite())safe=min(safe,(surface-min(1.65,surface*.12)).coerceAtLeast(.11))
             }
             // Keep the whole readout above the walking surface. A passing cow or sheep should not erase digits.
             if(room==null && shot in setOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS,WorldInterfaceShot.REST) && m.y>.48){
@@ -120,14 +123,23 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             val units=(if(projection.orthographic)projection.frame.distance else safe)*viewportSlope
             return Position(projection.at(x,y,safe),m.w*width*units,m.h*short*units)
         }
-        val marks=layout.objects.associate{it.obj.id to position(mark(it.obj))}
+        val close=room==null && shot in setOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS,WorldInterfaceShot.REST)
+        val readoutOffset=if(close && depth!=null){
+            val candidates=listOf(0.0 to 0.0,.025 to -.09,.07 to -.16,.11 to -.21)
+            candidates.maxBy{(dx,dy)->
+                val free=depth.nearest((.285+dx)*width,(.655+dy)*height,.235*width,.115*height)
+                min(subject,free)-subject*(abs(dx)*.16+abs(dy)*.12)
+            }
+        }else 0.0 to 0.0
+        fun offset(m:Mark):Mark=if(close && m.y>=.48 && m.x<.6)m.copy(x=m.x+readoutOffset.first,y=m.y+readoutOffset.second)else m
+        val marks=layout.objects.associate{it.obj.id to position(offset(mark(it.obj)))}
         val byOriginal=layout.objects.associateBy{it.center}
         val objects=layout.objects.map{item->val p=marks.getValue(item.obj.id);item.copy(center=p.center,width=p.width,height=p.height)}
         val letters=layout.lettering.map{word->
             val item=byOriginal[word.center]
-            val p=if(item!=null)marks.getValue(item.obj.id) else position(Mark(if(wide).24 else .27,.542,if(wide).35 else .48,.067,.67))
+            val p=if(item!=null)marks.getValue(item.obj.id) else position(offset(Mark(if(wide).24 else .27,.542,if(wide).35 else .48,.067,.67)))
             word.copy(center=p.center,width=p.width,height=p.height)
         }
-        return WorldInterfaceLayout(layout.scene,framing,letters,objects)
+        return WorldInterfaceLayout(layout.scene,framing,letters,objects,projection)
     }
 }

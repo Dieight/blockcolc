@@ -189,8 +189,8 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
                 }
             } finally {
                 samples.forEach { it.image.recycle() }
-                row.put("lastKnownShot", shotReceipt(readWorldFrame(test)))
-                if (!row.optBoolean("arrived")) row.put("sqliteAtFailure", workspaceReceipt(readWorldWorkspace(test)))
+                runCatching { row.put("lastKnownShot", shotReceipt(readWorldFrame(test))) }
+                if (!row.optBoolean("arrived")) runCatching { row.put("sqliteAtFailure", workspaceReceipt(readWorldWorkspace(test))) }
                 persist()
             }
         }

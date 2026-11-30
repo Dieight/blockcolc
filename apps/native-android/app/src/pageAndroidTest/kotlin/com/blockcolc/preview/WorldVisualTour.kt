@@ -26,7 +26,6 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
     fun live(): List<PhysicalObject> = runCatching { evidence.targets() }.getOrDefault(emptyList())
     fun has(id: String) = live().any { it.id == id }
     fun hasPrefix(prefix: String) = live().any { it.id.startsWith(prefix) }
-    val deadline = SystemClock.elapsedRealtime() + 300_000
     val startMinutes = test.arguments.getString("visualStartMinutes")?.toInt()
     val sky = NativeDebugWeather.entries.single { it.wire == test.arguments.getString("visualWeather", "clear") }
     val environment = if (startMinutes != null) test.worldUi {
@@ -38,20 +37,29 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
             test.worldUi { environment.debug(NativeWorldDebug(true, sky, startMinutes)) }
             evidence.observation("initial-atmosphere", JSONObject().put("minuteOfDay", startMinutes).put("weather", sky.wire))
         }
-        while (!arrived(live(), "quick") && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(180)
-        check(arrived(live(), "quick")) { "Initial duration and information objects never became available: " + live() }
-        fun settlementPresented(): Boolean {
-            val frame = readWorldFrame(test) ?: return false
-            val owners = frame.optJSONObject("ownerIdentities") ?: return false
-            return owners.keys().asSequence().any { it.startsWith("building:") } && !frame.optBoolean("fencePending") &&
-                frame.isNull("pendingPresentation") && frame.optLong("gpuReadyFrames") > 0
+        waitForVisual("first saved building GPU frame", 150_000) {
+            val first = readWorldFrame(test)
+            first != null && first.optLong("gpuReadyFrames") > 0 &&
+                first.optJSONObject("ownerIdentities")?.keys()?.asSequence()?.any { it.startsWith("building:") } == true
         }
-        while (!settlementPresented() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(300)
-        check(settlementPresented()) { "Saved building geometry never reached the GPU" }
-        while (!arrived(live(), "quick") && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(120)
-        check(arrived(live(), "quick")) { "Duration scale did not appear on the saved map" }
-        while (readWorldFrame(test)?.optBoolean("interfaceOutline") != true && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(120)
-        check(readWorldFrame(test)?.optBoolean("interfaceOutline") == true) { "The active building's traced outline never reached the renderer" }
+        val localDeadline = SystemClock.elapsedRealtime() + 27_000
+        evidence.still("first-presented")
+        evidence.database("first-presented")
+        var settled = false
+        val requiredIds = setOf("clock/idle", "clock/scale", "clock/info")
+        do {
+            val view = readWorldFrame(test)
+            val objects = live()
+            settled = view != null && view.optBoolean("interfaceOutline") && !view.optBoolean("fencePending") &&
+                view.isNull("pendingPresentation") && view.optString("interfaceShot") == "QUICK" &&
+                objects.map { it.id }.containsAll(requiredIds) && arrived(objects, "quick")
+            if (!settled) SystemClock.sleep(130)
+        } while (!settled && SystemClock.elapsedRealtime() < localDeadline)
+        check(settled) {
+            val rendered = readWorldFrame(test)
+            "QUICK not ready 27 seconds after the first real building frame. Missing ${requiredIds - live().map { it.id }.toSet()}, " +
+                "outline=${rendered?.optBoolean("interfaceOutline")}, shot=${rendered?.optString("interfaceShot")}, visible=${live()}"
+        }
         val runtime = PreviewRuntime.get(test.targetContext)
         val prefs = runtime.latest.preferences
         val frame = checkNotNull(readWorldFrame(test))
@@ -160,6 +168,14 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
             checkWorldGestures(test, evidence)
         }
         evidence.finish()
+    } catch (failure: Throwable) {
+        val state = JSONObject().put("error", failure.toString())
+        runCatching { state.put("cameraAndLastPick", shotReceipt(readWorldFrame(test))) }
+        runCatching { state.put("visibleIds", org.json.JSONArray(live().map { it.id })) }
+        runCatching { evidence.observation("failed-world-action", state) }
+        runCatching { evidence.database("failed-world-action") }
+        runCatching { evidence.still("failed-world-action") }
+        throw failure
     } finally {
         if (environment != null) test.worldUi { environment.debug(NativeWorldDebug()) }
         test.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)

@@ -20,7 +20,7 @@ import kotlin.math.max
 internal class AndroidWorldLettering(context:Context,style:String):WorldLetterRasterizer {
     private val pixel=style=="pixel"
     private val font=if(pixel)requireNotNull(ResourcesCompat.getFont(context,R.font.fusion_pixel_12px_zh_hans)) else Typeface.DEFAULT
-    private val glow=BlurMaskFilter(3.6f,BlurMaskFilter.Blur.NORMAL)
+    private val glow=BlurMaskFilter(1.8f,BlurMaskFilter.Blur.NORMAL)
     private val cache=object:LruCache<String,NativePixelTexture>(3*1024*1024){
         override fun sizeOf(key:String,value:NativePixelTexture)=value.width*value.height*4
     }
@@ -53,9 +53,9 @@ internal class AndroidWorldLettering(context:Context,style:String):WorldLetterRa
             for((row,line)in lines.withIndex()){
                 val y=pad-metrics.ascent+row*lineHeight
                 val x=width*.5f
-                paint.style=Paint.Style.FILL;paint.color=Color.argb(126,240,250,255);paint.maskFilter=glow
+                paint.style=Paint.Style.FILL;paint.color=Color.argb(78,243,250,254);paint.maskFilter=glow
                 canvas.drawText(line,x,y,paint)
-                paint.maskFilter=null;paint.style=Paint.Style.STROKE;paint.strokeWidth=1.45f
+                paint.maskFilter=null;paint.style=Paint.Style.STROKE;paint.strokeWidth=1.12f
                 paint.strokeJoin=Paint.Join.ROUND;paint.color=Color.argb(148,40,56,68)
                 canvas.drawText(line,x,y,paint)
                 paint.style=Paint.Style.FILL;paint.color=Color.WHITE

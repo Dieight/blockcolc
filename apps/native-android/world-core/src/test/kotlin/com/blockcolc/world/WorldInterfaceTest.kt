@@ -148,6 +148,11 @@ class WorldInterfaceTest {
                 assertEquals(3,m.getInt("billboard"))
             }
         }
+        val physical=WorldInkPlacement(camera,listOf(house),null,720,1440,NativeWorldPickIndex.EMPTY,WorldInterfaceOcclusion())
+        val placed=compiler.prepare(scene(WorldInterfaceShot.FOCUS),anchor,false,inkPlacement=physical)
+        val tick=compiler.prepare(scene(WorldInterfaceShot.FOCUS,"44:59"),anchor,false,inkPlacement=physical)
+        assertSame(placed.layout.arrival,tick.layout.arrival)
+        assertSame(placed.structures,tick.structures)
         val scale=scene(WorldInterfaceShot.QUICK).timeScale!!
         assertEquals(45,scale.move(.001));assertEquals(55,scale.move(.25))
         assertEquals(5,scale.move(-2.0));assertEquals(120,scale.move(2.0))
@@ -163,7 +168,10 @@ class WorldInterfaceTest {
         val pick=NativeWorldPickCompiler().prepare(listOf(owner))
         val frame=NativeOrbitFrame(BlockPoint(0.0,0.0,0.0),BlockPoint(0.0,0.0,16.0),16.0,16.0,1.0,30.0,0.0,PI/2,40.0,"door")
         val projection=WorldScreenProjection(frame,400,400,false,0.0)
-        val ring=WorldBuildingContour.trace(pick,"door",projection)
+        val masks=WorldMeshDepth(projection,100).apply{add(owner)}
+        assertTrue(masks.at(200.0,200.0).isInfinite())
+        assertTrue(masks.nearest(200.0,200.0,80.0,16.0).isFinite())
+        val ring=WorldBuildingContour.trace(pick,"door",projection,owner)
         val world=checkNotNull(ring.world)
         val geometry=world.geometries.single()
         val points=world.section(geometry.vertex)

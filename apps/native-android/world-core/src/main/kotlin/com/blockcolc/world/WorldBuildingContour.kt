@@ -18,15 +18,24 @@ object WorldBuildingContour {
         pixels.flip()
         NativePixelTexture(alpha.size,1,pixels,mipmaps=false,wrapS=1001,wrapT=1001,minFilter=1006,magFilter=1006,anisotropy=1f)
     }
-    fun trace(index:NativeWorldPickIndex,id:String,projection:WorldScreenProjection):NativePacketSource {
+    fun trace(index:NativeWorldPickIndex,id:String,projection:WorldScreenProjection,source:NativePacketSource?=null):NativePacketSource {
         val empty=WorldInterfaceCompiler.emptyContour
         val owner=index.owner(id)?:return empty
         val bounds=owner.extent()?:return empty
-        val corners=(0..7).mapNotNull{i->projection.screen(BlockPoint(
-            if(i and 1==0)bounds.low[0] else bounds.high[0],
-            if(i and 2==0)bounds.low[1] else bounds.high[1],
-            if(i and 4==0)bounds.low[2] else bounds.high[2]))}
-        if(corners.size<8)return empty
+        val box=(0..7).map{i->BlockPoint(if(i and 1==0)bounds.low[0] else bounds.high[0],
+            if(i and 2==0)bounds.low[1] else bounds.high[1],if(i and 4==0)bounds.low[2] else bounds.high[2])}
+        fun forward(p:BlockPoint)=NativeWorldNavigation.dot(NativeWorldNavigation.sub(p,projection.frame.eye),projection.forward)
+        val visible=box.filter{forward(it)>.08}.toMutableList()
+        for(i in box.indices)for(bit in listOf(1,2,4))if(i and bit==0){
+            val a=box[i];val b=box[i or bit];val za=forward(a);val zb=forward(b)
+            if((za>.08)!=(zb>.08)){
+                val t=(.08-za)/(zb-za)
+                visible+=BlockPoint(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t)
+            }
+        }
+        val corners=visible.mapNotNull(projection::screen)
+        if(corners.isEmpty())return empty
+        val mesh=source?.let{WorldMeshDepth(projection,230).apply{add(it,false)}}
         val x0=max(-4.0,corners.minOf{it.first}-4);val x1=min(projection.width+4.0,corners.maxOf{it.first}+4)
         val y0=max(-4.0,corners.minOf{it.second}-4);val y1=min(projection.height+4.0,corners.maxOf{it.second}+4)
         if(x1-x0<3 || y1-y0<3)return empty
@@ -36,6 +45,7 @@ object WorldBuildingContour {
         fun x(i:Int)=x0+(i%nx-1)*stride
         fun y(i:Int)=y0+(i/nx-1)*stride
         fun depth(px:Double,py:Double):Double {
+            if(mesh!=null)return mesh.at(px,py)
             val ray=projection.ray(px,py)
             val hit=owner.hit(ray,Double.POSITIVE_INFINITY)
             return hit*NativeWorldNavigation.dot(ray.direction,projection.forward)

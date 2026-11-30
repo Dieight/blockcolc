@@ -308,6 +308,14 @@ class NativeWorldPickIndex internal constructor(owners:List<NativePickOwner>,val
         for(owner in occluders){val depth=owner.hit(ray,nearest);if(depth<nearest)nearest=depth}
         return nearest.takeIf{it<limit}
     }
+    /** Bound the traversal to the candidate ink depth. Opaque indices already include every
+     * covered building, so distant terrain and the same facade need not be visited twice. */
+    fun frontDistance(ray:NativePickRay,limit:Double):Double? {
+        if(occluders.isNotEmpty())return nearestOpaque(ray,limit)
+        var nearest=limit
+        for(owner in owners){val d=owner.hit(ray,nearest);if(d<nearest)nearest=d}
+        return nearest.takeIf{it<limit}
+    }
     fun occluded(ray:NativePickRay,distance:Double):Boolean {
         val limit=distance-.02;if(limit<=0)return false
         for(owner in occluders)if(owner.hit(ray,limit)<limit)return true

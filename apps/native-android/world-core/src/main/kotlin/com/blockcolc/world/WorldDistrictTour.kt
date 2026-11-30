@@ -25,7 +25,9 @@ object WorldDistrictTour {
     /** Inspect the installed walls, nearby houses and grazing positions once when an actual
      * construction owner changes. This only selects a vantage point, never edits a building. */
     fun facadeBearing(camera:NativeSceneCamera,building:NativeOrbitTarget,town:List<NativeOrbitTarget>,
-                      world:NativeWorldPickIndex,livestock:List<AnimalPoint>,aspect:Double):Double {
+                      world:NativeWorldPickIndex,livestock:List<AnimalPoint>,aspect:Double,
+                      occlusion:WorldInterfaceOcclusion=WorldInterfaceOcclusion(),sun:BlockPoint?=null,
+                      sources:List<NativePacketSource> = emptyList()):Double {
         val nominal=building.facadeBearing?:Math.toRadians(72.0)
         val owner=world.owner(building.id)?:return nominal
         val box=owner.extent()?:return nominal
@@ -33,6 +35,8 @@ object WorldDistrictTour {
         val width=(height*aspect).roundToInt().coerceAtLeast(16)
         val scene=WorldInterfaceScene(WorldInterfaceSite.CLOCK,"",emptyList(),WorldInterfaceShot.QUICK)
         val feet=building.position
+        val buildings=sources.filter{it.owner.startsWith("building:") || it.owner.startsWith("reward:")}
+        val selected=buildings.find{it.owner=="building:"+building.id}
         var best=nominal;var bestScore=Double.NEGATIVE_INFINITY
         for(delta in listOf(-150,-112,-67,-32,0,34,69,112,150)){
             val angle=nominal+Math.toRadians(delta.toDouble())
@@ -42,21 +46,44 @@ object WorldDistrictTour {
             orbit.interfaceFraming(framing);orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,building.id),true)
             val projection=orbit.projection(width,height)
             var score=-abs(delta)*.007
-            // A door, portico or opening into the actual room gives a locally recessed ray.
-            // Sloping solid walls have a linear progression in depth and receive no such credit.
-            val wallHeight=box.high[1]-box.low[1]
-            for(row in 1..5){
-                val y=box.low[1]+wallHeight*row/6
-                val depths=DoubleArray(15){i->
-                    val across=(i-7)*anchor.scale*.62
-                    val point=BlockPoint(feet.x+sin(angle)*across,y,feet.z-cos(angle)*across)
-                    val direction=NativeWorldNavigation.unit(NativeWorldNavigation.sub(point,projection.frame.eye))
-                    owner.hit(NativePickRay(projection.frame.eye,direction),Double.POSITIVE_INFINITY)
+            val eye=projection.frame.eye
+            val beside=town.any{t->t.id!=building.id && world.owner(t.id)?.extent()?.let{extent->
+                eye.x in extent.low[0]-2.0..extent.high[0]+2.0 && eye.z in extent.low[2]-2.0..extent.high[2]+2.0 &&
+                    eye.y in extent.low[1]-1.0..extent.high[1]+2.5
+            }==true}
+            if(beside || (occlusion.groundHeight(eye)?:-1000.0)>eye.y-1.5)score-=600.0
+            sun?.let{light->val horizontal=hypot(light.x,light.z)
+                if(light.y>-.04 && horizontal>.12)score+=10.0*(cos(angle)*light.x+sin(angle)*light.z)/horizontal}
+            if(selected!=null){
+                val face=WorldMeshDepth(projection,44).apply{add(selected,false)}
+                val neighbors=WorldMeshDepth(projection,44).apply{for(other in buildings)if(other!==selected)add(other)}
+                var silhouette=0;var hidden=0;var foreground=0
+                for(row in 1..12){
+                    var before=Double.NaN;var last=Double.NaN
+                    for(col in 1..15){
+                        val x=col/16.0*width;val y=(.17+row*.048)*height
+                        val surface=face.at(x,y);val neighbor=neighbors.at(x,y)
+                        if(surface.isFinite()){
+                            silhouette++
+                            if(neighbor<surface-.05)hidden++
+                            if(last.isFinite() && before.isFinite() && last-max(before,surface)>.48)score+=1.0
+                        }
+                        if(col<10 && row>=6 && min(surface,neighbor)<projection.frame.distance*.59)foreground++
+                        before=last;last=surface
+                    }
                 }
-                for(i in 1 until depths.lastIndex){
-                    val side=max(depths[i-1],depths[i+1])
-                    if(side.isFinite() && (!depths[i].isFinite() || depths[i]-side>.48))score+=if(row<4)2.2 else 1.3
-                    if(depths[i].isFinite() && depths[i-1].isFinite() && abs(depths[i]-depths[i-1])>1.35)score+=.32
+                val obscured=hidden.toDouble()/max(1,silhouette)
+                score-=obscured*190.0+foreground*3.6
+                if(obscured>.27 || foreground>20)score-=170.0
+            }else{
+                // With no installed triangles, keep the actual project address and its ordinary bearing.
+                val wallHeight=box.high[1]-box.low[1]
+                for(row in 1..3){
+                    val y=box.low[1]+wallHeight*row/4
+                    val depths=DoubleArray(9){i->val across=(i-4)*anchor.scale*.95
+                        val point=BlockPoint(feet.x+sin(angle)*across,y,feet.z-cos(angle)*across)
+                        owner.hit(NativePickRay(eye,NativeWorldNavigation.unit(NativeWorldNavigation.sub(point,eye))),projection.frame.distance*1.45)}
+                    for(i in 1 until depths.lastIndex)if(depths[i]-max(depths[i-1],depths[i+1])>.60)score+=1.2
                 }
             }
             for(home in town.filter{it.id!=building.id && !it.id.startsWith("reward:")}){

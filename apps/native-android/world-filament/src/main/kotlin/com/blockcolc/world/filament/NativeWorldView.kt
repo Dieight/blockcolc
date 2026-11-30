@@ -261,9 +261,10 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         if(key==contourKey)return
         clearContour();contourKey=key
         val capture=orbit.projection(w,h)
+        val source=interfacePackets?.contourSource
         contourTask=contourWorker.schedule({
             try{
-                val outline=com.blockcolc.world.WorldBuildingContour.trace(key.index,key.id,capture)
+                val outline=com.blockcolc.world.WorldBuildingContour.trace(key.index,key.id,capture,source)
                 render.post{if(!closed&&active&&!failed&&contourKey==key)setContour(outline)}
             }catch(interrupted:java.util.concurrent.CancellationException){
                 // A new view or camera pose superseded the captured geometry.

@@ -7,7 +7,7 @@ import kotlin.math.*
 
 fun interface WorldLetterRasterizer { fun lettering(text:String):NativePixelTexture }
 data class WorldInterfacePackets(val layout:WorldInterfaceLayout,val structures:NativePacketSource,val readout:NativePacketSource,
-                                 val occlusion:WorldInterfaceOcclusion=WorldInterfaceOcclusion())
+                                 val occlusion:WorldInterfaceOcclusion=WorldInterfaceOcclusion(),val contourSource:NativePacketSource?=null)
 
 /** Every glyph keeps a world-space centre. The GPU faces its thin edge toward the camera,
  * so orbiting and countdown updates do not re-upload any building or the static labels. */
@@ -17,11 +17,27 @@ class WorldInterfaceCompiler(private val rasterizer:WorldLetterRasterizer) {
         FloatArray(12){if(it%3==2)1f else 0f},floatArrayOf(0f,0f,1f,0f,1f,1f,0f,1f),index=intArrayOf(0,1,2,0,2,3))
     private var staticKey:List<SiteLettering>?=null
     private var dynamicKey:List<SiteLettering>?=null
+    private var previousInk:WorldInkPlacement?=null
+    private var original:WorldInterfaceLayout?=null
+    private var placed:WorldInterfaceLayout?=null
     private var structure=emptyStructure
     private var readout=emptyReadout
     fun prepare(scene:WorldInterfaceScene,placement:WorldInterfaceAnchor,paper:Boolean,ground:NativePrecipitationGround?=null,inkPlacement:WorldInkPlacement?=null):WorldInterfacePackets {
         val raw=WorldInterfaceArchitecture.layout(scene,placement)
-        val layout=inkPlacement?.place(raw)?:raw
+        val last=original
+        val retained=placed
+        val sameShape=previousInk===inkPlacement && retained!=null && last!=null && last.framing==raw.framing &&
+            last.objects.size==raw.objects.size && last.lettering.size==raw.lettering.size &&
+            raw.objects.indices.all{i->val a=last.objects[i];val b=raw.objects[i]
+                a.obj.id==b.obj.id && a.obj.role==b.obj.role && a.center==b.center && a.width==b.width && a.height==b.height} &&
+            raw.lettering.indices.all{i->val a=last.lettering[i];val b=raw.lettering[i]
+                a.center==b.center && a.width==b.width && a.height==b.height}
+        val layout=if(sameShape){
+            val completed=checkNotNull(retained)
+            val updated=raw.lettering.mapIndexed{i,word->val geometry=completed.lettering[i];word.copy(center=geometry.center,width=geometry.width,height=geometry.height)}
+            WorldInterfaceLayout(raw.scene,raw.framing,updated,raw.objects.mapIndexed{i,item->completed.objects[i].copy(obj=item.obj)},completed.arrival)
+        }else inkPlacement?.place(raw)?:raw
+        previousInk=inkPlacement;original=raw;placed=layout
         val (dynamic,stable)=layout.lettering.partition{it.live}
         if(stable!=staticKey){structure=compile(PacketOwners.INTERFACE,stable);staticKey=stable}
         if(dynamic!=dynamicKey){readout=compile(PacketOwners.INTERFACE_READOUT,dynamic);dynamicKey=dynamic}
