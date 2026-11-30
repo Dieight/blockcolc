@@ -40,15 +40,18 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
             rect
         } else null
     }
-    fun readyAtProject(): Boolean {
+    fun readyAtProject(afterFrame: Long = -1): Boolean {
         if (test.uiAutomation.rootInActiveWindow?.packageName?.toString() != ctx.packageName || focusedSurface() == null) return false
         val f = readWorldFrame(test) ?: return false
-        if (!f.optBoolean("active") || !f.optBoolean("swapReady") || f.optLong("gpuReadyFrames") == 0L ||
-            f.optString("interfaceShot") != "QUICK" || f.optString("interfaceBuilding") != projectId ||
-            f.optJSONObject("ownerIdentities")?.has("building:$projectId") != true || !worldTravelSettled(f)) return false
+        return f.optBoolean("active") && f.optBoolean("surfaceValid") && f.optBoolean("swapReady") &&
+            !f.optBoolean("failed") && f.optLong("gpuReadyFrames") > 0L && f.optLong("frames") > afterFrame &&
+            f.optString("interfaceShot") == "QUICK" && f.optString("interfaceBuilding") == projectId &&
+            f.optJSONObject("ownerIdentities")?.has("building:$projectId") == true && worldTravelSettled(f)
+    }
+    fun controlsVisible(): Boolean {
         return projectedWorldObjects(test).map { it.id }.containsAll(listOf("clock/idle", "clock/info", "clock/scale"))
     }
-    fun verifyPaused(name: String) {
+    fun verifyPaused(name: String): JSONObject {
         await("$name pause") { !frame().getBoolean("active") }
         val first = frame()
         SystemClock.sleep(1400)
@@ -59,13 +62,21 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
         check(first.getLong("environmentUpdates") == last.getLong("environmentUpdates")) { "$name kept sampling atmosphere" }
         receipt.put(name, JSONObject().put("submittedBefore", first.getLong("frames"))
             .put("submittedAfter", last.getLong("frames")).put("sampleMs", 1400))
+        return last
     }
-    fun bringBack() {
+    fun bringBack(label: String, paused: JSONObject) {
         ctx.startActivity(checkNotNull(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        await("foreground world and saved project after resume", 120_000, ::readyAtProject)
+        await("$label resumed a physical frame of the saved project", 120_000) { readyAtProject(paused.getLong("frames")) }
+        val visible = frame()
+        val delta = visible.getDouble("interfaceCameraAzimuth") - paused.getDouble("interfaceCameraAzimuth")
+        val difference = kotlin.math.abs(kotlin.math.atan2(kotlin.math.sin(delta), kotlin.math.cos(delta)))
+        receipt.put(label, JSONObject().put("paused",shotReceipt(paused)).put("resumed",shotReceipt(visible))
+            .put("yawDifferenceRadians",difference).put("projected",org.json.JSONArray(projectedWorldObjects(test).map { it.id }))
+            .put("image",test.screenshot("lifecycle-"+label).name))
+        check(difference < .06) { "$label unexpectedly replaced the user's viewing direction: $difference radians" }
     }
     fun rotate(label: String) {
-        await("$label ready for physical input", 120_000, ::readyAtProject)
+        await("$label ready for physical input", 120_000) { readyAtProject() }
         val before = frame()
         val surface = checkNotNull(focusedSurface())
         val objects = projectedWorldObjects(test)
@@ -83,7 +94,7 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
             .put("downX", x).put("upX", endX).put("y", y).put("before", shotReceipt(before))
             .put("beforeNavigation", before.opt("navigation")).put("targetIds", org.json.JSONArray(objects.map { it.id }))
         receipt.put(label, observation)
-        test.screenshot("lifecycle-" + label + "-before")
+        observation.put("beforeImage",test.screenshot("lifecycle-" + label + "-before").name)
         shell("input touchscreen swipe $x $y $endX $y 360")
         val yaw = before.getDouble("interfaceCameraAzimuth")
         await("$label manual orbit", 25_000) {
@@ -93,7 +104,24 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
             observation.put("after", shotReceipt(next)).put("afterNavigation", next.opt("navigation"))
             moved && next.optString("interfaceBuilding") == projectId && next.optLong("frames") > before.optLong("frames")
         }
-        test.screenshot("lifecycle-" + label + "-after")
+        observation.put("afterImage",test.screenshot("lifecycle-" + label + "-after").name)
+    }
+    fun returnToClock(label: String) {
+        val departed = frame()
+        val previous = projectedWorldObjects(test).map { it.id }
+        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        await("$label returned to a readable and actionable QUICK clock", 35_000) {
+            readyAtProject(departed.getLong("frames")) && controlsVisible()
+        }
+        val arrived = frame()
+        val baselineYaw=receipt.getJSONObject("firstQuick").getDouble("interfaceCameraAzimuth")
+        val delta=arrived.getDouble("interfaceCameraAzimuth")-baselineYaw
+        val difference=kotlin.math.abs(kotlin.math.atan2(kotlin.math.sin(delta),kotlin.math.cos(delta)))
+        receipt.put(label,JSONObject().put("input","Android Back").put("before",shotReceipt(departed))
+            .put("after",shotReceipt(arrived)).put("previousTargets",org.json.JSONArray(previous))
+            .put("reachable",org.json.JSONArray(projectedWorldObjects(test).map { it.id })).put("restoredYawDifferenceRadians",difference))
+        check(difference<.06) { "Android Back left the clock at a different user viewpoint ($difference radians)" }
+        receipt.getJSONObject(label).put("image",test.screenshot("lifecycle-" + label).name)
     }
     fun verifyStill(label: String) {
         await("$label applied") { !frame().getBoolean("sceneMotionEnabled") }
@@ -109,20 +137,22 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
     var unpluggedByTest = false
     var sleepingByTest = false
     try {
-        await("first focused world and saved project", 180_000, ::readyAtProject)
+        await("first focused world, saved project and all QUICK controls", 180_000) { readyAtProject() && controlsVisible() }
+        receipt.put("firstQuick",shotReceipt(frame()))
         shell("input keyevent KEYCODE_HOME")
-        verifyPaused("background")
-        bringBack()
+        val home = verifyPaused("background")
+        bringBack("resumedFromHome", home)
         rotate("afterBackground")
         sleepingByTest = true
         shell("input keyevent KEYCODE_SLEEP")
         await("display off") { !power.isInteractive }
-        verifyPaused("screenOff")
+        val asleep = verifyPaused("screenOff")
         shell("input keyevent KEYCODE_WAKEUP")
         shell("wm dismiss-keyguard")
         sleepingByTest = false
-        bringBack()
+        bringBack("resumedFromSleep", asleep)
         rotate("afterWake")
+        returnToClock("restoredAfterWake")
         runtime.updatePreferences { it.copy(reduceMotion = true) }
         verifyStill("reduceMotion")
         runtime.updatePreferences { it.copy(reduceMotion = false) }
@@ -140,6 +170,7 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
         await("system battery saver") { power.isPowerSaveMode }
         verifyStill("systemSaver")
         rotate("manualInSaver")
+        returnToClock("restoredInSaver")
     } catch (failure: Throwable) {
         receipt.put("error", failure.toString()).put("foregroundPackage", test.uiAutomation.rootInActiveWindow?.packageName?.toString())
             .put("lastFrame", runCatching { readWorldFrame(test) }.getOrNull())
