@@ -100,6 +100,7 @@ private val TIME_QUOTES = listOf(
     hasRoom:Boolean=false,
     onSelectTask:(String?)->Unit={},
     onFocusLaunch:(Boolean)->Unit={},
+    onWorldStyle:(()->Unit)?=null,
 ){
     val ui=LocalNativeUi.current;val timer=s.timer?:return
     val view=LocalView.current
@@ -852,7 +853,7 @@ private val TIME_QUOTES = listOf(
       }
 
       // Tap-to-reveal World Camera Controls during active Focus/Rest/Waiting (reuses exact Timer page buttons, auto-hides after 5s)
-      val focusWorldControlsAllowed=immersive&&pool==null&&worldInteraction!=null&&timer.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST,TimerSurface.WAITING)
+      val focusWorldControlsAllowed=immersive&&worldInteraction!=null&&(pool!=null||timer.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST,TimerSurface.WAITING,TimerSurface.REPORT))
       var focusWorldHudVisible by remember(focusWorldControlsAllowed,timer.planId){mutableStateOf(false)}
       var focusWorldHudSerial by remember(focusWorldControlsAllowed,timer.planId){mutableIntStateOf(0)}
       var lastSeenWorldTap by remember(focusWorldControlsAllowed,timer.planId){mutableIntStateOf(worldInteraction?.worldTapSerial?:0)}
@@ -912,6 +913,7 @@ private val TIME_QUOTES = listOf(
                           focusWorldHudSerial++
                       }
                   }
+                  if(onWorldStyle!=null)GalleryWorldIcon(ui.text("沉浸式界面"),"gear",overSky,onWorldStyle)
                   if(!singleMode&&hasRoom){
                       GalleryWorldIcon(ui.text(if(worldInteraction.indoors)"返回聚落"else"室内视角"),if(worldInteraction.indoors)"map"else"study",overSky){
                           NativeTactileAudio.tick(context,1120f)

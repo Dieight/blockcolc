@@ -186,6 +186,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         inputs+=NativeInteriorCompiler.empty()
         inputs+=com.blockcolc.world.WorldInterfaceCompiler.emptyStructure
         inputs+=com.blockcolc.world.WorldInterfaceCompiler.emptyReadout
+        inputs+=com.blockcolc.world.WorldInterfaceCompiler.emptyContour
         val pickIndex=com.blockcolc.preview.NativeStartupTrace.measure("packets-picking"){
             picking.prepare(if(paper)inputs.filter{it.owner!="world"} else inputs,animal!=null,cancelled)
         }
@@ -304,6 +305,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         inputs+=NativeInteriorCompiler.empty()
         inputs+=com.blockcolc.world.WorldInterfaceCompiler.emptyStructure
         inputs+=com.blockcolc.world.WorldInterfaceCompiler.emptyReadout
+        inputs+=com.blockcolc.world.WorldInterfaceCompiler.emptyContour
 
         val targets=listOf(NativeOrbitTarget(building.fact.id,BlockPoint(0.0,0.0,0.0),width,depth,height))
         val pickIndex=picking.prepare(inputs.filter{it.owner!="world"},false,cancelled)

@@ -104,7 +104,7 @@ class WorldPackets private constructor(geometries: List<Geometry>, materials: Li
                 for(key in listOf("transparent","vertexColors","unlit","depthWrite","colorWrite","depthTest","flipY"))require(m.get(key) is Boolean)
                 if(m.has("fog"))require(m.get("fog") is Boolean)
                 if(m.has("billboard")){
-                    require(integer(m,"billboard") in 0..2 && number(m.get("pointSize")) in 0.0..64.0)
+                    require(integer(m,"billboard") in 0..3 && number(m.get("pointSize")) in 0.0..64.0)
                     val center=m.getJSONArray("billboardCenter");require(center.length()==2)
                     for(c in 0..1)require(number(center.get(c)) in 0.0..1.0)
                 }

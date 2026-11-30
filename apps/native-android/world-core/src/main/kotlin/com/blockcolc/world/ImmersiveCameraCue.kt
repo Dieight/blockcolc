@@ -19,6 +19,4 @@ data class ImmersiveCameraCue(
     val detailOpen: Boolean = false,
     /** Identity of a newly displayed milestone. A recomposition cannot replay it. */
     val celebrationKey: String? = null,
-    /** The floating work area occupies the trailing side of a wide display. */
-    val sidePanel: Boolean = false,
 )

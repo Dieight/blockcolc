@@ -13,6 +13,37 @@ data class NativeInteriorItem(val id:String,val x:Double,val y:Double,val z:Doub
 data class NativeInteriorPose(val eye:BlockPoint,val pitch:Double,val fov:Double=55.0,val sceneDistance:Double=1.0)
 class NativeInteriorScene(val source:NativePacketSource,val pose:NativeInteriorPose,val items:List<NativeInteriorItem>,val lamp:BlockPoint,val blocks:List<RenderVoxel>){
     init{require(source.owner==PacketOwners.INTERIOR)}
+    /** The triangle has already been hit in the real room mesh. Resolve the installed object at
+     * that surface point in its rotated local slot; desks, ceiling and walls have no action. */
+    fun furnitureAt(ray:NativePickRay,distance:Double):String?{
+        val wx=ray.origin.x+ray.direction.x*distance-pose.eye.x
+        val wy=ray.origin.y+ray.direction.y*distance-pose.eye.y+NativeInteriorBlocks.EYE_HEIGHT
+        val wz=ray.origin.z+ray.direction.z*distance-pose.eye.z+NativeInteriorBlocks.VIEW_Z
+        for(item in items){
+            val angle=item.quarterTurns*PI/2
+            val dx=wx-item.x;val dz=wz-item.z
+            val x=dx*cos(angle)-dz*sin(angle);val y=wy-item.y;val z=dx*sin(angle)+dz*cos(angle)
+            fun inside(cx:Double,cy:Double,cz:Double,w:Double,h:Double,d:Double)=
+                abs(x-cx)<=w/2+.022 && abs(y-cy)<=h/2+.022 && abs(z-cz)<=d/2+.022
+            val hit=when(item.id){
+                "bed"->inside(0.0,.5,0.0,1.0,1.0,2.0)
+                "reading-chair","armchair"->(if(item.id=="reading-chair")OriginalChairs.reading else OriginalChairs.upholstered)
+                    .any{inside(it.x,it.y,it.z,it.width,it.height,it.depth)}
+                "bookcase"->inside(0.0,1.58,0.0,2.84,3.34,1.03)
+                "cabinet"->inside(0.0,.50,-.04,1.52,1.02,1.11)
+                "clock","map","calendar","travel-frame"->{
+                    val w=if(item.id=="map")1.52 else .75;val h=if(item.id=="map")1.05 else .85
+                    if(abs(item.x)>3.5)inside(0.0,h*.49,0.0,.18,h,w) else inside(0.0,h*.49,0.0,w,h,.18)
+                }
+                "floor-lamp"->inside(0.0,1.03,0.0,.55,2.08,.55)
+                "plant"->inside(0.0,.39,0.0,.61,.80,.61)
+                else->inside(0.0,.37,0.0,.92,.84,.83)
+            }
+            if(hit)return item.id
+        }
+        return null
+    }
+
 }
 
 /** One bounded owner in the existing engine and scene. No world planning,

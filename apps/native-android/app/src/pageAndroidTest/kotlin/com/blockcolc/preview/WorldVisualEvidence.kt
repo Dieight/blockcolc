@@ -12,12 +12,29 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-/** Receipts from the production surface and Android's composed screen. No pixels are added to the app. */
+/** A test-side exception must get back to the instrumentation thread, never escape an app Looper callback. */
+internal fun <T> ImmersivePageInstrumentation.worldUi(read: () -> T): T {
+    var captured: Result<T>? = null
+    runOnMainSync { captured = runCatching(read) }
+    return checkNotNull(captured).getOrThrow()
+}
+
+internal fun projectedWorldObjects(test: ImmersivePageInstrumentation): List<PhysicalObject> = test.worldUi {
+    val view = nativeWorld(test.activity.window.decorView) ?: return@worldUi emptyList()
+    val origin = IntArray(2).also(view::getLocationOnScreen)
+    view.interfaceTargets().map {
+        PhysicalObject(it.id, it.action, it.text, it.x + origin[0], it.y + origin[1],
+            it.left + origin[0], it.top + origin[1], it.right + origin[0], it.bottom + origin[1])
+    }
+}
+
 internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentation, private val group: String) {
     private val directory = File(test.targetContext.filesDir, "page-instrumentation").apply { mkdirs() }
     private val stills = JSONArray()
     private val journeys = JSONArray()
-    private val manifest = JSONObject().put("schema", 2).put("group", group).put("complete", false)
+    private val facts = JSONArray()
+    private val manifest = JSONObject().put("schema", 2).put("design", "user-buildings-floating-ink").put("group", group).put("complete", false)
+        .put("facts", facts)
         .put("stills", stills).put("transitions", journeys)
     private var ordinal = 0
 
@@ -37,19 +54,16 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
         return name
     }
 
-    private fun world(): NativeWorldView {
-        lateinit var view: NativeWorldView
-        test.runOnMainSync { view = checkNotNull(nativeWorld(test.activity.window.decorView)) }
-        return view
-    }
+    private fun world(): NativeWorldView? = test.worldUi { nativeWorld(test.activity.window.decorView) }
 
     private fun copySurface(view: NativeWorldView, name: String): JSONObject {
         val ready = CountDownLatch(1)
         val location = IntArray(2)
         var ok = false
         lateinit var image: Bitmap
-        test.runOnMainSync {
+        test.worldUi {
             view.getLocationOnScreen(location)
+            check(view.width > 0 && view.height > 0) { "Surface for $name has not been laid out" }
             image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             if (!view.copyBackdrop(image, Handler(Looper.getMainLooper())) { copied -> ok = copied; ready.countDown() }) {
                 ready.countDown()
@@ -63,27 +77,34 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
         } finally { image.recycle() }
     }
 
-    fun targets(): List<PhysicalObject> {
-        val view = world()
-        var targets = emptyList<PhysicalObject>()
-        test.runOnMainSync {
-            val origin = IntArray(2).also(view::getLocationOnScreen)
-            targets = view.interfaceTargets().map {
-                PhysicalObject(it.id, it.action, it.text, it.x + origin[0], it.y + origin[1],
-                    it.left + origin[0], it.top + origin[1], it.right + origin[0], it.bottom + origin[1])
-            }
-        }
-        return targets
-    }
+    fun targets(): List<PhysicalObject> = projectedWorldObjects(test)
 
     fun tap(action: String) {
         val target = checkNotNull(targets().find { it.action == action }) { "No visible world target $action" }
         test.tap(target.x, target.y)
     }
 
+    fun database(scene: String): JSONObject {
+        val receipt = workspaceReceipt(readWorldWorkspace(test))
+        facts.put(JSONObject().put("scene", scene).put("atNs", SystemClock.elapsedRealtimeNanos()).put("sqlite", receipt))
+        persist()
+        return receipt
+    }
+
+    fun observation(scene: String, data: JSONObject) {
+        facts.put(JSONObject().put("scene", scene).put("atNs", SystemClock.elapsedRealtimeNanos()).put("observed", data))
+        persist()
+    }
+
     fun still(scene: String) {
         val prefix = base()
-        val view = world()
+        val deadline = SystemClock.elapsedRealtime() + 25_000
+        var current = world()
+        while (current == null && SystemClock.elapsedRealtime() < deadline) {
+            SystemClock.sleep(120)
+            current = world()
+        }
+        val view = checkNotNull(current) { "World surface was unavailable while capturing $scene" }
         val frame = checkNotNull(readWorldFrame(test))
         check(frame.optBoolean("active") && frame.optLong("gpuReadyFrames") > 0 && !frame.optBoolean("failed"))
         val before = copySurface(view, "$prefix-before.png")
@@ -103,11 +124,12 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
         stills.put(JSONObject().put("scene", scene).put("screen", shot).put("before", before).put("after", after)
             .put("targets", objects).put("camera", frame.opt("camera")).put("gpuReadyFrames", frame.optLong("gpuReadyFrames"))
             .put("owners", frame.opt("ownerIdentities")).put("interior", frame.opt("interior"))
-            .put("generation", frame.optLong("generation")).put("revision", frame.optLong("revision")))
+            .put("generation", frame.optLong("generation")).put("revision", frame.optLong("revision"))
+            .put("worldShot", shotReceipt(frame)))
         persist()
     }
 
-    private data class Sample(val atNs: Long, val image: Bitmap)
+    private data class Sample(val atNs: Long, val image: Bitmap, val shot: JSONObject?, val shotNs: Long)
 
     private fun sample(): Sample {
         val original = checkNotNull(test.uiAutomation.takeScreenshot()) { "Window capture failed" }
@@ -115,7 +137,8 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
         val scale = (420.0 / maxOf(original.width, original.height)).coerceAtMost(1.0)
         val scaled = Bitmap.createScaledBitmap(original, (original.width * scale).toInt(), (original.height * scale).toInt(), true)
         if (scaled !== original) original.recycle()
-        return Sample(at, scaled)
+        val shot = shotReceipt(readWorldFrame(test))
+        return Sample(at, scaled, shot, SystemClock.elapsedRealtimeNanos())
     }
 
     fun transition(from: String, to: String, action: String, trigger: () -> Unit, arrived: () -> Boolean, physicalId: String? = null) {
@@ -155,7 +178,8 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
                 failure.get()?.let { throw it }
                 samples.add(sample())
                 samples.forEachIndexed { index, frame ->
-                    frames.put(JSONObject().put("atNs", frame.atNs).put("file", save(frame.image, "$prefix-f" + index.toString().padStart(2, '0') + ".png")))
+                    frames.put(JSONObject().put("atNs", frame.atNs).put("worldShot", frame.shot).put("shotNs", frame.shotNs)
+                        .put("file", save(frame.image, "$prefix-f" + index.toString().padStart(2, '0') + ".png")))
                 }
             } finally {
                 samples.forEach { it.image.recycle() }

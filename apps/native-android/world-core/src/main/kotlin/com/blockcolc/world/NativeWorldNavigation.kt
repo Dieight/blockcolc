@@ -34,12 +34,14 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private var interiorFov=55.0
     private var cue: ImmersiveCameraCue? = null
     private var district: WorldInterfaceFraming? = null
+    private var userBearing:Double?=null
 
     fun interfaceFraming(value: WorldInterfaceFraming?) {
         if (district == value) return
         val old = district
         district = value
-        if (value != null && old?.site != value.site) manualComposition = false
+        if (value == null) userBearing=null
+        if (value != null && (old?.site != value.site || old.shot!=value.shot)) manualComposition = false
         if (old!=null && value!=null && manualComposition && !touching && old.anchor!=value.anchor && !indoors) {
             target=BlockPoint(target.x+value.pivot.x-old.pivot.x,target.y+value.pivot.y-old.pivot.y,target.z+value.pivot.z-old.pivot.z)
         }
@@ -159,7 +161,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val toTarget=target;val toDist=distance;val toPitch=pitch;val toAzimuth=azimuth
         val fromTarget=BlockPoint(toTarget.x,toTarget.y-0.55,toTarget.z)
         val fromDist=(toDist*1.12).coerceIn(minimum,maximum)
-        val fromPitch=(toPitch+0.07).coerceIn(24*PI/180,64*PI/180)
+        val fromPitch=(toPitch+0.07).coerceIn((if(district!=null)4 else 24)*PI/180,64*PI/180)
         val fromAzimuth=toAzimuth-0.24
         opening=CameraTransition(fromTarget,toTarget,fromDist,toDist,fromPitch,toPitch,fromAzimuth,toAzimuth,460_000_000L,arcLift=0.0,isOpening=false)
         target=fromTarget;distance=fromDist;pitch=fromPitch;azimuth=fromAzimuth
@@ -249,10 +251,14 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val duration = if (celebrate) 640_000_000L else if (detail) 520_000_000L else 860_000_000L
         val room = interior
         val transition = if (room != null) {
-            val bearing = if (district != null) PI / 2 else PI / 2 + if (detail) .056 else -.035
+            val bearing = if (district != null) userBearing ?: PI / 2 else PI / 2 + if (detail) .056 else -.035
             val seatedPitch = room.pitch + if (shot == ImmersiveShot.FOCUS) .045 else .018
-            val deskPitch = if (district != null) .23 else seatedPitch
-            val deskFov = if (district != null) Math.toDegrees(2*atan(.46 / (1.05 * aspect))).coerceIn(48.0,92.0)
+            val desk=district?.takeIf{it.anchor.indoors}
+            val deskPitch = desk?.let{(atan2(room.eye.y-it.pivot.y,room.eye.z-it.pivot.z)+.08).coerceIn(.14,.39)}?:seatedPitch
+            val deskFov = if (desk != null) {
+                val near=(room.eye.z-desk.anchor.origin.z).coerceAtLeast(.50)
+                Math.toDegrees(2*atan(max(.53,desk.width/(1.64*near*aspect)))).coerceIn(43.0,104.0)
+            }
                 else (room.fov - if (detail) 2.0 else 0.5).coerceIn(38.0,72.0)
             CameraTransition(target, target, interiorFov, deskFov,
                 interiorPitch, deskPitch, interiorAzimuth, nearestBearing(interiorAzimuth, bearing),
@@ -266,14 +272,23 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             val toPitch = Math.toRadians(shot.pitchDegrees + if (detail) 1.4 else 0.0)
             val bearing = Math.toRadians(shot.bearingDegrees + if (detail) 2.0 else 0.0)
             val district = this.district
-            val districtBearing = district?.anchor?.bearing ?: bearing
-            val districtPitch = district?.let { Math.toRadians(it.site.pitch + if (detail) 2.0 else 0.0) } ?: toPitch
+            val districtBearing = district?.let{userBearing?:it.anchor.bearing} ?: bearing
+            val districtPitch = district?.let{Math.toRadians(when(it.shot){
+                WorldInterfaceShot.OVERVIEW->32.0
+                WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS->12.0
+                WorldInterfaceShot.REST,WorldInterfaceShot.REPORT->17.0
+                WorldInterfaceShot.STANDARD->22.0
+            })} ?: toPitch
             val to = district?.pivot ?: target
             val toDistance = if (district == null) (fitted * (ratio + if (detail) .024 else 0.0)).coerceIn(minimum,maximum)
-                else {
-                    val slope = tan(camera.fov * PI / 360)
-                    val scale = max(district.width / (2 * aspect * slope), district.height / (2 * slope))
-                    scale * 1.09 + if (orthographic) 0.0 else district.nearDepth
+                else if(district.shot==WorldInterfaceShot.OVERVIEW){
+                    val halfAngle=atan(tan(camera.fov*PI/360)*min(1.0,aspect))
+                    camera.volume.framingRadius / sin(halfAngle) * .96
+                }else{
+                    val slope=tan(camera.fov*PI/360)
+                    val push=when(district.shot){WorldInterfaceShot.ARMED->.95;WorldInterfaceShot.FOCUS->.85;else->1.0}
+                    max(district.width/(2*aspect*slope),district.height*push/(2*slope))*1.03 +
+                        if(orthographic)0.0 else district.nearDepth
                 }
             if (district != null) {
                 fitted = toDistance; minimum = toDistance * .27; maximum = max(toDistance * 4.0,fromDistance)
@@ -321,19 +336,19 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     fun resetView(){
         opening=null
         cue?.let {
-            manualComposition=false
+            manualComposition=false;userBearing=null
             composeShot(it.copy(buildingId=selected), false)
             return
         }
         interior?.let{interiorAzimuth=PI/2;interiorPitch=it.pitch;interiorFov=it.fov;return};pitch=38*PI/180;azimuth=PI/4;fit(true)
     }
     fun resetMap(){selected=null;resetView()}
-    fun drag(dx:Double,dy:Double){require(dx.isFinite()&&dy.isFinite());opening=null;if(interior!=null){interiorAzimuth+=dx*.006;interiorPitch=(interiorPitch+dy*.0045).coerceIn(-65*PI/180,68*PI/180);return};azimuth+=dx*.011;pitch=(pitch+dy*.0045).coerceIn(24*PI/180,64*PI/180)}
+    fun drag(dx:Double,dy:Double){require(dx.isFinite()&&dy.isFinite());opening=null;if(interior!=null){interiorAzimuth+=dx*.006;if(district!=null)userBearing=interiorAzimuth;interiorPitch=(interiorPitch+dy*.0045).coerceIn(-65*PI/180,68*PI/180);return};azimuth+=dx*.011;if(district!=null)userBearing=azimuth;pitch=(pitch+dy*.0045).coerceIn((if(district!=null)4 else 24)*PI/180,64*PI/180)}
     fun pinch(previous:Double,current:Double,centerDelta:Double=0.0){
         require(listOf(previous,current,centerDelta).all{it.isFinite()}&&previous>0&&current>0)
         opening=null
         if(interior!=null){interiorFov=(interiorFov*previous/current).coerceIn(38.0,72.0);return}
-        distance=(distance*previous/current).coerceIn(minimum,maximum);pitch=(pitch+centerDelta*.0025).coerceIn(24*PI/180,64*PI/180)
+        distance=(distance*previous/current).coerceIn(minimum,maximum);pitch=(pitch+centerDelta*.0025).coerceIn((if(district!=null)4 else 24)*PI/180,64*PI/180)
     }
     private fun fit(reset:Boolean,opening:Boolean=false){
         val focus=targets.firstOrNull{it.id==selected}
@@ -355,30 +370,9 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         })
         return max(0.0,extent+48.0-distance)
     }
-    fun ray(x:Double,y:Double,width:Int,height:Int):NativePickRay {
-        require(width>0&&height>0&&x.isFinite()&&y.isFinite())
-        val f=frame;val forward=unit(sub(f.target,f.eye));val right=unit(cross(forward,BlockPoint(0.0,1.0,0.0)));val up=cross(right,forward)
-        val vertical=tan(f.fov*PI/360);val px=(2*x/width-1)*vertical*width/height;val py=(1-2*y/height)*vertical
-        if(orthographic){
-            val distance=f.distance
-            val offset=orthographicEyeOffset
-            val origin=BlockPoint(f.eye.x-forward.x*offset+(right.x*px+up.x*py)*distance,
-                f.eye.y-forward.y*offset+(right.y*px+up.y*py)*distance,
-                f.eye.z-forward.z*offset+(right.z*px+up.z*py)*distance)
-            return NativePickRay(origin,forward)
-        }
-        return NativePickRay(f.eye,unit(BlockPoint(forward.x+right.x*px+up.x*py,forward.y+right.y*px+up.y*py,forward.z+right.z*px+up.z*py)))
-    }
-    /** Also used by accessibility/diagnostic projection, never by domain logic. */
-    fun screen(point:BlockPoint,width:Int,height:Int):Pair<Double,Double>? {
-        require(width>0&&height>0)
-        val f=frame;val forward=unit(sub(f.target,f.eye));val right=unit(cross(forward,BlockPoint(0.0,1.0,0.0)));val up=cross(right,forward);val delta=sub(point,f.eye)
-        val depth=dot(delta,forward)
-        if(if(orthographic)depth+orthographicEyeOffset<=0 else depth<=0)return null
-        val vertical=tan(f.fov*PI/360)
-        val scale=if(orthographic)f.distance else depth
-        return (dot(delta,right)/(scale*vertical*width/height)+1)*width/2 to (1-dot(delta,up)/(scale*vertical))*height/2
-    }
+    fun projection(width:Int,height:Int)=WorldScreenProjection(frame,width,height,orthographic,orthographicEyeOffset)
+    fun ray(x:Double,y:Double,width:Int,height:Int)=projection(width,height).ray(x,y)
+    fun screen(point:BlockPoint,width:Int,height:Int)=projection(width,height).screen(point)
     companion object {
         private fun owned(targets:List<NativeOrbitTarget>)=Collections.unmodifiableList(targets.toList()).also{require(it.size<=4095&&it.map{t->t.id}.distinct().size==it.size)}
         internal fun sub(a:BlockPoint,b:BlockPoint)=BlockPoint(a.x-b.x,a.y-b.y,a.z-b.z)

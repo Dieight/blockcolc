@@ -9,14 +9,16 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
 import com.blockcolc.world.WorldInterfaceTarget
-import com.blockcolc.world.filament.NativeWorldView
+import com.blockcolc.world.WorldInterfaceControls
 import kotlin.math.ceil
 import kotlin.math.floor
 
 /** Virtual descendants of the real GPU view. Coordinates always come from the current camera. */
 internal class WorldSceneAccessibility(
-    private val view: NativeWorldView,
-    private val activate: (String) -> Unit
+    private val view: View,
+    private val controls: WorldInterfaceControls,
+    private val activate: (String) -> Unit,
+    private val scale: () -> com.blockcolc.world.WorldInterfaceTimeScale?
 ) : View.AccessibilityDelegate() {
     private val manager = view.context.getSystemService(AccessibilityManager::class.java)
     private val ids = mutableMapOf<String, Int>()
@@ -26,7 +28,7 @@ internal class WorldSceneAccessibility(
     private val original = view.importantForAccessibility
 
     private fun number(key: String) = ids.getOrPut(key) { next++ }
-    private fun target(id: Int) = view.interfaceTargets().firstOrNull { number(it.id) == id }
+    private fun target(id: Int) = controls.interfaceTargets().firstOrNull { number(it.id) == id }
     private fun bounds(item: WorldInterfaceTarget) = Rect(floor(item.left).toInt(), floor(item.top).toInt(),
         ceil(item.right).toInt(), ceil(item.bottom).toInt())
 
@@ -35,7 +37,7 @@ internal class WorldSceneAccessibility(
             if (id == View.NO_ID) {
                 val info = AccessibilityNodeInfo.obtain(view)
                 view.onInitializeAccessibilityNodeInfo(info)
-                for (item in view.interfaceTargets()) info.addChild(view, number(item.id))
+                for (item in controls.interfaceTargets()) info.addChild(view, number(item.id))
                 return info
             }
             val item = target(id) ?: return null
@@ -61,6 +63,15 @@ internal class WorldSceneAccessibility(
                     else AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS)
                 isClickable = item.action.isNotEmpty()
                 if (isClickable) addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+                if(item.id=="clock/scale")scale()?.let{range->
+                    className="android.widget.SeekBar"
+                    rangeInfo=AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT,
+                        range.minMinutes.toFloat(),range.maxMinutes.toFloat(),range.minutes.toFloat())
+                    isScrollable=true
+                    if(range.minutes<range.maxMinutes)addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+                    if(range.minutes>range.minMinutes)addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+                    if(android.os.Build.VERSION.SDK_INT>=24)addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS)
+                }
             }
         }
 
@@ -70,6 +81,24 @@ internal class WorldSceneAccessibility(
         override fun performAction(id: Int, action: Int, arguments: Bundle?): Boolean {
             if (id == View.NO_ID) return view.performAccessibilityAction(action, arguments)
             val item = target(id) ?: return false
+            if(item.id=="clock/scale"){
+                val range=scale()?:return false
+                val next=when{
+                    action==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD->range.minutes+range.stepMinutes
+                    action==AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD->range.minutes-range.stepMinutes
+                    android.os.Build.VERSION.SDK_INT>=24&&action==AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id->{
+                        val value=arguments?.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,Float.NaN)?:return false
+                        if(!value.isFinite())return false
+                        kotlin.math.round(value).toInt()
+                    }
+                    else->null
+                }
+                if(next!=null){
+                    activate("time/commit/"+next.coerceIn(range.minMinutes,range.maxMinutes))
+                    event(id,AccessibilityEvent.TYPE_VIEW_SELECTED)
+                    return true
+                }
+            }
             when (action) {
                 AccessibilityNodeInfo.ACTION_CLICK -> {
                     if (item.action.isEmpty()) return false
@@ -101,7 +130,7 @@ internal class WorldSceneAccessibility(
         view.setOnHoverListener { _, e ->
             if (!manager.isTouchExplorationEnabled) return@setOnHoverListener false
             val item = if (e.actionMasked == MotionEvent.ACTION_HOVER_EXIT) null else
-                view.interfaceTargets().filter { bounds(it).contains(e.x.toInt(), e.y.toInt()) }
+                controls.interfaceTargets().filter { bounds(it).contains(e.x.toInt(), e.y.toInt()) }
                     .minByOrNull { (it.x-e.x)*(it.x-e.x)+(it.y-e.y)*(it.y-e.y) }
             val id = item?.let { number(it.id) } ?: NONE
             if (id != hovered) {

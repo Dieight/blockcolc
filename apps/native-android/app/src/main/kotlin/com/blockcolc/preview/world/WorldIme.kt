@@ -31,7 +31,8 @@ import androidx.core.widget.doAfterTextChanged
                 highlightColor = android.graphics.Color.TRANSPARENT
                 isCursorVisible = false
                 setPadding(0,0,0,0)
-                importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+                if(android.os.Build.VERSION.SDK_INT >= 26)
+                    importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
                 setSingleLine(true)
                 inputType = if (request.id == "cloud/password")
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD

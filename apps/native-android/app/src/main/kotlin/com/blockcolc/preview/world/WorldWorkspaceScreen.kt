@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -14,17 +15,19 @@ import com.blockcolc.preview.ui.NativeBackdrop
 import com.blockcolc.preview.ui.NativeSystemBars
 import com.blockcolc.preview.ui.friendLiveStatus
 import com.blockcolc.world.*
-import com.blockcolc.world.filament.NativeWorldView
+import android.view.View
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 internal data class WorkspaceViewport(
     val visible:Boolean, val retain:Boolean, val cover:Boolean, val quality:String, val modifier:Modifier,
-    val scene:WorldInterfaceScene?=null, val onAction:(String)->Unit={}, val onView:(NativeWorldView)->Unit={},
+    val scene:WorldInterfaceScene?=null, val onAction:(String)->Unit={}, val onView:(View,WorldInterfaceControls)->Unit={_,_->},
     val onReady:(Boolean)->Unit={}, val onFailure:()->Unit={}
 )
 
-internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldValue>) {
+private data class WorldInputSurface(val view:View,val controls:WorldInterfaceControls)
+
+internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldValue>, val report:MutableState<com.blockcolc.presentation.ReportDraft>) {
     var draft by mutableStateOf(WorldWorkspaceDraft())
     var edit by mutableStateOf<WorldHostAction?>(null)
     var text by mutableStateOf("")
@@ -58,7 +61,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     LaunchedEffect(s.ready){if(s.ready)cloud.start()}
     LaunchedEffect(cloud,foreground){cloud.foreground(foreground)}
     val post=remember(runtime){WorldPostOffice()}
-    var view by remember{mutableStateOf<NativeWorldView?>(null)}
+    var surface by remember{mutableStateOf<WorldInputSurface?>(null)}
     val page by pageSelection
     val english=s.preferences.language=="en"
     val sites=listOf("timer","tasks","statistics","friends","study","settings")
@@ -95,14 +98,16 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             WorldFriendRow(row.optString("id"),row.optString("name"),status)
         }
     }
-    val base=remember(page,s,memory.draft,now,friends,cloudView.account){
-        WorldWorkspaceProjection.scene(page,s,memory.draft,now,friends,cloudView.account?.optBoolean("friendsEnabled")==true)
+    val shared=memory.report.value.takeIf{it.planId.isNotEmpty() && it.planId==s.reportPool?.planId}
+    val currentDraft=if(shared==null)memory.draft else memory.draft.copy(report=shared)
+    val base=remember(page,s,currentDraft,now,friends,cloudView.account){
+        WorldWorkspaceProjection.scene(page,s,currentDraft,now,friends,cloudView.account?.optBoolean("friendsEnabled")==true)
     }
     val request=memory.edit
     val scene=when {
         request!=null->{
             val display=if(request.id=="cloud/password")"•".repeat(memory.text.length.coerceAtMost(8)) else memory.text
-            base.copy(title=request.label,objects=listOf(
+            base.copy(title=request.label,shot=WorldInterfaceShot.STANDARD,timeScale=null,objects=listOf(
                 WorldInterfaceObject("input",WorldInterfaceRole.DISPLAY,request.label,display),
                 WorldInterfaceObject("input/save",WorldInterfaceRole.ACTION,if(english)"Save" else "保存",action="input/save"),
                 WorldInterfaceObject("input/cancel",WorldInterfaceRole.ACTION,if(english)"Cancel" else "取消",action="input/cancel")))
@@ -121,6 +126,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     }
     fun apply(outcome:WorldWorkspaceOutcome){
         memory.draft=outcome.draft
+        outcome.draft.report?.takeIf{it.planId==s.reportPool?.planId}?.let{memory.report.value=it}
         val host=outcome.host?:return
         when(host.kind){
             "page"->travel(host.id)
@@ -137,7 +143,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
                 interaction.focusWithoutMemory(target)
                 travel("timer")
             }
-            "room-item"->view?.focusFurniture(host.id)
+            "room-item"->surface?.controls?.focusFurniture(host.id)
         }
     }
     fun saveInput(){
@@ -152,7 +158,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         apply(result)
     }
     fun action(raw:String){
-        val primary=if(s.reportPool!=null)"report/save" else if(movingClock)"open/end" else "start"
+        val primary=if(s.reportPool!=null)"report/save" else if(movingClock)"open/end" else if(scene.shot==WorldInterfaceShot.QUICK)"time/arm" else "timer/start"
         val id=when(raw){
             "gesture/next","gesture/previous"->{
                 if(memory.edit!=null||post.route.isNotEmpty())return
@@ -161,7 +167,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             }
             "gesture/primary"->if(memory.edit!=null)"input/save" else primary
             "gesture/detail"->when(page){
-                "timer"->if(movingClock)"open/end" else "open/plan"
+                "timer"->if(movingClock)"open/end" else "overview/open"
                 "tasks"->"open/projects"
                 "statistics"->"open/totals"
                 "friends"->"account/open"
@@ -171,7 +177,18 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             "gesture/back"->when{
                 memory.edit!=null->"input/cancel"
                 post.route.isNotEmpty()->"cloud/back"
+                memory.draft.section=="overview"->"overview/back"
                 memory.draft.section.isNotEmpty()->"back"
+                page!="timer"&&memory.draft.fromOverview->"overview/open"
+                page=="timer"&&memory.draft.armed&&s.timer?.surface==TimerSurface.IDLE->{
+                    memory.draft=memory.draft.copy(armed=false,previewMinutes=null)
+                    return
+                }
+                interaction.cameraMoved || page=="timer"->{
+                    surface?.controls?.reframeInterface()
+                    interaction.clearCameraMoved()
+                    return
+                }
                 else->"nav/timer"
             }
             else->raw
@@ -179,17 +196,41 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         if(id=="input/save"){saveInput();return}
         if(id=="input/cancel"){memory.dismiss();return}
         if(id.startsWith("cloud/")){post.activate(id,cloud,cloudView,english)?.let(memory::start);return}
-        if(scene.objects.none{it.action==id} && !(id=="back"&&memory.draft.section.isNotEmpty()))return
+        val scrub=scene.timeScale!=null && (id.startsWith("time/preview/")||id.startsWith("time/commit/")||id=="time/cancel")
+        val gestureTravel=raw.startsWith("gesture/") && (id.startsWith("nav/")||id=="overview/open")
+        val days=if(id.startsWith("day-range/"))id.split('/').drop(1) else emptyList()
+        val dateRange=days.size==2 && days.all{day->scene.objects.any{it.id=="day/"+day&&it.role==WorldInterfaceRole.CELL}}
+        if(!scrub && !dateRange && !gestureTravel && scene.objects.none{it.action==id} && !(id=="back"&&memory.draft.section.isNotEmpty()))return
         if(id=="style/classic" && page !in setOf("timer","tasks","statistics","settings"))pageSelection.value="timer"
-        apply(WorldWorkspaceProjection.activate(id,page,s,memory.draft,runtime,runtime.focusNow()))
+        apply(WorldWorkspaceProjection.activate(id,page,s,currentDraft,runtime,runtime.focusNow()))
     }
-    val dispatch=rememberUpdatedState<(String)->Unit>(::action)
-    val callback=remember{ {id:String->dispatch.value(id)} }
-    val onView=remember{ {next:NativeWorldView->if(view!==next)view=next} }
-    val accessibility=remember(view){view?.let{WorldSceneAccessibility(it,callback)}}
+    // Local function references compare by declaration, even when their captured
+    // scene changed. The render thread's long-lived callback needs the current route.
+    val dispatch=remember{java.util.concurrent.atomic.AtomicReference<(String)->Unit>()}
+    SideEffect{dispatch.set{action(it)}}
+    val callback=remember{ {id:String->dispatch.get()?.invoke(id);Unit} }
+    val onView=remember{ {next:View,controls:WorldInterfaceControls->
+        if(surface?.view!==next || surface?.controls!==controls)surface=WorldInputSurface(next,controls)
+    } }
+    val currentScale=rememberUpdatedState(scene.timeScale)
+    val accessibility=remember(surface){surface?.let{WorldSceneAccessibility(it.view,it.controls,callback){currentScale.value}}}
     DisposableEffect(accessibility){accessibility?.install();onDispose{accessibility?.close()}}
-    LaunchedEffect(scene.site,scene.objects.map{it.id to it.action}){accessibility?.changed()}
-    BackHandler(enabled=memory.edit!=null||post.route.isNotEmpty()||memory.draft.section.isNotEmpty()||page!="timer"){action("gesture/back")}
+    // Refresh the virtual tree on a settled camera or changed visibility. Animation frames
+    // share one notification window so a screen reader can finish speaking its current node.
+    LaunchedEffect(accessibility,foreground){
+        val reader=accessibility?:return@LaunchedEffect
+        val active=surface?:return@LaunchedEffect
+        val manager=context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        var previous:List<WorldInterfaceTarget> = emptyList()
+        while(foreground){
+            delay(450)
+            if(manager.isEnabled){
+                val next=active.controls.interfaceTargets()
+                if(next!=previous){previous=next;reader.changed()}
+            }
+        }
+    }
+    BackHandler(enabled=memory.edit!=null||post.route.isNotEmpty()||memory.draft.section.isNotEmpty()||page!="timer"||interaction.cameraMoved||(memory.draft.armed&&s.timer?.surface==TimerSurface.IDLE)){action("gesture/back")}
     LaunchedEffect(s.receipts,memory.draft.pending){
         s.receipts.firstOrNull{it.id==memory.draft.pending}?.let{receipt->
             memory.confirmNote(receipt.id,receipt.saved)
@@ -204,11 +245,18 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         }
     }
     val feedback=rememberUpdatedState(onInteractive)
-    SideEffect{backdrop.corePresented=true;feedback.value(frameReady&&s.ready)}
+    SideEffect{
+        backdrop.immersive=true
+        backdrop.clipBottom=null
+        backdrop.projectionTop=0
+        backdrop.corePresented=true
+        feedback.value(frameReady&&s.ready)
+    }
     NativeSystemBars(true,darkStatusScrim=false)
     Box(Modifier.fillMaxSize()){
-        viewport(WorkspaceViewport(true,true,false,s.preferences.lightingQuality,Modifier.fillMaxSize(),scene,callback,onView,
+        val fullWorld=Modifier.fillMaxSize().onSizeChanged{size->backdrop.projectionHeight=size.height}
+        viewport(WorkspaceViewport(true,true,false,s.preferences.lightingQuality,fullWorld,scene,callback,onView,
             {frameReady=it},{runtime.updatePreferences{it.copy(interfaceStyle="classic")}}))
-        if(request!=null)WorldIme(request,memory.text,memory::updateText,::saveInput)
+        if(request!=null)WorldIme(request,memory.text,memory::updateText){saveInput()}
     }
 }

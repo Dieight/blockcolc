@@ -157,7 +157,12 @@ vertex {
             }
             mat3 cameraAxes = transpose(mat3(getViewFromWorldMatrix()));
             vec2 offset = (localPosition.xy + vec2(0.5) - materialParams.billboardCenter) * scale;
-            material.worldPosition = vec4(center + cameraAxes[0] * offset.x + cameraAxes[1] * offset.y, 1.0);
+            // Eight degrees of yaw exposes the dark edge of the pixel lettering.
+            // Its world centre and physical size remain fixed for both camera projections.
+            vec3 horizontal = materialParams.billboardMode == 3
+                ? cameraAxes[0] * 0.99026807 - cameraAxes[2] * 0.13917310 : cameraAxes[0];
+            vec3 thickness = materialParams.billboardMode == 3 ? cameraAxes[2] * localPosition.z * scale.y : vec3(0.0);
+            material.worldPosition = vec4(center + horizontal * offset.x + cameraAxes[1] * offset.y + thickness, 1.0);
         }
         @NORMAL@
         float4 vertexTint = materialParams.vertexColors ? material.color : float4(1.0);

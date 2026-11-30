@@ -7,8 +7,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** Four distinct calendar bands, a partly built workshop, and the snow coast
- * on which the native night-sky model can actually display the aurora. */
+/** Two partial builds and a completed monument, all drawn from saved user projects. */
 internal fun immersiveVisualFixture(): DomainDocument {
     val zone = ZoneId.of("Asia/Shanghai")
     val today = LocalDate.now(zone)
@@ -20,6 +19,12 @@ internal fun immersiveVisualFixture(): DomainDocument {
     }
     val created = today.minusDays(9).atStartOfDay(zone).toInstant().toEpochMilli()
     apply(created, "ConfigureWorldEnvironment", "environmentStyle" to "mosaic-coast")
+    apply(created + 25, "CreateProject", "projectId" to "village-memorial", "title" to "村口纪念堂",
+        "blueprintId" to "builtin-village-chapel", "subtasks" to JSONArray()
+            .put(JSONObject().put("id", "memorial-roof").put("title", "完成纪念堂")))
+    apply(created + 50, "CreateProject", "projectId" to "archive-house", "title" to "河岸藏书室",
+        "blueprintId" to "builtin-timber-house", "subtasks" to JSONArray()
+            .put(JSONObject().put("id", "archive-shelf").put("title", "整理书架")))
     apply(created + 100, "CreateProject", "projectId" to "glass-work", "title" to "窗边的建筑手记",
         "blueprintId" to "builtin-small-workshop", "subtasks" to JSONArray()
             .put(JSONObject().put("id", "glass-chapter").put("title", "记录今天的施工细节")))
@@ -29,10 +34,14 @@ internal fun immersiveVisualFixture(): DomainDocument {
         repeat(hours) { hour ->
             val at = start + hour * 3_600_100L
             val id = "glass-session-${++sequence}"
-            apply(at, "StartFocus", "sessionId" to id, "subtaskId" to "glass-chapter", "plannedDurationMs" to 3_600_000)
+            val owner = when(sequence) { 1 -> "archive-house"; 2 -> "village-memorial"; else -> "glass-work" }
+            val task = when(sequence) { 1 -> "archive-shelf"; 2 -> "memorial-roof"; else -> "glass-chapter" }
+            val progress = when(sequence) { 1 -> 8250; 2 -> 10000; else -> sequence * 270 }
+            if (sequence <= 3) apply(at - 50, "SwitchActiveProject", "projectId" to owner)
+            apply(at, "StartFocus", "sessionId" to id, "subtaskId" to task, "plannedDurationMs" to 3_600_000)
             apply(at + 3_600_000, "CompleteFocus")
             apply(at + 3_600_010, "ReportSubtaskProgress", "reportId" to "glass-report-$sequence",
-                "focusSessionIds" to JSONArray(listOf(id)), "subtaskId" to "glass-chapter", "progressBasisPoints" to sequence * 270)
+                "focusSessionIds" to JSONArray(listOf(id)), "subtaskId" to task, "progressBasisPoints" to progress)
         }
     }
     return state

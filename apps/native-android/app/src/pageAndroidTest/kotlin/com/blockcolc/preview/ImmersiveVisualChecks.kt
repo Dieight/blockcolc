@@ -70,9 +70,7 @@ internal fun nativeWorld(view: View): NativeWorldView? {
 }
 
 internal fun readWorldFrame(test: ImmersivePageInstrumentation): JSONObject? {
-    var world: NativeWorldView? = null
-    test.runOnMainSync { world = nativeWorld(test.activity.window.decorView) }
-    val view = world ?: return null
+    val view = test.worldUi { nativeWorld(test.activity.window.decorView) } ?: return null
     val ready = CountDownLatch(1)
     var frame: JSONObject? = null
     view.generatedDiagnostics(false) { frame = it; ready.countDown() }
@@ -105,7 +103,7 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
     fun record() { manifestFile.writeText(manifest.toString(2)) }
     record()
     lateinit var environment: NativeEnvironmentSession
-    test.runOnMainSync { environment = NativeEnvironmentSession.get(ctx, runtime, NativeAudioController.get(ctx)) }
+    test.worldUi { environment = NativeEnvironmentSession.get(ctx, runtime, NativeAudioController.get(ctx)) }
 
     fun submitted(): JSONObject {
         var receipt: JSONObject? = null
@@ -144,14 +142,14 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
     fun setWeather(weather: VisualWeather) {
         val before = submitted()
         var unchanged = false
-        test.runOnMainSync {
+        test.worldUi {
             unchanged = environment.latest?.let { it.inputs.timeMinutes == weather.minutes &&
                 it.inputs.weather == weather.kind.override } == true
         }
-        test.runOnMainSync { environment.debug(NativeWorldDebug(true, weather.kind, weather.minutes)) }
+        test.worldUi { environment.debug(NativeWorldDebug(true, weather.kind, weather.minutes)) }
         waitForVisual("weather adoption") {
             var adopted = false
-            test.runOnMainSync {
+            test.worldUi {
                 val facts = environment.latest
                 adopted = facts?.inputs?.timeMinutes == weather.minutes && facts.weather.kind == weather.kind.override!!.kind
             }
@@ -168,17 +166,14 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
         waitForVisual("persisted interface preferences") { !runtime.latest.preferencesSaving && runtime.latest.preferences == base }
     }
     fun objectPoint(id: String): Pair<Float, Float>? {
-        var point: Pair<Float, Float>? = null
-        test.runOnMainSync {
-            val view = nativeWorld(test.activity.window.decorView) ?: return@runOnMainSync
-            val item = view.interfaceTargets().firstOrNull { it.id == id } ?: return@runOnMainSync
-            val offset = IntArray(2).also(view::getLocationOnScreen)
-            point = (item.x + offset[0]) to (item.y + offset[1])
-        }
-        return point
+        return projectedWorldObjects(test).firstOrNull { it.id == id || it.action == id }?.let { it.x to it.y }
     }
     fun objectReady(marker: String) = waitForVisual("world object $marker", 120_000) { objectPoint(marker) != null }
     fun travel(action: String, marker: String) {
+        if (action.startsWith("nav/") && objectPoint(action) == null && objectPoint("overview/open") != null) {
+            val information = checkNotNull(objectPoint("overview/open"))
+            test.tap(information.first, information.second)
+        }
         objectReady(action)
         val point = checkNotNull(objectPoint(action))
         test.tap(point.first, point.second)
@@ -187,7 +182,7 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
     try {
         waitForVisual("live workspace", 180_000) { runtime.latest.ready && !runtime.latest.setupRequired }
         submitted()
-        objectReady("open/plan")
+        objectReady("clock/scale")
         if (profile == "adapt") {
             for (case in adaptationCases) {
                 val prefs = runtime.latest.preferences.copy(lightingQuality=case.quality, themeMode=case.theme,
@@ -202,11 +197,11 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
                             !it.optBoolean("fencePending") } == true
                 }
                 setWeather(case.sky)
-                objectReady("open/plan")
+                objectReady("clock/scale")
                 capture("timer", case.sky, prefs, "-" + case.settlement)
                 travel("nav/statistics", "day/range")
                 capture("statistics", case.sky, prefs, "-" + case.settlement)
-                travel("nav/timer", "open/plan")
+                travel("nav/timer", "clock/scale")
             }
             manifest.put("complete", true)
             return
@@ -220,13 +215,13 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
                 for (weather in scenes) {
                     setWeather(weather)
                     submitted()
-                    objectReady("open/plan")
+                    objectReady("clock/scale")
                     SystemClock.sleep(if (reduced) 180 else 900)
                     capture("timer", weather, prefs)
                     travel("nav/statistics", "day/range")
                     SystemClock.sleep(if (reduced) 180 else 1800)
                     capture("statistics", weather, prefs)
-                    travel("nav/timer", "open/plan")
+                    travel("nav/timer", "clock/scale")
                 }
             }
         }
@@ -239,20 +234,20 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
         capture("tasks", sample, fallback)
         travel("nav/settings", "settings/appearance")
         capture("settings", sample, fallback)
-        travel("nav/timer", "open/plan")
-        travel("open/plan", "plan/mode")
-        SystemClock.sleep(500)
-        capture("adjustment", sample, fallback)
-        travel("back", "open/plan")
         travel("nav/study", "open/achievements")
         waitForVisual("study presentation", 60_000) {
             readWorldFrame(test)?.optJSONObject("interior")?.let { it.optBoolean("active") &&
                 it.optLong("presentedSequence") > 0 && it.optLong("sequence") == it.optLong("presentedSequence") } == true
         }
         capture("study", sample, fallback)
+        travel("nav/timer", "clock/scale")
+        val touch = DurationTouch(test, projectedWorldObjects(test).first { it.id == "clock/scale" })
+        try { touch.begin(); touch.end(false) } finally { touch.end(true) }
+        objectReady("timer/start")
+        capture("armed", sample, fallback)
         manifest.put("complete", true)
     } finally {
-        test.runOnMainSync { environment.debug(NativeWorldDebug()) }
+        test.worldUi { environment.debug(NativeWorldDebug()) }
         record()
         test.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
     }

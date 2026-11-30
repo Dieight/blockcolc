@@ -1,62 +1,102 @@
 package com.blockcolc.world
 
 import com.blockcolc.world.generation.BlockPoint
+import com.blockcolc.world.generation.CuboidGeometry
 import org.junit.Assert.*
 import org.junit.Test
 import java.nio.ByteBuffer
+import java.nio.FloatBuffer
+import kotlin.math.*
 
 class WorldInterfaceTest {
     private val house=NativeOrbitTarget("workshop",BlockPoint(11.0,1.0,15.0),9.0,11.0,10.0)
-    private fun scene(site:WorldInterfaceSite,clock:String="45:00")=WorldInterfaceScene(site,"Workshop",buildList{
-        add(WorldInterfaceObject("clock/focus",WorldInterfaceRole.DISPLAY,"Focus",clock,"clock/actions"))
-        repeat(6){add(WorldInterfaceObject("entry$it",WorldInterfaceRole.ENTRY,"Row $it","task","open$it"))}
-        if(site==WorldInterfaceSite.STATISTICS)repeat(35){add(WorldInterfaceObject("cell$it",WorldInterfaceRole.CELL,"$it",level=it%5))}
-        repeat(5){add(WorldInterfaceObject("nav$it",WorldInterfaceRole.NAVIGATION,"Way $it",action="go$it"))}
-    })
-    @Test fun anchoredWaystonesAndActionsProjectInsideBothViewportsAndTheirRaysReturnTheSameObject(){
-        for(paper in listOf(true,false))for(size in listOf(720 to 1440,1440 to 720))for(site in WorldInterfaceSite.entries){
-            val (w,h)=size
-            val camera=WorldInterfaceCompiler.foundation(w.toDouble()/h,paper).camera
-            val orbit=NativeWorldNavigation(camera,listOf(house),w.toDouble()/h)
-            val scene=scene(site)
-            val anchor=WorldInterfaceAnchor.place(site,camera,house,null)
-            val layout=WorldInterfaceArchitecture.layout(scene,anchor)
-            orbit.interfaceFraming(layout.framing)
-            orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,house.id),true)
-            val projected=layout.targets(orbit,w,h,0,NativeWorldPickIndex.EMPTY)
-            assertEquals("$site $paper $size",scene.objects.filter{it.action!=null}.map{it.id}.toSet(),projected.filter{it.action.isNotEmpty()}.map{it.id}.toSet())
-            for(target in projected){
-                val hit=layout.pick(orbit.ray(target.x.toDouble(),target.y.toDouble(),w,h))
-                assertEquals(target.id,hit?.first?.id)
-                assertTrue(target.left<=target.x && target.right>=target.x && target.top<=target.y && target.bottom>=target.y)
+    private fun camera(paper:Boolean=false)=NativeSceneCamera(BlockPoint(0.0,2.0,0.0),BlockPoint(16.0,12.0,18.0),40.0,40.0,
+        SourceCamera(34.0,listOf(listOf(-25.0,-3.0,-25.0),listOf(25.0,15.0,25.0)),360.0,.82,.91,1.5,360.0),.5,paper=paper)
+    private val camera=camera()
+    private fun scene(shot:WorldInterfaceShot,clock:String="45:00")=WorldInterfaceScene(WorldInterfaceSite.CLOCK,"Workshop",listOf(
+        WorldInterfaceObject("clock/idle",WorldInterfaceRole.DISPLAY,"Focus",clock,"time/arm"),
+        WorldInterfaceObject("clock/scale",WorldInterfaceRole.ENTRY,"Set duration",action="time/arm"),
+        WorldInterfaceObject("clock/info",WorldInterfaceRole.ENTRY,"Today","2 / 4","overview/open")
+    ),shot,WorldInterfaceTimeScale(45,5,120,5),house.id)
+    @Test fun nearShotsPushInAlongTheUsersBearingAndEveryGlyphCanBePickedInBothProjections(){
+        for(paper in listOf(true,false))for((w,h) in listOf(720 to 1440,1440 to 720)){
+            val cam=camera(paper)
+            val orbit=NativeWorldNavigation(cam,listOf(house),w.toDouble()/h)
+            val anchor=WorldInterfaceAnchor.place(WorldInterfaceSite.CLOCK,cam,house,null)
+            fun shot(s:WorldInterfaceShot):WorldInterfaceLayout{
+                val layout=WorldInterfaceArchitecture.layout(scene(s),anchor)
+                orbit.interfaceFraming(layout.framing);orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,house.id),true)
+                return layout
             }
-            val pre=projected.first{it.id=="nav0"}
-            orbit.gesture(true);orbit.drag(38.0,5.0);orbit.gesture(false)
-            val moved=layout.targets(orbit,w,h,0,NativeWorldPickIndex.EMPTY).find{it.id==pre.id}
-            assertTrue(moved==null||kotlin.math.abs(moved.x-pre.x)>3.0)
+            val quick=shot(WorldInterfaceShot.QUICK)
+            val projected=quick.targets(orbit,w,h,0,NativeWorldPickIndex.EMPTY)
+            assertEquals("$paper: ${w}x$h",setOf("clock/idle","clock/scale","clock/info"),projected.map{it.id}.toSet())
+            for(t in projected){
+                assertEquals(t.id,quick.pick(orbit.ray(t.x.toDouble(),t.y.toDouble(),w,h),WorldInkPlane(orbit.frame))?.first?.id)
+                assertTrue(t.left<=t.x && t.x<=t.right && t.top<=t.y && t.y<=t.bottom)
+            }
+            val start=orbit.frame
+            assertTrue(Math.toDegrees(start.pitch)<17)
+            orbit.gesture(true);orbit.drag(20.0,0.0);orbit.gesture(false)
+            val bearing=orbit.frame.azimuth
+            shot(WorldInterfaceShot.ARMED)
+            val armed=orbit.frame
+            assertEquals(bearing,armed.azimuth,1e-9)
+            assertTrue(armed.distance<start.distance)
+            shot(WorldInterfaceShot.FOCUS)
+            assertTrue(orbit.frame.distance<armed.distance)
+            assertEquals(bearing,orbit.frame.azimuth,1e-9)
+            shot(WorldInterfaceShot.OVERVIEW)
+            assertTrue(orbit.frame.pitch>armed.pitch && orbit.frame.distance>armed.distance)
         }
     }
-    @Test fun aChangedSecondReplacesOnlyReadoutAndEveryInkDrawUsesOpaqueDepthAndCutoutPixels(){
-        val c=WorldInterfaceCompiler{NativePixelTexture(12,12,ByteBuffer.wrap(ByteArray(12*12*4){-1}),mipmaps=false,minFilter=1003)}
-        val camera=WorldInterfaceCompiler.foundation(.5,true).camera
+    @Test fun countdownKeepsStaticGpuOwnersAndRotatingPerspectiveInkUsesActualDepth(){
+        val compiler=WorldInterfaceCompiler{NativePixelTexture(24,12,ByteBuffer.wrap(ByteArray(24*12*4){-1}),mipmaps=false,minFilter=1003)}
         val anchor=WorldInterfaceAnchor.place(WorldInterfaceSite.CLOCK,camera,house,null)
-        val a=c.prepare(scene(WorldInterfaceSite.CLOCK),anchor,true)
-        val b=c.prepare(scene(WorldInterfaceSite.CLOCK,"44:59"),anchor,true)
-        assertSame(a.structures,b.structures)
-        assertNotSame(a.readout,b.readout)
-        for(packet in listOf(a,b))for(material in packet.readout.world!!.materials){
-            val m=org.json.JSONObject(material)
-            assertTrue(m.getBoolean("depthWrite")&&m.getBoolean("depthTest"))
-            assertTrue(m.getDouble("alphaTest")>0)
-            assertEquals(0,m.getInt("billboard"))
+        val first=compiler.prepare(scene(WorldInterfaceShot.QUICK),anchor,false)
+        val second=compiler.prepare(scene(WorldInterfaceShot.QUICK,"44:59"),anchor,false)
+        assertSame(first.structures,second.structures)
+        assertNotSame(first.readout,second.readout)
+        for(source in listOf(first.structures,first.readout)){
+            for(material in source.world!!.materials){
+                val m=org.json.JSONObject(material)
+                assertTrue(m.getBoolean("depthWrite")&&m.getBoolean("depthTest")&&!m.isNull("texture"))
+                assertTrue(m.getDouble("alphaTest")>0)
+                assertEquals(3,m.getInt("billboard"))
+            }
         }
+        val scale=scene(WorldInterfaceShot.QUICK).timeScale!!
+        assertEquals(45,scale.move(.001));assertEquals(75,scale.move(.25))
+        assertEquals(5,scale.move(-2.0));assertEquals(120,scale.move(2.0))
     }
-    @Test fun daylightDistrictsHaveDistinctLocationsAndTheDeskSitsBelowTheReadersEye(){
-        val camera=WorldInterfaceCompiler.foundation(.6,false).camera
-        val sites=WorldInterfaceSite.entries.map{WorldInterfaceAnchor.place(it,camera,house,null)}
-        assertEquals(sites.size,sites.map{it.origin}.distinct().size)
-        val room=NativeInteriorPose(BlockPoint(3.0,4.0,5.0),.045)
-        val desk=WorldInterfaceAnchor.place(WorldInterfaceSite.STUDY,camera,house,room)
-        assertTrue(desk.indoors&&desk.origin.z<room.eye.z&&desk.origin.y<room.eye.y)
+    @Test fun contourTracesTheWholeInstalledMeshWithoutDoorHolesOrVoxelSeams(){
+        val boxes=FloatBuffer.allocate(16*4)
+        fun box(x:Float,y:Float,w:Float,h:Float){
+            boxes.put(floatArrayOf(w,0f,0f,0f,0f,h,0f,0f,0f,0f,1f,0f,x,y,0f,1f))
+        }
+        box(-2f,0f,1f,5f);box(2f,0f,1f,5f);box(0f,2f,3f,1f);box(0f,-2f,3f,1f)
+        boxes.flip()
+        val owner=NativePacketBuilder("building:door").also{it.add(CuboidGeometry.create(),NativeRenderMaterial(),boxes)}.build()
+        val pick=NativeWorldPickCompiler().prepare(listOf(owner))
+        val frame=NativeOrbitFrame(BlockPoint(0.0,0.0,0.0),BlockPoint(0.0,0.0,16.0),16.0,16.0,1.0,30.0,0.0,PI/2,40.0,"door")
+        val projection=WorldScreenProjection(frame,400,400,false,0.0)
+        val ring=WorldBuildingContour.trace(pick,"door",projection)
+        val world=checkNotNull(ring.world)
+        val geometry=world.geometries.single()
+        val points=world.section(geometry.vertex)
+        assertTrue(geometry.vertexCount>30)
+        for(i in 0 until geometry.vertexCount){
+            val start=i*geometry.vertexStride
+            val p=BlockPoint(points.getFloat(start).toDouble(),points.getFloat(start+4).toDouble(),points.getFloat(start+8).toDouble())
+            assertTrue("Interior edge at $p",max(abs(p.x),abs(p.y))>2.40)
+        }
+        assertSame(WorldInterfaceCompiler.emptyContour,WorldBuildingContour.trace(pick,"missing",projection))
+    }
+    @Test fun calendarRetainsEachDateAndUsesOnlyFloatingInk(){
+        val cells=(1..31).map{WorldInterfaceObject("day/$it",WorldInterfaceRole.CELL,it.toString(),action="day/$it",level=it%5)}
+        val s=WorldInterfaceScene(WorldInterfaceSite.STATISTICS,"Calendar",cells)
+        val layout=WorldInterfaceArchitecture.layout(s,WorldInterfaceAnchor.place(s.site,camera,house,null))
+        assertEquals(31,layout.objects.size);assertEquals(31,layout.lettering.map{it.center}.toSet().size)
+        assertEquals(cells.size,layout.lettering.size)
     }
 }

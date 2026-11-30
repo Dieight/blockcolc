@@ -229,6 +229,8 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
     }
 }
 
+internal val LocalSharedReportDraft=staticCompositionLocalOf<MutableState<ReportDraft>?>{null}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun NativeReportPanel(pool:ReportPool,pending:Boolean,delivered:Boolean,onSubmit:(ReportDraft)->Unit){
     val ui=LocalNativeUi.current
@@ -244,7 +246,10 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
             }
         }
     } else Modifier
-    var draft by rememberNativePageState("report/${pool.planId}/draft",stateSaver=reportDraftSaver()){ReportDraft(pool.planId)}
+    var localDraft by rememberNativePageState("report/${pool.planId}/draft",stateSaver=reportDraftSaver()){ReportDraft(pool.planId)}
+    val shared=LocalSharedReportDraft.current
+    val draft=shared?.value?.takeIf{it.planId==pool.planId}?:localDraft
+    fun updateDraft(next:ReportDraft){localDraft=next;if(shared!=null)shared.value=next}
     val ordinary=pool.mode==PlanMode.ROUNDS
     val valid=runCatching{draft.validate(pool)}.isSuccess
     val assigned=runCatching{draft.assignedDurations(pool)}.getOrDefault(emptyMap())
@@ -293,7 +298,7 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
         val existing=draft.tasks.find{it.taskId==target.taskId}
         if(ordinary){onSubmit(ReportDraft(pool.planId,listOf(TaskAllocation(target.projectId,target.taskId!!,value,1))));return}
         val remaining=draft.tasks.filterNot{it.taskId==target.taskId}
-        draft=draft.copy(tasks=if(existing?.progress==value)remaining else remaining+TaskAllocation(target.projectId,target.taskId!!,value,existing?.rounds?:0))
+        updateDraft(draft.copy(tasks=if(existing?.progress==value)remaining else remaining+TaskAllocation(target.projectId,target.taskId!!,value,existing?.rounds?:0)))
     }
     for((project,targets) in pool.targets.groupBy{it.projectId}.entries.sortedBy{if(it.value.first().taskId==null)0 else 1}){
         key(project){
@@ -306,7 +311,7 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
                     if(target.taskId==null){
                         val current=draft.habits.find{it.projectId==project}?.rounds?:0
                         val maximum=minOf(target.maxRounds,pool.totalRounds-(draft.allocated-current).toInt()).coerceAtLeast(0)
-                        FormalRoundStepper(ui.text("计入轮数"),current,0,maximum,!pending&&!delivered){next->draft=draft.copy(habits=draft.habits.filterNot{it.projectId==project}+if(next==0)emptyList()else listOf(HabitAllocation(project,next)))}
+                        FormalRoundStepper(ui.text("计入轮数"),current,0,maximum,!pending&&!delivered){next->updateDraft(draft.copy(habits=draft.habits.filterNot{it.projectId==project}+if(next==0)emptyList()else listOf(HabitAllocation(project,next))))}
                         NativeText((if(current>0)ui.text("预计实际投入 {0}",assignedTime("habit:$project"))else ui.text("默认 0 轮；展开不会自动分配"))+" · "+if(draft.allocated>=pool.totalRounds)ui.text("全部轮次已分配")else ui.text("还剩 {0} 轮",pool.totalRounds-draft.allocated),NativeTextRole.CAPTION)
                     }else{
                         if(!ordinary){NativeSeparator();NativeText(target.title,NativeTextRole.BODY);NativeText(ui.text("当前")+" ${target.progress/100}%（"+ui.text(if(target.progress==0)"尚未推进"else"已有建筑进度")+"）",NativeTextRole.CAPTION)}
@@ -328,7 +333,7 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
                             }
                         }
                         if(!ordinary&&allocation!=null){
-                            FormalRoundStepper(ui.text("计入轮数"),allocation.rounds,0,(pool.totalRounds-draft.allocated+allocation.rounds).toInt().coerceAtLeast(0),!pending&&!delivered){next->draft=draft.copy(tasks=draft.tasks.map{if(it.taskId==target.taskId)it.copy(rounds=next)else it})}
+                            FormalRoundStepper(ui.text("计入轮数"),allocation.rounds,0,(pool.totalRounds-draft.allocated+allocation.rounds).toInt().coerceAtLeast(0),!pending&&!delivered){next->updateDraft(draft.copy(tasks=draft.tasks.map{if(it.taskId==target.taskId)it.copy(rounds=next)else it}))}
                             if(allocation.rounds>0)NativeText(ui.text("预计实际投入 {0}",assignedTime("task:${target.taskId}")),NativeTextRole.CAPTION)
                         }
                     }
@@ -355,7 +360,7 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
     }
 }
 
-private fun reportDraftSaver()=androidx.compose.runtime.saveable.mapSaver(
+internal fun reportDraftSaver()=androidx.compose.runtime.saveable.mapSaver(
     save={d:ReportDraft->mapOf("plan" to d.planId,
         "tasks" to ArrayList(d.tasks.flatMap{listOf<Any>(it.projectId,it.taskId,it.progress,it.rounds)}),
         "habits" to ArrayList(d.habits.flatMap{listOf<Any>(it.projectId,it.rounds)}))},

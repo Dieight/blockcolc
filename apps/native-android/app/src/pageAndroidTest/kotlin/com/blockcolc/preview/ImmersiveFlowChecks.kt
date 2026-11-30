@@ -137,8 +137,7 @@ private fun tapTwice(test:ImmersivePageInstrumentation,node:AccessibilityNodeInf
 }
 
 private fun facts(test:ImmersivePageInstrumentation):DomainDocument{
-    val name=checkNotNull(test.targetContext.getSharedPreferences("p2-storage",0).getString("database",null))
-    return AndroidStateDatabase(test.targetContext,name).use{db->checkNotNull(NativeStateStore(db).load()).domain}
+    return readWorldWorkspace(test).domain
 }
 
 private fun WorldVisualEvidence.awaitTarget(action:String,timeout:Long=60_000):PhysicalObject{
@@ -151,24 +150,54 @@ private fun WorldVisualEvidence.awaitTarget(action:String,timeout:Long=60_000):P
 }
 
 private fun WorldVisualEvidence.tapObject(action:String){
+    if(action.startsWith("nav/")){
+        repeat(8) {
+            waitForFact("visible navigation or return",120_000){
+                targets().any{it.action in setOf(action,"overview/open","back","cloud/back")}
+            }
+            val controls=targets().map{it.action}.toSet()
+            if(action in controls){tap(action);return}
+            val exit=listOf("overview/open","back","cloud/back").first{it in controls}
+            tap(exit)
+            waitForFact("navigation response"){targets().map{it.action}.toSet()!=controls}
+        }
+        error("No physical route to "+action)
+    }
     awaitTarget(action)
     tap(action)
 }
 
 private fun hideKeyboard(test:ImmersivePageInstrumentation){
     val manager=test.targetContext.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-    test.runOnMainSync{manager.hideSoftInputFromWindow(test.activity.window.decorView.windowToken,0)}
+    test.worldUi{manager.hideSoftInputFromWindow(test.activity.window.decorView.windowToken,0)}
 }
 
 /** Use the same InputConnection as the system IME on the focused native editor. */
 private fun enterWorldText(test:ImmersivePageInstrumentation,value:String){
-    waitForFact("focused native editor"){var ready=false;test.runOnMainSync{ready=test.activity.currentFocus is android.widget.EditText};ready}
-    test.runOnMainSync{
+    waitForFact("focused native editor"){test.worldUi{test.activity.currentFocus is android.widget.EditText}}
+    test.worldUi{
         val field=test.activity.currentFocus as android.widget.EditText
         val input=checkNotNull(field.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
         check(input.setSelection(0,field.length()))
         check(input.commitText(value,1))
     }
+}
+
+private fun readyStart(evidence: WorldVisualEvidence): String {
+    var target: PhysicalObject? = null
+    waitForFact("visible action for the prepared round", 120_000) {
+        target = evidence.targets().firstOrNull { it.action in setOf("start", "timer/start") }
+        target != null
+    }
+    return checkNotNull(target).action
+}
+
+private fun deadlineTransition(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, from: String, to: String,
+                               reached: () -> Boolean) {
+    val due = checkNotNull(readWorldWorkspace(test).recovery.plan?.phaseEndsAt) { "Saved $from phase lacks a deadline" }
+    val remaining = com.blockcolc.domain.DomainTime.millis(due) - System.currentTimeMillis()
+    if (remaining > 900L) SystemClock.sleep(remaining - 900L)
+    evidence.transition(from, to, "timer/deadline", {}, reached)
 }
 
 internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
@@ -236,25 +265,30 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
     }
     val habit=suite=="flow-habit"
     val pooled=suite in setOf("flow-marathon","flow-minimal")
-    evidence.awaitTarget("start",120_000)
-    evidence.transition("prepared","focus","start",{evidence.tap("start")},{runtime.latest.phase=="FOCUS"&&evidence.targets().any{it.id=="clock/focus"}})
+    val firstStart=readyStart(evidence)
+    evidence.transition("prepared","focus",firstStart,{evidence.tap(firstStart)},{runtime.latest.phase=="FOCUS"&&evidence.targets().any{it.id=="clock/focus"}})
     waitForFact("first round"){runtime.latest.phase=="FOCUS"}
     check(runtime.latest.timer!!.totalRounds==2)
     evidence.still("focus")
+    evidence.database("focus")
     if(!habit&&!pooled){
+        deadlineTransition(test,evidence,"focus","report"){runtime.latest.phase=="REPORT"&&evidence.targets().any{it.id.startsWith("report/")}}
         evidence.awaitTarget("report/save",120_000)
         evidence.still("report")
         evidence.transition("report","rest","report/save",{evidence.tap("report/save")},{runtime.latest.phase=="REST"&&evidence.targets().any{it.id=="clock/rest"}})
-    }
+    } else deadlineTransition(test,evidence,"focus","rest"){runtime.latest.phase=="REST"&&evidence.targets().any{it.id=="clock/rest"}}
     waitForFact("rest",150000){runtime.latest.phase=="REST"}
     evidence.awaitTarget("clock")
     evidence.still("rest")
+    evidence.database("rest")
+    deadlineTransition(test,evidence,"rest","waiting"){runtime.latest.timer?.surface==com.blockcolc.presentation.TimerSurface.WAITING}
     waitForFact("next round ready",90000){runtime.latest.timer?.surface==com.blockcolc.presentation.TimerSurface.WAITING}
     check(runtime.latest.timer!!.completedRounds==1)
-    evidence.awaitTarget("start")
-    evidence.transition("waiting","focus","start",{evidence.tap("start")},{runtime.latest.phase=="FOCUS"&&evidence.targets().any{it.id=="clock/focus"}})
+    val nextStart=readyStart(evidence)
+    evidence.transition("waiting","focus",nextStart,{evidence.tap(nextStart)},{runtime.latest.phase=="FOCUS"&&evidence.targets().any{it.id=="clock/focus"}})
     waitForFact("second round"){runtime.latest.phase=="FOCUS"&&runtime.latest.timer?.completedRounds==1}
     if(!habit){
+        deadlineTransition(test,evidence,"focus","report"){runtime.latest.phase=="REPORT"&&evidence.targets().any{it.id.startsWith("report/")}}
         waitForFact("final report",150000){runtime.latest.phase=="REPORT"}
         evidence.awaitTarget("report/save")
         evidence.still("report")
@@ -270,8 +304,9 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
             evidence.tapObject("report/plus")
             waitForFact("both assigned rounds"){evidence.targets().any{it.id=="report/face"&&it.text.contains("2/2")}}
         }
-        evidence.tapObject("report/save")
-    }
+        evidence.database("report")
+        evidence.transition("report","quick","report/save",{evidence.tap("report/save")},{runtime.latest.planId==null&&evidence.targets().any{it.id=="clock/scale"}})
+    } else deadlineTransition(test,evidence,"focus","quick"){runtime.latest.planId==null&&evidence.targets().any{it.id=="clock/scale"}}
     waitForFact("committed settlement"){runtime.latest.planId==null&&!runtime.latest.busy}
     val doc=facts(test).json()
     val history=doc.getJSONArray("focusHistory")
@@ -286,6 +321,7 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
     check(habitRounds+reported==2)
     check(habitRounds==if(habit||pooled)2 else 0)
     test.screenshot(suite+"-settled")
+    evidence.database("settled")
     evidence.finish()
 }
 
@@ -375,7 +411,8 @@ private fun checkRotation(test:ImmersivePageInstrumentation,runtime:PreviewRunti
         rotate(0)
         waitForFact("portrait draft restored"){evidence.targets().any{it.id=="input"&&it.text.contains(draft)}}
         check(facts(test).sha256==identity)
-        evidence.tapObject("input/cancel");evidence.tapObject("nav/timer");evidence.tapObject("start")
+        evidence.tapObject("input/cancel");evidence.tapObject("nav/timer")
+        checkQuickCommit(test,evidence)
         waitForFact("active timer"){runtime.latest.phase=="FOCUS"}
         val id=runtime.latest.planId
         val deadline=runtime.latest.timer!!.deadline

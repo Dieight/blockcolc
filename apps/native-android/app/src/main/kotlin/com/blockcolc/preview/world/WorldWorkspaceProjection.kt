@@ -7,6 +7,8 @@ import com.blockcolc.storage.PlanMode
 import com.blockcolc.world.WorldInterfaceObject
 import com.blockcolc.world.WorldInterfaceRole
 import com.blockcolc.world.WorldInterfaceScene
+import com.blockcolc.world.WorldInterfaceShot
+import com.blockcolc.world.WorldInterfaceTimeScale
 import com.blockcolc.world.WorldInterfaceSite
 import java.time.Instant
 import java.time.LocalDate
@@ -22,6 +24,7 @@ internal data class WorldWorkspaceDraft(
     val startDay:String?=null, val endDay:String?=null, val calendarWeek:Int=0, val selectingRange:Boolean=false,
     val setting:String="", val confirm:String="", val pending:String?=null, val message:String="",
     val returnSection:String="", val reason:String?=null, val retryInput:WorldHostAction?=null,
+    val quickMinutes:Int?=null, val previewMinutes:Int?=null, val armed:Boolean=false, val fromOverview:Boolean=false,
     val editBlueprint:String="builtin-small-workshop", val createHabit:Boolean=false, val roomItem:String?=null,
 )
 
@@ -36,6 +39,8 @@ internal fun worldClock(ms:Long):String{
 }
 internal fun selectedProject(s:WorkspaceUiState,d:WorldWorkspaceDraft)=
     s.choices.find{it.id==d.project}?:s.choices.find{it.id==s.activeProject}?:s.choices.firstOrNull()
+internal fun quickDuration(s:WorkspaceUiState,d:WorldWorkspaceDraft):Int =
+    d.previewMinutes?:d.quickMinutes?:if(selectedProject(s,d)?.habit==true)s.preferences.habitFocusMinutes else s.preferences.focusMinutes
 internal fun selectedTask(p:ProjectChoice?,d:WorldWorkspaceDraft)=p?.tasks?.find{it.id==d.task}?:p?.tasks?.firstOrNull()
 internal fun worldReport(s:WorkspaceUiState,d:WorldWorkspaceDraft):ReportDraft?{
     val pool=s.reportPool?:return null
@@ -50,8 +55,8 @@ private class Objects(val s:WorkspaceUiState,val d:WorldWorkspaceDraft){
     fun tr(zh:String,en:String)=if(s.preferences.language=="en")en else zh
     fun name(key:String)=s.uiResources?.text(s.preferences.language,key)?:key
     fun item(id:String,text:String,value:String="",role:WorldInterfaceRole=WorldInterfaceRole.ENTRY,
-             active:Boolean=true,level:Int=0,selected:Boolean=false,action:String=id){
-        list+=WorldInterfaceObject(id,role,text,value,if(active)action else null,level.coerceIn(0,4),selected)
+             active:Boolean=true,level:Int=0,selected:Boolean=false,action:String=id,rangeStart:Boolean=false,rangeEnd:Boolean=false){
+        list+=WorldInterfaceObject(id,role,text,value,if(active)action else null,level.coerceIn(0,4),selected,rangeStart,rangeEnd)
     }
     fun display(text:String,value:String="")=item("display",text,value,WorldInterfaceRole.DISPLAY,false)
     fun action(id:String,zh:String,en:String,value:String="",enabled:Boolean=true)=
@@ -71,7 +76,7 @@ internal object WorldWorkspaceProjection {
         val b=Objects(s,draft)
         val report=page=="timer"&&s.reportPool!=null&&draft.section !in setOf("end","reasons","confirm")
         val site=when{
-            report->WorldInterfaceSite.REPORT
+            report&&draft.section!="overview"->WorldInterfaceSite.REPORT
             page=="tasks"->WorldInterfaceSite.TASKS
             page=="statistics"->WorldInterfaceSite.STATISTICS
             page=="friends"->WorldInterfaceSite.FRIENDS
@@ -140,7 +145,8 @@ internal object WorldWorkspaceProjection {
                 b.display(b.tr("投入记录","Contributions"),"${range?.completed?:0} / ${range?.goal?:0}")
                 b.entries(range?.targets.orEmpty()){a,i->b.item("total/"+i,a.title?:a.projectTitle,"${a.durationMs/60000} min",WorldInterfaceRole.METER,false)};b.back()}
             section=="settings-group"||section=="setting"->WorldSettingsObjects.project(b.s,b.d,b.list)
-            report->report(b)
+            section=="overview"->overview(b)
+            report->{report(b);b.action("overview/open","聚落","Settlement")}
             site==WorldInterfaceSite.CLOCK->timer(b,now)
             site==WorldInterfaceSite.TASKS->{val p=selectedProject(s,draft);b.display(b.tr("任务","Tasks"),p?.title?:"")
                 b.action("open/projects","施工清单","Construction list");b.action("open/goal","今日目标","Daily goal",s.workspace?.todayGoal?.let{"${it.completed}/${it.target}"}?:"")
@@ -157,20 +163,57 @@ internal object WorldWorkspaceProjection {
                 b.action("settings/timing","计时与计划","Focus & plans");b.action("settings/world","聚落与画面","Settlement");b.action("settings/extras","附加功能","Extras");b.action("open/backups","本地备份","Backups")}
         }
         if(draft.message.isNotBlank()&&section!="confirm")b.item("message",draft.message,role=WorldInterfaceRole.METER,active=false)
+        if(page=="timer"&&section.isEmpty())s.timer?.integrityNotice?.let{notice->
+            b.item("clock/integrity",if(notice.stopped)b.tr("本轮已中断","Focus interrupted")else b.tr("专注离开次数","Focus interruptions"),
+                "${notice.count} / ${notice.limit}",WorldInterfaceRole.METER,active=false)
+        }
         if(s.error!=null||s.refreshRequired)b.action("retry","重试显示","Retry")
         val links=listOf("timer" to b.tr("计时","Timer"),"tasks" to b.tr("任务","Tasks"),"statistics" to b.tr("统计","Statistics"),
             "settings" to b.tr("设置","Settings"),"study" to b.tr("书房","Study"),"friends" to b.tr("好友","Friends"))
-        for((key,label) in links)if(b.list.none{it.id=="nav/"+key})b.item("nav/"+key,label,role=WorldInterfaceRole.NAVIGATION,selected=key==page)
-        val place=when(site){
-            WorldInterfaceSite.CLOCK->b.tr("钟坊","Clockworks")
-            WorldInterfaceSite.TASKS->b.tr("木料场","Timber yard")
-            WorldInterfaceSite.STATISTICS->b.tr("纪念花圃","Memory garden")
-            WorldInterfaceSite.FRIENDS->b.tr("好友驿站","Post office")
-            WorldInterfaceSite.SETTINGS->b.tr("机械作坊","Machine shop")
-            WorldInterfaceSite.STUDY->b.tr("观景书房","Reading room")
-            WorldInterfaceSite.REPORT->b.tr("结算钟楼","Report belfry")
+        if(section=="overview") {
+            for((key,label) in links)if(key!="timer")b.item("nav/"+key,label,role=WorldInterfaceRole.NAVIGATION)
+        }else if(page!="timer"&&section.isEmpty()){
+            b.action("overview/open","聚落总览","Settlement")
+            b.action("nav/timer","回到计时","Timer")
         }
-        return WorldInterfaceScene(site,place,b.list)
+        val shot=when{
+            section=="overview"->WorldInterfaceShot.OVERVIEW
+            section.isNotEmpty()||s.importSummary!=null->WorldInterfaceShot.STANDARD
+            report->WorldInterfaceShot.REPORT
+            page!="timer"->WorldInterfaceShot.STANDARD
+            s.timer?.surface==TimerSurface.FOCUS->WorldInterfaceShot.FOCUS
+            s.timer?.surface==TimerSurface.REST->WorldInterfaceShot.REST
+            draft.armed||s.timer?.surface in setOf(TimerSurface.PREPARED,TimerSurface.WAITING)->WorldInterfaceShot.ARMED
+            else->WorldInterfaceShot.QUICK
+        }
+        val project=s.timer?.projectId?:selectedProject(s,draft)?.id
+        val buildings=s.workspace?.memories?.buildings.orEmpty()
+        val subject=buildings.firstOrNull{it.projectId==project&&it.active}?:buildings.lastOrNull{it.projectId==project}
+        val scale=if(shot in setOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED)&&s.timer?.surface==TimerSurface.IDLE)
+            WorldInterfaceTimeScale(quickDuration(s,draft),1,180,1) else null
+        val title=when(site){
+            WorldInterfaceSite.CLOCK->if(shot==WorldInterfaceShot.OVERVIEW)b.tr("聚落总览","Settlement")else subject?.title?:b.tr("计时","Timer")
+            WorldInterfaceSite.TASKS->b.tr("任务","Tasks")
+            WorldInterfaceSite.STATISTICS->b.tr("专注记录","Focus history")
+            WorldInterfaceSite.FRIENDS->b.tr("好友","Friends")
+            WorldInterfaceSite.SETTINGS->b.tr("设置","Settings")
+            WorldInterfaceSite.STUDY->b.tr("书房","Study")
+            WorldInterfaceSite.REPORT->b.tr("专注汇报","Focus report")
+        }
+        return WorldInterfaceScene(site,title,b.list,shot,scale,subject?.id?:project)
+    }
+    private fun overview(b:Objects){
+        val workspace=b.s.workspace
+        val day=workspace?.days?.find{it.date==workspace.today}
+        val goal=workspace?.todayGoal
+        b.item("overview/summary",b.tr("今日专注","Focus today"),"${(day?.durationMs?:0L)/60000} min",WorldInterfaceRole.DISPLAY,active=false)
+        if(goal!=null&&goal.enabled)b.item("overview/goal",b.tr("今日轮数","Today's rounds"),"${goal.completed} / ${goal.target}",
+            WorldInterfaceRole.ENTRY,action="open/goal")
+        b.item("overview/buildings",b.tr("已落成","Completed"),workspace?.memories?.buildings?.count{it.progress>=10000||it.status=="monument"}?.toString()?:"0",
+            WorldInterfaceRole.ENTRY,action="nav/tasks")
+        b.action("open/plan","计时计划","Focus plan")
+        b.action("open/owner","当前项目","Project",selectedProject(b.s,b.d)?.title?:"")
+        b.action("overview/back","回到建筑","Return to building")
     }
 
     private fun timer(b:Objects,now:Long){
@@ -179,7 +222,7 @@ internal object WorldWorkspaceProjection {
         val time=when{
             t?.extensionStartedAt!=null->(now-DomainTime.millis(t.extensionStartedAt!!)).coerceAtLeast(0)
             running&&t?.deadline!=null->(DomainTime.millis(t.deadline!!)-now).coerceAtLeast(0)
-            t?.surface==TimerSurface.IDLE&&p!=null->(if(p.habit)s.preferences.habitFocusMinutes else s.preferences.focusMinutes)*60000L
+            t?.surface==TimerSurface.IDLE->quickDuration(s,b.d)*60000L
             else->t?.remainingMs?:s.preferences.focusMinutes*60000L
         }
         val phase=when(t?.surface){
@@ -190,16 +233,23 @@ internal object WorldWorkspaceProjection {
         }
         val phaseId=if(t?.extensionStartedAt!=null)"extension"else (t?.surface?:TimerSurface.IDLE).name.lowercase(Locale.ROOT)
         val adopted=t?.taskTitle?:s.choices.find{it.id==t?.projectId}?.title
+        val idle=t?.surface==TimerSurface.IDLE
         b.item("clock/"+phaseId,if(t?.planId==null)phase else adopted?:phase,worldClock(time),WorldInterfaceRole.DISPLAY,
-            active=t!=null,action="clock")
-        if(running){b.item("round",phase,"${(t!!.completedRounds+if(t.surface==TimerSurface.REST)0 else 1).coerceIn(1,t.totalRounds)}/${t.totalRounds}",WorldInterfaceRole.METER,false)
-            b.action("open/end",if(t.surface==TimerSurface.REST)"休息操作"else"专注操作",if(t.surface==TimerSurface.REST)"Break controls"else"Focus controls")
+            active=t!=null,action=if(idle)"time/arm" else "clock")
+        if(running){
+            b.action("open/end",if(t!!.surface==TimerSurface.REST)"休息操作"else"专注操作",if(t.surface==TimerSurface.REST)"Break controls"else"Focus controls")
             if(t.surface==TimerSurface.REST&&t.mode!=PlanMode.ROUNDS)b.action("open/plan","调整计划","Adjust plan")
+        }else if(idle){
+            b.item("clock/scale",b.tr("滑动调时","Slide to set"),quickDuration(s,b.d).toString(),WorldInterfaceRole.ENTRY,action="time/arm")
+            if(b.d.armed)b.action("timer/start","进入专注","Enter focus",enabled=p?.canStart==true)
+            else {
+                val goal=s.workspace?.todayGoal
+                val value=if(goal!=null&&goal.enabled)"${goal.completed} / ${goal.target}" else ""
+                b.item("clock/info",b.tr("今日聚落","Settlement today"),value,WorldInterfaceRole.ENTRY,action="overview/open")
+            }
         }else{
-            val rounds=if(t?.surface in setOf(TimerSurface.PREPARED,TimerSurface.WAITING))t!!.totalRounds else b.d.rounds
-            b.action("start",if(t?.surface==TimerSurface.WAITING)"开始下一轮"else"开始 ${rounds} 轮",if(t?.surface==TimerSurface.WAITING)"Next round"else"Start "+rounds,enabled=p?.canStart==true)
-            b.action("open/plan","调整","Adjust");b.action("open/owner","选择任务","Select project")
-            if(s.preferences.minimalMode)b.action("minimal","极简","Minimal")
+            b.action("timer/start",if(t?.surface==TimerSurface.WAITING)"开始下一轮"else"进入专注",if(t?.surface==TimerSurface.WAITING)"Next round"else"Enter focus",enabled=p?.canStart==true)
+            b.action("overview/open","聚落","Settlement")
             if(t?.mayCancelUnstarted==true)b.action("cancel/prepared","取消计划","Cancel plan")
         }
     }
@@ -228,11 +278,15 @@ internal object WorldWorkspaceProjection {
         val w=b.s.workspace?:return;val today=LocalDate.parse(w.today)
         val end=today.minusWeeks(b.d.calendarWeek.coerceAtLeast(0).toLong());val start=end.minusDays(34)
         val selected=b.d.endDay?:w.today;val first=b.d.startDay?:selected
-        val range=w.range(first,selected);b.display(b.tr("专注热力图","Focus calendar"),"${range.durationMs/60000} min")
+        val low=minOf(first,selected);val high=maxOf(first,selected)
+        val range=w.range(low,high)
+        val dates=if(low==high)low.substring(5) else "${low.substring(5)} → ${high.substring(5)}"
+        b.display(b.tr("专注热力图","Focus calendar"),"$dates · ${range.durationMs/60000} min")
         val days=w.days.associateBy{it.date}
         repeat(35){i->val day=start.plusDays(i.toLong());val key=day.toString();val ms=days[key]?.durationMs?:0
             val level=when{ms==0L->0;ms<10800000L->1;ms<21600000L->2;ms<32400000L->3;else->4}
-            b.item("day/"+key,day.dayOfMonth.toString(),key,WorldInterfaceRole.CELL,level=level,selected=key in minOf(first,selected)..maxOf(first,selected))}
+            b.item("day/"+key,day.dayOfMonth.toString(),key,WorldInterfaceRole.CELL,level=level,selected=key in low..high,
+                rangeStart=key==low,rangeEnd=key==high)}
         b.action("week/prev","更早","Earlier");if(b.d.calendarWeek>0)b.action("week/next","较近","Later")
         b.action("day/range","连续日期","Date range",if(b.d.selectingRange)"✓"else"")
         b.action("open/achievements","成就","Achievements");b.action("open/totals","投入记录","Contributions")

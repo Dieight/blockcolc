@@ -29,7 +29,7 @@ internal object WorldWorkspaceActions {
             "achievement"->"achievements"
             "reasons"->"end"
             "confirm"->d.returnSection
-            "plan"->""
+            "plan","goal"->if(d.returnSection=="overview")"overview"else ""
             else->""
         }
         val next=step(d,previous).copy(setting=if(d.section=="setting")WorldSettingsObjects.groupOf(d.setting)else d.setting)
@@ -86,10 +86,27 @@ internal object WorldWorkspaceActions {
         }
         fun ask(command:String,zh:String,en:String)=result(d.copy(section="confirm",returnSection=d.section,confirm=command,message=localized(s,zh,en)))
         fun edit(id:String,zh:String,en:String,initial:String="")=result(host=WorldHostAction("text",id,localized(s,zh,en),initial))
-        fun nav(key:String)=result(step(d,"").copy(returnSection=""),WorldHostAction("page",key))
+        fun nav(key:String)=result(step(d,"").copy(returnSection="",fromOverview=key!="timer"&&(d.section=="overview"||d.fromOverview)),WorldHostAction("page",key))
         val value=action.substringAfter('/')
         val project=selectedProject(s,d)
+        if(action=="overview/open")return result(step(d,"overview").copy(fromOverview=false),WorldHostAction("page","timer"))
+        if(action=="overview/back")return result(step(d,"").copy(fromOverview=false))
+        if(action.startsWith("time/") && page=="timer" && d.section.isEmpty() && s.timer?.surface==TimerSurface.IDLE){
+            if(action=="time/cancel")return result(d.copy(previewMinutes=null))
+            if(action=="time/arm")return result(d.copy(armed=true,quickMinutes=quickDuration(s,d),previewMinutes=null))
+            val minutes=action.substringAfterLast('/').toIntOrNull()?.takeIf{it in 1..180}?:return result()
+            return when{
+                action.startsWith("time/preview/")->result(d.copy(previewMinutes=minutes))
+                action.startsWith("time/commit/")->result(d.copy(previewMinutes=null,quickMinutes=minutes,armed=true))
+                else->result()
+            }
+        }
         if(action.startsWith("nav/"))return nav(value)
+        if(action.startsWith("day-range/")&&page=="statistics"&&d.section.isEmpty()){
+            val dates=action.split('/')
+            if(dates.size!=3||dates.drop(1).any{runCatching{LocalDate.parse(it)}.isFailure})return result()
+            return result(d.copy(startDay=dates[1],endDay=dates[2],selectingRange=false))
+        }
         if(action.startsWith("new/"))return result(step(d,"new-project").copy(createHabit=value=="habit",editBlueprint="builtin-small-workshop"))
         if(action.startsWith("blueprint/")&&s.blueprints.items.any{it.id==value&&it.selectable})
             return result(step(d,"new-project").copy(editBlueprint=value))
@@ -100,7 +117,7 @@ internal object WorldWorkspaceActions {
             if(value=="backups"&&!s.backupListingReady&&!s.busy)a.refreshBackups(requestId())
             if(value=="plan"){
                 val t=s.timer
-                return result(step(d,"plan").copy(rounds=t?.totalRounds?.takeIf{t.planId!=null}?:d.rounds,
+                return result(step(d,"plan").copy(returnSection=d.section,rounds=t?.totalRounds?.takeIf{t.planId!=null}?:d.rounds,
                     mode=t?.mode?:PlanMode.ROUNDS,endAt=if(t?.surface==TimerSurface.PREPARED)t.deadline?.let(DomainTime::millis) else null))
             }
             return result(step(d,value).copy(returnSection=d.section))
@@ -155,8 +172,8 @@ internal object WorldWorkspaceActions {
                 TimerSurface.FOCUS,TimerSurface.REST->result(step(d,"end"))
                 else->result()
             }
-            "start"->if(s.planId!=null&&s.timer?.surface in setOf(TimerSurface.WAITING,TimerSurface.PREPARED))write{a.startPlan(it)}
-                else if(s.timer?.surface==TimerSurface.IDLE){plan(s,d.copy(mode=PlanMode.ROUNDS,rounds=1,endAt=null),now)?.let{p->write{a.beginFocus(p,it)}}?:result()}else result()
+            "timer/start","start"->if(s.planId!=null&&s.timer?.surface in setOf(TimerSurface.WAITING,TimerSurface.PREPARED))write{a.startPlan(it)}
+                else if(s.timer?.surface==TimerSurface.IDLE){plan(s,d.copy(mode=PlanMode.ROUNDS,rounds=1,endAt=null),now)?.let{p->write{a.beginFocus(p.copy(focusMinutes=d.quickMinutes),it)}}?:result()}else result()
             "minimal"->result(step(d,"plan").copy(mode=PlanMode.MINIMAL))
             "plan/mode"->{val modes=if(s.preferences.minimalMode)listOf(PlanMode.ROUNDS,PlanMode.MARATHON,PlanMode.MINIMAL)else listOf(PlanMode.ROUNDS,PlanMode.MARATHON)
                 result(d.copy(mode=modes[(modes.indexOf(d.mode)+1)%modes.size]))}

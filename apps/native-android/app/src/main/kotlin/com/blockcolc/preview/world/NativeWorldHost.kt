@@ -100,7 +100,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
             com.blockcolc.world.WorldInterfaceSite.STUDY->ImmersiveShot.STUDY
             com.blockcolc.world.WorldInterfaceSite.REPORT->ImmersiveShot.REPORT
         }
-        val subject=if(district.site==com.blockcolc.world.WorldInterfaceSite.TASKS)interaction.selected?:activeProjectId else activeProjectId
+        val subject=district.buildingId ?: if(district.site==com.blockcolc.world.WorldInterfaceSite.TASKS)interaction.selected?:activeProjectId else activeProjectId
         ImmersiveCameraCue(shot,subject,detailOpen=district.objects.any{it.action=="back"},
             celebrationKey=if(shot==ImmersiveShot.REPORT)runtime.latest.reportPool?.planId else null)
     }
@@ -143,9 +143,9 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
     }
     val foreground = started && screenOn
     val captureRequested=backdrop?.requested==true
-    val clipBottom=backdrop?.clipBottom
-    val projectionHeight=backdrop?.projectionHeight?:measuredBounds.height.toInt()
-    val projectionTop=backdrop?.projectionTop?:0
+    val clipBottom=if(interfaceScene!=null)null else backdrop?.clipBottom
+    val projectionHeight=if(interfaceScene!=null)measuredBounds.height.toInt() else backdrop?.projectionHeight?:measuredBounds.height.toInt()
+    val projectionTop=if(interfaceScene!=null)0 else backdrop?.projectionTop?:0
     val density=androidx.compose.ui.platform.LocalDensity.current
     val preparingHidden=retainSurface&&foreground&&(owner.settlementChanging||owner.qualityChanging)&&!owner.error
     val wantedSettlement=backdrop?.requestedSettlement?:input?.environmentStyle
@@ -216,7 +216,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
     val readyCallback by rememberUpdatedState(onReady)
     LaunchedEffect(ready){readyCallback(ready)}
     DisposableEffect(owner){onDispose{readyCallback(false)}}
-    val prepareWorld=backdrop?.corePresented!=false
+    val prepareWorld=interfaceScene!=null||backdrop?.corePresented!=false
     var heldByOtherPage by remember(owner){mutableStateOf(false)}
     var resumeRetainedWorld by remember(owner){mutableStateOf(true)}
     LaunchedEffect(visible,retainSurface){
@@ -232,9 +232,14 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
         }
     }
     val renderVisible=visible&&foreground&&resumeRetainedWorld
-    LaunchedEffect(input,renderVisible,effectiveQuality,atmosphere,buildingCondition,outlineVisibility,resourceSelection,prepareWorld,retainSurface,foreground,preparingHidden,narrative,singleBackdrop,singleOwnerId,darkTheme,wakeRevision){
-        owner.atmosphere(atmosphere)
-        owner.request(input,renderVisible,effectiveQuality,buildingCondition,outlineVisibility,resourceSelection,prepareWorld,retainSurface&&foreground,narrative,singleBackdrop,singleOwnerId,darkTheme)
+    val worldAtmosphere=remember(atmosphere,interfaceScene?.shot==com.blockcolc.world.WorldInterfaceShot.OVERVIEW){
+        if(interfaceScene?.shot==com.blockcolc.world.WorldInterfaceShot.OVERVIEW)
+            atmosphere?.let{it.inputs.copy(timeMinutes=720).sample(it.time)} else atmosphere
+    }
+    val sceneOutlines=if(interfaceScene!=null)"off" else outlineVisibility
+    LaunchedEffect(input,renderVisible,projectionHeight,effectiveQuality,worldAtmosphere,buildingCondition,sceneOutlines,resourceSelection,prepareWorld,retainSurface,foreground,preparingHidden,narrative,singleBackdrop,singleOwnerId,darkTheme,wakeRevision){
+        owner.atmosphere(worldAtmosphere)
+        owner.request(input,renderVisible,effectiveQuality,buildingCondition,sceneOutlines,resourceSelection,prepareWorld,retainSurface&&foreground,narrative,singleBackdrop,singleOwnerId,darkTheme)
     }
     LaunchedEffect(worldColor){owner.color(worldColor)}
     val furniture=remember(room){room?.placed?.map{p->NativeInteriorItem(p.owned.item.id,p.slot.x,p.slot.y,p.slot.z,p.slot.mount==com.blockcolc.presentation.RoomMount.WALL,p.slot.quarterTurns)}.orEmpty()}
@@ -269,7 +274,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
                 update={
                     if(interfaceScene!=null)onInterfaceView(it)
                     it.visibility=if(visible||preparingHidden||retainSurface&&owner.hasScene&&!owner.error)View.VISIBLE else View.INVISIBLE
-                    it.isEnabled=visible&&(appearanceReady||interfaceScene!=null&&owner.interfaceReady)
+                    it.isEnabled=visible&&(appearanceReady||interfaceScene!=null)
                     it.importantForAccessibility=if(visible)View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 })
         }}
@@ -347,9 +352,10 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private var districtBuilding:String?=null
     private var districtAnchor:WorldInterfaceAnchor?=null
     private var districtPaper:Boolean?=null
+    private var districtGround:com.blockcolc.world.NativePrecipitationGround?=null
+    private var districtRoom:com.blockcolc.world.NativePacketSource?=null
+    private val roomPickCompiler=com.blockcolc.world.NativeWorldPickCompiler()
     private var districtPackets:WorldInterfacePackets?=null
-    private var foundationRequested=false
-    private var showingFoundation=false
     var onInterfaceAction:(String)->Unit={}
     var onInterfaceFailure:()->Unit={}
     var interfaceReady by mutableStateOf(false);private set
@@ -359,34 +365,25 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         districtScene=value;districtBuilding=buildingId
         if(value==null){
             districtEpoch++;districtTask?.cancel(true);districtTask=null;districtPackets=null;districtAnchor=null;view?.worldInterface(null)
-        }else {requestFoundation();prepareDistrict(force=true)}
-    }
-    private fun requestFoundation(){
-        if(closed||!active||foundationRequested||viewKey!=null||districtScene==null||width<=0||height<=0)return
-        foundationRequested=true
-        val aspect=width.toDouble()/height
-        val paper=quality=="paper"
-        districtWorker.execute{
-            runCatching{WorldInterfaceCompiler.foundation(aspect,paper)}.onSuccess{scene->main.post{
-                foundationRequested=false
-                if(!closed&&active&&viewKey==null&&districtScene!=null&&roomCamera==null){
-                    showingFoundation=true;roomCamera=scene.camera
-                    pendingView=scene;viewKey=++epoch;prepareDistrict(force=true)
-                }
-            }}.onFailure{e->main.post{foundationRequested=false;if(!closed)android.util.Log.w("BlockcolcWorld","Foundation preparation failed",e)}}
-        }
+        }else prepareDistrict(force=true)
     }
     private fun prepareDistrict(force:Boolean=false){
         val value=districtScene?:return
         val camera=roomCamera?:return
-        val building=roomTargets.find{it.id==districtBuilding}?:roomTargets.firstOrNull{!it.id.startsWith("reward:")}
-        val anchor=WorldInterfaceAnchor.place(value.site,camera,building,roomScene?.pose)
-        if(!force && districtAnchor==anchor && districtPaper==camera.paper)return
+        val building=com.blockcolc.world.WorldDistrictTour.building(value.site,districtBuilding,roomTargets)
+        val anchor=com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,roomTargets,roomScene?.pose,value.shot)
+        val ground=if(roomScene==null)precipitationContext?.ground else null
+        val roomSource=roomScene?.source
+        if(!force && districtAnchor==anchor && districtPaper==camera.paper && ground===districtGround && roomSource===districtRoom)return
+        districtGround=ground;districtRoom=roomSource
         districtAnchor=anchor;districtPaper=camera.paper
         val ticket=++districtEpoch
         districtTask?.cancel(false)
         districtTask=districtWorker.submit{
-            runCatching{districtCompiler.prepare(value,anchor,camera.paper)}.onSuccess{result->main.post{
+            runCatching{
+                val roomPick=roomSource?.let{roomPickCompiler.prepare(listOf(it),true)}?:com.blockcolc.world.NativeWorldPickIndex.EMPTY
+                districtCompiler.prepare(value,anchor,camera.paper,ground).copy(occlusion=com.blockcolc.world.WorldInterfaceOcclusion(ground,roomPick))
+            }.onSuccess{result->main.post{
                 if(!closed&&ticket==districtEpoch){
                     districtPackets=result;view?.worldInterface(result)
                 }
@@ -402,7 +399,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         if (closed || cue == immersiveCue && (cue == null || reduceMotion == reduceCameraMotion)) return
         immersiveCue = cue
         reduceCameraMotion = reduceMotion
-        if (hasScene || showingFoundation) {
+        if (hasScene) {
             view?.direct(cue, reduceMotion)
             if (cue == null) view?.navigate(selected)
         }
@@ -429,8 +426,9 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         val ticket=++roomEpoch;roomTask?.cancel(true);roomTask=null
         roomError=false
         if(!indoors){
-            val previous=roomScene;roomScene=null;prepareDistrict();val current=view
+            val previous=roomScene;roomScene=null;val current=view
             if(previous!=null&&current!=null){roomLoading=true;current.interior(null,onPresented={if(!closed&&roomEpoch==ticket&&view===current)roomLoading=false})}else roomLoading=false
+            prepareDistrict()
             return
         }
         val camera=roomCamera?:return;val targets=roomTargets.toList();val items=furniture.toList();roomLoading=true
@@ -439,9 +437,10 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         fun adopt(candidate:NativeInteriorScene){
             if(closed||!indoors||roomEpoch!=ticket)return
             preparedStudy=inputs to candidate
-            roomScene=candidate;prepareDistrict()
+            roomScene=candidate
             val current=view?:return
             current.interior(candidate,onPresented={if(!closed&&roomEpoch==ticket&&view===current)roomLoading=false})
+            prepareDistrict()
         }
         val retained=preparedStudy
         if(retained?.first==inputs){adopt(retained.second);return}
@@ -529,7 +528,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         if(!firstSize&&widthChanged&&indoors)prepareRoom()
     }
     fun createView(context:Context,key:Long):NativeWorldView {
-        return com.blockcolc.preview.NativeStartupTrace.measure("world-view-create",benchmark=true){createViewNow(context,key)}
+        return com.blockcolc.preview.NativeStartupTrace.measure("world-view-create",benchmark=true){createViewNow(context,key).also(::connectDistrict)}
     }
     private fun createViewNow(context:Context,key:Long):NativeWorldView {
         check(!closed&&key==viewKey&&view==null)
@@ -564,14 +563,8 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 else{interaction.pick(id);onBuildingPicked(id)}
             }
         }, optimizeRendering = !stockShadows, onCameraMoved = { main.post { if(!closed)interaction.markCameraMoved() } }, onWorldTap = { main.post { if(!closed)interaction.recordWorldTap() } })
-        view=next
-        next.onInterfaceAction={action->
-            if(!closed&&active&&!error&&(action.startsWith("gesture/")||districtScene?.objects?.any{it.action==action}==true))onInterfaceAction(action)
-        }
-        next.onInterfacePresented={if(!closed&&view===next&&districtScene!=null)interfaceReady=true}
-        districtPackets?.let(next::worldInterface)
-        roomScene?.let{candidate->val ticket=roomEpoch;next.interior(candidate,onPresented={if(!closed&&roomEpoch==ticket&&view===next)roomLoading=false})}
-        presentProjection();next.visibleRegion(clipBottom);pendingView=null;next.navigate(selected);if(!openingConsumed)next.prepareOpening(openingTarget,stationary=immersiveCue!=null);next.worldColor(worldColor);if(active)next.resume();return next
+        view=next;roomScene?.let{candidate->val ticket=roomEpoch;next.interior(candidate,onPresented={if(!closed&&roomEpoch==ticket&&view===next)roomLoading=false})}
+        presentProjection();next.visibleRegion(clipBottom);pendingView=null;next.navigate(selected);if(!openingConsumed)next.prepareOpening(openingTarget);next.worldColor(worldColor);if(active)next.resume();return next
     }
     fun navigate(id:String?,version:Long,animate:Boolean=false){
         if(closed)return
@@ -581,6 +574,18 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         // Reopening a sheet or refreshing study furniture keeps its composition.
         if (immersiveCue != null && !reset && (!changed || immersiveCue?.buildingId == id)) return
         view?.navigate(id,reset,animate=animate&&!reset&&changed,reduceMotion=immersiveCue!=null&&reduceCameraMotion)
+    }
+    private fun connectDistrict(next:NativeWorldView) {
+        next.onInterfaceAction={action->
+            if(!closed&&active&&!error&&(action.startsWith("gesture/")||action.startsWith("day-range/")&&districtScene?.site==com.blockcolc.world.WorldInterfaceSite.STATISTICS||action.startsWith("time/")&&districtScene?.timeScale!=null||action.startsWith("furniture/")&&roomScene?.items?.any{"furniture/"+it.id==action}==true||districtScene?.objects?.any{it.action==action}==true))onInterfaceAction(action)
+        }
+        next.onInterfacePresented={if(!closed&&view===next&&districtScene!=null)interfaceReady=true}
+        districtPackets?.let(next::worldInterface)
+        if(immersiveCue!=null){
+            if(!openingConsumed)next.prepareOpening(openingTarget,stationary=true)
+            immersiveCue?.let{next.direct(it,reduceCameraMotion)}
+            prepareDistrict()
+        }
     }
     fun color(value:SourceWorldColor){if(closed||worldColor==value)return;worldColor=value;view?.worldColor(value)}
     fun atmosphere(value:NativeAtmosphereFacts?){
@@ -628,7 +633,6 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
             return
         }
         if(!wasActive||visible&&!wasVisible)view?.resume()
-        requestFoundation()
         if(input==null)return
         val changingAppearance=settlementChanging||qualityChanging
         if(changingAppearance){loading=true;loadProgress=0.18f}
@@ -653,15 +657,15 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
             weather=facts.inputs.weather,coordinates=facts.inputs.coordinates,atmosphere=facts,outlines=outlines,
             narrative=narrative,singleBackdrop=singleBackdrop,singleOwnerId=singleOwnerId,darkSurface=effectiveDark),buildingCondition=buildingCondition,resourceSelection=selectedResources),onReady={prepared->
             if(!closed&&active&&queued==key&&target?.sceneIdentity==prepared.identity){
-                val frame=checkNotNull(prepared.frame);val changedDatabase=!showingFoundation&&database!=prepared.identity.database;pendingKey=key;pendingPresentation=frame.scene.presentationIdentity
+                val frame=checkNotNull(prepared.frame);val changedDatabase=database!=prepared.identity.database;pendingKey=key;pendingPresentation=frame.scene.presentationIdentity
                 appliedAtmosphere=null
                 targetIds=frame.scene.orbitTargets.map{it.id}
                 val roomChanged=roomCamera?.target!=frame.scene.camera.target||roomTargets!=frame.scene.orbitTargets
-                roomCamera=frame.scene.camera;roomTargets=frame.scene.orbitTargets;prepareDistrict();showingFoundation=false;database=prepared.identity.database
+                roomCamera=frame.scene.camera;roomTargets=frame.scene.orbitTargets
                 if(indoors&&roomChanged)prepareRoom()
                 environmentContext=frame.environmentContext
                 cloudContext=frame.cloudContext;cloudKey=frame.clouds.key
-                cloudRandomTail=frame.clouds.randomTail;precipitationContext=frame.precipitationContext;precipitationKey=frame.precipitation.key
+                cloudRandomTail=frame.clouds.randomTail;precipitationContext=frame.precipitationContext;precipitationKey=frame.precipitation.key;prepareDistrict()
                 if(changedDatabase||narrative==WorldDisplayNarrative.SETTLEMENT&&spatial!=frame.spatialKey)loading=true
                 val animateSingleArrival=narrative==WorldDisplayNarrative.SINGLE&&priorSpatial!=null&&priorSpatial.startsWith("single:")&&priorSpatial!=frame.spatialKey
                 if(view==null||changedDatabase||recreateNeeded){
@@ -669,6 +673,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                     pendingView=frame.scene;database=prepared.identity.database;recreateNeeded=false;viewKey=++epoch
                 }else {view!!.updateGenerated(frame.scene,spatial!=frame.spatialKey,animateSingleArrival=animateSingleArrival);view!!.worldColor(worldColor)}
                 spatial=frame.spatialKey
+                database=prepared.identity.database
             }
         },onFailure={failure->if(!closed&&active&&queued==key&&target?.sceneIdentity==input.sceneIdentity){loading=false;singleSwitching=false;error=true;queued=null;android.util.Log.e("BlockcolcP3","Native world preparation failed",failure)}},
             onProgress={fraction->if(!closed&&queued==key)loadProgress=maxOf(loadProgress,fraction)})

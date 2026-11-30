@@ -24,15 +24,15 @@ class ImmersiveCameraTest {
             val width = if (wide) 1000 else 580
             val height = if (wide) 580 else 1000
             val orbit = navigation(paper, width.toDouble() / height)
-            orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER, house.id, sidePanel = wide), true)
+            orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER, house.id), true)
             val timer = orbit.frame
             val (x, y) = checkNotNull(orbit.screen(house.center, width, height))
             assertEquals(.5, x / width, .002);assertEquals(.5, y / height, .002)
-            orbit.direct(ImmersiveCameraCue(ImmersiveShot.TASKS, sidePanel = wide), false)
+            orbit.direct(ImmersiveCameraCue(ImmersiveShot.TASKS), false)
             assertEquals(timer.eye, orbit.frame.eye)
             orbit.finish()
             val tasks = orbit.frame
-            orbit.direct(ImmersiveCameraCue(ImmersiveShot.PANORAMA, sidePanel = wide), false)
+            orbit.direct(ImmersiveCameraCue(ImmersiveShot.PANORAMA), false)
             orbit.finish()
             assertTrue(orbit.frame.pitch > tasks.pitch && tasks.pitch > timer.pitch)
             assertTrue(orbit.frame.distance > tasks.distance && tasks.distance > timer.distance)

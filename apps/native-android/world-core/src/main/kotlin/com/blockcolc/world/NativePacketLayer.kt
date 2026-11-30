@@ -4,6 +4,7 @@ enum class NativePacketLayer(val wire:String){STATIC("static"),CLOUDS("clouds"),
 
 object PacketOwners {
     const val INTERFACE="interface:district"
+    const val INTERFACE_CONTOUR="interface:contour"
     const val INTERFACE_READOUT="interface:readout"
     const val INTERIOR="interior:study"
     const val CLOUDS="atmosphere:clouds"
@@ -12,5 +13,5 @@ object PacketOwners {
     const val LIGHTNING="atmosphere:lightning"
     const val ANIMALS="wildlife:animals"
     fun valid(owner:String)=owner.length in 1..256&&(owner=="world"||replaceable(owner))
-    fun replaceable(owner:String)=owner.startsWith("building:")||owner.startsWith("reward:")||owner==CLOUDS||owner==PRECIPITATION||owner==SKY||owner==LIGHTNING||owner==ANIMALS||owner==INTERIOR||owner==INTERFACE||owner==INTERFACE_READOUT
+    fun replaceable(owner:String)=owner.startsWith("building:")||owner.startsWith("reward:")||owner==CLOUDS||owner==PRECIPITATION||owner==SKY||owner==LIGHTNING||owner==ANIMALS||owner==INTERIOR||owner==INTERFACE||owner==INTERFACE_READOUT||owner==INTERFACE_CONTOUR
 }

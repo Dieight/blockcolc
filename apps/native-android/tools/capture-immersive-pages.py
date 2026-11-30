@@ -124,9 +124,12 @@ def main():
     parser.add_argument("--collect-only", action="store_true", help="Retrieve the existing run with the same parameters.")
     parser.add_argument("--collect-group", metavar="GROUP", help="Retrieve existing world-evidence files without running the app.")
     parser.add_argument("--video", action="store_true", help="Also record a continuous Android MP4 with device-time brackets for every clip.")
+    parser.add_argument("--start-minutes", type=int, help="Use an initial clear sky at this minute of the day for a world tour (for example 60 for 1 am).")
     args = parser.parse_args()
     if args.round < 1:
         parser.error("--round must be positive")
+    if args.start_minutes is not None and (not args.profile.startswith("world-") or not 0 <= args.start_minutes < 1440):
+        parser.error("--start-minutes requires a world tour and a value from 0 through 1439")
     base = [args.adb, "-s", args.serial]
     args.output.mkdir(parents=True, exist_ok=True)
     orientations = ["portrait", "landscape"] if args.orientation == "both" else [args.orientation]
@@ -153,6 +156,8 @@ def main():
                               "-e", "suite", "visuals", "-e", "visualGroup", group,
                               "-e", "orientation", orientation, "-e", "visualProfile", args.profile,
                               "-e", "visualQuality", args.quality, COMPONENT]
+            if args.start_minutes is not None:
+                command[-1:-1] = ["-e", "visualStartMinutes", str(args.start_minutes)]
             print(f"Capturing {group} on {args.serial}", flush=True)
             if args.video:
                 with DisplayRecording(base, group, args.output) as recording:
@@ -202,7 +207,7 @@ def main():
         expected = {(quality, theme, reduced, sky, page) for quality in qualities for theme, reduced, sky in controls
                     for page in ["timer", "statistics"]}
         expected.update((qualities[-1], "dark", True, "storm", page)
-                        for page in ["settings", "tasks", "adjustment", "study"])
+                        for page in ["settings", "tasks", "armed", "study"])
         actual = {(row["quality"], row["theme"], row["reduceMotion"], row["scene"], row["page"])
                   for row in receipt["samples"]}
         if args.profile == "adapt":

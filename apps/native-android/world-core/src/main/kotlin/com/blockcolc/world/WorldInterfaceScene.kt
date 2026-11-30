@@ -10,77 +10,132 @@ enum class WorldInterfaceSite(val bearing: Double, val pitch: Double) {
 }
 enum class WorldInterfaceRole { DISPLAY, ACTION, ENTRY, METER, CELL, NAVIGATION }
 data class WorldInterfaceObject(val id: String, val role: WorldInterfaceRole, val text: String, val value: String = "",
-                                val action: String? = null, val level: Int = 0, val selected: Boolean = false)
-data class WorldInterfaceScene(val site: WorldInterfaceSite, val title: String, val objects: List<WorldInterfaceObject>)
+                                val action: String? = null, val level: Int = 0, val selected: Boolean = false,
+                                val rangeStart:Boolean=false,val rangeEnd:Boolean=false)
+enum class WorldInterfaceShot { STANDARD, QUICK, ARMED, FOCUS, REST, REPORT, OVERVIEW }
+
+data class WorldInterfaceTimeScale(val minutes:Int, val minMinutes:Int, val maxMinutes:Int, val stepMinutes:Int) {
+    init {
+        require(minMinutes > 0 && maxMinutes >= minMinutes && stepMinutes > 0)
+        require(minutes in minMinutes..maxMinutes)
+    }
+    fun move(fraction:Double):Int {
+        val steps = (fraction * (maxMinutes-minMinutes) / stepMinutes).roundToInt()
+        return (minutes + steps * stepMinutes).coerceIn(minMinutes,maxMinutes)
+    }
+}
+data class WorldInterfaceScene(val site:WorldInterfaceSite, val title:String, val objects:List<WorldInterfaceObject>,
+                               val shot:WorldInterfaceShot=WorldInterfaceShot.STANDARD,
+                               val timeScale:WorldInterfaceTimeScale?=null, val buildingId:String?=null)
+
 data class WorldInterfaceTarget(val id: String, val action: String, val text: String, val x: Float, val y: Float,
                                 val left: Float, val top: Float, val right: Float, val bottom: Float)
 
-/** A district is planted outside a real building's footprint. Its compass alignment stays fixed
- * as the user walks the camera around it. Desk miniatures instead sit on the physical desktop. */
-data class WorldInterfaceAnchor(val origin: BlockPoint, val bearing: Double, val scale: Double, val indoors: Boolean) {
-    val transform = BlockTransform.translation(origin.x, origin.y, origin.z) *
-        BlockTransform.rotationY(PI / 2 - bearing) * scale(scale, scale, scale)
-    fun point(x: Double, y: Double, z: Double) = transform.point(BlockPoint(x,y,z))
+/** Coordinates for lettering around the selected real facade or in the occupied room. */
+data class WorldInterfaceAnchor(val origin:BlockPoint, val bearing:Double, val scale:Double, val indoors:Boolean,
+                                val subject:NativeOrbitTarget?=null,val pivot:BlockPoint=origin) {
+    private val sine=sin(bearing)
+    private val cosine=cos(bearing)
+    fun point(x:Double,y:Double,z:Double)=BlockPoint(origin.x+scale*(sine*x+cosine*z), origin.y+y*scale,
+        origin.z+scale*(-cosine*x+sine*z))
     companion object {
-        fun place(site: WorldInterfaceSite, camera: NativeSceneCamera, building: NativeOrbitTarget?, room: NativeInteriorPose?): WorldInterfaceAnchor {
-            if (room != null) return WorldInterfaceAnchor(BlockPoint(room.eye.x, room.eye.y - .61, room.eye.z - 1.62), PI/2, .078, true)
-            val a = Math.toRadians(site.bearing)
-            val base = building?.position ?: BlockPoint(camera.target.x, 0.0, camera.target.z)
-            val unit = building?.let { (min(it.width, it.depth) / 10).coerceIn(.8, 1.6) } ?: 1.0
-            val front = building?.let { (abs(cos(a))*it.width + abs(sin(a))*it.depth)/2 + 1.3*unit } ?: 0.0
-            return WorldInterfaceAnchor(BlockPoint(base.x + front*cos(a), base.y+.15, base.z+front*sin(a)), a, unit, false)
+        fun place(site:WorldInterfaceSite,camera:NativeSceneCamera,building:NativeOrbitTarget?,room:NativeInteriorPose?):WorldInterfaceAnchor {
+            if(room!=null){
+                val origin=BlockPoint(room.eye.x,room.eye.y-.62,room.eye.z-1.7)
+                return WorldInterfaceAnchor(origin,PI/2,.089,true,building,origin.copy(y=room.eye.y-.1))
+            }
+            val angle=Math.toRadians(48.0)
+            val foot=building?.position ?: BlockPoint(camera.target.x,camera.target.y-2,camera.target.z)
+            val width=building?.let{abs(sin(angle))*it.width+abs(cos(angle))*it.depth}?:11.0
+            val depth=building?.let{(abs(cos(angle))*it.width+abs(sin(angle))*it.depth)*.5}?:0.0
+            val scale=(width/10.5).coerceIn(.55,7.5)
+            val door=BlockPoint(foot.x+(depth+scale*.42)*cos(angle),foot.y+scale*.12,foot.z+(depth+scale*.42)*sin(angle))
+            return WorldInterfaceAnchor(door,angle,scale,false,building,foot.copy(y=foot.y+(building?.height?:7.0)*.44))
         }
     }
 }
-private fun scale(w: Double, h: Double, d: Double) = BlockTransform.fromElements(doubleArrayOf(
-    w,0.0,0.0,0.0, 0.0,h,0.0,0.0, 0.0,0.0,d,0.0, 0.0,0.0,0.0,1.0))
 
-data class WorldInterfaceFraming(val site: WorldInterfaceSite, val anchor: WorldInterfaceAnchor,
-                                 val pivot: BlockPoint, val width: Double, val height: Double, val nearDepth: Double)
-internal data class SiteBox(val x: Double,val y: Double,val z: Double,val w: Double,val h: Double,val d: Double,val color: Int)
-internal data class SiteLettering(val text:String,val x:Double,val y:Double,val z:Double,val w:Double,val h:Double,val live:Boolean=false)
-internal data class SiteObject(val obj:WorldInterfaceObject,val x:Double,val y:Double,val z:Double,val w:Double,val h:Double,val d:Double)
+data class WorldInterfaceFraming(val site:WorldInterfaceSite,val anchor:WorldInterfaceAnchor,val pivot:BlockPoint,
+                                 val width:Double,val height:Double,val nearDepth:Double,val shot:WorldInterfaceShot)
+data class SiteLettering(val text:String,val center:BlockPoint,val width:Double,val height:Double,
+                         val live:Boolean=false,val tint:Int=0xffffff,val graphic:WorldInkGraphic?=null)
+data class SiteObject(val obj:WorldInterfaceObject,val center:BlockPoint,val width:Double,val height:Double)
 
-/** One layout supplies the packet compiler, pick rays, accessibility projection and the shot. */
-class WorldInterfaceLayout internal constructor(val framing:WorldInterfaceFraming, internal val boxes:List<SiteBox>,
-                                                internal val lettering:List<SiteLettering>, internal val objects:List<SiteObject>) {
-    private val anchor get() = framing.anchor
-    private fun intersect(ray: NativePickRay, item: SiteObject): Double? {
-        val ox=ray.origin.x-anchor.origin.x
-        val oz=ray.origin.z-anchor.origin.z
-        val c=cos(anchor.bearing);val s=sin(anchor.bearing)
-        val origin=doubleArrayOf((ox*s-oz*c)/anchor.scale, (ray.origin.y-anchor.origin.y)/anchor.scale, (ox*c+oz*s)/anchor.scale)
-        val direction=doubleArrayOf((ray.direction.x*s-ray.direction.z*c)/anchor.scale, ray.direction.y/anchor.scale, (ray.direction.x*c+ray.direction.z*s)/anchor.scale)
-        val center=doubleArrayOf(item.x,item.y,item.z)
-        val half=doubleArrayOf(item.w/2,item.h/2,item.d/2)
-        var near=0.0;var far=Double.POSITIVE_INFINITY
-        for (axis in 0..2) {
-            val lo=center[axis]-half[axis]-origin[axis];val hi=center[axis]+half[axis]-origin[axis]
-            if(abs(direction[axis])<1e-9){if(lo>0||hi<0)return null}
-            else {val a=lo/direction[axis];val b=hi/direction[axis];near=max(near,min(a,b));far=min(far,max(a,b));if(near>far)return null}
-        }
-        return near
+/** These axes match the GPU material. The small yaw makes the edge of the extruded ink visible. */
+class WorldInkPlane(frame:NativeOrbitFrame) {
+    private val back=NativeWorldNavigation.unit(NativeWorldNavigation.sub(frame.eye,frame.target))
+    private val horizontal=NativeWorldNavigation.unit(NativeWorldNavigation.cross(BlockPoint(0.0,1.0,0.0),back))
+    val up=NativeWorldNavigation.cross(back,horizontal)
+    val right=BlockPoint(horizontal.x*COS-back.x*SIN,horizontal.y*COS-back.y*SIN,horizontal.z*COS-back.z*SIN)
+    private val normal=NativeWorldNavigation.cross(right,up)
+    fun corner(c:BlockPoint,x:Double,y:Double)=BlockPoint(c.x+right.x*x+up.x*y,c.y+right.y*x+up.y*y,c.z+right.z*x+up.z*y)
+    fun intersect(ray:NativePickRay,item:SiteObject):Double? {
+        val denom=NativeWorldNavigation.dot(normal,ray.direction)
+        if(abs(denom)<1e-8)return null
+        val c=NativeWorldNavigation.sub(item.center,ray.origin)
+        val t=NativeWorldNavigation.dot(normal,c)/denom
+        if(t<=0.0)return null
+        val offset=BlockPoint(ray.direction.x*t-c.x,ray.direction.y*t-c.y,ray.direction.z*t-c.z)
+        return t.takeIf{abs(NativeWorldNavigation.dot(offset,right))<=item.width*.5 && abs(NativeWorldNavigation.dot(offset,up))<=item.height*.5}
     }
-    fun pick(ray: NativePickRay): Pair<WorldInterfaceObject,Double>? = objects.asSequence()
-        .mapNotNull { item -> intersect(ray,item)?.let { item.obj to it } }.minByOrNull { it.second }
-    fun targets(orbit:NativeWorldNavigation,width:Int,height:Int,top:Int,world:NativeWorldPickIndex):List<WorldInterfaceTarget> {
+    private companion object { val COS=cos(Math.toRadians(8.0));val SIN=sin(Math.toRadians(8.0)) }
+}
+
+class WorldInterfaceLayout internal constructor(val scene:WorldInterfaceScene,val framing:WorldInterfaceFraming,
+                                                val lettering:List<SiteLettering>, val objects:List<SiteObject>) {
+    fun pick(ray:NativePickRay,plane:WorldInkPlane):Pair<WorldInterfaceObject,Double>? {
+        var nearest=Double.POSITIVE_INFINITY
+        var hit:WorldInterfaceObject?=null
+        for(item in objects){
+            val distance=plane.intersect(ray,item)?:continue
+            if(distance<nearest){nearest=distance;hit=item.obj}
+        }
+        return hit?.let{it to nearest}
+    }
+    fun targets(orbit:NativeWorldNavigation,width:Int,height:Int,top:Int,world:NativeWorldPickIndex,
+                occlusion:WorldInterfaceOcclusion=WorldInterfaceOcclusion()):List<WorldInterfaceTarget> {
         val result=ArrayList<WorldInterfaceTarget>()
-        for (item in objects) {
-            val center=orbit.screen(anchor.point(item.x,item.y,item.z+item.d*.45),width,height) ?: continue
+        val projection=orbit.projection(width,height)
+        val plane=WorldInkPlane(projection.frame)
+        for(item in objects){
+            val center=projection.screen(item.center)?:continue
             if(center.first !in 0.0..width.toDouble() || center.second !in 0.0..height.toDouble())continue
-            val ray=orbit.ray(center.first,center.second,width,height)
-            val hit=pick(ray) ?: continue
-            if(hit.first.id!=item.obj.id || world.occluded(ray,hit.second) || (world.pick(ray)?.distance ?: Double.POSITIVE_INFINITY)<hit.second-.02)continue
-            val corners=(0..7).mapNotNull { mask ->
-                orbit.screen(anchor.point(item.x+(if(mask and 1==0)-.5 else .5)*item.w,
-                    item.y+(if(mask and 2==0)-.5 else .5)*item.h,item.z+(if(mask and 4==0)-.5 else .5)*item.d),width,height)
-            }
-            if(corners.isEmpty())continue
+            val ray=projection.ray(center.first,center.second)
+            val hit=pick(ray,plane)?:continue
+            if(hit.first.id!=item.obj.id || occlusion.blocked(ray,hit.second) || world.occluded(ray,hit.second) ||
+                (world.pick(ray)?.distance ?: Double.POSITIVE_INFINITY)<hit.second-.02)continue
+            val points=(0..3).mapNotNull{bit->projection.screen(plane.corner(item.center,(if(bit and 1==0)-.5 else .5)*item.width,
+                (if(bit and 2==0)-.5 else .5)*item.height))}
+            if(points.size!=4)continue
             result+=WorldInterfaceTarget(item.obj.id,item.obj.action.orEmpty(),listOf(item.obj.text,item.obj.value).filter{it.isNotBlank()}.joinToString(" "),
-                center.first.toFloat(),(center.second+top).toFloat(),max(0.0,corners.minOf{it.first}).toFloat(),(top+max(0.0,corners.minOf{it.second})).toFloat(),
-                min(width.toDouble(),corners.maxOf{it.first}).toFloat(),(top+min(height.toDouble(),corners.maxOf{it.second})).toFloat())
+                center.first.toFloat(),(center.second+top).toFloat(),max(0.0,points.minOf{it.first}).toFloat(),(top+max(0.0,points.minOf{it.second})).toFloat(),
+                min(width.toDouble(),points.maxOf{it.first}).toFloat(),(top+min(height.toDouble(),points.maxOf{it.second})).toFloat())
         }
         return result
     }
 }
-
+/** Existing terrain elevation and furniture meshes stop shortcuts through a hillside, desk or wall.
+ * The terrain map is reused from precipitation preparation, avoiding a second terrain mesh/BVH. */
+class WorldInterfaceOcclusion(private val ground:NativePrecipitationGround?=null,
+                              private val room:NativeWorldPickIndex=NativeWorldPickIndex.EMPTY) {
+    fun furnitureDistance(ray:NativePickRay)=room.nearestOpaque(ray,18.0)
+    fun blocked(ray:NativePickRay,distance:Double):Boolean {
+        if(room.occluded(ray,distance))return true
+        val land=ground?:return false
+        val limit=distance-.04
+        if(limit<=0.0)return false
+        val dy=ray.direction.y;val origin=ray.origin
+        val endY=origin.y+dy*limit
+        if(min(origin.y,endY)>land.maxY+.18)return false
+        val start=if(dy<-.00001 && origin.y>land.maxY+.18) ((land.maxY+.18-origin.y)/dy).coerceIn(0.0,limit) else 0.0
+        val stride=(min(land.spanX/land.texture.width,land.spanZ/land.texture.height)*.42).coerceIn(.25,1.2)
+        val samples=ceil((limit-start)/stride).toInt().coerceIn(1,512)
+        for(i in 0..samples){
+            val t=start+(limit-start)*i/samples
+            val x=origin.x+ray.direction.x*t;val z=origin.z+ray.direction.z*t
+            if(x>=land.minX && x<=land.minX+land.spanX && z>=land.minZ && z<=land.minZ+land.spanZ &&
+                land.at(x,z)>origin.y+dy*t+.18)return true
+        }
+        return false
+    }
+}

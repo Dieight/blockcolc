@@ -17,8 +17,14 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 
-STATIONS = ("timer", "tasks", "statistics", "study", "friends", "settings")
+STATIONS = ("tasks", "statistics", "study", "friends", "settings")
 BUSINESS_STATES = ("focus", "rest", "report")
+MAIN_SCENES = set(STATIONS) | {"quick", "overview", "duration-preview", "armed", "focus"}
+MAIN_EDGES = {
+    ("quick", "overview"), ("overview", "quick"), ("quick", "duration-preview"), ("duration-preview", "quick"),
+    ("duration-preview", "armed"), ("armed", "focus"),
+} | {("overview", a) for a in STATIONS} | {(a, "overview") for a in STATIONS} | {(a, "quick") for a in STATIONS}
+FLOW_EDGES = {("focus", "report"), ("report", "rest"), ("rest", "waiting"), ("waiting", "focus"), ("report", "quick")}
 
 
 def read_frame(root, ref):
@@ -103,6 +109,7 @@ def contact_sheet(root, transition, out, prefix):
     name = prefix + "-journey.png"
     sheet.save(out / name)
     return {"frames": len(frames), "sheet": name, "arrival": transition["arrived"], "diagnostics": flags,
+            "cameraTrace": [{"atNs": f["atNs"], "worldShot": f.get("worldShot")} for f in frames],
             "maxGapMs": round(max_gap), "visibleMeanRgbDeltas": [round(d, 2) for d in deltas]}
 
 
@@ -112,11 +119,14 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--scores", type=Path, help='JSON with reviewer and rows keyed by generated receipt ID')
     parser.add_argument("--require-tour", action="store_true", help="Fail if a home station or directed station pair is missing.")
+    parser.add_argument("--require-flows", action="store_true", help="Also require saved focus, rest, report and their timed or committed transitions.")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     results = {}
     states, edges = set(), set()
     incomplete = []
+    by_group = {}
+    source_facts = {}
     manifests = sorted(args.captures.glob("*-world.json"))
     if not manifests:
         raise ValueError("No physical world-evidence manifests found")
@@ -125,14 +135,25 @@ def main():
         group = run["group"]
         if path.name != f"{group}-world.json" or run["schema"] != 2:
             raise ValueError(f"Unrecognized receipt {path.name}")
+        if run.get("design") != "user-buildings-floating-ink":
+            raise ValueError(f"{path.name} predates the actual-building, floating-information design")
+        source_facts[group] = run.get("facts", [])
         if not run["complete"]:
             incomplete.append(group)
+        group_states = {row["scene"] for row in run["stills"]}
+        group_edges = {(row["from"], row["to"]) for row in run["transitions"] if row["arrived"]}
+        by_group[group] = {
+            "complete": run["complete"],
+            "missingStations": sorted(MAIN_SCENES - group_states),
+            "missingDirectedStations": sorted(MAIN_EDGES - group_edges),
+        }
         video_index = args.captures / (group + "-video.json")
         clips = json.loads(video_index.read_text(encoding="utf-8")) if video_index.exists() else []
         for index, row in enumerate(run["stills"]):
             key = f"{group}-s{index:03}"
             states.add(row["scene"])
             results[key] = {"scene": row["scene"], "targets": row["targets"],
+                            "worldShot": row.get("worldShot"), "owners": row.get("owners"),
                             **panel_residual(args.captures, row, args.out, key)}
         for index, row in enumerate(run["transitions"]):
             key = f"{group}-t{index:03}"
@@ -147,9 +168,10 @@ def main():
                  "approxEndSeconds": round(min(end, clip["deviceEndedSeconds"]) - clip["deviceStartedSeconds"], 2)}
                 for clip in clips if clip["deviceStartedSeconds"] <= end and clip["deviceEndedSeconds"] >= start
             ]
-    missing_scenes = sorted(set(STATIONS) - states)
+    missing_scenes = sorted(MAIN_SCENES - states)
     missing_flow = sorted(set(BUSINESS_STATES) - states)
-    missing_edges = sorted([a, b] for a in STATIONS for b in STATIONS if a != b and (a, b) not in edges)
+    missing_edges = sorted(MAIN_EDGES - edges)
+    missing_flow_edges = sorted(FLOW_EDGES - edges)
     reviewer = None
     if args.scores:
         scored = json.loads(args.scores.read_text(encoding="utf-8"))
@@ -157,18 +179,26 @@ def main():
         if not isinstance(reviewer, str) or not reviewer.strip():
             raise ValueError("Human score receipt requires a named reviewer")
         for key, score in scored["rows"].items():
-            if key not in results or any(type(score.get(k)) is not int or not 0 <= score[k] <= 3 for k in ("pixelArt", "worldIntegration")):
+            if key not in results or any(type(score.get(k)) is not int or not 0 <= score[k] <= 3 for k in ("pixelArt", "worldIntegration", "readability")):
                 raise ValueError(f"Invalid scene or human rating {key}")
             if not isinstance(score.get("observation"), str) or not score["observation"].strip():
                 raise ValueError(f"Missing concrete visual observation {key}")
+            if "from" in results[key] and any(not isinstance(score.get(k), str) or not score[k].strip()
+                                              for k in ("departure", "inTransit", "arrival")):
+                raise ValueError(f"Transition review {key} needs observations from its start, middle, and arrival")
             results[key]["humanReview"] = score
-    report = {"stillsAndTransitions": results, "incompleteRuns": incomplete, "missingStations": missing_scenes,
-              "missingDirectedStations": missing_edges, "missingBusinessStates": missing_flow, "reviewer": reviewer,
+    report = {"stillsAndTransitions": results, "sqliteAndObservations": source_facts, "incompleteRuns": incomplete,
+              "stationCoverageByGroup": by_group, "missingStations": missing_scenes, "missingDirectedStations": missing_edges,
+              "missingBusinessStates": missing_flow, "missingBusinessTransitions": missing_flow_edges, "reviewer": reviewer,
               "awaitingHumanReview": [key for key in results if "humanReview" not in results[key]]}
     (args.out / "review.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"{len(results)} observations, {len(missing_edges)} open station paths, {len(report['awaitingHumanReview'])} awaiting visual review")
-    if args.require_tour and (missing_scenes or missing_edges or incomplete):
+    partial_tours = [g for g, coverage in by_group.items() if "-world-tour-" in g and
+                     (coverage["missingStations"] or coverage["missingDirectedStations"])]
+    if args.require_tour and (missing_scenes or missing_edges or incomplete or partial_tours):
         raise ValueError("Station tour has missing captures. See review.json.")
+    if args.require_flows and (missing_flow or missing_flow_edges):
+        raise ValueError("Focus, rest, and report evidence is incomplete. See review.json.")
 
 
 if __name__ == "__main__":

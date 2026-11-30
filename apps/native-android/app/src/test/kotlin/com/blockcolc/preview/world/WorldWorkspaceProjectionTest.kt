@@ -86,7 +86,10 @@ class WorldWorkspaceProjectionTest {
         assertTrue(report.tasks.isEmpty())
     }
     @Test fun signedOutFriendsAndClassicReturnRemainAccessible(){
-        val scene=WorldWorkspaceProjection.scene("timer",state,draft,now)
+        val quick=WorldWorkspaceProjection.scene("timer",state,draft,now)
+        val info=quick.objects.single{it.id=="clock/info"}
+        assertTrue(quick.objects.none{it.id.startsWith("nav/")})
+        val scene=WorldWorkspaceProjection.scene("timer",state,click(info.action!!).draft,now)
         assertEquals("nav/friends",scene.objects.single{it.id=="nav/friends"}.action)
         val friends=WorldWorkspaceProjection.scene("friends",state,draft,now)
         assertEquals("尚未登录",friends.objects.single{it.role==WorldInterfaceRole.DISPLAY}.value)
@@ -94,6 +97,22 @@ class WorldWorkspaceProjectionTest {
         click("style/classic",p="settings")
         assertEquals("classic",writer.prefs.interfaceStyle)
         assertEquals("paper",writer.prefs.lightingQuality)
+    }
+    @Test fun scrubOnlyAffectsTheNewPlanAfterExplicitStart(){
+        fun face(d:WorldWorkspaceDraft)=WorldWorkspaceProjection.scene("timer",state,d,now)
+        val preview=click("time/preview/32").draft
+        assertEquals("32:00",face(preview).objects.single{it.id=="clock/idle"}.value)
+        val cancelled=click("time/cancel",d=preview).draft
+        assertEquals("45:00",face(cancelled).objects.single{it.id=="clock/idle"}.value)
+        val armed=click("time/commit/32",d=cancelled).draft
+        assertTrue(writer.commands.isEmpty())
+        assertTrue(face(armed).objects.none{it.id=="clock/info"})
+        val submitted=click("timer/start",d=armed).draft
+        click("timer/start",d=submitted)
+        val plan=writer.commands.single() as FocusDraft
+        assertEquals(32,plan.focusMinutes)
+        assertEquals("p",plan.projectId)
+        assertEquals(45,writer.prefs.focusMinutes)
     }
     @Test fun failedWritingReopensActualTextAndSuccessfulReceiptClearsIt(){
         val input=click("text/note-add").host!!
