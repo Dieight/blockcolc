@@ -95,7 +95,9 @@ android {
     if(diagnostics) sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/web-reference')
     if(diagnostics) sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/p2-fixture')
     sourceSets.main.res.srcDir project(':presentation-core').layout.buildDirectory.dir('generated/native-ui/res')
-    aaptOptions { noCompress 'bin','filamat','f32','ogg' }
+    // Filament reads material packages as streams. Keep the formats used by
+    // openFd uncompressed so Android can continue to provide seekable assets.
+    aaptOptions { noCompress 'bin','f32','ogg' }
 }
 
 // Instrumentation belongs to the diagnostic variant. Disabling the component
