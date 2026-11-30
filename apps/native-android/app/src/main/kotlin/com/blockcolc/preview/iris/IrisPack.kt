@@ -44,6 +44,11 @@ internal class IrisPack(val context: Context) {
     @Suppress("DEPRECATION")
     private val baseInfo get() = context.packageManager.getPackageInfo(context.packageName, 0)
     val installed get() = baseInfo.splitNames?.contains(SPLIT) == true
+    fun installedImage():IrisImage? {
+        val info=context.packageManager.getApplicationInfo(context.packageName,0)
+        val index=info.splitNames?.indexOf(SPLIT) ?: -1
+        return info.splitSourceDirs?.getOrNull(index)?.let { inspect(File(it)) }
+    }
     val enabled get() = installed && prefs.getBoolean("enabled", false)
     val authorized get() = Build.VERSION.SDK_INT >= 26 && context.packageManager.canRequestPackageInstalls()
     val session get() = prefs.getInt("installSession", -1)
@@ -60,27 +65,22 @@ internal class IrisPack(val context: Context) {
     fun catalog(): IrisAsset {
         val version = baseInfo.versionName ?: throw IOException("Missing application version")
         require(Regex("[0-9A-Za-z.-]+").matches(version))
-        val tag = "v" + version
         val name = "Blockcolc-Iris-" + version + "-" + (abi ?: throw IOException("Unsupported ABI")) + ".apk"
-        val conn = URL("https://api.github.com/repos/Dieight/blockcolc/releases/tags/" + tag)
-            .openConnection() as HttpsURLConnection
-        try {
-            conn.connectTimeout = 10000
-            conn.readTimeout = 12000
-            conn.instanceFollowRedirects = false
-            conn.setRequestProperty("Accept", "application/vnd.github+json")
-            if (conn.responseCode != 200) throw IOException("Release HTTP " + conn.responseCode)
-            val release = JSONObject(conn.inputStream.use { String(limited(it, 1024*1024), Charsets.UTF_8) })
-            require(release.getString("tag_name") == tag && !release.getBoolean("draft"))
-            val assets = release.getJSONArray("assets")
-            val entry = (0 until assets.length()).map { assets.getJSONObject(it) }.single { it.getString("name") == name }
-            val url = "https://github.com/Dieight/blockcolc/releases/download/" + tag + "/" + name
-            val digest = entry.getString("digest")
-            val length = entry.getLong("size")
-            require(entry.getString("browser_download_url") == url && entry.getString("state") == "uploaded"
-                && length in 1..MAX_BYTES && digest.matches(Regex("sha256:[a-fA-F0-9]{64}")))
-            return IrisAsset(url, length, digest.substringAfter(':').lowercase())
-        } finally { conn.disconnect() }
+        for (tag in catalogTags(version)) {
+            val conn = URL("https://api.github.com/repos/Dieight/blockcolc/releases/tags/" + tag)
+                .openConnection() as HttpsURLConnection
+            try {
+                conn.connectTimeout = 10000
+                conn.readTimeout = 12000
+                conn.instanceFollowRedirects = false
+                conn.setRequestProperty("Accept", "application/vnd.github+json")
+                if(conn.responseCode==404) continue
+                if(conn.responseCode!=200) throw IOException("Release HTTP " + conn.responseCode)
+                val release = JSONObject(String(conn.inputStream.use { limited(it,1024*1024) },Charsets.UTF_8))
+                catalogAsset(tag,name,release)?.let { return it }
+            } finally { conn.disconnect() }
+        }
+        throw IOException("此版本与设备架构尚无可下载的 Iris 包 / No matching Iris package has been published")
     }
 
     val downloadId get() = prefs.getLong("downloadId", -1)
@@ -264,6 +264,22 @@ internal class IrisPack(val context: Context) {
     }
 
     companion object {
+        internal fun catalogTags(version:String):List<String> =
+            if ("-beta." in version) listOf("test-iris-rendering-v$version","v$version") else listOf("v$version")
+
+        internal fun catalogAsset(tag:String,name:String,release:JSONObject):IrisAsset? {
+            require(release.getString("tag_name")==tag && !release.getBoolean("draft"))
+            val assets=release.getJSONArray("assets")
+            val matches=(0 until assets.length()).map { assets.getJSONObject(it) }.filter { it.getString("name")==name }
+            if(matches.isEmpty()) return null
+            val entry=matches.single()
+            val url="https://github.com/Dieight/blockcolc/releases/download/$tag/$name"
+            val digest=entry.getString("digest")
+            val length=entry.getLong("size")
+            require(entry.getString("browser_download_url")==url && entry.getString("state")=="uploaded" &&
+                length in 1..MAX_BYTES && digest.matches(Regex("sha256:[a-fA-F0-9]{64}")))
+            return IrisAsset(url,length,digest.substringAfter(':').lowercase())
+        }
         private val stageLock=Any()
         const val SPLIT = "blockcolc_iris"
         const val MAX_BYTES = 250_000_000L

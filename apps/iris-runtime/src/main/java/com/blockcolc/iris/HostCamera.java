@@ -13,6 +13,9 @@ final class HostCamera {
     private long last;
     private String source;
     private byte[] identity;
+    private ViewWorld.Camera lastPose;
+
+    void reset() { last=0; lastPose=null; }
 
     void tick(Path path, String expected, ServerLevel level, ServerPlayer player) throws Exception {
         if(!java.util.Objects.equals(expected,source)) {
@@ -20,6 +23,7 @@ final class HostCamera {
             identity=expected==null?null:java.security.MessageDigest.getInstance("SHA-256")
                 .digest(expected.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             last=0;
+            lastPose=null;
             view=null;
         }
         if (view == null) {
@@ -38,7 +42,11 @@ final class HostCamera {
         if(seq!=view.getLong(48) || seq!=view.getLong(8)) return;
         if(!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)||Math.abs(x)>32768||Math.abs(z)>32768||
                 y < -64||y>1024||!Float.isFinite(yaw)||!Float.isFinite(pitch)||Math.abs(pitch)>90) return;
-        player.teleportTo(level,x,y,z,Set.of(),yaw,pitch,false);
+        var pose=new ViewWorld.Camera(x,y,z,yaw,pitch);
+        if (!pose.equals(lastPose)) {
+            player.teleportTo(level,x,y,z,Set.of(),yaw,pitch,false);
+            lastPose=pose;
+        }
         last=seq;
     }
 }

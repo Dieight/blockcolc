@@ -322,6 +322,7 @@ final class ViewWorld {
         var cam=scene.camera;
         var player=server.getPlayerList().getPlayers().getFirst();
         player.teleportTo(level,cam.x,cam.y,cam.z,Set.of(),cam.yaw,cam.pitch,false);
+        hostCamera.reset();
         var clock=level.registryAccess().lookupOrThrow(Registries.WORLD_CLOCK).getOrThrow(WorldClocks.OVERWORLD);
         level.clockManager().setTotalTicks(clock,scene.dayTicks);
         server.setWeatherParameters(scene.raining?0:12000,scene.raining?12000:0,scene.raining,scene.thundering);

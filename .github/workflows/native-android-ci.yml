@@ -58,9 +58,12 @@ jobs:
         env:
           BLOCKCOLC_IRIS_FIXTURES: ${{ github.ref == 'refs/heads/issue-1-iris-rendering' && format('{0}/iris-town-fixtures', runner.temp) || '' }}
         run: |
+          tasks=(:focus-core:test :platform-updates:testReleaseUnitTest :app:testReleaseUnitTest)
+          if [[ "$GITHUB_REF" == "refs/heads/issue-1-iris-rendering" ]]; then
+            tasks=(:nativeReleaseHostChecks)
+          fi
           bash apps/android/android/gradlew -p apps/native-android --no-daemon --max-workers=2 \
-            -PmatcPath="$BLOCKCOLC_MATC" \
-            :focus-core:test :platform-updates:testReleaseUnitTest :app:testReleaseUnitTest
+            -PmatcPath="$BLOCKCOLC_MATC" "${tasks[@]}"
       - name: Report native test failures
         if: failure()
         run: |

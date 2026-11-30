@@ -123,6 +123,17 @@ public final class BlockcolcView implements ClientModInitializer {
                 shaderRequest = next;
             }
             var ready = world.applied;
+            if(ready!=null && Boolean.getBoolean("blockcolc.iris.diagnostics") && Files.exists(control.resolve("sample-camera"))) {
+                var actual=new ViewWorld.Camera(mc.player.getX(),mc.player.getY(),mc.player.getZ(),mc.player.getYRot(),mc.player.getXRot());
+                if(!actual.equals(lastSample) || !ready.revision().equals(sampledRevision)) {
+                    var pose=new com.google.gson.JsonObject();
+                    pose.add("camera",new com.google.gson.Gson().toJsonTree(actual));
+                    pose.addProperty("revision",ready.revision());
+                    publish(control.resolve("client-camera.json"),pose.toString());
+                    lastSample=actual;
+                    sampledRevision=ready.revision();
+                }
+            }
             if (ready == null || ready.revision().equals(frameRevision) || mc.gui.overlay() != null) return;
             if (reloadingResources!=null) {
                 if(!reloadingResources.isDone()) return;
@@ -157,6 +168,8 @@ public final class BlockcolcView implements ClientModInitializer {
     }
 
     private String lastScreen = "";
+    private ViewWorld.Camera lastSample;
+    private String sampledRevision;
 
     private synchronized void fail(Exception e) {
         failed = true;

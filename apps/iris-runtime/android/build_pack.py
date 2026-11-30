@@ -9,6 +9,8 @@ import json
 from pathlib import Path, PurePosixPath
 import shutil
 import platform
+import io
+import sys
 import subprocess
 import tarfile
 import tempfile
@@ -30,6 +32,31 @@ NATIVE = {
     "libbytehook.so", "libexithook.so", "liblinkerhook.so", "libjnidispatch.so",
     "libzstd-jni-1.5.7-6-dhcompat.so",
 }
+
+
+def verify_bridge(path):
+    root=Path(__file__).resolve().parents[1]
+    sys.path.insert(0,str(root))
+    from poplar_assets import write_resources
+    resources=root/"src/main/resources"
+    allowed={p.relative_to(resources).as_posix():p.read_bytes() for p in resources.rglob("*") if p.is_file()}
+    generated=io.BytesIO()
+    with zipfile.ZipFile(generated,"w") as jar:
+        write_resources(jar)
+    with zipfile.ZipFile(generated) as jar:
+        allowed.update({name:jar.read(name) for name in jar.namelist()})
+    with zipfile.ZipFile(path) as bridge:
+        names=bridge.namelist()
+        if len(names)!=len(set(names)) or not set(allowed).issubset(names):
+            raise ValueError("Incomplete or duplicate bridge resources")
+        for name in names:
+            if name in allowed:
+                if bridge.read(name)!=allowed[name]:
+                    raise ValueError("Unexpected bridge resource content: "+name)
+            elif not (name.startswith("com/blockcolc/iris/") and name.endswith(".class") and ".." not in name):
+                raise ValueError("Unexpected bridge member: "+name)
+        if "com/blockcolc/iris/BlockcolcView.class" not in names:
+            raise ValueError("Missing Fabric bridge entry point")
 
 
 def verify(path, sha):
@@ -73,10 +100,7 @@ def package(args, work):
     verify(args.jre, JRE[args.abi])
     verify(args.license, "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118")
     # The bridge is built locally. Refuse a client jar or a modpack passed by mistake.
-    with zipfile.ZipFile(args.bridge) as bridge:
-        if (json.loads(bridge.read("fabric.mod.json"))["id"] != "blockcolc_view"
-                or any(n.endswith(".class") and not n.startswith("com/blockcolc/iris/") for n in bridge.namelist())):
-            raise ValueError("Expected this project's Fabric bridge")
+    verify_bridge(args.bridge)
     ET.register_namespace("android", ANDROID[1:-1])
     manifest = ET.Element("manifest", {"package": args.package, "split": "blockcolc_iris",
         ANDROID + "versionCode": str(args.code), ANDROID + "isFeatureSplit": "true"})

@@ -28,6 +28,7 @@ internal fun IrisPackControls() {
     var pending by remember { mutableStateOf(false) }
     var authorized by remember { mutableStateOf(false) }
     var image by remember { mutableStateOf<IrisImage?>(null) }
+    var installedImage by remember { mutableStateOf<IrisImage?>(null) }
     var asset by remember { mutableStateOf<IrisAsset?>(null) }
     var transfer by remember { mutableStateOf<IrisTransfer?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -76,6 +77,9 @@ internal fun IrisPackControls() {
             delay(1000)
         }
     }
+    LaunchedEffect(installed) {
+        installedImage=if(installed) withContext(Dispatchers.IO) { runCatching { pack.installedImage() }.getOrNull() } else null
+    }
     LaunchedEffect(installed, task, imports.revision) {
         if (task == null) gameReady = installed && withContext(Dispatchers.IO) {
             runCatching { IrisGameImport.current(File(pack.root,"imports")) != null }.getOrDefault(false)
@@ -91,12 +95,13 @@ internal fun IrisPackControls() {
     Text((pack.abi ?: label("不支持的 CPU", "Unsupported CPU")) + " · " + if (vk)
         label("检测到 Vulkan，GL 4.3 在启动 Iris 时实测。", "Vulkan detected. GL 4.3 is tested when Iris starts.")
         else label("设备未声明 Vulkan，Zink 可能无法启动。", "Vulkan is unavailable or unreported. Zink may be unsupported."))
-    val bytes = image?.bytes ?: asset?.bytes
+    val shownImage=if(installed) installedImage else image
+    val bytes = shownImage?.bytes ?: asset?.bytes
     if(installed) pack.prefs.getString("graphics",null)?.let { Text(it) }
     Text(if (bytes == null) label("下载前检查本版本大小。首次初始化还需要本机合法导入的 MC 26.2 文件。",
         "Check this version's download size below. First setup also requires locally imported Minecraft 26.2 files.")
         else label("下载包 ${bytes} 字节。", "Download: ${bytes} bytes."))
-    val disk = image?.disk
+    val disk = shownImage?.disk
     if (disk != null) Text(label("安装及展开运行时至少需要 ${disk} 字节，游戏文件另计。",
         "At least ${disk} bytes for installation and runtime files, plus game data."))
     else Text(label("预计需约 350 MB 安装及展开运行时，下载暂存和游戏文件另计。",

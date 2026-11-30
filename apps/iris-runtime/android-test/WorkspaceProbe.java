@@ -66,6 +66,15 @@ public final class WorkspaceProbe extends Instrumentation {
         for(byte b:bytes)s.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
         return s.toString();
     }
+    private static long totalBytes(File file) throws IOException {
+        if (!file.exists()) return 0;
+        if (!file.isDirectory()) return file.length();
+        File[] entries=file.listFiles();
+        if(entries==null) throw new IOException("Unreadable optional installation");
+        long total=0;
+        for(File entry:entries) total+=totalBytes(entry);
+        return total;
+    }
     @Override public void onStart() {
         Bundle result=new Bundle();
         try {
@@ -90,6 +99,17 @@ public final class WorkspaceProbe extends Instrumentation {
                     String reason=prefs.getString("error","");
                     if(prefs.getBoolean("enabled",false)||!reason.contains("Iris GL 4.3")) throw new IOException("No automatic GPU fallback");
                     result.putString("reason",reason);
+                } else if (phase.equals("inventory") || phase.equals("purged")) {
+                    File root=new File(app.getNoBackupFilesDir(),"iris");
+                    File stage=new File(app.getCacheDir(),"iris-install");
+                    long optional=totalBytes(root), staging=totalBytes(stage);
+                    long split=0;
+                    var info=app.getPackageManager().getApplicationInfo(app.getPackageName(),0);
+                    if(info.splitNames!=null) for(int i=0;i<info.splitNames.length;i++)
+                        if(info.splitNames[i].equals("blockcolc_iris")) split=new File(info.splitSourceDirs[i]).length();
+                    result.putString("storage","runtime="+optional+";staging="+staging+";split="+split);
+                    if(phase.equals("purged") && (root.exists()||stage.exists()||split!=0))
+                        throw new IOException("Optional files remain after uninstall");
                 } else if(!phase.equals("verify")) throw new IOException("Unknown phase");
                 JSONObject expected=new JSONObject(new String(Files.readAllBytes(file.toPath()),StandardCharsets.UTF_8));
                 JSONObject actual=snapshot(app);

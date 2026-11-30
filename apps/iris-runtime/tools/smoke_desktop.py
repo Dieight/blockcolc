@@ -6,6 +6,7 @@ local game, libraries and shader pack are never distributed. Run with Python 3.1
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -87,6 +88,45 @@ def wait_frame(proc,bridge,revision,shader,started):
     raise TimeoutError(f"No live chunk receipt for {revision}")
 
 
+def verify_camera(bridge,scene):
+    data=json.loads((bridge/"objects"/(scene["revision"]+".json")).read_bytes())
+    cam=data["camera"]
+    source=hashlib.sha256(data["source"].encode()).digest()
+    tx,tz=data["witnessX"]+.5,data["witnessZ"]+.5
+    dx,dz=cam["x"]-tx,cam["z"]-tz
+    results=[]
+    (bridge/"sample-camera").touch()
+    try:
+        for label,angle,scale in [("orbit",.24,1),("zoom",.24,.75),("reset",0,1)]:
+            x=tx+scale*(dx*math.cos(angle)-dz*math.sin(angle))
+            z=tz+scale*(dx*math.sin(angle)+dz*math.cos(angle))
+            y=cam["y"] if scale==1 else data["witnessY"]+(cam["y"]-data["witnessY"])*scale
+            yaw=cam["yaw"]-math.degrees(angle)
+            pitch=cam["pitch"]
+            seq=time.monotonic_ns()
+            packet=struct.pack(">IIqdddffq",0x42435632,0,0,x,y,z,yaw,pitch,seq)+source
+            path=bridge/"camera.bin"
+            started=time.monotonic()
+            with path.open("r+b" if path.exists() else "w+b") as f:
+                f.write(packet); f.flush()
+                f.seek(8); f.write(struct.pack(">q",seq)); f.flush()
+            while time.monotonic()-started<12:
+                actual=bridge/"client-camera.json"
+                if actual.is_file():
+                    observed=json.loads(actual.read_bytes()); p=observed["camera"]
+                    delta=abs((p["yaw"]-yaw+180)%360-180)
+                    if (observed["revision"]==scene["revision"] and delta<.1 and abs(p["pitch"]-pitch)<.1
+                            and math.dist((p["x"],p["y"],p["z"]),(x,y,z))<.12):
+                        results.append({"action":label,"clientResponseMs":round((time.monotonic()-started)*1000)})
+                        break
+                time.sleep(.025)
+            else:
+                raise TimeoutError(f"Client did not adopt the {label} camera pose")
+    finally:
+        (bridge/"sample-camera").unlink(missing_ok=True)
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ["minecraft-root", "instance", "shader", "work"]:
@@ -95,9 +135,12 @@ def main():
     parser.add_argument("--verify-invalid", action="store_true", help="Require a failure receipt on a deliberately damaged final pack")
     parser.add_argument("--towns",type=Path,help="CI fixture directory containing all four procedural settlements")
     parser.add_argument("--cold-runs",type=int,default=0,help="Additional process starts using the built world cache")
+    parser.add_argument("--verify-camera",action="store_true",help="Observe real client orbit, zoom and reset on the first town")
     args = parser.parse_args()
     if args.cold_runs<0:
         parser.error("--cold-runs cannot be negative")
+    if args.verify_camera and not args.towns:
+        parser.error("--verify-camera requires source-tagged town fixtures")
     root, instance, shader, work = [p.resolve() for p in [args.minecraft_root, args.instance, args.shader, args.work]]
     work.mkdir(parents=True, exist_ok=False)
     profile = work / "game"
@@ -161,6 +204,8 @@ def main():
                         set_pointer(bridge,scene["revision"])
                     receipt=wait_frame(proc,bridge,scene["revision"],selected,started)
                     record({**scene,**receipt,"operation":"world switch" if index else "process start","run":run})
+                    if args.verify_camera and run==0 and index==0:
+                        record({"operation":"host camera","revision":scene["revision"],"poses":verify_camera(bridge,scene)})
                 if run==0 and args.second_shader:
                     selected="second.zip"
                     started=time.monotonic()
