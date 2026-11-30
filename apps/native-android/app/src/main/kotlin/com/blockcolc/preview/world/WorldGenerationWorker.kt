@@ -25,7 +25,8 @@ class WorldGenerationWorker(
     private val closeResourcePreparation:(()->Unit)?=null,
     private val packetAllocator:com.blockcolc.world.NativePacketAllocator?=null,
     private val packetCompilerFactory:(()->NativeWorldPacketCompiler)?=null,
-    private val publishIris:((WorldTerrainPlan,NativeWorldFrame,WorldRenderOptions,()->Boolean)->Unit)?=null
+    private val publishIris:((WorldTerrainPlan,NativeWorldFrame,WorldRenderOptions,()->Boolean)->Unit)?=null,
+    private val irisActive:()->Boolean={false}
 ):AutoCloseable {
     constructor(deliver:(Runnable)->Unit,builderFactory:()->WorldPlanBuilder={WorldPlanBuilder()}):this(deliver,null,builderFactory)
     private val gate=Any()
@@ -39,6 +40,8 @@ class WorldGenerationWorker(
     private var pending:ScheduledFuture<*>?=null
     private var builder:WorldPlanBuilder?=null // worker-confined, including creation and cleanup
     private var packetCompiler:NativeWorldPacketCompiler?=null
+    private var irisFrame:NativeWorldFrame?=null
+    private var irisWork:((()->Boolean)->Unit)?=null
 
     fun request(identity:WorldRequestIdentity,document:DomainDocument,onReady:(PreparedWorldRequest)->Unit,onFailure:(Exception)->Unit)=
         request(identity,document,WorldTerrainOptions(),onReady,onFailure,null)
@@ -58,6 +61,8 @@ class WorldGenerationWorker(
             pending=executor.schedule({
                 fun cancelled()=closed||sequence!=ticket
                 if(cancelled())return@schedule
+                irisFrame=null
+                irisWork=null
                 val result=try { com.blockcolc.world.NativePacketBuffers.using(packetAllocator){
                     reportProgress(0.22f)
                     val planner=builder?:builderFactory().also{builder=it}
@@ -76,7 +81,10 @@ class WorldGenerationWorker(
                         val actual=if(paper)renderOptions else
                             resourcePreparation?.let{prepare->renderOptions.copy(resources=prepare(options.resourceSelection,::cancelled))}?:renderOptions
                         com.blockcolc.preview.NativeStartupTrace.measure("world-packets",benchmark=true){compiler.prepare(identity,terrain,actual,::cancelled)}
-                            .also { prepared -> publishIris?.invoke(terrain,prepared,actual,::cancelled) }
+                            .also { prepared -> if(publishIris!=null && irisActive()) publishIris.let { publish ->
+                                irisFrame=prepared
+                                irisWork={ stop -> publish(terrain,prepared,actual,stop) }
+                            } }
                     }
                     reportProgress(0.90f)
                     PreparedWorldRequest(identity,document.sha256,plan,terrain,frame)
@@ -96,8 +104,27 @@ class WorldGenerationWorker(
                 deliver(Runnable{synchronized(gate){
                     if(!closed&&sequence==ticket)com.blockcolc.preview.NativeStartupTrace.measure("world-delivery",benchmark=true){onReady(result)}
                 }})
+                if(!cancelled()) try { irisWork?.invoke(::cancelled) } catch(_:CancellationException) {}
             },0,TimeUnit.NANOSECONDS)
         }
+    }
+
+    internal fun requestIris(identity:WorldRequestIdentity,regenerate:()->Unit)=synchronized(gate) {
+        if(!closed && publishIris!=null) {
+            val ticket=sequence
+            executor.execute {
+                fun cancelled()=closed||sequence!=ticket
+                if(!cancelled() && irisActive()) {
+                    if(irisFrame?.identity==identity) {
+                        try { irisWork?.invoke(::cancelled) } catch(_:CancellationException) {}
+                    } else deliver(Runnable { if(!cancelled() && irisActive()) regenerate() })
+                }
+            }
+        }
+    }
+
+    internal fun releaseIris()=synchronized(gate) {
+        if(!closed && publishIris!=null) executor.execute { if(!irisActive()) { irisFrame=null; irisWork=null } }
     }
 
     fun cancelPending()=synchronized(gate) {
@@ -109,7 +136,7 @@ class WorldGenerationWorker(
             closed=true;sequence++;pending?.cancel(false);pending=null
             // Cleanup follows the currently cancelling job on its own worker.
             // No main-thread wait and no cross-thread cache mutation.
-            executor.execute{builder?.clear();builder=null;packetCompiler?.close();packetCompiler=null;closeResourcePreparation?.invoke()}
+            executor.execute{irisFrame=null;irisWork=null;builder?.clear();builder=null;packetCompiler?.close();packetCompiler=null;closeResourcePreparation?.invoke()}
             executor.shutdown()
         }
     }

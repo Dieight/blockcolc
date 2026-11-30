@@ -23,6 +23,15 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
     private var receiptSource: String? = null
     private var expectedSource: String? = null
     private var presentationPending = false
+    private var latestBuffer=0L
+    private val liveWatch:Runnable=object:Runnable {
+        override fun run() {
+            if(closed || alpha!=1f) return
+            val remaining=6000L-(SystemClock.uptimeMillis()-latestBuffer)
+            if(remaining<=0) fallback("Iris 画面停止更新 / Live frame stalled")
+            else handler.postDelayed(this,remaining)
+        }
+    }
     private var surface: Surface? = null
     private val timeout = Runnable { fallback("Iris 等待渲染超时 / Renderer timed out") }
     private val inbox = Messenger(Handler(Looper.getMainLooper()) { msg ->
@@ -56,6 +65,7 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
             12 -> fallback(msg.data.getString("error") ?: "Iris 渲染失败 / Renderer failed")
             15 -> { handler.removeCallbacks(timeout); status(DEMO) }
             16 -> if (msg.sendingUid==android.os.Process.myUid()) renderPid=msg.data.getInt("pid",-1)
+            17 -> pack.prefs.edit().putString("graphics",msg.data.getString("device")?.take(220)).apply()
         }
         true
     })
@@ -109,11 +119,14 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
         try { remote?.send(Message.obtain(null,3,width,height)) } catch(e:RemoteException) { fallback("Iris runtime connection lost") }
     }
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
+        latestBuffer=SystemClock.uptimeMillis()
         if (!presentationPending || closed) return
         presentationPending=false
         starting=false
         alpha=1f
         handler.removeCallbacks(timeout)
+        handler.removeCallbacks(liveWatch)
+        handler.postDelayed(liveWatch,6000)
         pack.prefs.edit().remove("attemptOwner").putBoolean("renderedBefore",true).apply()
         android.os.Trace.beginSection("iris-world-presented")
         try { android.util.Log.i("BlockcolcIris","Presented live MC surface revision="+receipt+" elapsedNanos="+SystemClock.elapsedRealtimeNanos()) }
@@ -128,7 +141,9 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
     }
     private fun fallback(reason: String) {
         if (closed) return
-        pack.prefs.edit().putBoolean("enabled",false).putString("error",reason.take(320)).remove("attemptOwner").commit()
+        val record=pack.prefs.edit().putBoolean("enabled",false).putString("error",reason.take(320)).remove("attemptOwner")
+        if("Iris GL 4.3" in reason) record.remove("graphics")
+        record.commit()
         status(reason.take(320))
         android.widget.Toast.makeText(context,reason.take(320),android.widget.Toast.LENGTH_LONG).show()
         close()
@@ -138,6 +153,7 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
         closed=true
         alpha=0f
         handler.removeCallbacks(timeout)
+        handler.removeCallbacks(liveWatch)
         try { remote?.send(Message.obtain(null,2)) } catch(_: RemoteException) {}
         if (bound) { app.unbindService(this); bound=false }
         remote=null

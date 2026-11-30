@@ -322,6 +322,15 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         }.onSuccess{candidate->main.post{adopt(candidate)}}.onFailure{failure->main.post{if(!closed&&roomEpoch==ticket){roomLoading=false;roomError=true;android.util.Log.w("BlockcolcWorld","Study preparation failed",failure)}}}}
     }
     fun retryRoom(){if(!closed)prepareRoom()}
+    fun releaseIris()=session.releaseIris()
+    fun requestIris(identity:WorldRequestIdentity) {
+        if(!closed) session.requestIris(identity) {
+            if(!closed && active && target?.sceneIdentity==identity) {
+                pendingKey=null
+                retry()
+            }
+        }
+    }
     var targetIds by mutableStateOf<List<String>>(emptyList());private set
     private data class PreparationKey(val request:WorldRequestIdentity,val environment:String,val quality:String,val buildingCondition:Int?,val outlines:String,val resources:ResourceWorldSelection,val narrative:WorldDisplayNarrative=WorldDisplayNarrative.SETTLEMENT,val singleBackdrop:SingleBuildingBackdrop=SingleBuildingBackdrop.MAQUETTE,val singleOwnerId:String?=null,val darkSurface:Boolean=false)
     private var buildingCondition:Int?=null

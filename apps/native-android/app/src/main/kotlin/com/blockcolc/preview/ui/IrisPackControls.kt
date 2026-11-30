@@ -124,6 +124,7 @@ internal fun IrisPackControls() {
         label("检测到 Vulkan，GL 4.3 在启动 Iris 时实测。", "Vulkan detected. GL 4.3 is tested when Iris starts.")
         else label("设备未声明 Vulkan，Zink 可能无法启动。", "Vulkan is unavailable or unreported. Zink may be unsupported."))
     val bytes = image?.bytes ?: asset?.bytes
+    if(installed) pack.prefs.getString("graphics",null)?.let { Text(it) }
     Text(if (bytes == null) label("下载前检查本版本大小。首次初始化还需要本机合法导入的 MC 26.2 文件。",
         "Check this version's download size below. First setup also requires locally imported Minecraft 26.2 files.")
         else label("下载包 ${bytes} 字节。", "Download: ${bytes} bytes."))

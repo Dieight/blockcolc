@@ -71,10 +71,12 @@ def run(args, temp):
             targets.append(target)
             adb("push",path,target)
         adb("shell","wm","dismiss-keyguard")
-        output=adb("shell","am","instrument","-w","-r",PROBE,timeout=360)
+        extra=["-e","expectUnsupported","true"] if args.expect_unsupported else []
+        output=adb("shell","am","instrument","-w","-r",*extra,PROBE,timeout=360)
         args.report.write_text(output,encoding="utf-8")
-        if "INSTRUMENTATION_CODE: -1" not in output or "Presented live frame after " not in output:
-            raise RuntimeError("No live TextureView presentation. See the local probe report.")
+        expected="GL capability rejected after " if args.expect_unsupported else "Presented live frame after "
+        if "INSTRUMENTATION_CODE: -1" not in output or expected not in output:
+            raise RuntimeError("Unexpected render outcome. See the local probe report.")
     finally:
         for target in targets:
             adb("shell","rm","-f",target)
@@ -91,6 +93,7 @@ if __name__=="__main__":
             parser.add_argument("--"+name,required=True,type=lambda x:Path(x).resolve())
     r.add_argument("--serial",required=True)
     r.add_argument("--avd",required=True)
+    r.add_argument("--expect-unsupported",action="store_true",help="Verify explicit GPU rejection on a known unsupported device")
     args=p.parse_args()
     with tempfile.TemporaryDirectory() as folder:
         (build if args.mode=="build" else run)(args,Path(folder))

@@ -100,8 +100,9 @@ public final class IrisRenderService extends Service {
             File receipt = new File(bridge,"frame.json"), current = new File(bridge,"current");
             if (receipt.isFile() && current.isFile()) {
                 String data = read(receipt,8192);
-                String rev = new JSONObject(data).getString("revision");
-                boolean currentFrame = rev.equals(read(current,128).trim());
+                JSONObject frame=new JSONObject(data);
+                boolean currentFrame = frame.getString("revision").equals(read(current,128).trim())
+                    && frame.getString("shader").equals(selectedShader(bridge.getParentFile()));
                 if (!currentFrame && !previous.isEmpty()) {
                     report(14,new Bundle());
                     previous = "";
@@ -109,6 +110,9 @@ public final class IrisRenderService extends Service {
                     Bundle b = new Bundle(); b.putString("frame",data); report(11,b);
                     previous = data;
                 }
+            } else if(!previous.isEmpty()) {
+                report(14,new Bundle());
+                previous="";
             }
             String next = previous;
             main.postDelayed(() -> watch(bridge,next),200);
@@ -116,6 +120,15 @@ public final class IrisRenderService extends Service {
             Bundle b = new Bundle(); b.putString("error",e.getMessage()); report(12,b);
             main.postDelayed(this::exit,300);
         }
+    }
+
+    private static String selectedShader(File game) throws IOException {
+        File file=new File(game,"config/iris.properties");
+        if(!file.isFile()) return "";
+        Properties config=new Properties();
+        try(InputStream input=new FileInputStream(file)) { config.load(input); }
+        return Boolean.parseBoolean(config.getProperty("enableShaders","true"))
+            ? config.getProperty("shaderPack","") : "";
     }
 
     private void launch(Surface surface, File root, File image) throws Exception {
@@ -155,14 +168,10 @@ public final class IrisRenderService extends Service {
         File options = new File(game,"options.txt");
         if (!options.exists()) Files.write(options.toPath(),("onboardAccessibility:false\nrenderDistance:4\nsimulationDistance:5\nmaxFps:30\npauseOnLostFocus:false\n").getBytes("UTF-8"));
         String ld=jvm+":"+jlib+":"+natives;
-        boolean emulated = "ranchu".equals(Build.HARDWARE) || "goldfish".equals(Build.HARDWARE);
-        File glLibrary = new File(natives,emulated ? "libmobileglues.so" : "libglxshim.so");
-        File glConfig = new File(root,"gl-config");
-        Files.createDirectories(glConfig.toPath());
+        File glLibrary = new File(natives,"libglxshim.so");
         String[][] env={{"JAVA_HOME",jre.toString()},{"HOME",game.toString()},{"TMPDIR",temp.toString()},
             {"LD_LIBRARY_PATH",ld},{"POJAV_NATIVEDIR",natives.toString()},
-            {"AMETHYST_RENDERER",emulated ? "opengles_mobileglues" : "opengles3_desktopgl_zink_kopper"},
-            {"POJAVEXEC_EGL",emulated ? "libmobileglues.so" : "libEGL_mesa.so"},{"MG_DIR_PATH",glConfig.toString()},
+            {"AMETHYST_RENDERER","opengles3_desktopgl_zink_kopper"},{"POJAVEXEC_EGL","libEGL_mesa.so"},
             {"FORCE_VSYNC","true"},{"LIBGL_ES","3"},
             {"MESA_LOADER_DRIVER_OVERRIDE","zink"},{"GALLIUM_DRIVER","zink"},{"LIBGL_DRIVERS_PATH",natives.toString()},
             {"MESA_SHADER_CACHE_DIR",temp.toString()},{"AWTSTUB_WIDTH",String.valueOf(width)},{"AWTSTUB_HEIGHT",String.valueOf(height)}};
@@ -170,12 +179,18 @@ public final class IrisRenderService extends Service {
         CallbackBridge.densityDpi=getResources().getDisplayMetrics().densityDpi;
         System.load(new File(natives,"libpojavexec.so").getAbsolutePath());
         JREUtils.setLdLibraryPath(ld);
+        if (!JREUtils.dlopen(new File(natives,"libglapi.so").getAbsolutePath()))
+            throw new IOException("Mesa GL dispatch library unavailable");
+        System.load(new File(natives,"libblockcolc_iris_probe.so").getAbsolutePath());
+        String capability=probeGraphics(natives.getAbsolutePath());
+        if(!capability.startsWith("OK ")) throw new IOException("Iris GL 4.3 · "+capability);
+        Bundle graphics=new Bundle(); graphics.putString("device",capability.substring(3)); report(17,graphics);
         JREUtils.setupBridgeWindow(surface);
         CallbackBridge.nativeSendScreenSize(Math.max(1,width),Math.max(1,height));
         nativeReady = true;
         for (File lib : Arrays.asList(new File(jlib,"libjli.so"),new File(jvm,"libjvm.so"),new File(jlib,"libverify.so"),
                 new File(jlib,"libjava.so"),new File(jlib,"libnet.so"),new File(jlib,"libnio.so"),
-                new File(natives,"libglapi.so"),new File(natives,"libEGL_mesa.so"),glLibrary)) {
+                new File(natives,"libEGL_mesa.so"),glLibrary)) {
             if (!JREUtils.dlopen(lib.getAbsolutePath())) throw new IOException("Could not load "+lib.getName());
         }
         if (JREUtils.chdir(game.getAbsolutePath())!=0) throw new IOException("Could not select game directory");
@@ -199,5 +214,7 @@ public final class IrisRenderService extends Service {
         int code=VMLauncher.launchJVM(args);
         throw new IOException("Minecraft VM exit code "+code);
     }
+
+    private static native String probeGraphics(String nativeDirectory);
 
 }

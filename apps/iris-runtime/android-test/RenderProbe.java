@@ -26,9 +26,14 @@ public final class RenderProbe extends Instrumentation implements ServiceConnect
     private Surface surface;
     private File root,bridge;
     private Messenger remote,inbox;
-    private boolean logsOnly;
+    private boolean logsOnly, expectUnsupported;
 
-    @Override public void onCreate(Bundle args) { super.onCreate(args); logsOnly="true".equals(args.getString("logsOnly")); start(); }
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        logsOnly="true".equals(args.getString("logsOnly"));
+        expectUnsupported="true".equals(args.getString("expectUnsupported"));
+        start();
+    }
 
     private void logs() {
         if(root==null || !new File(root,".render-probe-owned").isFile()) return;
@@ -96,6 +101,12 @@ public final class RenderProbe extends Instrumentation implements ServiceConnect
                 activity.addContentView(view,new FrameLayout.LayoutParams(640,480));
             });
             if (!done.await(180,TimeUnit.SECONDS)) throw new IOException("Timed out waiting for a presented live frame");
+            if(expectUnsupported) {
+                if(received || error==null || !error.contains("Iris GL 4.3"))
+                    throw new IOException("Expected an explicit GL capability error; received "+error);
+                result.putString("stream","GL capability rejected after "+(SystemClock.elapsedRealtime()-startTime)+" ms: "+error+"\n");
+                return;
+            }
             if(error!=null) throw new IOException(error);
             if(!received||frame==null)throw new IOException("Missing live frame");
             result.putString("stream","Presented live frame after "+(SystemClock.elapsedRealtime()-startTime)+" ms: "+frame+"\n");

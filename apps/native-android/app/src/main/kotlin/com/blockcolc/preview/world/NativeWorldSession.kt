@@ -52,12 +52,14 @@ class NativeWorldSession(context:Context,deliver:(Runnable)->Unit,directory:File
                     android.util.Log.w("BlockcolcWorld","Iris world export failed",e)
                 }
             }
-        }})
+        }},irisActive=::irisEnabled)
     fun request(identity:WorldRequestIdentity,document:DomainDocument,options:WorldTerrainOptions=WorldTerrainOptions(),
         onReady:(PreparedWorldRequest)->Unit,onFailure:(Exception)->Unit)=worker.request(identity,document,options,onReady,onFailure,null)
     fun request(identity:WorldRequestIdentity,document:DomainDocument,options:WorldTerrainOptions=WorldTerrainOptions(),
         onReady:(PreparedWorldRequest)->Unit,onFailure:(Exception)->Unit,onProgress:((Float)->Unit)?)=worker.request(identity,document,options,onReady,onFailure,onProgress)
     fun cancelPending()=worker.cancelPending()
+    internal fun requestIris(identity:WorldRequestIdentity,regenerate:()->Unit)=worker.requestIris(identity,regenerate)
+    internal fun releaseIris()=worker.releaseIris()
     internal fun irisEnabled()=iris!=null && application.getSharedPreferences("iris-renderer",Context.MODE_PRIVATE).getBoolean("enabled",false)
     internal fun irisAtmosphere(identity:WorldRequestIdentity,facts:com.blockcolc.world.NativeAtmosphereFacts) {
         if (irisEnabled() && !synchronized(gate){closed}) runCatching { iris?.atmosphere(identity.irisSource(),facts) }

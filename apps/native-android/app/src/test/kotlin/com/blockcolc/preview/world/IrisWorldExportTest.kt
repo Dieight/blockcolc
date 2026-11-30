@@ -28,6 +28,8 @@ class IrisWorldExportTest {
             document=command(document,"CreateProject","projectId" to "p$i","title" to "Project $i",
                 "blueprintId" to "builtin-small-workshop","subtasks" to JSONArray().put(JSONObject().put("id","t$i").put("title","Build")))
         }
+        document=command(document,"SwitchActiveProject","projectId" to "p1")
+        val beforeConstruction=document
         document=command(document,"StartFocus","sessionId" to "s1","subtaskId" to "t1","plannedDurationMs" to 1000)
         document=command(document,"CompleteFocus",time=now+1000)
         document=command(document,"ReportSubtaskProgress","reportId" to "r1","subtaskId" to "t1",
@@ -51,6 +53,15 @@ class IrisWorldExportTest {
                 assertEquals(identity.irisSource(),scene.getString("source"))
                 val sections=scene.getJSONArray("sections")
                 assertTrue(sections.length()>1)
+                if(index==0) {
+                    val previousState=command(beforeConstruction,"ConfigureWorldEnvironment","environmentStyle" to environment.wireValue)
+                    val priorPlan=planner.terrain(planner.prepare(WorldFacts.from(previousState)))
+                    val restored=WorldRequestIdentity(identity.database,3,0)
+                    exporter.publish(priorPlan,compiler.prepare(restored,priorPlan,options),options){false}
+                    assertEquals(restored.irisSource(),manifest().getString("source"))
+                    assertNotEquals(sections.toString(),manifest().getJSONArray("sections").toString())
+                    assertEquals(initial,exporter.publish(plan,frame,options){false})
+                }
                 assertEquals(frame.scene.animals?.initial?.agents?.size?:0,scene.getJSONArray("animals").length())
                 val study=NativeInteriorCompiler().prepare(frame.scene.camera,frame.scene.orbitTargets,emptyList())
                 exporter.interior(identity.irisSource(),"/study/test",study)

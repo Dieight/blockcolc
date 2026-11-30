@@ -24,9 +24,12 @@ internal fun IrisWorldLayer(owner: NativeWorldHostOwner, active: Boolean, identi
     if (!active || Build.VERSION.SDK_INT<26 || context.applicationInfo.splitNames?.contains(IrisPack.SPLIT)!=true) return
     val pack=remember(context) { IrisPack(context) }
     var enabled by remember(pack) { mutableStateOf(pack.enabled) }
-    DisposableEffect(pack) {
+    DisposableEffect(pack,owner) {
         val listener=SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
-            if (key=="enabled" || key==null) enabled=pack.enabled
+            if (key=="enabled" || key==null) {
+                enabled=pack.enabled
+                if(!enabled) owner.releaseIris()
+            }
         }
         pack.prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { pack.prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -44,6 +47,7 @@ internal fun IrisWorldLayer(owner: NativeWorldHostOwner, active: Boolean, identi
         onDispose { context.unregisterReceiver(receiver) }
     }
     if (!interactive) return
+    LaunchedEffect(owner,identity) { identity?.let(owner::requestIris) }
     var message by remember { mutableStateOf<String?>(null) }
     var view by remember { mutableStateOf<IrisRenderSurface?>(null) }
     DisposableEffect(owner) {

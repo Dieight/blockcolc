@@ -8,6 +8,7 @@ import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import shutil
+import platform
 import subprocess
 import tarfile
 import tempfile
@@ -23,7 +24,7 @@ JRE = {
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 ROOT = "assets/blockcolc-iris/"
 NATIVE = {
-    "libEGL_mesa.so", "libglapi.so", "libzink_dri.so", "libglxshim.so", "libmobileglues.so",
+    "libEGL_mesa.so", "libglapi.so", "libzink_dri.so", "libglxshim.so",
     "libSDL2.so", "libSDL3.so", "libopenal.so", "libspirv-cross-c-shared.so",
     "libc++_shared.so", "libcutils.so", "libpojavexec.so", "libpojavexec_awt.so",
     "libbytehook.so", "libexithook.so", "liblinkerhook.so", "libjnidispatch.so",
@@ -86,6 +87,12 @@ def package(args, work):
     ET.ElementTree(manifest).write(work/"AndroidManifest.xml", encoding="utf-8", xml_declaration=True)
     subprocess.run([args.aapt2, "link", "-I", args.android_jar, "--manifest", "AndroidManifest.xml",
                     "-o", "unsigned.apk"], cwd=work, check=True)
+    host = {"Windows":"windows-x86_64","Linux":"linux-x86_64","Darwin":"darwin-x86_64"}[platform.system()]
+    clang = args.ndk / "toolchains/llvm/prebuilt" / host / "bin" / ("clang.exe" if host.startswith("windows") else "clang")
+    target = "aarch64-linux-android26" if args.abi == "arm64-v8a" else "x86_64-linux-android26"
+    probe = work / "libblockcolc_iris_probe.so"
+    subprocess.run([clang, "--target="+target, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Oz", "-fPIC", "-shared",
+                    Path(__file__).with_name("gl_probe.c").resolve(), "-ldl", "-Wl,-z,max-page-size=16384", "-o", probe], check=True)
     classes = work/"classes"
     classes.mkdir()
     sources = sorted(Path(__file__).with_name("src").resolve().rglob("*.java"))
@@ -100,6 +107,7 @@ def package(args, work):
     with zipfile.ZipFile(work/"unsigned.apk", "a") as out, zipfile.ZipFile(args.amethyst) as vendor:
         with zipfile.ZipFile(work/"host-dex.zip") as dex:
             write(out, "classes.dex", dex.read("classes.dex"), stored=True)
+        write(out, f"lib/{args.abi}/libblockcolc_iris_probe.so", probe.read_bytes(), stored=True)
         required = set(NATIVE)
         if args.abi == "arm64-v8a":
             required.update(["libvulkan_freedreno.so", "libVkLayer_khronos_timeline_semaphore.so"])
@@ -136,7 +144,7 @@ def package(args, work):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    for name in ("amethyst", "jre", "bridge", "license", "android-jar", "aapt2", "zipalign", "output"):
+    for name in ("amethyst", "jre", "bridge", "license", "android-jar", "ndk", "aapt2", "zipalign", "output"):
         p.add_argument("--"+name, required=True, type=lambda s: Path(s).resolve())
     p.add_argument("--abi", choices=JRE, required=True)
     p.add_argument("--package", choices=("com.blockcolc.preview", "com.blockcolc.app"), required=True)
