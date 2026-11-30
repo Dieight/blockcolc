@@ -540,8 +540,8 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
         worldInteraction.memory != null || pool != null || page == "statistics"
     val shot = when {
         worldInteraction.indoors -> ImmersiveShot.STUDY
-        pool != null || s.timer?.surface == TimerSurface.REPORT -> ImmersiveShot.REPORT
-        ongoing || minimal && page == "timer" -> ImmersiveShot.FOCUS
+        pool != null || page == "timer" && s.timer?.surface == TimerSurface.REPORT -> ImmersiveShot.REPORT
+        page == "timer" && (ongoing || minimal) -> ImmersiveShot.FOCUS
         worldInteraction.memory != null && page == "timer" -> ImmersiveShot.BUILDING
         page == "tasks" -> ImmersiveShot.TASKS
         page == "statistics" || page == "settings" -> ImmersiveShot.PANORAMA
@@ -575,7 +575,8 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
           },onDrag={dx->swipeTarget?.let{target->swipeOffset.floatValue=if(pageOrder.indexOf(target)>pageOrder.indexOf(settledPage))dx.coerceIn(-viewportWidth.toFloat(),0f)else dx.coerceIn(0f,viewportWidth.toFloat())}},
           onEnd={finishSwipe(it)},onCancel={if(!swipeSettling)finishSwipe(0f,true)})
         .onSizeChanged{viewportHeight=it.height;viewportWidth=it.width}){
-                 val wideWorld=wideWorldWidth(maxWidth)
+                 val viewportDpWidth=maxWidth
+                 val wideWorld=wideWorldWidth(viewportDpWidth)
                  if(corePresented)worldHost(worldVisible&&(stageStyle||!pageMoving),!stageStyle&&s.ready&&s.error==null&&!s.refreshRequired&&projectEditor==null&&!immersive&&(page!="timer"||pageMoving),
                     worldVisible,s.preferences.lightingQuality,cue,
                     // Keep the separately composited SurfaceView stationary.
@@ -644,7 +645,7 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                         if(activePage&&held!==s)held=s
                         val placedPage=projectEditor==null&&!immersive&&(page==preparedPage||swipeTarget==preparedPage||pageMoving&&settledPage==preparedPage)
                         val pageArea = if(stageStyle) Modifier.align(Alignment.BottomEnd)
-                            .floatingWorkspace(wideTimer,maxWidth).windowInsetsPadding(safeSides)
+                            .floatingWorkspace(wideTimer,viewportDpWidth).windowInsetsPadding(safeSides)
                             .immersivePanel().testTag("immersive-page-$preparedPage")
                             .onGloballyPositioned { if(activePage) activePanelBounds=it.boundsInRoot() }
                         else Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(safeSides).statusBarsPadding()
@@ -664,7 +665,7 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                             }}}}
                         }
                     }
-                    if(projectEditor!=null)Box(if(stageStyle) Modifier.align(Alignment.BottomEnd).floatingWorkspace(wideTimer,maxWidth)
+                    if(projectEditor!=null)Box(if(stageStyle) Modifier.align(Alignment.BottomEnd).floatingWorkspace(wideTimer,viewportDpWidth)
                         .windowInsetsPadding(safeSides).immersivePanel() else Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(safeSides).statusBarsPadding()){
                         NativeProjectEditor(projectEditor,s,runtime){projectEditor=null}
                     }
@@ -674,7 +675,7 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                 .navigationBarsPadding().height(68.dp))
             else if(!displayedImmersive){
                 val navBorder=MaterialTheme.colorScheme.outlineVariant
-                val navArea=if(stageStyle) Modifier.align(Alignment.End).then(if(wideTimer) Modifier.width(immersiveWorkWidth(maxWidth)) else Modifier.fillMaxWidth())
+                val navArea=if(stageStyle) Modifier.align(Alignment.End).then(if(wideTimer) Modifier.width(immersiveWorkWidth(viewportDpWidth)) else Modifier.fillMaxWidth())
                     .padding(start=12.dp,end=12.dp,bottom=6.dp).immersivePanel(ImmersivePanelRole.NAVIGATION)
                     else Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
                 Row(Modifier.onSizeChanged{navigationHeight=it.height}.then(navArea)
