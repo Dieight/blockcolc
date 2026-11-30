@@ -170,6 +170,10 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         super.onSizeChanged(w,h,oldw,oldh)
         visibleRegion(visibleBottom)
         if(h>0)render.post{logicalHeight=h.toDouble()/resources.displayMetrics.density;cameraDirty=true;requestFrame()}
+        layoutGeneration++
+        remountedForLayout = false
+        if (immersiveSurface && isAttachedToWindow && isShown && windowVisibility == VISIBLE && w > 0 && h > 0 &&
+            !surface.holder.surface.isValid) rootView.postInvalidateOnAnimation()
     }
     private var pendingOwnerReport:JSONObject?=null
     private var firstFrameResources:JSONObject?=null
@@ -394,13 +398,6 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         layoutGeneration++
         remountedForLayout = false
         if (immersiveSurface && isShown && windowVisibility == VISIBLE) rootView.postInvalidateOnAnimation()
-    }
-    override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
-        super.onSizeChanged(width, height, oldWidth, oldHeight)
-        layoutGeneration++
-        remountedForLayout = false
-        if (immersiveSurface && isAttachedToWindow && isShown && windowVisibility == VISIBLE && width > 0 && height > 0 &&
-            !surface.holder.surface.isValid) rootView.postInvalidateOnAnimation()
     }
     override fun dispatchDraw(canvas: android.graphics.Canvas) {
         super.dispatchDraw(canvas)
