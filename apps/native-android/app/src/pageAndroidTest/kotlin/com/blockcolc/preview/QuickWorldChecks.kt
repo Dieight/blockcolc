@@ -158,10 +158,23 @@ internal fun checkQuickCommit(test: ImmersivePageInstrumentation, evidence: Worl
     val headingDelta = armed.getDouble("interfaceCameraAzimuth") - quick.getDouble("interfaceCameraAzimuth")
     check(abs(kotlin.math.atan2(kotlin.math.sin(headingDelta), kotlin.math.cos(headingDelta))) < .15) { "Release changed camera heading" }
     checkIdle(evidence.database("armed"), before)
+    val clockFormat = Regex("""(?<!\d)(\d{1,3}):([0-5]\d)(?!\d)""")
+    fun displayed(): Pair<String, Int>? {
+        val text = evidence.targets().firstOrNull { it.id == "clock/focus" }?.text ?: return null
+        val match = clockFormat.find(text) ?: return null
+        return text to match.groupValues[1].toInt() * 60 + match.groupValues[2].toInt()
+    }
+    var first: Pair<String, Int>? = null
     evidence.transition("armed", "focus", "timer/start", { evidence.tap("timer/start") }, {
-        worldShot(test, "FOCUS") && PreviewRuntime.get(test.targetContext).latest.phase == "FOCUS"
+        val phaseReached = worldShot(test, "FOCUS") && PreviewRuntime.get(test.targetContext).latest.phase == "FOCUS"
+        if (phaseReached && first == null) first = displayed()
+        phaseReached && first != null
     })
     evidence.still("focus")
+    val initialDisplay = checkNotNull(first)
+    evidence.observation("focus-tick-1", JSONObject().put("visibleText", initialDisplay.first)
+        .put("seconds", initialDisplay.second).put("renderer", shotReceipt(readWorldFrame(test))))
+    check(initialDisplay.second <= chosen * 60) { "First FOCUS clock ${initialDisplay.first} exceeds the selected and saved $chosen minutes" }
     val after = evidence.database("focus")
     val session = after.getJSONObject("session")
     val plan = after.getJSONObject("plan")
@@ -173,4 +186,19 @@ internal fun checkQuickCommit(test: ImmersivePageInstrumentation, evidence: Worl
     check(after.getInt("historyCount") == before.getInt("historyCount"))
     evidence.observation("focus", JSONObject().put("selectedMinutesFromScreen", chosen).put("priorMinutes", original)
         .put("activeBuildingFromSQLite", expected).put("sessionId", session.getString("id")))
+    var previous = initialDisplay.second
+    repeat(2) { index ->
+        var display = ""
+        waitForVisual("visible decreasing FOCUS time ${index + 2}", 10_000) {
+            val (label, seconds) = displayed() ?: return@waitForVisual false
+            display = label
+            check(seconds <= chosen * 60) { "FOCUS clock $display exceeds the selected and saved $chosen minutes" }
+            if (seconds >= previous) return@waitForVisual false
+            previous = seconds
+            true
+        }
+        evidence.observation("focus-tick-${index + 2}", JSONObject().put("visibleText", display)
+            .put("seconds", previous).put("renderer", shotReceipt(readWorldFrame(test))))
+        if (index == 1) evidence.still("focus-counting")
+    }
 }

@@ -41,7 +41,8 @@ internal fun shotReceipt(frame: JSONObject?): JSONObject? {
             .put("pending", n.optBoolean("pickPending")).put("durationMs", n.optDouble("lastPickMs", 0.0)))
     }
     for (key in listOf("worldViewport", "surfaceWidth", "surfaceHeight", "interfaceShot", "interfaceBuilding", "interfaceNoon", "interfaceOutline", "interfaceLighting", "interfaceCameraRadius",
-        "interfaceCameraPitch", "interfaceCameraAzimuth", "environmentVersion", "nightActive", "sceneMotionEnabled")) {
+        "interfaceCameraPitch", "interfaceCameraAzimuth", "environmentVersion", "nightActive", "sceneMotionEnabled",
+        "interfacePlacementMs", "interfaceShapingMs", "interfaceSurveyMs", "interfaceQueueMs", "interfaceUploadMs", "interfaceContourMs")) {
         if (frame.has(key)) result.put(key, frame.opt(key))
     }
     return result

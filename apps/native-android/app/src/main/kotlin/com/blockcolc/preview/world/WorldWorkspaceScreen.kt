@@ -93,9 +93,13 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     LaunchedEffect(celebration,safeToCelebrate){
         if(celebration!=null&&safeToCelebrate){delay(3200);celebration=null}
     }
-    var now by remember{mutableLongStateOf(runtime.focusNow())}
-    LaunchedEffect(movingClock,foreground,page){
-        now=runtime.focusNow()
+    // The first frame of a new phase must use its own clock sample. The idle screen
+    // may have been on display for minutes before the user starts this session.
+    val phaseClock = remember(runtime, page, foreground, s.timer?.surface, s.timer?.deadline, s.timer?.extensionStartedAt) {
+        mutableLongStateOf(runtime.focusNow())
+    }
+    var now by phaseClock
+    LaunchedEffect(phaseClock){
         while(movingClock && foreground && page=="timer"){
             delay(1000L-now.mod(1000));now=runtime.focusNow()
         }
