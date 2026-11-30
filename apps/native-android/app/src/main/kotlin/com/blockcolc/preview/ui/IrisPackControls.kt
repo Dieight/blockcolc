@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.blockcolc.preview.iris.*
 import kotlinx.coroutines.*
 import java.io.IOException
+import java.io.File
 import kotlin.coroutines.coroutineContext
 
 @Composable
@@ -35,6 +36,8 @@ internal fun IrisPackControls() {
     var error by remember { mutableStateOf<String?>(null) }
     var task by remember { mutableStateOf<Job?>(null) }
     var remove by remember { mutableStateOf(false) }
+    var gameReady by remember { mutableStateOf(false) }
+    var gameProgress by remember { mutableStateOf<Pair<Long,Long>?>(null) }
     val ready = task == null && !pending
     val failure = label("操作失败，请检查包版本、设备架构、签名、网络及可用空间。", "Check the pack version, ABI, signature, network and free space.")
     fun runTask(action: suspend () -> Unit) {
@@ -86,6 +89,27 @@ internal fun IrisPackControls() {
                     ?: throw IOException("Could not open selected file")
             }
             image = result
+        }
+    }
+    LaunchedEffect(installed, task) {
+        if (task == null) gameReady = installed && withContext(Dispatchers.IO) {
+            runCatching { IrisGameImport.current(File(pack.root,"imports")) != null }.getOrDefault(false)
+        }
+    }
+    val gamePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runTask {
+            try {
+                withContext(Dispatchers.IO) {
+                    val job = coroutineContext.job
+                    val recipe = context.assets.open("blockcolc-iris/game-lock.json").bufferedReader().use { it.readText() }
+                    val stream = context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot open game archive")
+                    stream.use { input -> IrisGameImport.install(File(pack.root,"imports"),recipe,input) { done,total ->
+                        job.ensureActive()
+                        gameProgress = done to total
+                    } }
+                }
+                gameReady = true
+            } finally { gameProgress = null }
         }
     }
 
@@ -142,7 +166,13 @@ internal fun IrisPackControls() {
         TextButton(onClick = { task?.cancel() }) { Text(label("取消当前操作", "Cancel operation")) }
     }
     if (installed) {
-        TextButton(enabled = ready, onClick = { runTask {
+        Text(if (gameReady) label("MC 26.2 本机游戏文件已就绪。", "Local Minecraft 26.2 files are ready.")
+            else label("导入由 prepare_android_game.py 从你的 MC 26.2 实例生成的个人 ZIP。", "Import the personal ZIP prepared from your MC 26.2 installation with prepare_android_game.py."))
+        TextButton(enabled = ready && !enabled, onClick = { gamePicker.launch(arrayOf("application/zip","application/octet-stream")) }) {
+            Text(label("导入本机 MC 26.2 游戏文件", "Import local Minecraft 26.2 files"))
+        }
+        gameProgress?.let { (done,total) -> Text("${done} / ${total} B") }
+        TextButton(enabled = ready && (gameReady || enabled), onClick = { runTask {
             withContext(Dispatchers.IO) { pack.setEnabled(!enabled) }; enabled = pack.enabled
         } }) { Text(if (enabled) label("切回原渲染", "Use original renderer") else label("启用 Iris 渲染", "Enable Iris rendering")) }
         TextButton(enabled = ready, onClick = { if (authorized) remove = true else pack.authorize() }) {

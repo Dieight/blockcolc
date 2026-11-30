@@ -205,6 +205,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
                     it.importantForAccessibility=if(visible)View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 })
         }}
+        IrisWorldLayer(owner,visible&&foreground&&appearanceReady)
         val singleVeilAlpha by androidx.compose.animation.core.animateFloatAsState(
             targetValue=if(owner.singleSwitching&&narrative==WorldDisplayNarrative.SINGLE&&!ui.reduceMotion)0.76f else 0f,
             animationSpec=androidx.compose.animation.core.tween(if(owner.singleSwitching)110 else 280,easing=androidx.compose.animation.core.FastOutSlowInEasing),
@@ -392,6 +393,12 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         if(firstSize&&width>0&&height>0)main.post{if(!closed&&active&&queued==null)request(target,visible,quality)}
         if(!firstSize&&widthChanged&&indoors)prepareRoom()
     }
+    private var irisCamera: ((DoubleArray,DoubleArray)->Unit)? = null
+    fun observeIrisCamera(observer: ((DoubleArray,DoubleArray)->Unit)?) {
+        irisCamera=observer
+        view?.cameraObserver=observer
+    }
+    fun irisTouch(event:android.view.MotionEvent):Boolean = view?.dispatchTouchEvent(event) == true
     fun createView(context:Context,key:Long):NativeWorldView {
         return com.blockcolc.preview.NativeStartupTrace.measure("world-view-create",benchmark=true){createViewNow(context,key)}
     }
@@ -424,6 +431,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 else{interaction.pick(id);onBuildingPicked(id)}
             }
         }, optimizeRendering = !stockShadows, onCameraMoved = { main.post { if(!closed)interaction.markCameraMoved() } }, onWorldTap = { main.post { if(!closed)interaction.recordWorldTap() } })
+        next.cameraObserver=irisCamera
         view=next;roomScene?.let{candidate->val ticket=roomEpoch;next.interior(candidate,onPresented={if(!closed&&roomEpoch==ticket&&view===next)roomLoading=false})}
         presentProjection();next.visibleRegion(clipBottom);pendingView=null;next.navigate(selected);if(!openingConsumed)next.prepareOpening(openingTarget);next.worldColor(worldColor);if(active)next.resume();return next
     }

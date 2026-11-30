@@ -133,6 +133,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private var frameRequested=false
     private val clock=WorldRuntimeClock()
     private var lastDrawNs=0L
+    @Volatile var cameraObserver: ((DoubleArray, DoubleArray) -> Unit)? = null
     private var cameraDirty=true
     private var logicalHeight=960.0
     @Volatile private var focused=false
@@ -846,6 +847,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             if(animalProbe!=null&&runtimeEnabled){val point=packets!!.animalCenter(animalProbe);if((0..2).any{target[it]!=point[it]}){for(i in 0..2)target[i]=point[i];cameraDirty=true}}
             if(cameraDirty){
                 project();val eye=doubleArrayOf(target[0]+radius*cos(pitch)*sin(azimuth),target[1]+radius*sin(pitch),target[2]+radius*cos(pitch)*cos(azimuth))
+                cameraObserver?.invoke(eye,target)
                 packets?.selectLod(eye,target,fov,logicalHeight)
                 packets?.updateWeather(eye,target,fov,viewportWidth.toDouble()/viewportHeight,frame.near,frame.far,logicalHeight)
             }

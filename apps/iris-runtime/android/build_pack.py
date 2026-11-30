@@ -80,11 +80,26 @@ def package(args, work):
     manifest = ET.Element("manifest", {"package": args.package, "split": "blockcolc_iris",
         ANDROID + "versionCode": str(args.code), ANDROID + "isFeatureSplit": "true"})
     ET.SubElement(manifest, "uses-sdk", {ANDROID + "minSdkVersion": "26", ANDROID + "targetSdkVersion": "35"})
-    ET.SubElement(manifest, "application", {ANDROID + "hasCode": "false"})
+    app = ET.SubElement(manifest, "application", {ANDROID + "hasCode": "true"})
+    ET.SubElement(app, "service", {ANDROID + "name": "com.blockcolc.iris.android.IrisRenderService",
+                                  ANDROID + "process": ":iris_render", ANDROID + "exported": "false"})
     ET.ElementTree(manifest).write(work/"AndroidManifest.xml", encoding="utf-8", xml_declaration=True)
     subprocess.run([args.aapt2, "link", "-I", args.android_jar, "--manifest", "AndroidManifest.xml",
                     "-o", "unsigned.apk"], cwd=work, check=True)
+    classes = work/"classes"
+    classes.mkdir()
+    sources = sorted(Path(__file__).with_name("src").resolve().rglob("*.java"))
+    subprocess.run(["javac", "--release", "8", "-encoding", "UTF-8", "-classpath", args.android_jar, "-d", classes,
+                    *sources], check=True)
+    with zipfile.ZipFile(work/"host.jar", "w") as jar:
+        for source in classes.rglob("*.class"):
+            jar.write(source, source.relative_to(classes).as_posix())
+    subprocess.run(["java", "-cp", args.aapt2.parent/"lib/d8.jar", "com.android.tools.r8.D8",
+                    "--min-api", "26", "--lib", args.android_jar, "--output", "host-dex.zip", "host.jar"],
+                   cwd=work, check=True)
     with zipfile.ZipFile(work/"unsigned.apk", "a") as out, zipfile.ZipFile(args.amethyst) as vendor:
+        with zipfile.ZipFile(work/"host-dex.zip") as dex:
+            write(out, "classes.dex", dex.read("classes.dex"), stored=True)
         required = set(NATIVE)
         if args.abi == "arm64-v8a":
             required.update(["libvulkan_freedreno.so", "libVkLayer_khronos_timeline_semaphore.so"])
@@ -103,6 +118,7 @@ def package(args, work):
                 write(out, ROOT+"licenses/"+leaf, vendor.read(name))
         expanded = write_jre(out, args.jre)
         write(out, ROOT+"mods/blockcolc-view.jar", args.bridge.read_bytes())
+        write(out, ROOT+"game-lock.json", Path(__file__).with_name("game-lock.json").read_bytes())
         write(out, ROOT+"licenses/Amethyst-LICENSE", args.license.read_bytes())
         write(out, ROOT+"sources.txt", PUBLISHER+"Amethyst-Android/tree/1.1.7\n"
               +PUBLISHER+"angelauramc-openjdk-build/releases/tag/download_jre25\n")

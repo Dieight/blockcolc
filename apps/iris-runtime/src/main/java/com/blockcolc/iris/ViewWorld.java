@@ -110,9 +110,12 @@ final class ViewWorld {
         return new Pending(digest,scene,wanted,changed);
     }
 
+    private final HostCamera hostCamera = new HostCamera();
+
     void tick(MinecraftServer server) throws Exception {
         var level = server.overworld();
         if (server.getPlayerList().getPlayers().isEmpty()) return;
+        if (applied != null) hostCamera.tick(control.resolve("camera.bin"),level,server.getPlayerList().getPlayers().getFirst());
         if (applying == null && reading == null) {
             long now = System.nanoTime();
             if (now-lastPoll < 100_000_000L) return;

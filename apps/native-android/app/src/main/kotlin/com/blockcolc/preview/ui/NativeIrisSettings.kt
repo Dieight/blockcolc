@@ -61,7 +61,14 @@ internal fun NativeIrisSettings() {
                 val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                     if (it.moveToFirst()) it.getString(0) else null
                 } ?: "Shader.zip"
-                requireNotNull(resolver.openInputStream(uri)).use { library.install(it, name) }
+                try {
+                    requireNotNull(resolver.openInputStream(uri)).use { library.install(it, name) }
+                } catch (e: java.io.IOException) {
+                    val prefs = context.getSharedPreferences("iris-renderer", android.content.Context.MODE_PRIVATE)
+                    if (prefs.getBoolean("enabled", false)) prefs.edit().putBoolean("enabled",false)
+                        .putString("error", "光影包无法读取 / Invalid shader pack").commit()
+                    throw e
+                }
             }
         }
 

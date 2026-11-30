@@ -34,7 +34,8 @@ public final class BlockcolcView implements ClientModInitializer {
     private volatile boolean failed;
     private String frameRevision = "";
     private long lastPoll;
-    private String shaderRequest = "";
+    private String shaderRequest;
+    private long lastConfigPoll;
 
     @Override public void onInitializeClient() {
         if (!Boolean.getBoolean("blockcolc.iris.view")) return;
@@ -96,17 +97,21 @@ public final class BlockcolcView implements ClientModInitializer {
                 if (mc.isDemo() && mc.gui.screen() instanceof net.minecraft.client.gui.components.PopupScreen popup
                     && "Minecraft Demo Mode".equals(popup.getTitle().getString())) popup.onClose();
             }
-            Path change = control.resolve("shader-request");
-            if (Files.isRegularFile(change)) {
-                String next = Files.readString(change).trim();
-                if (!next.equals(shaderRequest)) {
+            Path config = game.resolve("config/iris.properties");
+            if (now-lastConfigPoll > 250_000_000L && Files.isRegularFile(config)) {
+                lastConfigPoll = now;
+                var props = new java.util.Properties();
+                try (var in = Files.newInputStream(config)) { props.load(in); }
+                String next = props.getProperty("enableShaders","true") + "/" + props.getProperty("shaderPack","");
+                if (shaderRequest != null && !next.equals(shaderRequest)) {
+                    if (!org.lwjgl.opengl.GL.getCapabilities().OpenGL43) throw new IOException("OpenGL 4.3 unavailable");
                     Iris.getIrisConfig().load();
                     Iris.reload();
                     if (Iris.isFallback() || (Iris.getIrisConfig().getShaderPackName().isPresent() && !Iris.isPackInUseQuick()))
                         throw new IOException("Iris could not activate the selected shader pack");
-                    shaderRequest = next;
                     frameRevision = "";
                 }
+                shaderRequest = next;
             }
             var ready = world.applied;
             if (ready == null || ready.revision().equals(frameRevision) || mc.gui.overlay() != null) return;
