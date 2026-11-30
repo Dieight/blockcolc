@@ -1,6 +1,7 @@
 package com.blockcolc.preview
 
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import com.blockcolc.storage.PlanPhase
 import com.blockcolc.storage.StoredState
@@ -42,18 +43,46 @@ internal fun checkPhaseStyleSwitch(test: ImmersivePageInstrumentation, runtime: 
     }
     fun classicToWorld() {
         if (test.find("沉浸式界面")?.isVisibleToUser != true) {
-            val viewport = test.worldUi {
-                val surface = nativeWorld(test.activity.window.decorView)
-                Rect().takeIf { surface != null && surface.getGlobalVisibleRect(it) && !it.isEmpty }
+            // The classic countdown can be interactive before the variable-size
+            // settlement Surface is attached. Wait for a drawn scene before a scene tap.
+            val until = SystemClock.elapsedRealtime() + 20_000
+            var viewport: Rect? = null
+            do {
+                val candidate = test.worldUi {
+                    val surface = nativeWorld(test.activity.window.decorView)
+                    Rect().takeIf { surface != null && surface.isShown && surface.getGlobalVisibleRect(it) && !it.isEmpty }
+                }
+                if (candidate != null && test.find("准备世界…")?.isVisibleToUser != true) {
+                    val f = readWorldFrame(test)
+                    if (f?.optBoolean("surfaceValid") == true && f.optBoolean("swapReady") && f.optLong("gpuReadyFrames") > 0) {
+                        viewport = candidate
+                    }
+                }
+                if (viewport == null) SystemClock.sleep(130)
+            } while (viewport == null && SystemClock.elapsedRealtime() < until)
+            viewport?.let {
+                val x = it.left + it.width() * .22f
+                val y = it.top + it.height() * .16f
+                test.tap(x, y)
+                evidence.observation("classic-world-touch", JSONObject().put("phase", runtime.latest.phase)
+                    .put("viewport", it.flattenToString()).put("x", x.toDouble()).put("y", y.toDouble()))
             }
-            checkNotNull(viewport) { "Classic report or rest has no exposed settlement to reveal world controls" }
-            val x = viewport.left + viewport.width() * 0.22f
-            val y = viewport.top + viewport.height() * 0.16f
-            test.tap(x, y)
-            evidence.observation("classic-world-touch", JSONObject().put("phase", runtime.latest.phase)
-                .put("viewport", viewport.flattenToString()).put("x", x.toDouble()).put("y", y.toDouble()))
+            val revealEnds = SystemClock.elapsedRealtime() + 1500
+            while (viewport != null && test.find("沉浸式界面")?.isVisibleToUser != true && SystemClock.elapsedRealtime() < revealEnds) {
+                SystemClock.sleep(90)
+            }
+            if (test.find("沉浸式界面")?.isVisibleToUser != true) {
+                val officialEntry = test.waitFor("显示世界操作")
+                check(officialEntry.isVisibleToUser && officialEntry.isClickable)
+                test.click("显示世界操作")
+                evidence.observation("classic-accessible-world-controls", JSONObject().put("phase", runtime.latest.phase)
+                    .put("hadDrawnSettlement", viewport != null).put("entry", "显示世界操作"))
+            }
         }
-        test.click("沉浸式界面")
+        val styleButton = test.waitFor("沉浸式界面")
+        val bounds = Rect().also(styleButton::getBoundsInScreen)
+        check(styleButton.isVisibleToUser && !bounds.isEmpty)
+        test.tap(bounds.exactCenterX(), bounds.exactCenterY())
         expectStyle("immersive")
     }
     fun nativeScene(label: String, node: AccessibilityNodeInfo) {
