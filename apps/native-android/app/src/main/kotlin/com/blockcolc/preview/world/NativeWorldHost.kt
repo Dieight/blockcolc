@@ -417,8 +417,9 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         val manual=arrivalBearing
         val grazers=districtLivestock
         val meshes=districtMeshes
-        val anchor=com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,roomTargets,roomScene?.pose,value.shot,manual)
+        val preferred=com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,roomTargets,roomScene?.pose,value.shot,manual)
         val ground=if(roomScene==null)precipitationContext?.ground else null
+        val anchor=com.blockcolc.world.WorldDistrictTour.visibleOverview(value,preferred,camera,roomTargets,width.toDouble()/projectionHeight.coerceAtLeast(1),ground)
         val roomSource=roomScene?.source
         val viewport=width to projectionHeight
         val realWorld=districtPick
@@ -497,7 +498,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private val roomCompiler by lazy{NativeInteriorCompiler()}
     private val roomResources=com.blockcolc.preview.resources.NativeWorldResourcePreparation(com.blockcolc.preview.resources.NativeResourceController.get(context.applicationContext),com.blockcolc.world.NativeInteriorBlocks.blockIds)
     private var roomTask:java.util.concurrent.Future<*>?=null;private var roomEpoch=0L;private var roomScene:NativeInteriorScene?=null
-    private data class StudyInputs(val camera:NativeSceneCamera,val targets:List<NativeOrbitTarget>,val items:List<NativeInteriorItem>,val selection:ResourceWorldSelection?,val aspect:Double)
+    private data class StudyInputs(val camera:NativeSceneCamera,val targets:List<NativeOrbitTarget>,val items:List<NativeInteriorItem>,val selection:ResourceWorldSelection?,val aspect:Double,val ground:com.blockcolc.world.NativePrecipitationGround?,val terrain:com.blockcolc.world.NativePacketSource?)
     private var preparedStudy:Pair<StudyInputs,NativeInteriorScene>?=null
     var roomLoading by mutableStateOf(false);private set
     var roomError by mutableStateOf(false);private set
@@ -516,7 +517,8 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         }
         val camera=roomCamera?:return;val targets=roomTargets.toList();val items=furniture.toList();roomLoading=true
         val roomAspect=if(width>0&&projectionHeight>0)width.toDouble()/projectionHeight else camera.aspect
-        val inputs=StudyInputs(camera,targets,items,resourceSelection,roomAspect)
+        val ground=if(districtScene==null)null else precipitationContext?.ground
+        val inputs=StudyInputs(camera,targets,items,resourceSelection,roomAspect,ground,if(ground==null)null else districtMeshes.firstOrNull{it.owner=="world"})
         fun adopt(candidate:NativeInteriorScene){
             if(closed||!indoors||roomEpoch!=ticket)return
             preparedStudy=inputs to candidate
@@ -529,7 +531,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         if(retained?.first==inputs){adopt(retained.second);return}
         roomTask=roomWorker.submit{runCatching{
             val cancelled={Thread.currentThread().isInterrupted}
-            roomCompiler.prepare(camera,targets,items,roomResources.prepare(inputs.selection,cancelled),cancelled,aspect=roomAspect)
+            roomCompiler.prepare(camera,targets,items,roomResources.prepare(inputs.selection,cancelled),cancelled,aspect=roomAspect,terrain=ground,landscape=inputs.terrain)
         }.onSuccess{candidate->main.post{adopt(candidate)}}.onFailure{failure->main.post{if(!closed&&roomEpoch==ticket){roomLoading=false;roomError=true;android.util.Log.w("BlockcolcWorld","Study preparation failed",failure)}}}}
     }
     fun retryRoom(){if(!closed)prepareRoom()}
@@ -750,12 +752,13 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 districtMeshes=if(includeInterface)frame.scene.sources.filter{it.layer==com.blockcolc.world.NativePacketLayer.STATIC && it.world!=null} else emptyList()
                 districtLivestock=frame.scene.animals?.initial?.agents?.filter{it.kind=="land"}?.map{it.position}.orEmpty()
                 targetIds=frame.scene.orbitTargets.map{it.id}
-                val roomChanged=roomCamera?.target!=frame.scene.camera.target||roomTargets!=frame.scene.orbitTargets
+                val roomChanged=roomCamera?.target!=frame.scene.camera.target||roomTargets!=frame.scene.orbitTargets||includeInterface && precipitationContext?.ground?.texture?.identity!=frame.precipitationContext.ground?.texture?.identity
                 roomCamera=frame.scene.camera;roomTargets=frame.scene.orbitTargets
-                if(indoors&&roomChanged)prepareRoom()
                 environmentContext=frame.environmentContext
                 cloudContext=frame.cloudContext;cloudKey=frame.clouds.key
-                cloudRandomTail=frame.clouds.randomTail;precipitationContext=frame.precipitationContext;precipitationKey=frame.precipitation.key;prepareDistrict()
+                cloudRandomTail=frame.clouds.randomTail;precipitationContext=frame.precipitationContext;precipitationKey=frame.precipitation.key
+                if(indoors&&roomChanged)prepareRoom()
+                prepareDistrict()
                 if(changedDatabase||narrative==WorldDisplayNarrative.SETTLEMENT&&spatial!=frame.spatialKey)loading=true
                 val animateSingleArrival=narrative==WorldDisplayNarrative.SINGLE&&priorSpatial!=null&&priorSpatial.startsWith("single:")&&priorSpatial!=frame.spatialKey
                 if(view==null||changedDatabase||recreateNeeded){

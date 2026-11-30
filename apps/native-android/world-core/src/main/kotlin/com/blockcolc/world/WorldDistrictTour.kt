@@ -111,6 +111,42 @@ object WorldDistrictTour {
         }
         return best
     }
+    /** Keep the incoming bearing whenever the valley shows each roof. Mountains that stand
+     * between the eye and the town redirect the arrival along the nearest clear arc. */
+    fun visibleOverview(scene:WorldInterfaceScene, preferred:WorldInterfaceAnchor, camera:NativeSceneCamera,
+                        town:List<NativeOrbitTarget>, aspect:Double, ground:NativePrecipitationGround?):WorldInterfaceAnchor {
+        if(scene.shot!=WorldInterfaceShot.OVERVIEW || ground==null || aspect<=0.0)return preferred
+        val houses=town.filterNot{it.id.startsWith("reward:")}
+        if(houses.isEmpty())return preferred
+        val sample=if(houses.size<=24)houses else (0 until 24).map{houses[it*houses.size/24]}
+        val terrain=WorldInterfaceOcclusion(ground)
+        var best=preferred
+        var bestScore=Double.NEGATIVE_INFINITY
+        for(degrees in listOf(0,25,-25,50,-50,75,-75,105,-105,140,-140,180)){
+            val anchor=preferred.copy(bearing=preferred.bearing+Math.toRadians(degrees.toDouble()))
+            val orbit=NativeWorldNavigation(camera,town,aspect)
+            orbit.interfaceFraming(WorldInterfaceArchitecture.layout(scene,anchor).framing)
+            orbit.direct(ImmersiveCameraCue(ImmersiveShot.PANORAMA),true)
+            val eye=orbit.frame.eye
+            var roofs=0;var visible=0
+            for(home in sample){
+                var clear=0
+                for(level in listOf(.48,.76,.94)){
+                    val point=home.position.copy(y=home.position.y+home.height*level)
+                    val delta=NativeWorldNavigation.sub(point,eye)
+                    val distance=sqrt(NativeWorldNavigation.dot(delta,delta))
+                    if(distance>.01 && !terrain.blocked(NativePickRay(eye,NativeWorldNavigation.unit(delta)),distance))clear++
+                }
+                if(clear>=2)roofs++
+                visible+=clear
+            }
+            if(degrees==0 && roofs==sample.size)return preferred
+            val score=(roofs*5.0+visible)/sample.size-abs(degrees)*.0008
+            if(score>bestScore){bestScore=score;best=anchor}
+            if(roofs==sample.size && visible==sample.size*3)return anchor
+        }
+        return best
+    }
     fun anchor(site:WorldInterfaceSite,camera:NativeSceneCamera,building:NativeOrbitTarget?,town:List<NativeOrbitTarget>,
                room:NativeInteriorPose?,shot:WorldInterfaceShot=WorldInterfaceShot.STANDARD,viewBearing:Double?=null):WorldInterfaceAnchor {
         val anchor=WorldInterfaceAnchor.place(site,camera,building,room,viewBearing)

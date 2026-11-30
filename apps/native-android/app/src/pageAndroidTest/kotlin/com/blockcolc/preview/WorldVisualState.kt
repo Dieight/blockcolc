@@ -32,13 +32,24 @@ internal fun workspaceReceipt(state: StoredState): JSONObject {
             .put("sessionId", it.currentSessionId).put("endsAt", it.phaseEndsAt).put("totalRounds", it.totalRounds) } ?: JSONObject.NULL)
 }
 
+internal fun worldTravelSettled(frame: JSONObject): Boolean {
+    val navigation = frame.optJSONObject("navigation") ?: return false
+    return !navigation.optBoolean("transitionActive", true) && !navigation.optBoolean("crossingRoom", true) &&
+        !frame.optBoolean("fencePending") && frame.isNull("pendingPresentation")
+}
+
 internal fun shotReceipt(frame: JSONObject?): JSONObject? {
     frame ?: return null
     val result = JSONObject().put("frame", frame.optLong("frames")).put("gpuReady", frame.optLong("gpuReadyFrames"))
         .put("camera", frame.opt("camera")).put("presentation", frame.opt("presentationIdentity"))
     frame.optJSONObject("navigation")?.let { n ->
+        result.put("transitionActive", n.opt("transitionActive")).put("crossingRoom", n.opt("crossingRoom"))
         result.put("pick", JSONObject().put("id", n.opt("lastPickId")).put("count", n.optLong("pickCount"))
             .put("pending", n.optBoolean("pickPending")).put("durationMs", n.optDouble("lastPickMs", 0.0)))
+    }
+    frame.optJSONObject("interior")?.let { room ->
+        result.put("room", JSONObject().put("active", room.opt("active"))
+            .put("sequence", room.opt("sequence")).put("presentedSequence", room.opt("presentedSequence")))
     }
     for (key in listOf("worldViewport", "surfaceWidth", "surfaceHeight", "interfaceShot", "interfaceBuilding", "interfaceNoon", "interfaceOutline", "interfaceLighting", "interfaceCameraRadius",
         "interfaceCameraPitch", "interfaceCameraAzimuth", "environmentVersion", "nightActive", "sceneMotionEnabled",

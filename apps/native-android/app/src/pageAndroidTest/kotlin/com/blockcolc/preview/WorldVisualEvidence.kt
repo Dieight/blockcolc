@@ -102,7 +102,7 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
         persist()
     }
 
-    fun still(scene: String) {
+    fun still(scene: String): Long {
         val prefix = base()
         val deadline = SystemClock.elapsedRealtime() + 25_000
         var current = world()
@@ -133,6 +133,7 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
             .put("generation", frame.optLong("generation")).put("revision", frame.optLong("revision"))
             .put("worldShot", shotReceipt(frame)))
         persist()
+        return shot.getLong("atNs")
     }
 
     private data class Sample(val atNs: Long, val image: Bitmap, val shot: JSONObject?, val shotNs: Long)

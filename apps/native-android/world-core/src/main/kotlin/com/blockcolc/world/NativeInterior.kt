@@ -58,7 +58,7 @@ class NativeInteriorCompiler {
     private val light=NativeRenderMaterial(color=LinearRgb.fromSrgb(0xffe8ac),emission=LinearRgb.fromSrgb(0xffc56b),emissionStrength=2.5f,fog=false)
     private fun colour(hex:Int,pattern:OriginalPattern=OriginalPattern.SMOOTH)=NativeRenderMaterial(color=LinearRgb.fromSrgb(hex),texture=materials.pattern(pattern),
         emission=LinearRgb.fromSrgb(hex),emissionStrength=.10f,fog=false)
-    fun prepare(camera:NativeSceneCamera,targets:List<NativeOrbitTarget>,items:List<NativeInteriorItem>,resources:NativeResourceWorldAssets?=null,cancelled:()->Boolean={false},aspect:Double=camera.aspect):NativeInteriorScene {
+    fun prepare(camera:NativeSceneCamera,targets:List<NativeOrbitTarget>,items:List<NativeInteriorItem>,resources:NativeResourceWorldAssets?=null,cancelled:()->Boolean={false},aspect:Double=camera.aspect,terrain:NativePrecipitationGround?=null,landscape:NativePacketSource?=null):NativeInteriorScene {
         require(items.size<=20&&items.map{it.id}.distinct().size==items.size)
         require(aspect.isFinite()&&aspect>0)
         // Distant rewards need not make the desk retreat from the whole town.
@@ -76,7 +76,25 @@ class NativeInteriorCompiler {
         // The eye remains at a natural desk height. A steeper ray hit the
         // opaque window sill, hiding the town behind the desk.
         val pitch=2*PI/180
-        val eye=BlockPoint(target.x,target.y+distance*tan(pitch),target.z+distance)
+        var eye=BlockPoint(target.x,target.y+distance*tan(pitch),target.z+distance)
+        if(terrain!=null){
+            // A distant room above a coast or wooded ridge needs the roof of the entire
+            // ten-by-ten footprint. The height field alone does not include every tree.
+            val centre=BlockPoint(eye.x,0.0,eye.z-NativeInteriorBlocks.VIEW_Z)
+            var floor=Double.NEGATIVE_INFINITY
+            for(ix in -5..5)for(iz in -5..5)floor=max(floor,terrain.at(centre.x+ix,centre.z+iz).toDouble())
+            if(landscape!=null){
+                val altitude=max(terrain.maxY+64.0,eye.y+128.0)
+                val above=BlockPoint(centre.x,altitude,centre.z+.00001)
+                val pose=NativeOrbitFrame(centre,above,altitude,altitude,.1,altitude*2,PI/2,PI/2,
+                    Math.toDegrees(2*atan(5.4/altitude)),null)
+                val survey=WorldMeshDepth(WorldScreenProjection(pose,48,48,true,0.0),48)
+                survey.add(landscape)
+                val nearest=survey.nearest(24.0,24.0,23.0,23.0)
+                if(nearest.isFinite())floor=max(floor,altitude-nearest)
+            }
+            eye=eye.copy(y=max(eye.y,floor+NativeInteriorBlocks.EYE_HEIGHT+.18))
+        }
         val origin=BlockPoint(eye.x,eye.y-NativeInteriorBlocks.EYE_HEIGHT,eye.z-NativeInteriorBlocks.VIEW_Z)
         val rows=LinkedHashMap<NativeRenderMaterial,MutableList<BlockTransform>>()
         var objectTransform=BlockTransform.IDENTITY

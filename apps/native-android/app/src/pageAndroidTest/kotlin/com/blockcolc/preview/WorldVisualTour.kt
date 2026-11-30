@@ -2,6 +2,7 @@ package com.blockcolc.preview
 
 import android.app.UiAutomation
 import android.os.SystemClock
+import android.view.ViewConfiguration
 import com.blockcolc.audio.NativeAudioController
 import com.blockcolc.preview.environment.NativeEnvironmentSession
 import com.blockcolc.world.NativeDebugWeather
@@ -109,7 +110,13 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
                 error("No ray-visible exit $action from $from; remaining physical targets: $controls")
             }
         }
-        fun go(from: String, to: String) {
+        fun roomArrived(frame: JSONObject): Boolean {
+            val room = frame.optJSONObject("interior") ?: return false
+            val sequence = room.optLong("sequence")
+            return room.optBoolean("active") && sequence > 0 && room.optLong("presentedSequence") == sequence &&
+                !room.isNull("ownerIdentity") && (room.optJSONArray("items")?.length() ?: 0) > 0 && worldTravelSettled(frame)
+        }
+        fun go(from: String, to: String, hold: Boolean = false) {
             val action = when (to) { "overview" -> "overview/open"; "quick" -> "nav/timer"; else -> "nav/$to" }
             if (from in sites && to in sites && from != to) {
                 go(from, "overview")
@@ -117,7 +124,26 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
                 return
             }
             visibleAction(from, action)
-            evidence.transition(from, to, action, { evidence.tap(action) }, { arrived(live(), to) })
+            var firstStudyProjection = false
+            evidence.transition(from, to, action, {
+                if (hold) {
+                    val target = live().single { it.id == action && it.action == action }
+                    val timeout = ViewConfiguration.getLongPressTimeout().toLong()
+                    val pressed = test.tap(target.x, target.y, timeout + 150)
+                    check(pressed >= timeout)
+                    evidence.observation("navigation-held", JSONObject().put("id", target.id)
+                        .put("contactMillis", pressed).put("longPressTimeoutMillis", timeout))
+                } else evidence.tap(action)
+            }, {
+                if (!arrived(live(), to)) false else if (to != "study") true else {
+                    val frame = readWorldFrame(test)
+                    if (!firstStudyProjection) {
+                        firstStudyProjection = true
+                        evidence.observation("study-first-projection", JSONObject().put("worldShot", shotReceipt(frame)))
+                    }
+                    frame != null && roomArrived(frame)
+                }
+            })
         }
         go("quick", "overview")
         for (action in sites.map { "nav/$it" } + listOf("overview/back", "open/plan")) {
@@ -128,10 +154,25 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
         var position = "overview"
         for (to in sites) {
             go(position, to)
-            evidence.still(to)
+            val first = evidence.still(to)
+            if (to == "study") {
+                val firstFrame = checkNotNull(readWorldFrame(test))
+                val room = firstFrame.getJSONObject("interior")
+                val due = first + 5_000_000_000L
+                val delay = due - SystemClock.elapsedRealtimeNanos()
+                if (delay > 0) SystemClock.sleep((delay + 999_999) / 1_000_000)
+                val held = evidence.still("study-held-5s")
+                val heldFrame = checkNotNull(readWorldFrame(test))
+                val heldRoom = heldFrame.getJSONObject("interior")
+                evidence.observation("study-held-5s", JSONObject().put("firstScreenNs", first).put("heldScreenNs", held)
+                    .put("dwellMillis", (held - first) / 1_000_000).put("initialRoom", room).put("heldRoom", heldRoom)
+                    .put("worldShot", shotReceipt(heldFrame)))
+                check(held >= due && roomArrived(heldFrame) && heldRoom.getLong("sequence") == room.getLong("sequence") &&
+                    heldRoom.getString("ownerIdentity") == room.getString("ownerIdentity")) { "Room or camera changed during the five-second hold" }
+            }
             position = to
         }
-        go(position, "quick")
+        go(position, "quick", hold = position == "friends")
         fun inspect(from: String, to: String, action: String, verify: () -> Boolean) {
             evidence.transition(from, to, action, { evidence.tap(action) }, verify)
             evidence.still(to)

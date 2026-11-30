@@ -801,6 +801,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 .put("pitch",pitch).put("azimuth",azimuth).put("fov",fov).put("width",viewportWidth).put("height",viewportHeight).put("aspect",viewportWidth.toDouble()/viewportHeight))
             .put("owners",generatedOwners.size).put("resources",if(includeResources)packets?.diagnostics()else JSONObject.NULL)
             .put("navigation",navigation?.frame?.let{n->JSONObject().put("selected",n.selected?:JSONObject.NULL).put("minimum",n.minimum).put("maximum",n.maximum).put("opening",navigation?.openingActive==true)
+                .put("transitionActive",navigation?.transitionActive==true).put("crossingRoom",navigation?.crossingRoom==true)
                 .put("eye",org.json.JSONArray(listOf(n.eye.x,n.eye.y,n.eye.z))).put("indoors",navigation?.indoors==true)
                 .put("lastPickMs",lastPickMs).put("pickCount",pickCount).put("lastPickId",lastPickId?:JSONObject.NULL).put("pickBytes",pickIndex.estimatedBytes)
                 .put("pickPending",pickFuture!=null).put("pickThread",lastPickThread?:JSONObject.NULL)
@@ -1037,7 +1038,8 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         val surfaceTicket=surfaceLease.frameTicket()?:return
         val c=camera?:return;val r=renderer?:return;val chain=swap?:return;val v=view?:return
         try {
-            if(awaitingInterfacePlacement && !travellingToAddress)navigation?.pauseOpening()
+            val mayTravel=!awaitingInterfacePlacement || travellingToAddress || navigation?.crossingRoom==true
+            if(!mayTravel)navigation?.pauseOpening()
             else if((openingPlaying||navigation?.transitionActive==true)&&navigation?.advanceOpening(timestamp)==true)cameraDirty=true
             if(departingInterior!=null && navigation?.crossingRoom!=true){
                 val activePackets=checkNotNull(packets)
@@ -1086,7 +1088,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 if (cached) frameQueue?.submitted()
                 if(interfacePackets!=null)publishInterface()
                 cameraDirty=false;lastDrawNs=timestamp
-                if(pendingInteriorFrame && departingInterior==null){pendingInteriorFrame=false;awaitInteriorFrame(surfaceTicket,interiorSequence)}
+                if(pendingInteriorFrame && departingInterior==null && navigation?.transitionActive!=true){pendingInteriorFrame=false;awaitInteriorFrame(surfaceTicket,interiorSequence)}
                 if(pendingProjectionFrame&&projectionReceipt?.let{it.surfaceWidth==0||it.surfaceWidth==viewportWidth}==true){
                     pendingProjectionFrame=false;awaitProjectionFrame(surfaceTicket)
                 }
@@ -1105,7 +1107,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                     File(context.filesDir,"p2-construction-$fixture.json").writeText(result.toString());pendingBusinessReport=null
                 }
             }else requestFrame()
-            if(animated || (!awaitingInterfacePlacement || travellingToAddress) && navigation?.transitionActive==true)requestFrame()
+            if(animated || mayTravel && navigation?.transitionActive==true)requestFrame()
             if(measure!=null&&!measure.completed)requestFrame()
         } catch(error:Throwable){
             android.util.Log.e("BlockcolcWorld","World frame failed",error)
@@ -1300,7 +1302,10 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                     pickFuture=null;lastPickMs=duration;lastPickId=furnishing?.id?:placed?.let{"furniture/"+it}?:animal?.let{"animal:${it.id}"}?:hit?.id;lastPickThread=worker;pickCount++
                     if(furnishing!=null){
                         main.post{if(!closed&&pickGate.accepts(ticket)){
-                            if(held)onInterfaceAction("gesture/detail")
+                            // Keep explicit destinations and buttons on their labelled action
+                            // when the user pauses on them. Summary text can open page details.
+                            if(held && furnishing.role in setOf(WorldInterfaceRole.DISPLAY,WorldInterfaceRole.METER))
+                                onInterfaceAction("gesture/detail")
                             else if(district?.framing?.site==WorldInterfaceSite.CLOCK && furnishing.role==WorldInterfaceRole.DISPLAY){
                                 val now=android.os.SystemClock.uptimeMillis()
                                 val timeout=android.view.ViewConfiguration.getDoubleTapTimeout().toLong()

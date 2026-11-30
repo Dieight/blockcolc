@@ -130,15 +130,20 @@ class ImmersivePageInstrumentation : Instrumentation() {
         check(!rect.isEmpty) { "Empty touch target for ${labels.toList()}" }
         tap(rect.exactCenterX(), rect.exactCenterY())
     }
-    fun tap(x: Float, y: Float) {
+    fun tap(x: Float, y: Float, holdMillis: Long = 0L): Long {
         val down = SystemClock.uptimeMillis()
+        var up = down
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+            if (action == MotionEvent.ACTION_UP && holdMillis > 0) SystemClock.sleep(holdMillis)
+            val timestamp = SystemClock.uptimeMillis()
+            if (action == MotionEvent.ACTION_UP) up = timestamp
+            val event = MotionEvent.obtain(down, timestamp, action, x, y, 0)
             try {
                 event.source = InputDevice.SOURCE_TOUCHSCREEN
                 check(uiAutomation.injectInputEvent(event, true)) { "Touch injection failed at ($x, $y)" }
             } finally { event.recycle() }
         }
+        return up - down
     }
     fun setText(label: String, value: String) {
         val node = waitFor(label)

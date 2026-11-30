@@ -13,7 +13,7 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
     fun aligned(shot: String, project: String? = null): Boolean {
         val f = readWorldFrame(test) ?: return false
         return f.optString("interfaceShot") == shot && (project == null || f.optString("interfaceBuilding") == project) &&
-            f.optJSONObject("navigation")?.optBoolean("opening") == false && !f.optBoolean("fencePending")
+            worldTravelSettled(f)
     }
     fun route(from: String, to: String, action: String, arrive: () -> Boolean) =
         evidence.transition(from, to, action, { evidence.tap(action) }, arrive)
@@ -25,10 +25,17 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
         .sortedByDescending { it.getString("status") == "monument" }
     val sessions = rows(saved.getJSONArray("focusHistory"))
     check(projects.size == 3 && projects.first().getString("status") == "monument")
+    var firstProjectedId: String? = null
     fun buildingState(index: Int): Boolean {
         val p = projects[index]
-        return aligned("GALLERY", p.getString("id")) && has("gallery/subject") &&
-            expect("gallery/subject").contains(p.getString("title"))
+        val id = p.getString("id")
+        if (!has("gallery/subject") || !expect("gallery/subject").contains(p.getString("title"))) return false
+        if (firstProjectedId != id) {
+            firstProjectedId = id
+            evidence.observation("gallery-first-projection", JSONObject().put("projectId", id)
+                .put("worldShot", shotReceipt(readWorldFrame(test))))
+        }
+        return aligned("GALLERY", id)
     }
     fun buildingProof(index: Int, scene: String) {
         val p = projects[index]
