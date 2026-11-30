@@ -85,6 +85,28 @@ class WorldWorkspaceProjectionTest {
         assertEquals(listOf(HabitAllocation("h",1)),report.habits)
         assertTrue(report.tasks.isEmpty())
     }
+    @Test fun galleryUsesSavedBuildingsAndReturnsToTheSelectedDateRange(){
+        fun building(id:String,progress:Int,minutes:Int)=BuildingMemoryFact(
+            id=id,projectId=id,title=id,cycleNumber=null,status=if(progress==10000)"monument"else"active",
+            active=progress<10000,blueprint="builtin-small-workshop",progress=progress,condition=10000,
+            durationMs=minutes*60000L,completed=2,interrupted=0,interruptedMs=0,unknownRounds=0,unknownMs=0,
+            lastFocusDate="2026-11-01",nextTask=null,nextHabitRound=null,habitTarget=null,awaitingBuilding=false)
+        val settings=WorkspaceSettings("Asia/Shanghai",emptyList(),IntegritySettings(false,1,10),BirthdaySettings(false,null,null),"mosaic-coast")
+        val town=WorldMemories(listOf(building("unstarted",0,0),building("workshop",5940,113),building("chapel",10000,60)),emptyList(),emptyList())
+        val s=state.copy(workspace=WorkspaceProjection("2026-11-14",settings,emptyList(),emptyList(),emptyList(),memories=town))
+        val range=draft.copy(startDay="2026-10-22",endDay="2026-10-25",calendarWeek=2)
+        val first=click("gallery/open",s,range,"statistics").draft
+        val scene=WorldWorkspaceProjection.scene("statistics",s,first,now)
+        assertEquals(com.blockcolc.world.WorldInterfaceShot.GALLERY,scene.shot)
+        assertEquals("chapel",scene.buildingId)
+        assertEquals("60 分钟",scene.objects.single{it.id=="gallery/contribution"}.value)
+        assertEquals("1 / 2",scene.objects.single{it.id=="gallery/track"}.value)
+        val next=click("gallery/next",s,first,"statistics").draft
+        assertEquals("workshop",WorldWorkspaceProjection.scene("statistics",s,next,now).buildingId)
+        val exited=click("gallery/exit",s,next,"statistics").draft
+        assertEquals(range,exited)
+        assertTrue(writer.commands.isEmpty())
+    }
     @Test fun signedOutFriendsAndClassicReturnRemainAccessible(){
         val quick=WorldWorkspaceProjection.scene("timer",state,draft,now)
         val info=quick.objects.single{it.id=="clock/info"}

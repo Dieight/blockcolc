@@ -12,7 +12,7 @@
 | 专注 FOCUS | 同一栋建筑变近，构图更简洁，时钟仍可读。观察可见窗、屋顶与前景的近远位移 | 实际点开始后，核对 SQLite 的工程 id、唯一会话 id、选中时长与起止时间 |
 | 正午总览 OVERVIEW | 镜头拉远到已保存建筑组成的聚落，天光、屋顶、植被及阴影呈现正午。用户能指出原建筑的位置 | 打开信息入口并返回，保存实际渲染诊断和回程镜头；核对相同工程、会话与时长 |
 | 任务与便签 | 作业内容依附于该工程的场景。检查标题和其他文字漂浮在合适的深度，视角偏移后仍辨得清 | 从总览实际进入，开工程/目标/便签、输入与取消、保存后核对 SQLite |
-| 统计 | 可辨空日、低值、高值、某个日期和选区。详细统计仍可围绕聚落阅读 | 用真实历史中的四种投入等级和日期筛选核对实际结果 |
+| 统计与建筑巡览 | 可辨空日、低值、高值、某个日期和选区。沿聚落飞向自己的纪念堂、木屋与工坊，三个建筑有各自真实外形 | 进入前选非当前周的日期段；从热力图进入，点下一栋、滑轨换栋、上一栋，再退出，核对相同周次和日期段、建筑 ID、使用分钟、完成轮数以及没有变化的 domain SHA |
 | 书房、好友与设置 | 房间/好友访问状态/当前设置具有能辨别的环境或信息，目视评估文字厚度、前后景遮挡与锚定 | 对照成就、账户空态、编辑取消与保存、返回、旋转。真实好友访问须有授权测试账户 |
 | 休息、汇报 | 分别识别专注与休息的状态变化。汇报期间仍可从环境辨认正在推进的工程 | 从实际到期和提交动作记录焦点会话、休息、下一轮、汇报、最终回到快速计时的时间线 |
 
@@ -26,6 +26,8 @@
 python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output round-1 --round 1 --profile world-smoke --orientation portrait --quality paper --video
 python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output round-2 --round 2 --profile world-tour --orientation both --quality cinematic --video
 python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output round-3 --round 3 --profile world-focus --project archive-house --orientation portrait --quality cinematic --start-minutes 1050 --video
+python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output fonts --round 3 --profile world-fonts --orientation portrait --quality paper --start-minutes 1050 --video
+python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output gallery --round 4 --profile world-gallery --orientation portrait --quality cinematic --start-minutes 720 --video
 python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output round-2 --collect-group flow-regular
 python apps/native-android/tools/review-immersive-world.py round-2 --out round-2-review --require-tour --require-flows
 ```
@@ -38,9 +40,12 @@ python apps/native-android/tools/review-immersive-world.py round-2 --out round-2
 python apps/native-android/tools/capture-world-weather.py --serial SERIAL --output weather --round 3 --matrix pairwise --video
 python apps/native-android/tools/capture-world-weather.py --serial SERIAL --output weather --round 3 --matrix full --cases w18 --checks overview
 python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output readability --round 3 --profile world-readability --orientation both --quality both
+python apps/native-android/tools/review-quick-matrix.py readability --out readability-review
 ```
 
-最后一个命令用一次 instrumentation 在快速计时页拍 48 张图。实体屏幕轮流旋转到竖、横屏，各自遍历纸雕和精致、明暗主题、正常和减少动态，再拍晴朗正午、雪天正午和晴朗暗夜。每张图核对当前 SQLite 工程、镜头、实际像素尺寸、Bloom/直接输出色彩路径、动态开关和 GPU 光照数值，保留真图的 SHA-256。
+`world-readability` 用一次 instrumentation 在快速计时页拍 48 张图。实体屏幕轮流旋转到竖、横屏，各自遍历纸雕和精致、明暗主题、正常和减少动态，再拍晴朗正午、雪天正午和晴朗暗夜。每张图核对当前 SQLite 工程、镜头、实际像素尺寸、Bloom/直接输出色彩路径、动态开关和 GPU 光照数值，保留真图的 SHA-256。`review-quick-matrix.py` 只将实际取回的图片排成四张联络图。
+
+白色辉光版本逐页记录 `whiteGlow`、`modernLayout` 和 `contrast` 的实图观察，总览另记 `unbackedNavigation`。检查无背景五个导航的文字是否清晰、底下的地形是否连续，白字边缘的光是否吞掉细笔画，在亮雪和暗夜中能否区分同一时间和入口。真实设置路径分别采 mixed、pixel、system 的同一 QUICK 和总览，对照倒计时、施工标题、导航以及正在运行的会话截止时间。建筑维持各自存档里的像素形态。
 
 快速巡检先确认真实用户建筑已提交到 GPU。完整巡检按各个可见出口遍历任务、统计、好友、书房和设置的有向路线，另拍快速计时经总览到各页、各页回到快速计时的路径。正式业务套件另提供专注、休息、等待与汇报的转换。每张定帧保留完整 Android 屏幕和前后两张 Filament Surface 原始像素，同时记录渲染者实际采用的场景状态、工程 id、镜头方位及距离、真实触点和单调时间。设备将 QUICK、预选、取消、ARMED 和 FOCUS 逐项关联到一份 SQLite 快照。测试 APK 使用三栋真正持久化的建筑，一栋是工坊，一栋为施工至 82.5% 的木屋，另一栋为已经落成的纪念堂。22 次专注会话由真实领域命令产生。在线社交与个人历史的实测范围单独披露。
 

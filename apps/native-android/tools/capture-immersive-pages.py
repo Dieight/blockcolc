@@ -118,7 +118,7 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--round", type=int, default=1)
-    parser.add_argument("--profile", choices=["smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour", "world-readability", "world-fonts"], default="world-smoke")
+    parser.add_argument("--profile", choices=["smoke", "matrix", "adapt", "world-smoke", "world-focus", "world-overview", "world-pages", "world-tour", "world-readability", "world-fonts", "world-gallery"], default="world-smoke")
     parser.add_argument("--quality", choices=["paper", "cinematic", "both"], default="paper")
     parser.add_argument("--orientation", choices=["portrait", "landscape", "both"], default="both")
     parser.add_argument("--collect-only", action="store_true", help="Retrieve the existing run with the same parameters.")
@@ -218,6 +218,8 @@ def main():
                 raise ValueError(f"Missing submitted world frame for {image}")
             (args.output / image).write_bytes(data)
             sample["sha256"] = hashlib.sha256(data).hexdigest()
+        # Keep acquired cases and their real GPU receipts even when a later case failed or was interrupted.
+        (args.output / name).write_text(json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8")
         (args.output / name).write_text(json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8")
         qualities = ["paper", "cinematic"] if args.quality == "both" else [args.quality]
         controls = ([(theme, reduced, sky) for theme in ["light", "dark"] for reduced in [False, True]

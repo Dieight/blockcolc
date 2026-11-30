@@ -214,6 +214,9 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
             if(immersiveNow)owner.pausePresentation()
         }
     };lifecycle?.addObserver(observer);onDispose{lifecycle?.removeObserver(observer)}}
+    LaunchedEffect(owner.roomError,interfaceScene?.site){
+        if(owner.roomError && interfaceScene?.site==WorldInterfaceSite.STUDY)owner.onInterfaceFailure()
+    }
     val ready=visible&&foreground&&if(interfaceScene!=null)owner.interfaceReady&&!owner.error else owner.hasScene&&!owner.loading&&!owner.roomLoading&&!owner.error&&appearanceReady
     val readyCallback by rememberUpdatedState(onReady)
     LaunchedEffect(ready){readyCallback(ready)}
@@ -360,6 +363,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private var cachedFacade:Pair<FacadeSurvey,Double>?=null
     private var districtBuilding:String?=null
     private var arrivalBearing:Double?=null
+    private var statisticsBearing:Double?=null
     private var districtAnchor:WorldInterfaceAnchor?=null
     private var districtPaper:Boolean?=null
     private var districtGround:com.blockcolc.world.NativePrecipitationGround?=null
@@ -374,8 +378,16 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         labelFont=font
         if(value==null || value.site!=districtScene?.site)interfaceReady=false
         if(value==null || districtScene==null)arrivalBearing=null
-        if(value!=null && districtScene!=null && (value.site!=districtScene?.site || value.shot!=districtScene?.shot)){
-            arrivalBearing=view?.outdoorUserBearing
+        val old=districtScene
+        val gallery=com.blockcolc.world.WorldInterfaceShot.GALLERY
+        val exhibitChanged=value?.shot==gallery && old?.buildingId!=value.buildingId
+        if(value!=null && old!=null && (value.site!=old.site || value.shot!=old.shot || exhibitChanged)){
+            if(value.shot==gallery && old.shot!=gallery)statisticsBearing=arrivalBearing
+            arrivalBearing=when{
+                old.shot==gallery && value.shot!=gallery -> statisticsBearing
+                value.shot==gallery -> view?.outdoorUserBearing?:districtPackets?.layout?.framing?.anchor?.bearing?:Math.toRadians(52.0)
+                else -> view?.outdoorUserBearing
+            }
             districtEpoch++;districtTask?.cancel(false);view?.beginInterfaceTravel()
         }
         districtScene=value;districtBuilding=buildingId
@@ -388,7 +400,9 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         val value=districtScene?:return
         if((value.site==WorldInterfaceSite.STUDY)!=(roomScene!=null))return
         val camera=roomCamera?:return
-        val building=com.blockcolc.world.WorldDistrictTour.building(value.site,districtBuilding,roomTargets)
+        val building=if(value.shot==com.blockcolc.world.WorldInterfaceShot.GALLERY)
+            roomTargets.firstOrNull{it.id==value.buildingId && !it.id.startsWith("reward:")}
+            else com.blockcolc.world.WorldDistrictTour.building(value.site,districtBuilding,roomTargets)
         val manual=arrivalBearing
         val grazers=districtLivestock
         val anchor=com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,roomTargets,roomScene?.pose,value.shot,manual)
@@ -482,7 +496,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         roomTask=roomWorker.submit{runCatching{
             val cancelled={Thread.currentThread().isInterrupted}
             roomCompiler.prepare(camera,targets,items,roomResources.prepare(inputs.selection,cancelled),cancelled,aspect=roomAspect)
-        }.onSuccess{candidate->main.post{adopt(candidate)}}.onFailure{failure->main.post{if(!closed&&roomEpoch==ticket){roomLoading=false;roomError=true;android.util.Log.w("BlockcolcWorld","Study preparation failed",failure);if(districtScene!=null)onInterfaceFailure()}}}}
+        }.onSuccess{candidate->main.post{adopt(candidate)}}.onFailure{failure->main.post{if(!closed&&roomEpoch==ticket){roomLoading=false;roomError=true;android.util.Log.w("BlockcolcWorld","Study preparation failed",failure)}}}}
     }
     fun retryRoom(){if(!closed)prepareRoom()}
     var targetIds by mutableStateOf<List<String>>(emptyList());private set

@@ -95,6 +95,44 @@ class WorldInterfaceTest {
         assertFalse(orbit.crossingRoom)
         assertEquals(inside.eye,orbit.frame.eye)
     }
+    @Test fun theGalleryTravelsBetweenSavedBuildingsAndReturnsToTheActualStatisticsView(){
+        val second=house.copy(id="library",position=BlockPoint(-18.0,2.0,-7.0))
+        val homes=listOf(house,second)
+        for(still in listOf(false,true)){
+            val nav=NativeWorldNavigation(camera,homes,.55)
+            fun framing(shot:WorldInterfaceShot,target:NativeOrbitTarget):WorldInterfaceFraming{
+                val data=WorldInterfaceScene(WorldInterfaceSite.STATISTICS,"Gallery",
+                    listOf(WorldInterfaceObject("gallery/subject",WorldInterfaceRole.DISPLAY,target.id)),shot,buildingId=target.id)
+                return WorldInterfaceArchitecture.layout(data,WorldDistrictTour.anchor(data.site,camera,target,homes,null,shot,.84)).framing
+            }
+            val stats=framing(WorldInterfaceShot.STANDARD,house)
+            nav.interfaceFraming(stats)
+            val cue=ImmersiveCameraCue(ImmersiveShot.PANORAMA,house.id)
+            nav.direct(cue,true)
+            nav.gesture(true);nav.drag(9.0,4.0);nav.pinch(80.0,85.0);nav.gesture(false)
+            val original=nav.frame
+            nav.direct(cue,still)
+            nav.interfaceFraming(framing(WorldInterfaceShot.GALLERY,house))
+            if(!still){assertTrue(nav.transitionActive);nav.advanceOpening(0);nav.advanceOpening(1_100_000_000)}
+            assertEquals(34.0,Math.toDegrees(nav.frame.pitch),1e-6)
+            val first=nav.frame
+            nav.interfaceFraming(framing(WorldInterfaceShot.GALLERY,second))
+            if(!still){
+                assertEquals(first.target,nav.frame.target)
+                nav.advanceOpening(2_000_000_000);nav.advanceOpening(2_500_000_000)
+                assertTrue(nav.frame.target.x in second.position.x..house.position.x)
+                assertTrue(nav.frame.target.y>minOf(first.target.y,second.position.y+second.height*.28))
+                nav.advanceOpening(3_100_000_000)
+            }
+            assertEquals(second.position.x,nav.frame.target.x,.001)
+            nav.interfaceFraming(stats)
+            if(!still){assertTrue(nav.transitionActive);nav.advanceOpening(4_000_000_000);nav.advanceOpening(5_000_000_000)}
+            assertEquals(original.target,nav.frame.target)
+            assertEquals(original.pitch,nav.frame.pitch,1e-8)
+            assertEquals(original.azimuth,nav.frame.azimuth,1e-8)
+            assertEquals(original.distance,nav.frame.distance,1e-8)
+        }
+    }
     @Test fun countdownKeepsStaticGpuOwnersAndRotatingPerspectiveInkUsesActualDepth(){
         val compiler=WorldInterfaceCompiler{NativePixelTexture(24,12,ByteBuffer.wrap(ByteArray(24*12*4){-1}),mipmaps=false,minFilter=1003)}
         val anchor=WorldInterfaceAnchor.place(WorldInterfaceSite.CLOCK,camera,house,null)

@@ -205,7 +205,9 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             "gesture/next","gesture/previous"->{
                 if(memory.edit!=null||post.route.isNotEmpty())return
                 val delta=if(raw=="gesture/next")1 else -1
-                "nav/"+sites[(sites.indexOf(page)+delta+sites.size)%sites.size]
+                if(page=="statistics"&&memory.draft.section=="gallery"){
+                    if(delta>0)"gallery/next"else"gallery/previous"
+                }else "nav/"+sites[(sites.indexOf(page)+delta+sites.size)%sites.size]
             }
             "gesture/primary"->if(memory.edit!=null)"input/save" else primary
             "gesture/detail"->when(page){
@@ -219,6 +221,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             "gesture/back"->when{
                 memory.edit!=null->"input/cancel"
                 post.route.isNotEmpty()->"cloud/back"
+                memory.draft.section=="gallery"->"gallery/exit"
                 memory.draft.section=="overview"->"overview/back"
                 memory.draft.section.isNotEmpty()->"back"
                 page!="timer"&&memory.draft.fromOverview->"overview/open"

@@ -47,11 +47,11 @@ def validate(path, case, suite):
     if not manifest["complete"] or actual != expected or missing or any(not row["arrived"] for row in manifest["transitions"]):
         raise ValueError(f"complete={manifest['complete']}, conditions={actual}, missing={missing}")
     if suite == "world-pages":
-        projected = {p["action"] for p in scenes["overview"]["targets"]}
+        projected = {p["action"] for p in scenes["overview"]["targets"] if p["id"] == p["action"]}
         needed = {"nav/" + site for site in ("tasks", "statistics", "study", "settings", "friends")}
         if needed - projected:
             raise ValueError(f"Overview hid physical navigation targets {sorted(needed - projected)}")
-        entered = {t["action"] for t in manifest["transitions"] if t["from"] == "overview" and t["arrived"]}
+        entered = {t["action"] for t in manifest["transitions"] if t["from"] == "overview" and t["arrived"] and t.get("physicalId") == t["action"]}
         if needed - entered:
             raise ValueError(f"Unverified touches {sorted(needed - entered)}")
     else:

@@ -73,7 +73,7 @@ object WorldInterfaceArchitecture {
         }
         val front=if(anchor.indoors).0 else anchor.subject?.let{hypot(anchor.origin.x-it.position.x,anchor.origin.z-it.position.z)}?:0.0
         val span=when(scene.shot){WorldInterfaceShot.QUICK->11.4;WorldInterfaceShot.ARMED->10.4
-            WorldInterfaceShot.FOCUS->8.8;WorldInterfaceShot.REST->11.4;else->12.9}
+            WorldInterfaceShot.FOCUS->8.8;WorldInterfaceShot.REST->11.4;WorldInterfaceShot.GALLERY->13.8;else->12.9}
         val heightExtent=if(close)facadeTop+3.15 else max(facadeTop+3.0,rows*1.22+4.0)
         val pivot=if(close && !anchor.indoors)anchor.pivot.copy(
             x=anchor.pivot.x-sin(anchor.bearing)*unit*.78,

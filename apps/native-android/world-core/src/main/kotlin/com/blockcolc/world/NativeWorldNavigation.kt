@@ -44,16 +44,32 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private var roomBearing:Double?=null
     val outdoorUserBearing:Double? get()=userBearing
 
+    private data class StatisticsView(val frame:NativeOrbitFrame,val manual:Boolean,val bearing:Double?,val aspect:Double)
+    private var statisticsView:StatisticsView?=null
     fun interfaceFraming(value: WorldInterfaceFraming?) {
         if (district == value) return
         val old = district
+        val entering=value?.shot==WorldInterfaceShot.GALLERY && old?.shot!=WorldInterfaceShot.GALLERY
+        val leaving=old?.shot==WorldInterfaceShot.GALLERY && value?.shot!=WorldInterfaceShot.GALLERY
+        if(entering && old?.site==WorldInterfaceSite.STATISTICS)statisticsView=StatisticsView(frame,manualComposition,userBearing,aspect)
+        val returnTo=statisticsView?.takeIf{leaving && value?.site==WorldInterfaceSite.STATISTICS && abs(aspect-it.aspect)<.0001}
+        if(leaving || value==null)statisticsView=null
         district = value
         if (value == null){userBearing=null;roomBearing=null}
-        if (value != null && (old?.site != value.site || old.shot!=value.shot)) manualComposition = false
+        if(value!=null && (old?.site!=value.site || old.shot!=value.shot ||
+                value.shot==WorldInterfaceShot.GALLERY && old.anchor.subject?.id!=value.anchor.subject?.id))manualComposition=false
         if (old!=null && value!=null && manualComposition && !touching && old.anchor!=value.anchor && !indoors) {
             target=BlockPoint(target.x+value.pivot.x-old.pivot.x,target.y+value.pivot.y-old.pivot.y,target.z+value.pivot.z-old.pivot.z)
         }
-        if (!manualComposition && !touching) cue?.let { composeShot(it, false) }
+        if(!touching && returnTo!=null){
+            val home=returnTo.frame
+            userBearing=returnTo.bearing;manualComposition=returnTo.manual
+            selected=home.selected;fitted=home.fitted;minimum=home.minimum;maximum=home.maximum
+            val flight=CameraTransition(target,home.target,distance,home.distance,pitch,home.pitch,azimuth,nearestBearing(azimuth,home.azimuth),
+                920_000_000L,arcLift=(distance*.035).coerceIn(.8,3.4),cinematic=true,gallery=true)
+            opening=flight
+            if(reduceCameraMotion || camera.preview){flight.elapsed=flight.durationNs;applyOpening(flight)}
+        }else if (!manualComposition && !touching) cue?.let { composeShot(it, false) }
     }
     private var reduceCameraMotion = false
     private var manualComposition = false
@@ -69,7 +85,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val fromAzimuth:Double,val toAzimuth:Double,
         val durationNs:Long,val arcLift:Double=0.0,val isOpening:Boolean=false,
         var previous:Long?=null,var elapsed:Long=0,
-        val cinematic:Boolean=false,val room:Boolean=false,
+        val cinematic:Boolean=false,val room:Boolean=false,val gallery:Boolean=false,
     )
     private var opening:CameraTransition?=null
     val openingActive:Boolean get()=opening?.isOpening==true
@@ -316,7 +332,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private fun composeShot(next: ImmersiveCameraCue, celebrate: Boolean) {
         val shot = next.shot
         val detail = next.detailOpen
-        val duration = if (celebrate) 640_000_000L else if (detail) 520_000_000L else 860_000_000L
+        val duration = if(district?.shot==WorldInterfaceShot.GALLERY)1_050_000_000L else if (celebrate) 640_000_000L else if (detail) 520_000_000L else 860_000_000L
         val room = interior
         val transition = if (room != null) {
             val desk=district?.takeIf{it.anchor.indoors}
@@ -339,6 +355,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             val districtBearing = district?.let{userBearing?:it.anchor.bearing} ?: bearing
             val districtPitch = district?.let{Math.toRadians(when(it.shot){
                 WorldInterfaceShot.OVERVIEW->17.0
+                WorldInterfaceShot.GALLERY->34.0
                 WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS->3.5
                 WorldInterfaceShot.REST,WorldInterfaceShot.REPORT->17.0
                 WorldInterfaceShot.STANDARD->14.0
@@ -357,11 +374,13 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             if (district != null) {
                 fitted = toDistance; minimum = toDistance * .27; maximum = max(toDistance * 4.0,fromDistance)
             }
-            val arc = if (celebrate) (toDistance * .028).coerceIn(.35, 2.0) else 0.0
+            val gallery=district?.shot==WorldInterfaceShot.GALLERY
+            val travel=hypot(to.x-fromTarget.x,to.z-fromTarget.z)
+            val arc=if(gallery)(travel*.14).coerceIn(0.0,5.8) else if(celebrate)(toDistance*.028).coerceIn(.35,2.0) else 0.0
             target = fromTarget
             distance = fromDistance
             CameraTransition(fromTarget, to, fromDistance, toDistance, pitch, districtPitch, azimuth,
-                nearestBearing(azimuth, districtBearing), duration, arcLift = arc, cinematic = true)
+                nearestBearing(azimuth, districtBearing), duration, arcLift = arc, cinematic = true,gallery=gallery)
         }
         opening = transition
         val settled = transition.from == transition.to && abs(transition.fromDistance - transition.toDistance) < 1e-7 &&
@@ -387,11 +406,9 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             return
         }
         val lift=if(value.arcLift>0.0)sin(PI*p)*value.arcLift else 0.0
-        target=BlockPoint(
-            value.from.x+(value.to.x-value.from.x)*eased,
-            value.from.y+(value.to.y-value.from.y)*eased+lift,
-            value.from.z+(value.to.z-value.from.z)*eased,
-        )
+        val dx=value.to.x-value.from.x;val dz=value.to.z-value.from.z
+        val bend=if(value.gallery)lift*.55/max(.001,hypot(dx,dz)) else 0.0
+        target=if(p>=1.0 && value.gallery)value.to else BlockPoint(value.from.x+dx*eased-dz*bend,value.from.y+(value.to.y-value.from.y)*eased+lift,value.from.z+dz*eased+dx*bend)
         distance=when{p<=0.0->value.fromDistance;p>=1.0->value.toDistance;else->exp(ln(value.fromDistance)+(ln(value.toDistance)-ln(value.fromDistance))*eased)}
         pitch=value.fromPitch+(value.toPitch-value.fromPitch)*eased
         azimuth=value.fromAzimuth+(value.toAzimuth-value.fromAzimuth)*eased

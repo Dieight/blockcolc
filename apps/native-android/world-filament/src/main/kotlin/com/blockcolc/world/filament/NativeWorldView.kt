@@ -182,6 +182,8 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private data class DayDrag(val hit:InkHit,val first:String,var last:String=first)
     @Volatile private var visibleInk:InkHit?=null
     private var heldScale:ScaleDrag?=null
+    private data class GalleryDrag(val track:WorldInterfaceTarget,val x:Float,val y:Float)
+    private var heldGallery:GalleryDrag?=null
     private var heldDay:DayDrag?=null
     private var scaleStartX=0f
     private var scaleMinutes=0
@@ -1112,6 +1114,11 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         if(event.actionMasked==MotionEvent.ACTION_DOWN&&(visibleBottom?.let{event.y>=it}==true||event.y<0f))return false
         if(event.actionMasked==MotionEvent.ACTION_DOWN){
             val touch=visibleInk
+            touch?.target(event.x,event.y){it=="gallery/track"}?.let{track->
+                heldGallery=GalleryDrag(track,event.x,event.y)
+                parent?.requestDisallowInterceptTouchEvent(true);render.post{navigation?.gesture(true)}
+                return true
+            }
             heldDay=touch?.target(event.x,event.y){it.startsWith("day/")}?.let{DayDrag(touch,it.id.removePrefix("day/"))}
             if(heldDay!=null){
                 parent?.requestDisallowInterceptTouchEvent(true);render.post{navigation?.gesture(true)}
@@ -1126,6 +1133,31 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 render.post{navigation?.gesture(true);lastPickId="clock/scale";pickCount++}
                 return true
             }
+        }
+        heldGallery?.let{drag->
+            when(event.actionMasked){
+                MotionEvent.ACTION_UP -> {
+                    heldGallery=null;parent?.requestDisallowInterceptTouchEvent(false)
+                    val dx=event.x-drag.x;val dy=event.y-drag.y
+                    val action=when{
+                        abs(dx)>18*density && abs(dx)>abs(dy) -> if(dx<0)"gallery/next" else "gallery/previous"
+                        hypot(dx,dy)<=touchSlop -> if(event.x<drag.track.x)"gallery/previous" else "gallery/next"
+                        else -> null
+                    }
+                    render.post{navigation?.releaseTap();lastPickId=drag.track.id;pickCount++}
+                    action?.let(onInterfaceAction)
+                }
+                MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_POINTER_DOWN -> {
+                    heldGallery=null;parent?.requestDisallowInterceptTouchEvent(false)
+                    render.post{navigation?.releaseTap()}
+                    if(event.actionMasked==MotionEvent.ACTION_POINTER_DOWN){
+                        multiTouch=true;touchMoved=true;cameraMovedNotified=false;pinchReference(event)
+                        chordStartX=(event.getX(1)+event.x)/2;chordStartY=(event.getY(1)+event.y)/2
+                        chordSpan=pinchDistance;chordPinched=false;render.post{navigation?.gesture(true)}
+                    }
+                }
+            }
+            return true
         }
         heldDay?.let{day->
             when(event.actionMasked){

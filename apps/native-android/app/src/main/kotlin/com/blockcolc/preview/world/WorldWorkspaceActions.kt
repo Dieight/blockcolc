@@ -103,6 +103,16 @@ internal object WorldWorkspaceActions {
                 else->result()
             }
         }
+        if(page=="statistics"&&action.startsWith("gallery/")){
+            val gallery=WorldBuildingGallery(s,d.galleryBuilding)
+            return when(action){
+                "gallery/open"->result(step(d,"gallery").copy(galleryBuilding=gallery.buildings.firstOrNull()?.id))
+                "gallery/exit"->result(step(d,"").copy(galleryBuilding=null))
+                "gallery/previous"->result(d.copy(galleryBuilding=gallery.adjacent(-1)?.id?:gallery.current?.id))
+                "gallery/next","gallery/track"->result(d.copy(galleryBuilding=gallery.adjacent(1)?.id?:gallery.current?.id))
+                else->result()
+            }
+        }
         if(action.startsWith("nav/"))return nav(value)
         if(action.startsWith("day-range/")&&page=="statistics"&&d.section.isEmpty()){
             val dates=action.split('/')

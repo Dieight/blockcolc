@@ -47,6 +47,16 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 if(o.action=="open/end")return Mark(if(wide).34 else .63,.755,.25,.08,.60)
                 return actions(ordinary.filterNot{it.id in setOf("clock/scale","clock/info")||it.action=="timer/start"},o,.64,.87)
             }
+            if(shot==WorldInterfaceShot.GALLERY){
+                return when(o.id){
+                    "gallery/subject" -> Mark(if(wide).27 else .4,.17,if(wide).41 else .70,.185,.83)
+                    "gallery/previous" -> Mark(.17,.79,if(wide).16 else .28,.15,.73)
+                    "gallery/next" -> Mark(.82,.79,if(wide).16 else .28,.15,.73)
+                    "gallery/track" -> Mark(.5,.805,if(wide).31 else .39,.12,.74)
+                    "gallery/exit" -> Mark(.50,.915,.37,.103,.69)
+                    else -> actions(ordinary,o,.61,.73)
+                }
+            }
             if(shot==WorldInterfaceShot.OVERVIEW){
                 if(o===hero)return Mark(.36,.17,.64,.205,.94)
                 if(o.id=="overview/goal")return Mark(.26,.31,.43,.141,.87)

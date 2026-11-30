@@ -25,7 +25,7 @@ internal data class WorldWorkspaceDraft(
     val setting:String="", val confirm:String="", val pending:String?=null, val message:String="",
     val returnSection:String="", val reason:String?=null, val retryInput:WorldHostAction?=null,
     val quickMinutes:Int?=null, val previewMinutes:Int?=null, val armed:Boolean=false, val fromOverview:Boolean=false,
-    val countdownName:String?=null, val startingQuick:Boolean=false,
+    val galleryBuilding:String?=null, val countdownName:String?=null, val startingQuick:Boolean=false,
     val editBlueprint:String="builtin-small-workshop", val createHabit:Boolean=false, val roomItem:String?=null,
 )
 
@@ -102,6 +102,7 @@ internal object WorldWorkspaceProjection {
             else->WorldInterfaceSite.CLOCK
         }
         val section=draft.section
+        val gallery=if(page=="statistics"&&section=="gallery")WorldBuildingGallery(s,draft.galleryBuilding) else null
         when{
             s.importSummary!=null->{b.display(b.tr("备份恢复","Restore backup"),s.importSummary);b.action("import/confirm","确认恢复","Restore");b.action("import/cancel","取消","Cancel")}
             section=="confirm"->{b.display(b.tr("确认操作","Confirm action"),draft.message);b.action("confirm/yes","确认","Confirm");b.action("confirm/no","取消","Cancel")}
@@ -166,6 +167,7 @@ internal object WorldWorkspaceProjection {
                 b.display(b.tr("投入记录","Contributions"),"${range?.completed?:0} / ${range?.goal?:0}")
                 b.entries(range?.targets.orEmpty()){a,i->b.item("total/"+i,a.title?:a.projectTitle,"${a.durationMs/60000} min",WorldInterfaceRole.METER,false)};b.back()}
             section=="settings-group"||section=="setting"->WorldSettingsObjects.project(b.s,b.d,b.list)
+            gallery!=null->b.list.addAll(gallery.objects())
             section=="overview"->overview(b)
             report->{report(b);b.action("overview/open","聚落","Settlement")}
             site==WorldInterfaceSite.CLOCK->timer(b,now)
@@ -198,6 +200,7 @@ internal object WorldWorkspaceProjection {
             b.action("nav/timer","回到计时","Timer")
         }
         val shot=when{
+            gallery!=null->WorldInterfaceShot.GALLERY
             section=="overview"->WorldInterfaceShot.OVERVIEW
             section.isNotEmpty()||s.importSummary!=null->WorldInterfaceShot.STANDARD
             report->WorldInterfaceShot.REPORT
@@ -221,7 +224,7 @@ internal object WorldWorkspaceProjection {
             WorldInterfaceSite.STUDY->b.tr("书房","Study")
             WorldInterfaceSite.REPORT->b.tr("专注汇报","Focus report")
         }
-        return WorldInterfaceScene(site,title,b.list,shot,scale,subject?.id?:project)
+        return WorldInterfaceScene(site,title,b.list,shot,scale,gallery?.current?.id?:subject?.id?:project)
     }
     private fun overview(b:Objects){
         val workspace=b.s.workspace
@@ -308,7 +311,7 @@ internal object WorldWorkspaceProjection {
                 rangeStart=key==low,rangeEnd=key==high)}
         b.action("week/prev","更早","Earlier");if(b.d.calendarWeek>0)b.action("week/next","较近","Later")
         b.action("day/range","连续日期","Date range",if(b.d.selectingRange)"✓"else"")
-        b.action("open/achievements","成就","Achievements");b.action("open/totals","投入记录","Contributions")
+        b.action("gallery/open","建筑巡览","Architectural walk");b.action("open/achievements","成就","Achievements");b.action("open/totals","投入记录","Contributions")
     }
     fun activate(action:String,page:String,s:WorkspaceUiState,draft:WorldWorkspaceDraft,actions:WorkspaceActions,now:Long)=
         WorldWorkspaceActions.activate(action,page,s,draft,actions,now)

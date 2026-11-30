@@ -72,6 +72,11 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
         }
         val sites = stations.keys.toList()
         evidence.still("quick")
+        if (profile == "world-gallery") {
+            checkWorldGallery(test, evidence)
+            evidence.finish()
+            return
+        }
         if (profile == "world-fonts") {
             checkWorldFonts(test, evidence)
             evidence.finish()

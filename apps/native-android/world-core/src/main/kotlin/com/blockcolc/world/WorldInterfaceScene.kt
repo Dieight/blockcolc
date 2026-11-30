@@ -9,7 +9,7 @@ data class WorldInterfaceObject(val id: String, val role: WorldInterfaceRole, va
                                 val action: String? = null, val level: Int = 0, val selected: Boolean = false,
                                 val rangeStart:Boolean=false,val rangeEnd:Boolean=false)
 enum class WorldInterfaceShot {
-    STANDARD, QUICK, ARMED, FOCUS, REST, REPORT, OVERVIEW;
+    STANDARD, QUICK, ARMED, FOCUS, REST, REPORT, OVERVIEW, GALLERY;
     fun atmosphere(live:NativeAtmosphereFacts):NativeAtmosphereFacts {
         if(this!=OVERVIEW)return live
         val clear=NativeWeatherOverride(NativeWeatherKind.CLEAR,precipitationIntensity=0.0)
