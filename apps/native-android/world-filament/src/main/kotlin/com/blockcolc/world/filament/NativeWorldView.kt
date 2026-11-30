@@ -18,6 +18,7 @@ import com.blockcolc.world.SourceWorldColor
 import com.blockcolc.world.NativeColorEncoding
 import com.blockcolc.world.WorldRuntimeClock
 import com.blockcolc.world.SourceCamera
+import com.blockcolc.world.ImmersiveCameraCue
 import com.blockcolc.world.CameraFrame
 import com.blockcolc.world.NativeGeneratedScene
 import com.blockcolc.world.NativeInteriorScene
@@ -188,7 +189,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private var presentationHeight=0;private var presentationTop=0
     private var openingPlaying=false
     private var openingFinished:(()->Unit)?=null
-    fun prepareOpening(id:String?){render.post{if(!closed&&!failed){navigation?.prepareOpening(id,!platformMotionAllowed());project();cameraDirty=true}}}
+    fun prepareOpening(id:String?,stationary:Boolean=false){render.post{if(!closed&&!failed){navigation?.prepareOpening(id,stationary||!platformMotionAllowed());project();cameraDirty=true}}}
     fun playOpening(id:String?,onFinished:()->Unit){render.post{
         if(!closed&&!failed){
             // Core actions remain available while the world loads. Use the
@@ -475,6 +476,16 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     }}
     /** Render-thread only camera commands, independent of scene generation. */
     private fun syncRasterSize(){colorPipeline?.let{packets?.resize(it.sceneWidth,it.sceneHeight)}}
+    fun direct(cue: ImmersiveCameraCue?, reduceMotion: Boolean) {
+        render.post {
+            if (closed || failed || !generatedMode) return@post
+            val orbit = navigation ?: return@post
+            orbit.direct(cue, reduceMotion || !platformMotionAllowed())
+            project()
+            cameraDirty = true
+            requestFrame()
+        }
+    }
     fun navigate(id:String?,reset:Boolean=false,animate:Boolean=false){render.post{
         if(closed||failed||!generatedMode)return@post
         val orbit=navigation?:return@post;invalidatePicks()
@@ -745,7 +756,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         if(android.os.Build.VERSION.SDK_INT<24||closed||!surface.isAttachedToWindow||!surface.holder.surface.isValid)return false
         return try{android.view.PixelCopy.request(surface,target,{result->done(result==android.view.PixelCopy.SUCCESS)},handler);true}catch(_:IllegalArgumentException){false}
     }
-    fun pause() {render.post {invalidatePicks();cancelProjectionFence(false);cancelInteriorFence(false);if(interiorReadySequence<interiorSequence)pendingInteriorFrame=true;active=false;gestureChangedCamera=false;clock.pause();navigation?.pauseOpening();packets?.pauseRuntime();frameRequested=false;Choreographer.getInstance().removeFrameCallback(this)}}
+    fun pause() {render.post {invalidatePicks();cancelProjectionFence(false);cancelInteriorFence(false);if(interiorReadySequence<interiorSequence)pendingInteriorFrame=true;active=false;gestureChangedCamera=false;clock.pause();navigation?.gesture(false);navigation?.pauseOpening();packets?.pauseRuntime();frameRequested=false;Choreographer.getInstance().removeFrameCallback(this)}}
     fun sampleRuntime(){render.post {
         if(closed||failed||!submitted)return@post
         val snapshot=JSONObject().put("fixture",fixture).put("package",context.packageName).put("sampleId",++runtimeSampleId)
@@ -911,7 +922,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         if(event.actionMasked==MotionEvent.ACTION_DOWN&&(visibleBottom?.let{event.y>=it}==true||event.y<0f))return false
         when(event.actionMasked){
             MotionEvent.ACTION_DOWN->{downX=event.x;downY=event.y;downTimeMs=event.eventTime;lastX=event.x;lastY=event.y;touchMoved=false;multiTouch=false;cameraMovedNotified=false;pinchDistance=0.0;parent?.requestDisallowInterceptTouchEvent(true)
-                if(optimizeRendering)render.post{gestureChangedCamera=false}}
+                render.post{navigation?.gesture(true);if(optimizeRendering)gestureChangedCamera=false}}
             MotionEvent.ACTION_POINTER_DOWN->{multiTouch=true;if(event.pointerCount==2)pinchReference(event)}
             MotionEvent.ACTION_MOVE->{
                 if(event.pointerCount==2){val before=pinchDistance;val beforeCenter=pinchCenter;pinchReference(event);val current=pinchDistance;val delta=(pinchCenter-beforeCenter)/density
@@ -927,13 +938,13 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                     }}
             }
             MotionEvent.ACTION_UP->{parent?.requestDisallowInterceptTouchEvent(false)
-                if(optimizeRendering)render.post{gestureChangedCamera=false}
+                render.post{navigation?.gesture(false);if(optimizeRendering)gestureChangedCamera=false}
                 if(!touchMoved&&!multiTouch&&hypot(event.x-downX,event.y-downY)<=touchSlop){performClick();onWorldTap?.invoke();val x=event.x.toDouble();val y=event.y.toDouble()
                     render.post{if(!closed&&active&&!failed)queryPick(x,y)}
                 }
             }
             MotionEvent.ACTION_CANCEL->{parent?.requestDisallowInterceptTouchEvent(false);multiTouch=false;touchMoved=false;cameraMovedNotified=false;pinchDistance=0.0
-                if(optimizeRendering)render.post{gestureChangedCamera=false}}
+                render.post{navigation?.gesture(false);if(optimizeRendering)gestureChangedCamera=false}}
         }
         return true
     }

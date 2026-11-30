@@ -32,7 +32,8 @@ import kotlin.math.*
     val progress=remember(rows){Animatable(if(ui.reduceMotion)1f else 0f)}
     val active=LocalNativePageActive.current
     LaunchedEffect(active,rows,ui.reduceMotion){if(active)progress.animateTo(1f,tween(if(ui.reduceMotion)0 else 1600+rows.size*140,easing=LinearEasing))}
-    val palette=if(colors.background.luminance()<.5f)listOf(Color(0xff8aca9e),Color(0xff6eae96),Color(0xffb4d5bf),Color(0xff84a69c),Color(0xffabcab0))
+    val bands = immersiveHeatmapColors()
+    val palette=bands?.drop(1) ?: if(colors.background.luminance()<.5f)listOf(Color(0xff8aca9e),Color(0xff6eae96),Color(0xffb4d5bf),Color(0xff84a69c),Color(0xffabcab0))
         else listOf(Color(0xff327459),Color(0xff5b8e78),Color(0xff8daf9d),Color(0xff748b80),Color(0xff9ec1ad))
     fun rnd(i:Int,k:Int)=abs(((i*73856093)xor(k*19349663))%1000)/1000f
     val centers=remember(rows){mutableStateMapOf<Int,Offset>()};var field by remember{mutableStateOf<LayoutCoordinates?>(null)}
@@ -59,7 +60,7 @@ import kotlin.math.*
                             androidx.compose.material3.Text(label,style=MaterialTheme.typography.bodySmall,textAlign=TextAlign.Center,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Canvas(Modifier.fillMaxWidth().height(clusterHeight).onGloballyPositioned{child->field?.takeIf{it.isAttached}?.let{centers[index]=it.localPositionOf(child,Offset(child.size.width/2f,child.size.height/2f))}}){
                                 val scale=minOf(size.width,size.height)/176f;val c=Offset(size.width/2,size.height/2)
-                                val ink=if(row.first.unknown)colors.onSurface.copy(alpha=.5f)else palette[index%palette.size]
+                                val ink=if(row.first.unknown)colors.onSurface.copy(alpha=if(bands==null).5f else 1f)else palette[index%palette.size]
                                 repeat(units[index]){k->
                                     val angle=(k*137.508+index*55)*PI/180;val radius=4+sqrt(k.toDouble())*5.9+rnd(k+1,index+2)*3
                                     val p=c+Offset((radius*cos(angle)).toFloat(),(radius*sin(angle)).toFloat())*scale

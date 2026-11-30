@@ -32,6 +32,13 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private var interiorAzimuth=PI/2
     private var interiorPitch=0.0
     private var interiorFov=55.0
+    private var cue: ImmersiveCameraCue? = null
+    private var reduceCameraMotion = false
+    private var manualComposition = false
+    private var touching = false
+    private data class ClassicPose(val selected: String?, val zoom: Double, val pitch: Double, val bearing: Double,
+                                   val roomPitch: Double, val roomBearing: Double, val roomFov: Double)
+    private var classicPose: ClassicPose? = null
     private data class CameraTransition(
         val from:BlockPoint,val to:BlockPoint,
         val fromDistance:Double,val toDistance:Double,
@@ -39,6 +46,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val fromAzimuth:Double,val toAzimuth:Double,
         val durationNs:Long,val arcLift:Double=0.0,val isOpening:Boolean=false,
         var previous:Long?=null,var elapsed:Long=0,
+        val cinematic:Boolean=false,val room:Boolean=false,
     )
     private var opening:CameraTransition?=null
     val openingActive:Boolean get()=opening?.isOpening==true
@@ -53,6 +61,13 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         if(pose==interior)return
         val entering=interior==null&&pose!=null;interior=pose
         if(entering){interiorAzimuth=PI/2;interiorPitch=pose!!.pitch;interiorFov=pose.fov}
+        cue?.let {
+            opening = null
+            if (!touching) {
+                manualComposition = false
+                composeShot(it, false)
+            }
+        }
     }
     init {fit(true,opening=true)}
     val frame:NativeOrbitFrame get(){
@@ -64,13 +79,36 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             distance,fitted,minimum,maximum,pitch,azimuth,camera.fov,selected)}
     val targetIds:List<String> get()=Collections.unmodifiableList(targets.map{it.id})
     fun adopt(camera:NativeSceneCamera,targets:List<NativeOrbitTarget>,resetSpatial:Boolean){
+        val cueTarget = cue?.buildingId
+        val targetChanged = cueTarget != null && this.targets.find { it.id == cueTarget } != targets.find { it.id == cueTarget }
         this.camera=camera;this.targets=owned(targets)
+        cue?.let {
+            if (resetSpatial || targetChanged) {
+                if (!touching && (!manualComposition || selected != null && targets.none { it.id == selected })) {
+                    manualComposition = false
+                    composeShot(it, false)
+                }
+                return
+            }
+        }
         if(selected!=null&&targets.none{it.id==selected}){selected=null;fit(true)}
         else if(resetSpatial)fit(true)
     }
     fun resize(aspect:Double){
         require(aspect.isFinite()&&aspect>0);if(this.aspect==aspect)return
         this.aspect=aspect
+        cue?.let {
+            if (!manualComposition && !touching) composeShot(it, false)
+            else {
+                // Keep the user's pivot and relative zoom when rotating the device.
+                val center = target
+                val zoom = distance / fitted
+                fit(false)
+                distance = (fitted * zoom).coerceIn(minimum, maximum)
+                target = center
+            }
+            return
+        }
         val running=opening
         if(running!=null&&running.isOpening&&interior==null){
             // Window insets can change while the opening is already visible.
@@ -130,9 +168,106 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         return true
     }
     fun pauseOpening(){opening?.previous=null}
+    /** The render owner submits only presentation changes. A world touch
+     * takes ownership immediately, even before it crosses touch slop. */
+    fun gesture(active: Boolean) {
+        touching = active
+        if (active && cue != null) {
+            opening = null
+            // The camera may be halfway from town scale to building scale.
+            // The first pinch must continue from that displayed distance.
+            minimum = min(minimum, distance)
+            maximum = max(maximum, distance)
+            manualComposition = true
+        }
+    }
+
+    fun direct(next: ImmersiveCameraCue?, reduceMotion: Boolean) {
+        val previous = cue
+        if (next == previous && (next == null || reduceCameraMotion == reduceMotion)) return
+        reduceCameraMotion = reduceMotion
+        cue = next
+        if (next == null) {
+            opening = null
+            classicPose?.let {
+                selected = it.selected?.takeIf { id -> targets.any { target -> target.id == id } }
+                fit(true)
+                distance = (it.zoom * fitted).coerceIn(minimum, maximum)
+                pitch = it.pitch
+                azimuth = it.bearing
+                interiorPitch = it.roomPitch
+                interiorAzimuth = it.roomBearing
+                interiorFov = it.roomFov
+            }
+            classicPose = null
+            manualComposition = false
+            return
+        }
+        if (previous == null) {
+            classicPose = ClassicPose(selected, distance / fitted, pitch, azimuth, interiorPitch, interiorAzimuth, interiorFov)
+        }
+        if (touching) {
+            manualComposition = true
+            return
+        }
+        if (manualComposition && previous?.shot == next.shot && previous.buildingId == next.buildingId) return
+        manualComposition = false
+        composeShot(next, next.celebrationKey != null && next.celebrationKey != previous?.celebrationKey)
+    }
+
+    private fun composeShot(next: ImmersiveCameraCue, celebrate: Boolean) {
+        val shot = next.shot
+        val detail = next.detailOpen
+        val duration = if (celebrate) 640_000_000L else if (detail) 520_000_000L else 860_000_000L
+        val room = interior
+        val transition = if (room != null) {
+            val bearing = PI / 2 + if (detail) .056 else -.035
+            val seatedPitch = room.pitch + if (shot == ImmersiveShot.FOCUS) .045 else .018
+            CameraTransition(target, target, interiorFov, (room.fov - if (detail) 2.0 else 0.5).coerceIn(38.0, 72.0),
+                interiorPitch, seatedPitch, interiorAzimuth, nearestBearing(interiorAzimuth, bearing),
+                duration, cinematic = true, room = true)
+        } else {
+            val fromTarget = target
+            val fromDistance = distance
+            selected = next.buildingId?.takeIf { shot != ImmersiveShot.TASKS && shot != ImmersiveShot.PANORAMA && targets.any { t -> t.id == it } }
+            fit(true)
+            val ratio = if (selected == null) shot.townDistance else shot.buildingDistance
+            val toDistance = (fitted * (ratio + if (detail) .024 else 0.0)).coerceIn(minimum, maximum)
+            val toPitch = Math.toRadians(shot.pitchDegrees + if (detail) 1.4 else 0.0)
+            val bearing = Math.toRadians(shot.bearingDegrees + if (detail) 2.0 else 0.0)
+            val halfHeight = toDistance * tan(camera.fov * PI / 360)
+            // Move the optical axis towards the workspace. The subject then
+            // stays in the exposed glass-free portion at portrait or wide size.
+            val horizontal = if (next.sidePanel) halfHeight * aspect * .32 else 0.0
+            val vertical = if (next.sidePanel) 0.0 else -.34 * halfHeight
+            val to = BlockPoint(target.x + sin(bearing)*horizontal - sin(toPitch)*cos(bearing)*vertical,
+                target.y + cos(toPitch)*vertical, target.z - cos(bearing)*horizontal - sin(toPitch)*sin(bearing)*vertical)
+            val arc = if (celebrate) (toDistance * .028).coerceIn(.35, 2.0) else 0.0
+            target = fromTarget
+            distance = fromDistance
+            CameraTransition(fromTarget, to, fromDistance, toDistance, pitch, toPitch, azimuth,
+                nearestBearing(azimuth, bearing), duration, arcLift = arc, cinematic = true)
+        }
+        opening = transition
+        if (reduceCameraMotion || camera.preview) {
+            transition.elapsed = duration
+            applyOpening(transition)
+        }
+    }
+
+    /** Users may have orbited several full turns before going to another page. */
+    private fun nearestBearing(from: Double, to: Double) = from + atan2(sin(to - from), cos(to - from))
+
     private fun applyOpening(value:CameraTransition){
         val p=(value.elapsed/value.durationNs.toDouble()).coerceIn(0.0,1.0)
-        val eased=if(value.isOpening)p*p*(3-2*p) else 1.0-(1.0-p).pow(3)
+        val eased=if(value.isOpening || value.cinematic)p*p*(3-2*p) else 1.0-(1.0-p).pow(3)
+        if (value.room) {
+            interiorPitch = value.fromPitch + (value.toPitch - value.fromPitch) * eased
+            interiorAzimuth = value.fromAzimuth + (value.toAzimuth - value.fromAzimuth) * eased
+            interiorFov = value.fromDistance + (value.toDistance - value.fromDistance) * eased
+            if (p >= 1.0) opening = null
+            return
+        }
         val lift=if(value.arcLift>0.0)sin(PI*p)*value.arcLift else 0.0
         target=BlockPoint(
             value.from.x+(value.to.x-value.from.x)*eased,

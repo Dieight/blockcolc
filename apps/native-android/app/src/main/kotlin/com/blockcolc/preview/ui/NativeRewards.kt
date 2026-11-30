@@ -43,6 +43,7 @@ import com.blockcolc.preview.NativeCelebrations
                 }}
             }
         }
+        ObserveImmersiveOverlay(open && LocalNativePageActive.current)
         DropdownMenu(expanded=open,onDismissRequest=onClose,modifier=Modifier.widthIn(max=290.dp).background(MaterialTheme.colorScheme.surface)){
             Column(Modifier.padding(horizontal=16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){Text(ui.text(entry.name),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium);NativeIconAction(ui.text("关闭节日介绍"),"close",onClose)}
@@ -54,12 +55,13 @@ import com.blockcolc.preview.NativeCelebrations
 
 /** Runs on Compose's frame clock only while its host and visible world are
  * active. Canvas reads the elapsed value in draw, not in the world tree. */
-@Composable fun NativeCelebrationOverlay(queue:NativeCelebrations,foreground:Boolean,worldReady:Boolean){
+@Composable fun NativeCelebrationOverlay(queue:NativeCelebrations,foreground:Boolean,worldReady:Boolean,onBurst:(CelebrationBurst)->Unit={}){
     var current by remember(queue){mutableStateOf<CelebrationBurst?>(null)}
+    val notifyBurst by rememberUpdatedState(onBurst)
     val version=queue.version
     LaunchedEffect(queue,version,foreground,worldReady,current){
         val next=queue.peek(worldReady)
-        if(current==null&&foreground&&next!=null)current=queue.take(worldReady)
+        if(current==null&&foreground&&next!=null)current=queue.take(worldReady)?.also(notifyBurst)
     }
     val burst=current?:return
     key(burst.serial){NativeCelebrationBurst(burst,foreground&&(worldReady||burst.preview)){if(current?.serial==burst.serial)current=null}}

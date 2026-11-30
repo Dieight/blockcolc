@@ -34,6 +34,8 @@ import com.blockcolc.world.NativeLightingQuality
 import com.blockcolc.world.SourceWorldColor
 import com.blockcolc.world.NativeGeneratedScene
 import com.blockcolc.world.NativeSceneCamera
+import com.blockcolc.world.ImmersiveCameraCue
+import com.blockcolc.world.ImmersiveShot
 import com.blockcolc.world.NativeOrbitTarget
 import com.blockcolc.world.NativeInteriorItem
 import com.blockcolc.world.NativeInteriorScene
@@ -57,7 +59,7 @@ import java.util.concurrent.TimeUnit
  * presenting a newly requested settlement or lighting quality. */
 internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
 
-@Composable fun NativeWorldHost(runtime:PreviewRuntime,visible:Boolean,quality:String,modifier:Modifier=Modifier,worldColor:SourceWorldColor=SourceWorldColor(),atmosphere:NativeAtmosphereFacts?,buildingCondition:Int?=null,outlineVisibility:String="current",interaction:NativeWorldInteractionState=remember{NativeWorldInteractionState()},labels:Map<String,String> = emptyMap(),resourceSelection:ResourceWorldSelection?=ResourceWorldSelection(),onReady:(Boolean)->Unit={},room:com.blockcolc.presentation.RoomPresentation?=null,retainSurface:Boolean=false,coverVisible:Boolean=visible,worldDisplayMode:String="settlement",singleBuildingBackdrop:String="maquette",activeProjectId:String?=null,darkTheme:Boolean=false,showBuiltinHud:Boolean=false,holdConstructionUpdates:Boolean=false,onBuildingPicked:(String)->Unit={}) {
+@Composable fun NativeWorldHost(runtime:PreviewRuntime,visible:Boolean,quality:String,modifier:Modifier=Modifier,worldColor:SourceWorldColor=SourceWorldColor(),atmosphere:NativeAtmosphereFacts?,buildingCondition:Int?=null,outlineVisibility:String="current",interaction:NativeWorldInteractionState=remember{NativeWorldInteractionState()},labels:Map<String,String> = emptyMap(),resourceSelection:ResourceWorldSelection?=ResourceWorldSelection(),onReady:(Boolean)->Unit={},room:com.blockcolc.presentation.RoomPresentation?=null,retainSurface:Boolean=false,coverVisible:Boolean=visible,worldDisplayMode:String="settlement",singleBuildingBackdrop:String="maquette",activeProjectId:String?=null,darkTheme:Boolean=false,showBuiltinHud:Boolean=false,holdConstructionUpdates:Boolean=false,immersiveCue:ImmersiveCameraCue?=null,onBuildingPicked:(String)->Unit={}) {
     val context=LocalContext.current;val ui=LocalNativeUi.current
     val cacheTag=LocalColdWorldCacheTag.current
     val narrative=WorldDisplayNarrative.fromWire(worldDisplayMode)
@@ -84,7 +86,27 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
     }
     val input=if(canHold)heldWorld else latestWorld
     val lifecycle=remember(context){generateSequence(context){(it as? android.content.ContextWrapper)?.baseContext}.filterIsInstance<androidx.lifecycle.LifecycleOwner>().firstOrNull()?.lifecycle}
-    var foreground by remember{mutableStateOf(lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)?:true)}
+    var started by remember{mutableStateOf(lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)?:true)}
+    val immersiveStage = immersiveCue != null
+    val power = remember(context) { context.getSystemService(android.os.PowerManager::class.java) }
+    var screenOn by remember(context, immersiveStage) { mutableStateOf(!immersiveStage || power?.isInteractive != false) }
+    DisposableEffect(context, immersiveStage) {
+        if (!immersiveStage) onDispose {}
+        else {
+            val receiver = object : android.content.BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: android.content.Intent) {
+                    screenOn = intent.action != android.content.Intent.ACTION_SCREEN_OFF && power?.isInteractive != false
+                }
+            }
+            val filter = android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF).apply {
+                addAction(android.content.Intent.ACTION_SCREEN_ON)
+            }
+            androidx.core.content.ContextCompat.registerReceiver(context, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+            screenOn = power?.isInteractive != false
+            onDispose { context.unregisterReceiver(receiver) }
+        }
+    }
+    val foreground = started && screenOn
     val captureRequested=backdrop?.requested==true
     val clipBottom=backdrop?.clipBottom
     val projectionHeight=backdrop?.projectionHeight?:measuredBounds.height.toInt()
@@ -119,6 +141,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
         }
     }
     SideEffect{
+        owner.direct(immersiveCue, ui.reduceMotion)
         owner.onBuildingPicked={pickedCallback(it)}
         backdrop?.ready=owner.hasScene&&!owner.loading&&!owner.error&&appearanceReady
         backdrop?.opening=owner.opening
@@ -143,7 +166,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
     }
     DisposableEffect(runtime,owner){val unsubscribe=runtime.subscribeWorld{latestWorld=it};onDispose{unsubscribe();backdrop?.retryWorld={};owner.close()}}
     DisposableEffect(lifecycle){val observer=androidx.lifecycle.LifecycleEventObserver{_,event->
-        if(event==androidx.lifecycle.Lifecycle.Event.ON_START)foreground=true else if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP)foreground=false
+        if(event==androidx.lifecycle.Lifecycle.Event.ON_START)started=true else if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP)started=false
     };lifecycle?.addObserver(observer);onDispose{lifecycle?.removeObserver(observer)}}
     val ready=visible&&foreground&&owner.hasScene&&!owner.loading&&!owner.roomLoading&&!owner.error&&appearanceReady
     val readyCallback by rememberUpdatedState(onReady)
@@ -271,6 +294,14 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private var preparationAllowed=true
     private var worldColor=SourceWorldColor()
     private var selected:String?=null;private var resetVersion=0L
+    private var immersiveCue: ImmersiveCameraCue? = null
+    private var reduceCameraMotion = false
+    fun direct(cue: ImmersiveCameraCue?, reduceMotion: Boolean) {
+        if (closed || cue == immersiveCue && (cue == null || reduceMotion == reduceCameraMotion)) return
+        immersiveCue = cue
+        reduceCameraMotion = reduceMotion
+        if (hasScene) view?.direct(cue, reduceMotion)
+    }
     var openingTarget:String?=null
     var onBuildingPicked:(String)->Unit={}
     private var openingConsumed=false
@@ -420,18 +451,22 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         },{generation,revision,presentation,id->
             val resident=residentKey?.request
             if(!closed&&key==viewKey&&active&&hasScene&&!loading&&!error&&!interaction.indoors&&interaction.resetVersion==resetVersion&&interaction.selected==selected&&presentation==pendingPresentation&&resident==target?.sceneIdentity&&resident?.replacementGeneration==generation&&resident.revision==revision&&id in targetIds){
-                if(backdrop?.immersive==true)interaction.focusWithoutMemory(id)
+                val timerOnly = immersiveCue?.let { it.shot == ImmersiveShot.FOCUS || it.shot == ImmersiveShot.REPORT }
+                    ?: (backdrop?.immersive == true)
+                if(timerOnly)interaction.focusWithoutMemory(id)
                 else{interaction.pick(id);onBuildingPicked(id)}
             }
         }, optimizeRendering = !stockShadows, onCameraMoved = { main.post { if(!closed)interaction.markCameraMoved() } }, onWorldTap = { main.post { if(!closed)interaction.recordWorldTap() } })
         view=next;roomScene?.let{candidate->val ticket=roomEpoch;next.interior(candidate,onPresented={if(!closed&&roomEpoch==ticket&&view===next)roomLoading=false})}
-        presentProjection();next.visibleRegion(clipBottom);pendingView=null;next.navigate(selected);if(!openingConsumed)next.prepareOpening(openingTarget);next.worldColor(worldColor);if(active)next.resume();return next
+        presentProjection();next.visibleRegion(clipBottom);pendingView=null;next.navigate(selected);if(!openingConsumed)next.prepareOpening(openingTarget,stationary=immersiveCue!=null);next.worldColor(worldColor);if(active)next.resume();return next
     }
     fun navigate(id:String?,version:Long,animate:Boolean=false){
         if(closed)return
         val reset=version!=resetVersion
         val changed=id!=selected
         selected=id;resetVersion=version
+        // Reopening a sheet or refreshing study furniture keeps its composition.
+        if (immersiveCue != null && !reset && !changed) return
         view?.navigate(id,reset,animate=animate&&!reset&&changed)
     }
     fun color(value:SourceWorldColor){if(closed||worldColor==value)return;worldColor=value;view?.worldColor(value)}
@@ -441,12 +476,19 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         if(active&&hasScene&&residentKey==queued)startEnvironment(pendingPresentation)
     }
     private fun playOpening(){
-        if(openingConsumed)return
+        if(openingConsumed){
+            immersiveCue?.let { view?.direct(it, reduceCameraMotion) }
+            return
+        }
         val key=viewKey
         openingConsumed=true
         selected=openingTarget?.takeIf{it in targetIds}
         interaction.focusWithoutMemory(selected)
-        view?.playOpening(selected){if(!closed&&key==viewKey)opening=false}
+        val cue = immersiveCue
+        if (cue != null) {
+            opening = false
+            view?.direct(cue, reduceCameraMotion)
+        } else view?.playOpening(selected){if(!closed&&key==viewKey)opening=false}
     }
 
     fun request(input:CommittedWorldInput?,visible:Boolean,quality:String,buildingCondition:Int?=this.buildingCondition,outlineVisibility:String=this.outlineVisibility,resourceSelection:ResourceWorldSelection?=this.resourceSelection,allowPreparation:Boolean=this.preparationAllowed,prepareHidden:Boolean=this.keepPreparingHidden,narrative:WorldDisplayNarrative=this.narrative,singleBackdrop:SingleBuildingBackdrop=this.singleBackdrop,singleOwnerId:String?=this.singleOwnerId,darkSurface:Boolean=this.darkTheme){

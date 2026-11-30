@@ -41,9 +41,10 @@ internal enum class NativeTextRole { CAPTION, BODY, SECTION, TITLE, NUMBER, CLOC
     }else Text(text,modifier,color=color,style=style,maxLines=maxLines,overflow=TextOverflow.Ellipsis)
 }
 @Composable internal fun FormalCard(modifier:Modifier=Modifier,padding:Dp=16.dp,divider:Boolean=true,content:@Composable ColumnScope.()->Unit){
-    Column(modifier.fillMaxWidth()){
-        if(divider)HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-        Column(Modifier.fillMaxWidth().padding(vertical=padding),content=content)
+    val floating = LocalImmersiveMaterial.current != null
+    Column(modifier.fillMaxWidth().immersivePanel(ImmersivePanelRole.CARD)){
+        if(divider&&!floating)HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+        Column(Modifier.fillMaxWidth().padding(horizontal=if(floating)12.dp else 0.dp, vertical=padding),content=content)
     }
 }
 @Composable internal fun FormalTextAction(label:String,icon:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,

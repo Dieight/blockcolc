@@ -30,7 +30,7 @@ internal fun heatmapBand(durationMs:Long)=when{
 
 @Composable internal fun nativeFocusHeatmapColors():List<Color>{
     val scheme=MaterialTheme.colorScheme
-    return focusHeatmapColors(scheme.background.luminance()<.5f,scheme.outlineVariant)
+    return immersiveHeatmapColors() ?: focusHeatmapColors(scheme.background.luminance()<.5f,scheme.outlineVariant)
 }
 
 /** One hue, ordered light to dark. Zero minutes stay blank, so even the first

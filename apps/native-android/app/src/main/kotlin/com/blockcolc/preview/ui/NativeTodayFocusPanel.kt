@@ -34,7 +34,8 @@ import com.blockcolc.presentation.TodayFocusTimeline
     val rows=remember(data){data.series.filter{!it.unallocated}.sortedWith(compareByDescending<com.blockcolc.presentation.TodayFocusSeries>{it.totalMs}.thenBy{it.key})+data.series.filter{it.unallocated}}
     val pixels=remember(rows){List(24){hour->(0..3).mapNotNull{quarter->rows.indices.maxByOrNull{rows[it].milliseconds[hour*4+quarter]}?.takeIf{rows[it].milliseconds[hour*4+quarter]>0}}}}
     val colors=if(dark)listOf(0xff9fc1ad,0xff8eab99,0xff7f9789,0xff6f8376)else listOf(0xff557262,0xff6d8378,0xff87978d,0xff9eaca3)
-    fun color(index:Int)=if(rows[index].unallocated)ink else Color(colors[index%4])
+    val bands = immersiveHeatmapColors()
+    fun color(index:Int)=if(rows[index].unallocated)ink else bands?.get(index%4+1) ?: Color(colors[index%4])
     val reveal=remember{Animatable(if(ui.reduceMotion)1f else 0f)}
     LaunchedEffect(Unit){reveal.animateTo(1f,tween(if(ui.reduceMotion)0 else 1044,easing=LinearEasing))}
     Column(Modifier.fillMaxWidth().testTag("minimal-today-timeline")){

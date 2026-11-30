@@ -115,7 +115,8 @@ private data class PendingNoteRemoval(val note:NoteRow,val workspace:String)
     BasicTextField(value,onChange,enabled=enabled,singleLine=true,textStyle=MaterialTheme.typography.bodyLarge.copy(color=ink),cursorBrush=SolidColor(ink),
         keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),keyboardActions=KeyboardActions(onDone={if(value.composition==null)onDone()}),
         modifier=modifier.heightIn(min=44.dp).padding(horizontal=4.dp,vertical=8.dp).semantics{contentDescription=label},
-        decorationBox={entry->Box{if(value.text.isEmpty()&&placeholder!=null)NativeText(placeholder,NativeTextRole.BODY,color=if(compact)ink.copy(alpha=.55f)else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.7f));entry()}})
+        decorationBox={entry->Box{if(value.text.isEmpty()&&placeholder!=null)NativeText(placeholder,NativeTextRole.BODY,
+            color=if(LocalImmersiveMaterial.current!=null)MaterialTheme.colorScheme.onSurfaceVariant else if(compact)ink.copy(alpha=.55f)else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.7f));entry()}})
 }
 
 @Composable private fun NativeNoteAction(title:String,icon:String,onClick:()->Unit,enabled:Boolean=true,pending:Boolean=false){

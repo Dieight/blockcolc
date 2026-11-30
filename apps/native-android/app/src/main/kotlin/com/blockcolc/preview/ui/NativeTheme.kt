@@ -39,6 +39,34 @@ internal val LocalNativeSystemBarPolicy=staticCompositionLocalOf<NativeSystemBar
     DisposableEffect(context){val observer=object:android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())){override fun onChange(selfChange:Boolean){animations=systemMotion()}}
         context.contentResolver.registerContentObserver(android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ANIMATOR_DURATION_SCALE),false,observer)
         onDispose{context.contentResolver.unregisterContentObserver(observer)}}
+    val immersiveStyle = preferences.interfaceStyle == "immersive"
+    val powerManager = remember(context) { context.getSystemService(android.os.PowerManager::class.java) }
+    var powerSaving by remember { mutableStateOf(false) }
+    var highContrast by remember { mutableStateOf(false) }
+    DisposableEffect(context, immersiveStyle) {
+        if (!immersiveStyle) {
+            onDispose {}
+        } else {
+            val receiver = object : android.content.BroadcastReceiver() {
+                override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+                    powerSaving = powerManager?.isPowerSaveMode == true
+                }
+            }
+            androidx.core.content.ContextCompat.registerReceiver(context, receiver,
+                android.content.IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+            powerSaving = powerManager?.isPowerSaveMode == true
+            val releaseContrast = if (android.os.Build.VERSION.SDK_INT >= 34) {
+                val manager = context.getSystemService(android.app.UiModeManager::class.java)
+                val listener = android.app.UiModeManager.ContrastChangeListener { highContrast = it >= .5f }
+                manager.addContrastChangeListener(context.mainExecutor, listener)
+                highContrast = manager.contrast >= .5f
+                val release: () -> Unit = { manager.removeContrastChangeListener(listener) }
+                release
+            } else ({})
+            onDispose { releaseContrast(); context.unregisterReceiver(receiver) }
+        }
+    }
     val dark=when(preferences.themeMode){"dark"->true;"light"->false;else->isSystemInDarkTheme()}
     val pixel=remember{FontFamily(Font(R.font.fusion_pixel_12px_zh_hans,FontWeight.Normal))}
     val typography=remember(pixel,preferences.fontStyle){
@@ -60,7 +88,9 @@ internal val LocalNativeSystemBarPolicy=staticCompositionLocalOf<NativeSystemBar
     val colors=if(dark)NativePalette.dark else NativePalette.light
     val rectangle=RoundedCornerShape(0.dp)
     val barPolicy=remember{NativeSystemBarPolicy()}
-    CompositionLocalProvider(LocalNativeUi provides NativeUi(resources,preferences.language,reduceMotion||!animations,reduceTransparency),LocalContentColor provides colors.onBackground,LocalNativeSystemBarPolicy provides barPolicy){
+    val motionLimited = reduceMotion || !animations || (immersiveStyle && (preferences.reduceMotion || powerSaving))
+    val transparencyLimited = reduceTransparency || (immersiveStyle && (preferences.reduceTransparency || powerSaving || highContrast))
+    CompositionLocalProvider(LocalNativeUi provides NativeUi(resources,preferences.language,motionLimited,transparencyLimited),LocalContentColor provides colors.onBackground,LocalNativeSystemBarPolicy provides barPolicy){
         MaterialTheme(colorScheme=colors,typography=typography,shapes=Shapes(rectangle,rectangle,rectangle,rectangle,rectangle)){
             NativeWindowAppearance();content()
         }

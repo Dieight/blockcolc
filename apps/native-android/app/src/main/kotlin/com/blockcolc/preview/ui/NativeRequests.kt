@@ -77,5 +77,5 @@ import java.util.UUID
         keyboardOptions=KeyboardOptions(imeAction=if(onDone!=null)ImeAction.Done else ImeAction.Default),
         keyboardActions=KeyboardActions(onDone={if(value.composition==null)onDone?.invoke()}),
         modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).border(1.dp,colors.outline).background(colors.surface).padding(horizontal=12.dp,vertical=10.dp).semantics{contentDescription=label},
-        decorationBox={input->Box{if(value.text.isEmpty())Text(label,style=MaterialTheme.typography.bodyLarge,color=colors.onSurfaceVariant.copy(alpha=if(ui.reduceTransparency)1f else .75f));input()}})
+        decorationBox={input->Box{if(value.text.isEmpty())Text(label,style=MaterialTheme.typography.bodyLarge,color=colors.onSurfaceVariant.copy(alpha=if(ui.reduceTransparency||LocalImmersiveMaterial.current!=null)1f else .75f));input()}})
 }

@@ -152,7 +152,7 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
     val deferred get()=timer.mode==PlanMode.MINIMAL||(timer.mode==PlanMode.MARATHON&&!habit)
 }
 
-@Composable fun NativeManualEditor(open:Boolean,s:WorkspaceUiState,runtime:WorkspaceActions,onClose:()->Unit){
+@Composable fun NativeManualEditor(open:Boolean,s:WorkspaceUiState,runtime:WorkspaceActions,onStylePicker:(()->Unit)?=null,onClose:()->Unit){
     val ui=LocalNativeUi.current;val request=rememberNativeRequest(s,onClose)
     var operation by rememberSaveable(open,s.planId){mutableStateOf<String?>(null)}
     val entry=remember(open,s.planId){
@@ -177,6 +177,8 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
         var category by rememberSaveable(planId){mutableStateOf<String?>(null)}
         var note by rememberSaveable(planId,stateSaver=TextFieldValue.Saver){mutableStateOf(TextFieldValue())}
         val enabled=!request.busy&&!s.busy
+        if(operation==null && onStylePicker!=null)
+            FormalGlassAction(ui.text("界面风格"),onStylePicker,enabled=enabled,reading=true)
         if(extending){
             FormalGlassAction(ui.text("结束并完成本次专注"),{request.submit{runtime.decideFocus(FocusDecision.FinishExtension,it)}},
                 pending=request.busy,enabled=enabled,reading=true)
