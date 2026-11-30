@@ -36,6 +36,7 @@ public final class BlockcolcView implements ClientModInitializer {
     private long lastPoll;
     private String shaderRequest;
     private long lastConfigPoll;
+    private java.util.concurrent.CompletableFuture<Void> reloadingResources;
 
     @Override public void onInitializeClient() {
         if (!Boolean.getBoolean("blockcolc.iris.view")) return;
@@ -93,9 +94,17 @@ public final class BlockcolcView implements ClientModInitializer {
                     System.out.println("Blockcolc view screen " + screen + (mc.gui.screen()==null ? "" : " " + mc.gui.screen().getTitle().getString()));
                     lastScreen=screen;
                 }
-                // The desktop smoke runs in the official demo. Acknowledge its introductory dialog.
-                if (mc.isDemo() && mc.gui.screen() instanceof net.minecraft.client.gui.components.PopupScreen popup
-                    && "Minecraft Demo Mode".equals(popup.getTitle().getString())) popup.onClose();
+            }
+            // Preserve the official demo, including its time limit. Surface its welcome
+            // action through the host because the renderer owns no Android input UI.
+            if (mc.isDemo() && mc.gui.screen() instanceof net.minecraft.client.gui.components.PopupScreen popup
+                && "Minecraft Demo Mode".equals(popup.getTitle().getString())) {
+                if (Boolean.getBoolean("blockcolc.iris.diagnostics") || Files.deleteIfExists(control.resolve("demo-accept"))) {
+                    popup.onClose();
+                    Files.deleteIfExists(control.resolve("demo-welcome"));
+                } else if (!Files.exists(control.resolve("demo-welcome"))) {
+                    publish(control.resolve("demo-welcome"),popup.getTitle().getString());
+                }
             }
             Path config = game.resolve("config/iris.properties");
             if (now-lastConfigPoll > 250_000_000L && Files.isRegularFile(config)) {
@@ -115,11 +124,29 @@ public final class BlockcolcView implements ClientModInitializer {
             }
             var ready = world.applied;
             if (ready == null || ready.revision().equals(frameRevision) || mc.gui.overlay() != null) return;
+            if (reloadingResources!=null) {
+                if(!reloadingResources.isDone()) return;
+                reloadingResources.join();
+                reloadingResources=null;
+            }
+            var repository=mc.getResourcePackRepository();
+            var current=repository.getSelectedIds().stream().filter(id->id.startsWith("file/blockcolc-")).toList();
+            if (!current.equals(ready.resources())) {
+                repository.reload();
+                if (!repository.getAvailableIds().containsAll(ready.resources())) throw new IOException("Imported Minecraft resources unavailable");
+                var next=new java.util.ArrayList<>(repository.getSelectedIds());
+                next.removeIf(id->id.startsWith("file/blockcolc-"));
+                next.addAll(ready.resources());
+                repository.setSelected(next);
+                reloadingResources=mc.reloadResourcePacks();
+                return;
+            }
             if (!mc.level.getBlockState(ready.witness()).equals(ready.state())) return;
             if (!mc.levelRenderer.isSectionCompiledAndVisible(ready.witness())) return;
             if (!Iris.isPackInUseQuick() || Iris.isFallback()) throw new IOException("Iris shader pipeline unavailable");
             var info = new com.google.gson.JsonObject();
             info.addProperty("revision", ready.revision());
+            info.addProperty("source",ready.source());
             info.addProperty("shader", Iris.getCurrentPackName());
             info.addProperty("renderer", GL11.glGetString(GL11.GL_RENDERER));
             info.addProperty("gl", GL11.glGetString(GL11.GL_VERSION));

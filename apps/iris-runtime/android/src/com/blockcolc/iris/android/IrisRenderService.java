@@ -24,6 +24,7 @@ public final class IrisRenderService extends Service {
     private volatile Messenger client;
     private volatile boolean nativeReady;
     private int width, height;
+    private boolean demoRequested;
     private Handler main;
     private Messenger binder;
 
@@ -45,6 +46,7 @@ public final class IrisRenderService extends Service {
         }
         if (msg.what != 1 || !started.compareAndSet(false,true)) return false;
         client = msg.replyTo;
+        Bundle process = new Bundle(); process.putInt("pid",android.os.Process.myPid()); report(16,process);
         Bundle data = msg.getData();
         Surface surface = data.getParcelable("surface");
         width = msg.arg1; height = msg.arg2;
@@ -91,6 +93,10 @@ public final class IrisRenderService extends Service {
         try {
             File failure = new File(bridge,"failure.txt");
             if (failure.isFile()) throw new IOException(read(failure,8192));
+            if (new File(bridge,"jvm-crash.log").isFile()) throw new IOException("Iris graphics runtime crashed");
+            boolean welcome = new File(bridge,"demo-welcome").isFile();
+            if (welcome && !demoRequested) report(15,new Bundle());
+            demoRequested = welcome;
             File receipt = new File(bridge,"frame.json"), current = new File(bridge,"current");
             if (receipt.isFile() && current.isFile()) {
                 String data = read(receipt,8192);
@@ -119,11 +125,17 @@ public final class IrisRenderService extends Service {
         File source = new File(imports,id), game = new File(root,"game"), bridge = new File(game,"bridge");
         File jre = new File(image,"jre"), jlib = new File(jre,"lib"), natives = new File(image,"native");
         File jvm = new File(jlib,"server"), temp = new File(root,"tmp");
-        for (File dir : Arrays.asList(bridge,temp,new File(game,"mods"))) Files.createDirectories(dir.toPath());
+        File managedMods = new File(root,"empty-mods");
+        for (File dir : Arrays.asList(bridge,temp,managedMods)) Files.createDirectories(dir.toPath());
+        RuntimeConsole.attach(game);
         Files.deleteIfExists(new File(bridge,"frame.json").toPath());
         Files.deleteIfExists(new File(bridge,"failure.txt").toPath());
+        Files.deleteIfExists(new File(bridge,"demo-welcome").toPath());
+        Files.deleteIfExists(new File(bridge,"demo-accept").toPath());
+        Files.deleteIfExists(new File(bridge,"jvm-crash.log").toPath());
         JSONObject recipe = new JSONObject(read(new File(image,"game-lock.json"),65536));
         List<String> paths = new ArrayList<>();
+        List<String> mods = new ArrayList<>();
         File[] lwjgl = new File(image,"lwjgl").listFiles((dir,name)->name.endsWith(".jar"));
         if (lwjgl==null) throw new IOException("LWJGL missing");
         Arrays.sort(lwjgl);
@@ -135,17 +147,23 @@ public final class IrisRenderService extends Service {
             File file=new File(source,name);
             if(!file.isFile() || file.length()!=entry.getLong("size")) throw new IOException("Damaged game import: "+name);
             if(name.startsWith("libraries/")) paths.add(file.getAbsolutePath());
-            if(name.startsWith("mods/")) link(file,new File(game,name));
+            if(name.startsWith("mods/")) mods.add(file.getAbsolutePath());
         }
         File clientJar = new File(source,"client.jar");
         paths.add(clientJar.getAbsolutePath());
-        link(new File(image,"mods/blockcolc-view.jar"),new File(game,"mods/blockcolc-view.jar"));
+        mods.add(new File(image,"mods/blockcolc-view.jar").getAbsolutePath());
         File options = new File(game,"options.txt");
         if (!options.exists()) Files.write(options.toPath(),("onboardAccessibility:false\nrenderDistance:4\nsimulationDistance:5\nmaxFps:30\npauseOnLostFocus:false\n").getBytes("UTF-8"));
         String ld=jvm+":"+jlib+":"+natives;
+        boolean emulated = "ranchu".equals(Build.HARDWARE) || "goldfish".equals(Build.HARDWARE);
+        File glLibrary = new File(natives,emulated ? "libmobileglues.so" : "libglxshim.so");
+        File glConfig = new File(root,"gl-config");
+        Files.createDirectories(glConfig.toPath());
         String[][] env={{"JAVA_HOME",jre.toString()},{"HOME",game.toString()},{"TMPDIR",temp.toString()},
             {"LD_LIBRARY_PATH",ld},{"POJAV_NATIVEDIR",natives.toString()},
-            {"AMETHYST_RENDERER","opengles3_desktopgl_zink_kopper"},{"POJAVEXEC_EGL","libEGL_mesa.so"},
+            {"AMETHYST_RENDERER",emulated ? "opengles_mobileglues" : "opengles3_desktopgl_zink_kopper"},
+            {"POJAVEXEC_EGL",emulated ? "libmobileglues.so" : "libEGL_mesa.so"},{"MG_DIR_PATH",glConfig.toString()},
+            {"FORCE_VSYNC","true"},{"LIBGL_ES","3"},
             {"MESA_LOADER_DRIVER_OVERRIDE","zink"},{"GALLIUM_DRIVER","zink"},{"LIBGL_DRIVERS_PATH",natives.toString()},
             {"MESA_SHADER_CACHE_DIR",temp.toString()},{"AWTSTUB_WIDTH",String.valueOf(width)},{"AWTSTUB_HEIGHT",String.valueOf(height)}};
         for(String[] pair:env) Os.setenv(pair[0],pair[1],true);
@@ -157,7 +175,7 @@ public final class IrisRenderService extends Service {
         nativeReady = true;
         for (File lib : Arrays.asList(new File(jlib,"libjli.so"),new File(jvm,"libjvm.so"),new File(jlib,"libverify.so"),
                 new File(jlib,"libjava.so"),new File(jlib,"libnet.so"),new File(jlib,"libnio.so"),
-                new File(natives,"libglapi.so"),new File(natives,"libEGL_mesa.so"),new File(natives,"libglxshim.so"))) {
+                new File(natives,"libglapi.so"),new File(natives,"libEGL_mesa.so"),glLibrary)) {
             if (!JREUtils.dlopen(lib.getAbsolutePath())) throw new IOException("Could not load "+lib.getName());
         }
         if (JREUtils.chdir(game.getAbsolutePath())!=0) throw new IOException("Could not select game directory");
@@ -165,10 +183,13 @@ public final class IrisRenderService extends Service {
         ((ActivityManager)getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(memory);
         long heap=Math.max(384,Math.min(1800,memory.availMem/(3*1024*1024)));
         String[] args={"java","-Xms64m","-Xmx"+heap+"m","-Dfile.encoding=UTF-8","-Djava.home="+jre,"-Duser.home="+game,
+            "-XX:-CreateCoredumpOnCrash","-XX:ErrorFile="+new File(bridge,"jvm-crash.log"),
             "-Djava.io.tmpdir="+temp,"-Djava.library.path="+natives,"-Dorg.lwjgl.librarypath="+natives,
-            "-Dorg.lwjgl.opengl.libname="+new File(natives,"libglxshim.so"),"-Dorg.lwjgl.freetype.libname="+new File(natives,"libfreetype.so"),
+            "-Dorg.lwjgl.opengl.libname="+glLibrary,"-Dorg.lwjgl.freetype.libname="+new File(natives,"libfreetype.so"),
+            "-Dglfwstub.windowWidth="+width,"-Dglfwstub.windowHeight="+height,"-Dglfwstub.initEgl=false",
             "-Dorg.lwjgl.spvc.libname=spirv-cross-c-shared","-Dorg.lwjgl.system.allocator=system","-Djna.boot.library.path="+natives,
             "-Djava.awt.headless=true","-Dfabric.noGui=true","--enable-native-access=ALL-UNNAMED",
+            "-Dfabric.modsFolder="+managedMods,"-Dfabric.addMods="+android.text.TextUtils.join(":",mods),
             "-Dfabric.gameJarPath="+clientJar,"-Dblockcolc.iris.view=true","-cp",android.text.TextUtils.join(":",paths),
             "net.fabricmc.loader.impl.launch.knot.KnotClient","--demo","--version","26.2","--gameDir",game.toString(),
             "--assetsDir",new File(source,"assets").toString(),"--assetIndex","32","--accessToken","0","--username","Player",
@@ -179,11 +200,4 @@ public final class IrisRenderService extends Service {
         throw new IOException("Minecraft VM exit code "+code);
     }
 
-    private static void link(File source, File target) throws IOException {
-        if (target.isFile() && Files.isSameFile(source.toPath(),target.toPath())) return;
-        Path tmp = target.toPath().resolveSibling(target.getName()+".pending");
-        Files.deleteIfExists(tmp);
-        Files.createLink(tmp,source.toPath());
-        Files.move(tmp,target.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-    }
 }

@@ -58,6 +58,20 @@ class NativeWorldSession(context:Context,deliver:(Runnable)->Unit,directory:File
     fun request(identity:WorldRequestIdentity,document:DomainDocument,options:WorldTerrainOptions=WorldTerrainOptions(),
         onReady:(PreparedWorldRequest)->Unit,onFailure:(Exception)->Unit,onProgress:((Float)->Unit)?)=worker.request(identity,document,options,onReady,onFailure,onProgress)
     fun cancelPending()=worker.cancelPending()
+    internal fun irisEnabled()=iris!=null && application.getSharedPreferences("iris-renderer",Context.MODE_PRIVATE).getBoolean("enabled",false)
+    internal fun irisAtmosphere(identity:WorldRequestIdentity,facts:com.blockcolc.world.NativeAtmosphereFacts) {
+        if (irisEnabled() && !synchronized(gate){closed}) runCatching { iris?.atmosphere(identity.irisSource(),facts) }
+            .onFailure { android.util.Log.w("BlockcolcWorld","Iris atmosphere update failed",it) }
+    }
+    internal fun irisInterior(identity:WorldRequestIdentity,tag:String,scene:com.blockcolc.world.NativeInteriorScene?) {
+        if (!irisEnabled() || synchronized(gate){closed}) return
+        try { iris?.interior(identity.irisSource(),tag,scene) }
+        catch (failure:Exception) {
+            application.getSharedPreferences("iris-renderer",Context.MODE_PRIVATE).edit()
+                .putBoolean("enabled",false).putString("error","Iris 书房同步失败 / Study export failed").apply()
+            android.util.Log.w("BlockcolcWorld","Iris study export failed",failure)
+        }
+    }
     internal fun paperCacheStatsForTest()=synchronized(gate){caches?.paperWorld?.stats}
     override fun close(){
         val files=synchronized(gate){if(closed)return;closed=true;caches}

@@ -15,10 +15,13 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
     private val pack = IrisPack(app)
     private val handler = Handler(Looper.getMainLooper())
     private var remote: Messenger? = null
+    private var renderPid = -1
     private var bound = false
     private var closed = false
     private var starting = true
     private var receipt: String? = null
+    private var receiptSource: String? = null
+    private var expectedSource: String? = null
     private var presentationPending = false
     private var surface: Surface? = null
     private val timeout = Runnable { fallback("Iris 等待渲染超时 / Renderer timed out") }
@@ -39,19 +42,20 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
                 val rev = frame?.optString("revision")
                 if (rev != null && rev.matches(Regex("[0-9a-f]{64}")) && !frame?.optString("shader").isNullOrBlank()) {
                     receipt = rev
-                    presentationPending = true
-                    alpha = .001f
-                    invalidate()
-                    watchdog(5000)
+                    receiptSource = frame?.optString("source")
+                    presentIfCurrent()
                 }
             }
             14 -> {
+                receiptSource = null
                 presentationPending = false
                 alpha = 0f
                 status("Iris · 更新世界 / Updating world")
                 watchdog(30000)
             }
             12 -> fallback(msg.data.getString("error") ?: "Iris 渲染失败 / Renderer failed")
+            15 -> { handler.removeCallbacks(timeout); status(DEMO) }
+            16 -> if (msg.sendingUid==android.os.Process.myUid()) renderPid=msg.data.getInt("pid",-1)
         }
         true
     })
@@ -60,8 +64,25 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
 
     override fun onTouchEvent(event: MotionEvent): Boolean = touch(event)
 
+    fun expect(source: String?) {
+        if (source==expectedSource) return
+        expectedSource=source
+        presentationPending=false
+        alpha=0f
+        if (!closed && remote!=null) watchdog(30000)
+        presentIfCurrent()
+    }
+    private fun presentIfCurrent() {
+        if (closed || expectedSource==null || expectedSource!=receiptSource) return
+        presentationPending=true
+        alpha=.001f
+        invalidate()
+        watchdog(5000)
+    }
+
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
         if (closed || bound) return
+        activeSurface=this
         val owner = pack.prefs.getString("attemptOwner",null)
         if (owner != null && owner != processToken) { fallback("上次光影启动中断 / Previous renderer startup was interrupted"); return }
         if (!pack.prefs.edit().putString("attemptOwner",processToken).commit()) { fallback("无法保存启动状态"); return }
@@ -120,11 +141,33 @@ internal class IrisRenderSurface(context: Context, private val touch: (MotionEve
         try { remote?.send(Message.obtain(null,2)) } catch(_: RemoteException) {}
         if (bound) { app.unbindService(this); bound=false }
         remote=null
+        val pid=renderPid
+        if (pid>1 && pid!=android.os.Process.myPid()) handler.postDelayed({
+            val manager=app.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val stillRunning=manager.runningAppProcesses.orEmpty().any { it.pid==pid &&
+                it.uid==android.os.Process.myUid() && it.processName==app.packageName+":iris_render" }
+            if (activeSurface===this) {
+                if (stillRunning) android.os.Process.killProcess(pid)
+                activeSurface=null
+            }
+        },1000)
+        else if (activeSurface===this) activeSurface=null
         surface?.release(); surface=null
         if (starting && pack.prefs.getString("attemptOwner",null)==processToken) {
             pack.prefs.edit().remove("attemptOwner").apply()
         }
     }
 
-    companion object { private val processToken=UUID.randomUUID().toString() }
+    fun acceptDemo() {
+        if (!closed) {
+            java.io.File(pack.root,"game/bridge/demo-accept").writeText("ack")
+            status("Iris · MC 26.2")
+            watchdog(30000)
+        }
+    }
+    companion object {
+        const val DEMO = "Minecraft Demo Mode"
+        private val processToken=UUID.randomUUID().toString()
+        private var activeSurface: IrisRenderSurface? = null
+    }
 }

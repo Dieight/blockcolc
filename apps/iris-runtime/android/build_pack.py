@@ -23,7 +23,7 @@ JRE = {
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 ROOT = "assets/blockcolc-iris/"
 NATIVE = {
-    "libEGL_mesa.so", "libglapi.so", "libzink_dri.so", "libglxshim.so",
+    "libEGL_mesa.so", "libglapi.so", "libzink_dri.so", "libglxshim.so", "libmobileglues.so",
     "libSDL2.so", "libSDL3.so", "libopenal.so", "libspirv-cross-c-shared.so",
     "libc++_shared.so", "libcutils.so", "libpojavexec.so", "libpojavexec_awt.so",
     "libbytehook.so", "libexithook.so", "liblinkerhook.so", "libjnidispatch.so",

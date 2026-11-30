@@ -2,6 +2,10 @@ package com.blockcolc.preview.world
 
 import com.blockcolc.world.generation.*
 import com.blockcolc.world.NativeWeatherKind
+import com.blockcolc.world.NativeInteriorBlocks
+import com.blockcolc.world.NativeInteriorScene
+import com.blockcolc.world.NativeAtmosphereFacts
+import java.io.DataInputStream
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -13,13 +17,38 @@ import java.util.Calendar
 import java.util.concurrent.CancellationException
 import kotlin.math.*
 
+internal fun WorldRequestIdentity.irisSource() = "$replacementGeneration/$revision/$database"
+
 /** Immutable block sections shared with the optional MC process; current is the only publication point. */
 internal class IrisWorldExport(private val bridge: File) {
+    private val objects get() = File(bridge,"objects")
+    private var baseManifest: JSONObject? = null
+    private data class Study(val source: String, val tag: String, val scene: NativeInteriorScene)
+    private var study: Study? = null
     private class Section {
         val indices = ShortArray(4096)
         val palette = linkedMapOf("minecraft:air" to 0.toShort())
         fun put(index: Int, state: String) {
             indices[index] = palette.getOrPut(state) { palette.size.toShort() }
+        }
+        fun restore(bytes: ByteArray) {
+            DataInputStream(bytes.inputStream()).use { input ->
+                require(input.readInt()==0x42435331)
+                val count=input.readUnsignedShort()
+                require(count in 1..4096)
+                palette.clear()
+                repeat(count) { index -> palette[input.readUTF()]=index.toShort() }
+                require(palette.size==count && palette["minecraft:air"]==0.toShort())
+                var index=0
+                while(index < indices.size) {
+                    val length=input.readUnsignedShort()
+                    val value=input.readUnsignedShort()
+                    require(length in 1..(indices.size-index) && value<count)
+                    indices.fill(value.toShort(),index,index+length)
+                    index+=length
+                }
+                require(input.read()==-1)
+            }
         }
         fun bytes(): ByteArray {
             val data = ByteArrayOutputStream()
@@ -59,6 +88,35 @@ internal class IrisWorldExport(private val bridge: File) {
             }
         }
         val surfaces = world.surfaces
+        // Native terrain stores cliffs as vertical quads. Put each wall on
+        // the high side of its boundary, then let the ground cap own its top.
+        val mesh = world.terrain
+        val vertices = mesh.positions()
+        for (material in listOf(TerrainMaterial.STONE, TerrainMaterial.DIRT)) {
+            val faces = mesh.sideIndices(material)
+            val state = "minecraft:" + material.wireValue
+            for (offset in 0 until faces.limit() step 6) {
+                if (offset % 1536 == 0) checkpoint()
+                val a = faces[offset] * 3
+                val b = faces[offset + 1] * 3
+                val c = faces[offset + 2] * 3
+                val ax = vertices[a]; val ay = vertices[a+1]; val az = vertices[a+2]
+                val cx = vertices[c]; val cy = vertices[c+1]; val cz = vertices[c+2]
+                val dy = vertices[b+1] - ay
+                if (dy <= 0 || max(abs(cx-ax),abs(cz-az)) < .5) continue
+                val bottom = floor(ay+.5).toInt()
+                val top = floor(cy+.5).toInt()
+                if (ax == cx) {
+                    val x = if (cz > az) ceil(ax).toInt()-1 else ceil(ax).toInt()
+                    for (z in ceil(min(az,cz)).toInt() until ceil(max(az,cz)).toInt())
+                        for (y in bottom until top) place(x,y,z,state)
+                } else if (az == cz) {
+                    val z = if (cx < ax) ceil(az).toInt()-1 else ceil(az).toInt()
+                    for (x in ceil(min(ax,cx)).toInt() until ceil(max(ax,cx)).toInt())
+                        for (y in bottom until top) place(x,y,z,state)
+                }
+            }
+        }
         for (i in 0 until surfaces.length) {
             checkpoint()
             val surface = checkNotNull(surfaces.at(i))
@@ -107,14 +165,7 @@ internal class IrisWorldExport(private val bridge: File) {
             voxels(r.source.recipe.intact,p.worldPosition,p.rotationY,p.blueprintOffset)
         }
         check(nearest.isFinite()) { "Empty render world" }
-        val objects=File(bridge,"objects")
         check(objects.isDirectory || objects.mkdirs())
-        fun objectFile(bytes: ByteArray, suffix: String): String {
-            val hash = sha(bytes)
-            val path=File(objects,hash+suffix)
-            if (!path.isFile || path.length()!=bytes.size.toLong() || sha(path.readBytes())!=hash) replace(path,bytes)
-            return hash
-        }
         val manifestSections=JSONArray()
         for ((key,section) in sections) {
             checkpoint()
@@ -126,16 +177,113 @@ internal class IrisWorldExport(private val bridge: File) {
         val dx=target.x-eye.x; val dy=target.y-eye.y; val dz=target.z-eye.z
         val view=JSONObject().put("x",eye.x+.5).put("y",eye.y-1.62+.5).put("z",eye.z+.5)
             .put("yaw",Math.toDegrees(atan2(-dx,dz))).put("pitch",Math.toDegrees(atan2(-dy,hypot(dx,dz))))
-        val time=Calendar.getInstance(java.util.TimeZone.getTimeZone(options.zone)).apply { timeInMillis=options.time }
-        val ticks=Math.floorMod((time[Calendar.HOUR_OF_DAY]-6)*1000+time[Calendar.MINUTE]*1000/60,24000)
+        val ticks=dayTicks(options.zone,options.atmosphere?.visualTime?:options.time)
         val weather=frame.environment.weather
-        val manifest=JSONObject().put("format",1).put("sections",manifestSections).put("camera",view).put("dayTicks",ticks)
+        val animals=JSONArray()
+        frame.scene.animals?.initial?.agents?.forEach { agent ->
+            val pos=agent.position
+            animals.put(JSONObject().put("id",agent.id).put("species",agent.species)
+                .put("x",pos.x+.5).put("y",pos.y+.5).put("z",pos.z+.5)
+                .put("yaw",Math.toDegrees(-agent.heading)))
+        }
+        val manifest=JSONObject().put("format",1).put("source",frame.identity.irisSource())
+            .put("sections",manifestSections).put("camera",view).put("dayTicks",ticks)
+            .put("animals",animals)
+            .put("resources",irisResourcePacks(checkNotNull(bridge.parentFile),options.resources,cancelled))
             .put("raining",weather.kind==NativeWeatherKind.RAIN || weather.kind==NativeWeatherKind.SNOW)
+            .put("snowing",weather.kind==NativeWeatherKind.SNOW)
             .put("thundering",weather.thunderstorm).put("witnessX",witnessX).put("witnessY",witnessY).put("witnessZ",witnessZ)
+        synchronized(this) {
+            checkpoint()
+            baseManifest=manifest
+            return publishView(manifest)
+        }
+    }
+
+    @Synchronized
+    fun interior(source:String,tag:String,scene:NativeInteriorScene?) {
+        study=scene?.let { Study(source,tag,it) }
+        baseManifest?.let { publishView(it) }
+    }
+
+    private fun publishView(base:JSONObject):String {
+        val active=study?.takeIf { it.source==base.getString("source") }
+        val manifest=if(active==null) base else withInterior(base,active)
         val revision=objectFile(manifest.toString().toByteArray(Charsets.UTF_8),".json")
-        checkpoint()
         replace(File(bridge,"current"),revision.toByteArray(Charsets.US_ASCII))
         return revision
+    }
+
+    private fun dayTicks(zone:String,time:Long):Int {
+        val calendar=Calendar.getInstance(java.util.TimeZone.getTimeZone(zone)).apply { timeInMillis=time }
+        return Math.floorMod((calendar[Calendar.HOUR_OF_DAY]-6)*1000+calendar[Calendar.MINUTE]*1000/60,24000)
+    }
+
+    @Synchronized
+    fun atmosphere(source:String,facts:NativeAtmosphereFacts) {
+        if(baseManifest?.getString("source")!=source) return
+        val kind=facts.weather.kind
+        val state=JSONObject().put("source",source).put("dayTicks",dayTicks(facts.inputs.zone,facts.visualTime))
+            .put("raining",kind==NativeWeatherKind.RAIN || kind==NativeWeatherKind.SNOW)
+            .put("snowing",kind==NativeWeatherKind.SNOW).put("thundering",facts.weather.thunderstorm)
+        val file=File(bridge,"atmosphere.json")
+        val text=state.toString()
+        if(!file.isFile || file.length()>4096 || file.readText()!=text) replace(file,text.toByteArray(Charsets.UTF_8))
+    }
+
+    private data class Tile(val x:Int,val y:Int,val z:Int)
+
+    private fun withInterior(base:JSONObject,room:Study):JSONObject {
+        val manifest=JSONObject(base.toString())
+        val sections=manifest.getJSONArray("sections")
+        val records=HashMap<Tile,JSONObject>()
+        for(i in 0 until sections.length()) {
+            val record=sections.getJSONObject(i)
+            records[Tile(record.getInt("x"),record.getInt("y"),record.getInt("z"))]=record
+        }
+        val touched=HashMap<Tile,Section>()
+        val eye=room.scene.pose.eye
+        val origin=Position3(eye.x,eye.y-NativeInteriorBlocks.EYE_HEIGHT,eye.z-NativeInteriorBlocks.VIEW_Z)
+        fun set(x:Int,y:Int,z:Int,state:String) {
+            require(y in -64..319 && x in -32768..32767 && z in -32768..32767)
+            val tile=Tile(x shr 4,y shr 4,z shr 4)
+            val section=touched.getOrPut(tile) {
+                Section().also { result -> records[tile]?.let {
+                    val hash=it.getString("hash")
+                    val bytes=File(objects,hash+".blocks").readBytes()
+                    require(sha(bytes)==hash)
+                    result.restore(bytes)
+                } }
+            }
+            section.put(((y and 15) shl 8) or ((z and 15) shl 4) or (x and 15),state)
+        }
+        // The study can intersect terrain. Clear its interior in this derived
+        // image only. Removing the view restores the original section hashes.
+        for(x in -4..3) for(y in 0..3) for(z in -4..3)
+            set((origin.x+x+.5).roundToInt(),(origin.y+y+.5).roundToInt(),(origin.z+z+.5).roundToInt(),"minecraft:air")
+        for(block in room.scene.blocks) {
+            val id=checkNotNull(block.sourceBlockId)
+            val props=block.sourceBlockState.orEmpty().toSortedMap()
+            val state=if(props.isEmpty()) id else id+props.entries.joinToString(",","[","]") { (k,v) -> "$k=$v" }
+            set((origin.x+block.x).roundToInt(),(origin.y+block.y).roundToInt(),(origin.z+block.z).roundToInt(),state)
+        }
+        for((tile,section) in touched) {
+            val record=records[tile]?:JSONObject().put("x",tile.x).put("y",tile.y).put("z",tile.z).also { sections.put(it) }
+            record.put("hash",objectFile(section.bytes(),".blocks"))
+        }
+        val witness=room.scene.blocks.first()
+        return manifest.put("source",room.source+room.tag)
+            .put("camera",JSONObject().put("x",eye.x+.5).put("y",eye.y+.5-NativeInteriorBlocks.EYE_HEIGHT)
+                .put("z",eye.z+.5).put("pitch",Math.toDegrees(room.scene.pose.pitch)).put("yaw",180))
+            .put("witnessX",(origin.x+witness.x).roundToInt()).put("witnessY",(origin.y+witness.y).roundToInt())
+            .put("witnessZ",(origin.z+witness.z).roundToInt())
+    }
+
+    private fun objectFile(bytes:ByteArray,suffix:String):String {
+        val hash=sha(bytes)
+        val path=File(objects,hash+suffix)
+        if(!path.isFile || path.length()!=bytes.size.toLong() || sha(path.readBytes())!=hash) replace(path,bytes)
+        return hash
     }
 
     private fun sha(bytes: ByteArray): String {

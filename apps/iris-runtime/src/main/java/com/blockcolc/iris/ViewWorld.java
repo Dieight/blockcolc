@@ -29,10 +29,10 @@ final class ViewWorld {
     record Section(int x,int y,int z,String hash) { Tile tile() { return new Tile(x,y,z); } }
     record Camera(double x,double y,double z,float yaw,float pitch) {}
     record Manifest(int format, Section[] sections, Camera camera, long dayTicks, boolean raining, boolean thundering,
-                    int witnessX, int witnessY, int witnessZ) {}
+                    int witnessX, int witnessY, int witnessZ, SettlementAnimals.Animal[] animals, String source, String[] resources, boolean snowing) {}
     record Image(String[] palette, short[] indices) {}
     record Pending(String digest, Manifest scene, Map<Tile,String> wanted, Map<Tile,Image> changed) {}
-    record Receipt(String revision, BlockPos witness, BlockState state) {}
+    record Receipt(String revision, BlockPos witness, BlockState state, String source, List<String> resources) {}
     volatile Receipt applied;
     private final Path control;
     private final Gson gson = new Gson();
@@ -45,7 +45,14 @@ final class ViewWorld {
     private Tile tile;
     private int cursor;
     private BlockState[] palette;
+    private net.minecraft.world.level.chunk.LevelChunkSection loadedSection;
     private long lastPoll;
+    private final Map<Long,Boolean> climate = new HashMap<>();
+    private final ArrayDeque<Long> biomeUpdates = new ArrayDeque<>();
+    private record Atmosphere(String source,int dayTicks,boolean raining,boolean thundering,boolean snowing) {}
+    private Atmosphere lastAtmosphere;
+    private boolean snow;
+    private long lastAtmospherePoll;
 
     ViewWorld(Path control) { this.control = control; }
 
@@ -111,11 +118,21 @@ final class ViewWorld {
     }
 
     private final HostCamera hostCamera = new HostCamera();
+    private final SettlementAnimals animals = new SettlementAnimals();
 
     void tick(MinecraftServer server) throws Exception {
         var level = server.overworld();
         if (server.getPlayerList().getPlayers().isEmpty()) return;
+        animals.tick(level);
         if (applied != null) hostCamera.tick(control.resolve("camera.bin"),level,server.getPlayerList().getPlayers().getFirst());
+        if (applied != null) {
+            long now=System.nanoTime();
+            if(now-lastAtmospherePoll>=500_000_000L) {
+                lastAtmospherePoll=now;
+                updateAtmosphere(server,level);
+            }
+            if(!biomeUpdates.isEmpty()) updateBiomes(level);
+        }
         if (applying == null && reading == null) {
             long now = System.nanoTime();
             if (now-lastPoll < 100_000_000L) return;
@@ -136,12 +153,18 @@ final class ViewWorld {
             reading=null;
             begin();
         }
+        if (!biomeUpdates.isEmpty()) {
+            updateBiomes(level);
+            return;
+        }
         long deadline = System.nanoTime()+3_000_000L;
         int budget=2048;
         while (budget > 0 && System.nanoTime()<deadline) {
             if (tile==null) {
                 if (!tiles.hasNext()) { finish(server,level); return; }
                 tile=tiles.next(); cursor=0;
+                var chunk=level.getChunk(tile.x,tile.z);
+                loadedSection=chunk.getSection(chunk.getSectionIndexFromSectionY(tile.y));
                 var image=applying.changed.get(tile);
                 palette=image==null ? null : new BlockState[image.palette.length];
                 if (image!=null) {
@@ -161,11 +184,12 @@ final class ViewWorld {
                 }
             }
             var image=applying.changed.get(tile);
-            int stop=Math.min(cursor+Math.min(64,budget),4096);
-            for (;cursor<stop;cursor++,budget--) {
-                var pos=tile.at(cursor);
+            int stop=Math.min(cursor+256,4096);
+            for (;cursor<stop && budget>0;cursor++) {
                 var next=image==null ? Blocks.AIR.defaultBlockState() : palette[image.indices[cursor]];
-                if (level.getBlockState(pos)!=next) level.setBlock(pos,next,Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+                if (loadedSection.getBlockState(cursor&15,cursor>>>8,(cursor>>>4)&15)==next) continue;
+                level.setBlock(tile.at(cursor),next,Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+                budget--;
             }
             if (cursor==4096) tile=null;
         }
@@ -186,8 +210,55 @@ final class ViewWorld {
         if (owned.size()>16384) throw new IOException("render world too large");
         // A killed VM may have persisted any subset of dirty chunks. Replay the union next launch.
         BlockcolcView.publish(journal,gson.toJson(owned));
-        tiles=changes.iterator();
+        var ordered=new ArrayList<>(changes);
+        var focus=applying.scene.camera;
+        ordered.sort(Comparator.comparingDouble(t -> Math.pow(t.x*16.0+8-focus.x,2)+Math.pow(t.z*16.0+8-focus.z,2)));
+        tiles=ordered.iterator();
+        var columns=new LinkedHashSet<Long>();
+        for (Tile t:applying.wanted.keySet()) columns.add(((long)t.x<<32) | (t.z & 0xffffffffL));
+        int cx=((int)Math.floor(focus.x))>>4, cz=((int)Math.floor(focus.z))>>4;
+        for(int x=cx-1;x<=cx+1;x++) for(int z=cz-1;z<=cz+1;z++) columns.add(((long)x<<32) | (z & 0xffffffffL));
+        snow=applying.scene.snowing;
+        biomeUpdates.clear();
+        for(long key:columns) if(!Objects.equals(climate.get(key),snow)) biomeUpdates.add(key);
+        climate.keySet().retainAll(columns);
         applied=null;
+    }
+
+    private void updateBiomes(ServerLevel level) {
+        var biome=level.registryAccess().lookupOrThrow(Registries.BIOME).getOrThrow(snow
+            ? net.minecraft.world.level.biome.Biomes.SNOWY_PLAINS : net.minecraft.world.level.biome.Biomes.PLAINS);
+        var chunks=new ArrayList<net.minecraft.world.level.chunk.ChunkAccess>();
+        for(int i=0;i<4 && !biomeUpdates.isEmpty();i++) {
+            long key=biomeUpdates.removeFirst();
+            var chunk=level.getChunk((int)(key>>32),(int)key);
+            if (!chunk.getNoiseBiome(0,0,0).equals(biome)) {
+                chunk.fillBiomesFromNoise((x,y,z,sampler)->biome,level.getChunkSource().randomState().sampler());
+                chunk.markUnsaved();
+                chunks.add(chunk);
+            }
+            climate.put(key,snow);
+        }
+        if(!chunks.isEmpty()) level.getChunkSource().chunkMap.resendBiomesForChunks(chunks);
+    }
+
+    private void updateAtmosphere(MinecraftServer server, ServerLevel level) throws IOException {
+        Path file=control.resolve("atmosphere.json");
+        if(applied.source==null || !Files.isRegularFile(file)) return;
+        var next=gson.fromJson(new String(read(file,4096),java.nio.charset.StandardCharsets.UTF_8),Atmosphere.class);
+        if(next==null || next.source==null || next.dayTicks<0 || next.dayTicks>=24000
+                || !(applied.source.equals(next.source) || applied.source.startsWith(next.source+"/study/"))
+                || next.equals(lastAtmosphere)) return;
+        var clock=level.registryAccess().lookupOrThrow(Registries.WORLD_CLOCK).getOrThrow(WorldClocks.OVERWORLD);
+        level.clockManager().setTotalTicks(clock,next.dayTicks);
+        if(lastAtmosphere==null || lastAtmosphere.raining!=next.raining || lastAtmosphere.thundering!=next.thundering)
+            server.setWeatherParameters(next.raining?0:12000,next.raining?12000:0,next.raining,next.thundering);
+        if(snow!=next.snowing) {
+            snow=next.snowing;
+            biomeUpdates.clear();
+            climate.forEach((key,old)->{ if(old!=snow) biomeUpdates.add(key); });
+        }
+        lastAtmosphere=next;
     }
 
     private void finish(MinecraftServer server, ServerLevel level) throws IOException {
@@ -198,11 +269,16 @@ final class ViewWorld {
         var clock=level.registryAccess().lookupOrThrow(Registries.WORLD_CLOCK).getOrThrow(WorldClocks.OVERWORLD);
         level.clockManager().setTotalTicks(clock,scene.dayTicks);
         server.setWeatherParameters(scene.raining?0:12000,scene.raining?12000:0,scene.raining,scene.thundering);
+        animals.replace(level,scene.animals);
         var witness=new BlockPos(scene.witnessX,scene.witnessY,scene.witnessZ);
         var state=level.getBlockState(witness);
         if (state.isAir()) throw new IOException("empty scene witness");
         resident.clear(); resident.putAll(applying.wanted);
-        applied=new Receipt(applying.digest,witness,state);
+        var resources=scene.resources==null ? List.<String>of() : List.of(scene.resources);
+        if(resources.size()>512 || resources.stream().anyMatch(r -> !r.matches("file/blockcolc-[0-9a-f]{64}\\.zip")))
+            throw new IOException("Invalid world resource selection");
+        applied=new Receipt(applying.digest,witness,state,scene.source,resources);
+        lastAtmosphere=null;
         applying=null;
     }
 }

@@ -19,7 +19,7 @@ import com.blockcolc.preview.iris.*
 import java.io.File
 
 @Composable
-internal fun IrisWorldLayer(owner: NativeWorldHostOwner, active: Boolean) {
+internal fun IrisWorldLayer(owner: NativeWorldHostOwner, active: Boolean, identity: WorldRequestIdentity?) {
     val context=LocalContext.current.applicationContext
     if (!active || Build.VERSION.SDK_INT<26 || context.applicationInfo.splitNames?.contains(IrisPack.SPLIT)!=true) return
     val pack=remember(context) { IrisPack(context) }
@@ -53,8 +53,11 @@ internal fun IrisWorldLayer(owner: NativeWorldHostOwner, active: Boolean) {
     }
     Box(Modifier.fillMaxSize()) {
         AndroidView(factory={ ctx -> IrisRenderSurface(ctx,owner::irisTouch) { message=it }.also { view=it } },
-            modifier=Modifier.fillMaxSize())
+            modifier=Modifier.fillMaxSize(),update={ surface->surface.expect(identity?.let { it.irisSource()+owner.irisRoomTag }) })
         message?.let { Surface(modifier=Modifier.align(Alignment.BottomCenter).padding(8.dp),
-            shape=MaterialTheme.shapes.small) { Text(it,Modifier.padding(6.dp),style=MaterialTheme.typography.labelSmall) } }
+            shape=MaterialTheme.shapes.small) {
+            if (it==IrisRenderSurface.DEMO) TextButton(onClick={view?.acceptDemo()}) { Text("Minecraft Demo Mode · 继续 / Continue") }
+            else Text(it,Modifier.padding(6.dp),style=MaterialTheme.typography.labelSmall)
+        } }
     }
 }
