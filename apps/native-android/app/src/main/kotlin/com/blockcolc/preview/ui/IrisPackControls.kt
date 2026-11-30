@@ -3,14 +3,11 @@ package com.blockcolc.preview.ui
 import android.app.DownloadManager
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import com.blockcolc.preview.iris.*
 import kotlinx.coroutines.*
-import java.io.IOException
 import java.io.File
 import kotlin.coroutines.coroutineContext
 
@@ -37,8 +34,8 @@ internal fun IrisPackControls() {
     var task by remember { mutableStateOf<Job?>(null) }
     var remove by remember { mutableStateOf(false) }
     var gameReady by remember { mutableStateOf(false) }
-    var gameProgress by remember { mutableStateOf<Pair<Long,Long>?>(null) }
-    val ready = task == null && !pending
+    val imports = LocalIrisImports.current
+    val ready = task == null && imports.job == null && !pending
     val failure = label("操作失败，请检查包版本、设备架构、签名、网络及可用空间。", "Check the pack version, ABI, signature, network and free space.")
     fun runTask(action: suspend () -> Unit) {
         if (task != null) return
@@ -58,7 +55,7 @@ internal fun IrisPackControls() {
         image = result
         transfer = null
     }
-    LaunchedEffect(pack) {
+    LaunchedEffect(pack,imports.revision) {
         withContext(Dispatchers.IO) {
             pack.reconcile()
             if (pack.staged.isFile) runCatching { pack.inspect(pack.staged) }.getOrNull() else null
@@ -79,40 +76,11 @@ internal fun IrisPackControls() {
             delay(1000)
         }
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runTask {
-            val result = withContext(Dispatchers.IO) {
-                val job = coroutineContext.job
-                val resolver = context.contentResolver
-                val length = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length }?.takeIf { it > 0 }
-                resolver.openInputStream(uri)?.use { pack.stage(it, length, null) { job.ensureActive() } }
-                    ?: throw IOException("Could not open selected file")
-            }
-            image = result
-        }
-    }
-    LaunchedEffect(installed, task) {
+    LaunchedEffect(installed, task, imports.revision) {
         if (task == null) gameReady = installed && withContext(Dispatchers.IO) {
             runCatching { IrisGameImport.current(File(pack.root,"imports")) != null }.getOrDefault(false)
         }
     }
-    val gamePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runTask {
-            try {
-                withContext(Dispatchers.IO) {
-                    val job = coroutineContext.job
-                    val recipe = context.assets.open("blockcolc-iris/game-lock.json").bufferedReader().use { it.readText() }
-                    val stream = context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot open game archive")
-                    stream.use { input -> IrisGameImport.install(File(pack.root,"imports"),recipe,input) { done,total ->
-                        job.ensureActive()
-                        gameProgress = done to total
-                    } }
-                }
-                gameReady = true
-            } finally { gameProgress = null }
-        }
-    }
-
     Text(when {
         pending -> label("等待系统安装器确认", "Waiting for the system installer")
         enabled -> label("已安装 · 已启用", "Installed · enabled")
@@ -143,7 +111,7 @@ internal fun IrisPackControls() {
             else TextButton(enabled = ready, onClick = { val selected = asset!!; runTask {
                 withContext(Dispatchers.IO) { pack.download(selected) }
             } }) { Text(label("下载可选包", "Download optional pack")) }
-            TextButton(enabled = ready, onClick = { picker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "application/zip")) }) {
+            TextButton(enabled = ready, onClick = { imports.choose(IrisFileKind.PACK) }) {
                 Text(label("离线导入可选包 APK", "Import optional pack APK"))
             }
         }
@@ -162,17 +130,17 @@ internal fun IrisPackControls() {
             withContext(Dispatchers.IO) { pack.cancelDownload() }; transfer = null
         } }) { Text(label("取消并清理下载", "Cancel and clear download")) }
     }
-    if (task != null) {
+    if (task != null || imports.job != null) {
         LinearProgressIndicator()
-        TextButton(onClick = { task?.cancel() }) { Text(label("取消当前操作", "Cancel operation")) }
+        TextButton(onClick = { task?.cancel(); imports.job?.cancel() }) { Text(label("取消当前操作", "Cancel operation")) }
     }
     if (installed) {
         Text(if (gameReady) label("MC 26.2 本机游戏文件已就绪。", "Local Minecraft 26.2 files are ready.")
             else label("导入由 prepare_android_game.py 从你的 MC 26.2 实例生成的个人 ZIP。", "Import the personal ZIP prepared from your MC 26.2 installation with prepare_android_game.py."))
-        TextButton(enabled = ready && !enabled, onClick = { gamePicker.launch(arrayOf("application/zip","application/octet-stream")) }) {
+        TextButton(enabled = ready && !enabled, onClick = { imports.choose(IrisFileKind.GAME) }) {
             Text(label("导入本机 MC 26.2 游戏文件", "Import local Minecraft 26.2 files"))
         }
-        gameProgress?.let { (done,total) -> Text("${done} / ${total} B") }
+        imports.progress?.let { (done,total) -> Text("${done} / ${total} B") }
         TextButton(enabled = ready && (gameReady || enabled), onClick = { runTask {
             withContext(Dispatchers.IO) { pack.setEnabled(!enabled) }; enabled = pack.enabled
         } }) { Text(if (enabled) label("切回原渲染", "Use original renderer") else label("启用 Iris 渲染", "Enable Iris rendering")) }
@@ -180,6 +148,7 @@ internal fun IrisPackControls() {
             Text(label("卸载可选包并释放空间", "Uninstall pack and free storage"))
         }
     }
+    imports.error?.let { Text("$failure $it", color = MaterialTheme.colorScheme.error) }
     val runtimeError = pack.prefs.getString("error", null)
     if (error != null || runtimeError != null) Text(error ?: when (runtimeError) {
         "installer" -> label("系统取消或拒绝了可选包变更。", "The system cancelled or rejected the package change.")

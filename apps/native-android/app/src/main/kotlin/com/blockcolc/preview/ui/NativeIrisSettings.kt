@@ -1,8 +1,5 @@
 package com.blockcolc.preview.ui
 
-import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -52,27 +49,11 @@ internal fun NativeIrisSettings() {
             }
         }
 
-        LaunchedEffect(library) {
+        val imports = LocalIrisImports.current
+        LaunchedEffect(library,imports.revision) {
             try { refresh() } catch (e: java.io.IOException) { failed = true }
         }
-        val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) change {
-                val resolver = context.contentResolver
-                val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                    if (it.moveToFirst()) it.getString(0) else null
-                } ?: "Shader.zip"
-                try {
-                    requireNotNull(resolver.openInputStream(uri)).use { library.install(it, name) }
-                } catch (e: java.io.IOException) {
-                    val prefs = context.getSharedPreferences("iris-renderer", android.content.Context.MODE_PRIVATE)
-                    if (prefs.getBoolean("enabled", false)) prefs.edit().putBoolean("enabled",false)
-                        .putString("error", "光影包无法读取 / Invalid shader pack").commit()
-                    throw e
-                }
-            }
-        }
-
-        TextButton(enabled = !busy, onClick = { importer.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }) {
+        TextButton(enabled = !busy && imports.job == null, onClick = { imports.choose(IrisFileKind.SHADER) }) {
             Text(if (ui.language == "en") "Import Iris shader pack" else "导入 Iris 光影包")
         }
         if (busy) LinearProgressIndicator()
