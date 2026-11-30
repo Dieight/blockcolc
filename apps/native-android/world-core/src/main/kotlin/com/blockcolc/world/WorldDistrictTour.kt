@@ -37,7 +37,7 @@ object WorldDistrictTour {
         val feet=building.position
         val buildings=sources.filter{it.owner.startsWith("building:") || it.owner.startsWith("reward:")}
         val selected=buildings.find{it.owner=="building:"+building.id}
-        var best=nominal;var bestScore=Double.NEGATIVE_INFINITY
+        val candidates=ArrayList<Pair<Double,Double>>()
         // Both lit faces remain legible from a three-quarter angle. Preserve straight-on
         // fallback directions when every oblique route is blocked by neighboring houses.
         for(delta in listOf(-159,-123,-92,-33,0,40,82,129,175,110)){
@@ -107,7 +107,39 @@ object WorldDistrictTour {
                 val depth=NativeWorldNavigation.dot(NativeWorldNavigation.sub(point,projection.frame.eye),projection.forward)
                 if(depth<projection.frame.distance*.78)score-=min(12.0,2.8*projection.frame.distance/max(1.0,depth))
             }
-            if(score>bestScore){bestScore=score;best=angle}
+            candidates+=angle to score
+        }
+        val ordered=candidates.sortedByDescending{it.second}
+        if(selected==null)return ordered.firstOrNull()?.first?:nominal
+        // Survey complete silhouettes at every close stopping distance, including the real
+        // terrain owner where the wooded coast keeps its tree trunks, crowns and ridges.
+        val others=sources.filter{it!==selected && it.layer==NativePacketLayer.STATIC && it.world!=null}
+        var best=ordered.first().first;var bestFraction=-1.0
+        for((angle,_)in ordered){
+            val anchor=WorldInterfaceAnchor.place(scene.site,camera,building,null,angle)
+            var minimum=1.0
+            for(shot in listOf(WorldInterfaceShot.FOCUS,WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED)){
+                val orbit=NativeWorldNavigation(camera,town,aspect)
+                orbit.interfaceFraming(WorldInterfaceArchitecture.layout(scene.copy(shot=shot),anchor).framing)
+                orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,building.id),true)
+                val projection=orbit.projection(width,height)
+                val range=projection.frame.distance+maxOf(building.width,building.height,building.depth)
+                val facade=WorldMeshDepth(projection,44,maxDepth=range).apply{add(selected,false)}
+                val landscape=WorldMeshDepth(projection,44,maxDepth=range).apply{for(source in others)add(source)}
+                var samples=0;var visible=0
+                for(y in 0 until 80)for(x in 0 until 40){
+                    val px=(x+.5)*width/40;val py=(y+.5)*height/80
+                    val facadeDepth=facade.at(px,py)
+                    if(facadeDepth.isFinite()){
+                        samples++
+                        if(landscape.at(px,py)>=facadeDepth-.07)visible++
+                    }
+                }
+                minimum=min(minimum,visible.toDouble()/samples.coerceAtLeast(1))
+                if(minimum<=bestFraction)break
+            }
+            if(minimum>bestFraction){best=angle;bestFraction=minimum}
+            if(minimum>=.985)break
         }
         return best
     }

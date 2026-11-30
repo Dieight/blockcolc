@@ -48,8 +48,11 @@ class NativeInteriorScene(val source:NativePacketSource,val pose:NativeInteriorP
 
 /** One bounded owner in the existing engine and scene. No world planning,
  * blueprint decoding, database access, second camera renderer, or screenshot. */
-class NativeInteriorCompiler {
-    private val materials=NativeOriginalMaterials()
+class NativeInteriorCompiler(private val terrain:NativePrecipitationGround?=null,
+                             private val landscape:NativePacketSource?=null,
+                             private val materials:NativeOriginalMaterials=NativeOriginalMaterials()) {
+    fun onLandscape(ground:NativePrecipitationGround?,source:NativePacketSource?)=
+        if(ground==null)this else NativeInteriorCompiler(ground,source,materials)
     private val cube=CuboidGeometry.create()
     private val wood=NativeRenderMaterial(color=LinearRgb.fromSrgb(0x785135),texture=materials.pattern(OriginalPattern.PLANKS),
         emission=LinearRgb.fromSrgb(0x48301c),emissionStrength=.24f,fog=false)
@@ -58,7 +61,7 @@ class NativeInteriorCompiler {
     private val light=NativeRenderMaterial(color=LinearRgb.fromSrgb(0xffe8ac),emission=LinearRgb.fromSrgb(0xffc56b),emissionStrength=2.5f,fog=false)
     private fun colour(hex:Int,pattern:OriginalPattern=OriginalPattern.SMOOTH)=NativeRenderMaterial(color=LinearRgb.fromSrgb(hex),texture=materials.pattern(pattern),
         emission=LinearRgb.fromSrgb(hex),emissionStrength=.10f,fog=false)
-    fun prepare(camera:NativeSceneCamera,targets:List<NativeOrbitTarget>,items:List<NativeInteriorItem>,resources:NativeResourceWorldAssets?=null,cancelled:()->Boolean={false},aspect:Double=camera.aspect,terrain:NativePrecipitationGround?=null,landscape:NativePacketSource?=null):NativeInteriorScene {
+    fun prepare(camera:NativeSceneCamera,targets:List<NativeOrbitTarget>,items:List<NativeInteriorItem>,resources:NativeResourceWorldAssets?=null,cancelled:()->Boolean={false},aspect:Double=camera.aspect):NativeInteriorScene {
         require(items.size<=20&&items.map{it.id}.distinct().size==items.size)
         require(aspect.isFinite()&&aspect>0)
         // Distant rewards need not make the desk retreat from the whole town.

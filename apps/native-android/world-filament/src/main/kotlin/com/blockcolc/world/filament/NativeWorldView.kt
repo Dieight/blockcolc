@@ -245,7 +245,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         val switched=prior?.site!=next?.site || prior?.shot!=next?.shot || prior?.anchor!=next?.anchor
         if(switched || awaitingInterfacePlacement)revealingDestination=value!=null
         awaitingInterfacePlacement=false;travellingToAddress=false
-        if(value!=null && !value.cost.reused)fullInterfaceCost=value.cost
+        if(value!=null && (!value.cost.reused || value.cost.revisited))fullInterfaceCost=value.cost
         if(switched || value==null){visibleInk=null;projectedInterface=emptyList();interfaceAnnounced=false}
         interfacePackets=value
         if(value==null){clearContour();outdoorUserBearing=null}
@@ -793,7 +793,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             .put("interfaceBuilding",interfacePackets?.layout?.framing?.anchor?.subject?.id?:JSONObject.NULL)
             .put("interfacePlacementMs",fullInterfaceCost?.placeNs?.div(1e6)).put("interfaceShapingMs",fullInterfaceCost?.shapeNs?.div(1e6))
             .put("interfaceSurveyMs",fullInterfaceCost?.surveyNs?.div(1e6)).put("interfaceQueueMs",fullInterfaceCost?.queueNs?.div(1e6))
-            .put("interfaceUploadMs",interfaceUploadNs/1e6).put("interfaceContourMs",contourBuildNs/1e6)
+            .put("interfaceRevisitCache",interfacePackets?.cost?.revisited==true).put("interfaceUploadMs",interfaceUploadNs/1e6).put("interfaceContourMs",contourBuildNs/1e6)
             .put("interfaceNoon",interfacePackets?.layout?.scene?.shot==com.blockcolc.world.WorldInterfaceShot.OVERVIEW)
             .put("interfaceCameraRadius",navigation?.frame?.distance).put("interfaceCameraPitch",navigation?.frame?.pitch)
             .put("interfaceCameraAzimuth",navigation?.frame?.azimuth)

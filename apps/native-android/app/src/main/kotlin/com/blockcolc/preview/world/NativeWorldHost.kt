@@ -362,15 +362,18 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private var districtScene:WorldInterfaceScene?=null
     private var districtPick=com.blockcolc.world.NativeWorldPickIndex.EMPTY
     private var placedViewport=0 to 0
+    private var placedMeshes=listOf<com.blockcolc.world.NativePacketSource>()
     private var placedPick:com.blockcolc.world.NativeWorldPickIndex?=null
     private var districtLivestock=listOf<com.blockcolc.world.AnimalPoint>()
-    private data class FacadeSurvey(val index:com.blockcolc.world.NativeWorldPickIndex,val building:String,val aspect:Double)
+    private data class FacadeSurvey(val index:com.blockcolc.world.NativeWorldPickIndex,val building:String,val aspect:Double,val meshes:List<com.blockcolc.world.NativePacketSource>)
     @Volatile private var cachedFacade:Pair<FacadeSurvey,Double>?=null
+    private var studyLandscape:Pair<com.blockcolc.world.NativePrecipitationGround?,com.blockcolc.world.NativePacketSource?>?=null
     private var districtSun:com.blockcolc.world.generation.BlockPoint?=null
     private var districtMeshes=listOf<com.blockcolc.world.NativePacketSource>()
     private data class InkPreparation(val camera:com.blockcolc.world.NativeSceneCamera,val width:Int,val height:Int,
         val picking:com.blockcolc.world.NativeWorldPickIndex,val room:com.blockcolc.world.NativePacketSource?,
-        val pose:com.blockcolc.world.NativeInteriorPose?,val ground:com.blockcolc.world.NativePrecipitationGround?)
+        val pose:com.blockcolc.world.NativeInteriorPose?,val ground:com.blockcolc.world.NativePrecipitationGround?,
+        val meshes:List<com.blockcolc.world.NativePacketSource>)
     private var cachedInk:Pair<InkPreparation,com.blockcolc.world.WorldInkPlacement>?=null
     private var districtBuilding:String?=null
     private var arrivalBearing:Double?=null
@@ -426,18 +429,18 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         val pose=roomScene?.pose
         val town=roomTargets
         val font=labelFont
-        val samePlacement=placedViewport==viewport && placedPick===realWorld && districtAnchor==anchor && districtPaper==camera.paper && ground===districtGround && roomSource===districtRoom
+        val samePlacement=placedMeshes==meshes && placedViewport==viewport && placedPick===realWorld && districtAnchor==anchor && districtPaper==camera.paper && ground===districtGround && roomSource===districtRoom
         if(placingDistrict && samePlacement){
             pendingReadout=pendingReadout||force
             return
         }
         if(!force && samePlacement)return
-        placedViewport=viewport;placedPick=realWorld
+        placedViewport=viewport;placedPick=realWorld;placedMeshes=meshes
         districtGround=ground;districtRoom=roomSource
         districtAnchor=anchor;districtPaper=camera.paper
         if(districtPackets!=null){
             val ratio=viewport.first.toDouble()/viewport.second.coerceAtLeast(1)
-            val known=building?.let{b->cachedFacade?.takeIf{it.first==FacadeSurvey(realWorld,b.id,ratio)}?.second}
+            val known=building?.let{b->cachedFacade?.takeIf{it.first==FacadeSurvey(realWorld,b.id,ratio,meshes)}?.second}
             val preview=if(manual==null && value.site==WorldInterfaceSite.CLOCK && known!=null)
                 com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,town,pose,value.shot,known) else anchor
             view?.aimInterface(com.blockcolc.world.WorldInterfaceArchitecture.layout(value,preview).framing)
@@ -452,12 +455,12 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
             runCatching{
                 val roomPick=roomSource?.let{roomPickCompiler.prepare(listOf(it),true)}?:com.blockcolc.world.NativeWorldPickIndex.EMPTY
                 val occlusion=com.blockcolc.world.WorldInterfaceOcclusion(ground,roomPick)
-                val preparation=InkPreparation(camera,viewport.first,viewport.second,realWorld,roomSource,pose,ground)
+                val preparation=InkPreparation(camera,viewport.first,viewport.second,realWorld,roomSource,pose,ground,meshes)
                 val ink=cachedInk?.takeIf{it.first==preparation}?.second?:com.blockcolc.world.WorldInkPlacement(camera,town,pose,viewport.first,viewport.second,realWorld,occlusion,if(roomSource==null)meshes else listOf(roomSource)).also{cachedInk=preparation to it}
                 val beforeSurvey=System.nanoTime()
                 val address=if(manual==null && building!=null && value.site==WorldInterfaceSite.CLOCK && viewport.first>0 && viewport.second>0){
                     val ratio=viewport.first.toDouble()/viewport.second
-                    val key=FacadeSurvey(realWorld,building.id,ratio)
+                    val key=FacadeSurvey(realWorld,building.id,ratio,meshes)
                     val heading=cachedFacade?.takeIf{it.first==key}?.second?:com.blockcolc.world.WorldDistrictTour.facadeBearing(camera,building,town,realWorld,grazers,ratio,occlusion,sun,meshes).also{cachedFacade=key to it}
                     com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,town,pose,value.shot,heading)
                 }else anchor
@@ -498,7 +501,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private val roomCompiler by lazy{NativeInteriorCompiler()}
     private val roomResources=com.blockcolc.preview.resources.NativeWorldResourcePreparation(com.blockcolc.preview.resources.NativeResourceController.get(context.applicationContext),com.blockcolc.world.NativeInteriorBlocks.blockIds)
     private var roomTask:java.util.concurrent.Future<*>?=null;private var roomEpoch=0L;private var roomScene:NativeInteriorScene?=null
-    private data class StudyInputs(val camera:NativeSceneCamera,val targets:List<NativeOrbitTarget>,val items:List<NativeInteriorItem>,val selection:ResourceWorldSelection?,val aspect:Double,val ground:com.blockcolc.world.NativePrecipitationGround?,val terrain:com.blockcolc.world.NativePacketSource?)
+    private data class StudyInputs(val camera:NativeSceneCamera,val targets:List<NativeOrbitTarget>,val items:List<NativeInteriorItem>,val selection:ResourceWorldSelection?,val aspect:Double)
     private var preparedStudy:Pair<StudyInputs,NativeInteriorScene>?=null
     var roomLoading by mutableStateOf(false);private set
     var roomError by mutableStateOf(false);private set
@@ -507,6 +510,8 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         indoors=value;furniture=items.toList();prepareRoom()
     }
     private fun prepareRoom(){
+        val ground=if(districtScene==null)null else precipitationContext?.ground
+        val site=ground to (if(ground==null)null else districtMeshes.firstOrNull{it.owner=="world"})
         val ticket=++roomEpoch;roomTask?.cancel(true);roomTask=null
         roomError=false
         if(!indoors){
@@ -517,21 +522,22 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         }
         val camera=roomCamera?:return;val targets=roomTargets.toList();val items=furniture.toList();roomLoading=true
         val roomAspect=if(width>0&&projectionHeight>0)width.toDouble()/projectionHeight else camera.aspect
-        val ground=if(districtScene==null)null else precipitationContext?.ground
-        val inputs=StudyInputs(camera,targets,items,resourceSelection,roomAspect,ground,if(ground==null)null else districtMeshes.firstOrNull{it.owner=="world"})
+        val inputs=StudyInputs(camera,targets,items,resourceSelection,roomAspect)
         fun adopt(candidate:NativeInteriorScene){
             if(closed||!indoors||roomEpoch!=ticket)return
+            studyLandscape=site
             preparedStudy=inputs to candidate
             roomScene=candidate
             val current=view?:return
             current.interior(candidate,onPresented={if(!closed&&roomEpoch==ticket&&view===current)roomLoading=false})
             prepareDistrict()
         }
-        val retained=preparedStudy
+        val roomCompiler=this.roomCompiler.onLandscape(site.first,site.second)
+        val retained=preparedStudy?.takeIf{studyLandscape==site}
         if(retained?.first==inputs){adopt(retained.second);return}
         roomTask=roomWorker.submit{runCatching{
             val cancelled={Thread.currentThread().isInterrupted}
-            roomCompiler.prepare(camera,targets,items,roomResources.prepare(inputs.selection,cancelled),cancelled,aspect=roomAspect,terrain=ground,landscape=inputs.terrain)
+            roomCompiler.prepare(camera,targets,items,roomResources.prepare(inputs.selection,cancelled),cancelled,aspect=roomAspect)
         }.onSuccess{candidate->main.post{adopt(candidate)}}.onFailure{failure->main.post{if(!closed&&roomEpoch==ticket){roomLoading=false;roomError=true;android.util.Log.w("BlockcolcWorld","Study preparation failed",failure)}}}}
     }
     fun retryRoom(){if(!closed)prepareRoom()}
@@ -747,18 +753,19 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
             if(!closed&&active&&queued==key&&target?.sceneIdentity==prepared.identity){
                 val frame=checkNotNull(prepared.frame);val changedDatabase=database!=prepared.identity.database;pendingKey=key;pendingPresentation=frame.scene.presentationIdentity
                 appliedAtmosphere=null
+                val surfaceChanged=precipitationContext?.ground?.texture?.identity!=frame.precipitationContext.ground?.texture?.identity
+                precipitationContext=frame.precipitationContext
                 districtPick=frame.scene.picking
                 districtSun=frame.scene.environment.sky?.sunDirection
                 districtMeshes=if(includeInterface)frame.scene.sources.filter{it.layer==com.blockcolc.world.NativePacketLayer.STATIC && it.world!=null} else emptyList()
                 districtLivestock=frame.scene.animals?.initial?.agents?.filter{it.kind=="land"}?.map{it.position}.orEmpty()
                 targetIds=frame.scene.orbitTargets.map{it.id}
-                val roomChanged=roomCamera?.target!=frame.scene.camera.target||roomTargets!=frame.scene.orbitTargets||includeInterface && precipitationContext?.ground?.texture?.identity!=frame.precipitationContext.ground?.texture?.identity
+                val roomChanged=roomCamera?.target!=frame.scene.camera.target||roomTargets!=frame.scene.orbitTargets||includeInterface && surfaceChanged
                 roomCamera=frame.scene.camera;roomTargets=frame.scene.orbitTargets
+                if(indoors&&roomChanged)prepareRoom()
                 environmentContext=frame.environmentContext
                 cloudContext=frame.cloudContext;cloudKey=frame.clouds.key
-                cloudRandomTail=frame.clouds.randomTail;precipitationContext=frame.precipitationContext;precipitationKey=frame.precipitation.key
-                if(indoors&&roomChanged)prepareRoom()
-                prepareDistrict()
+                cloudRandomTail=frame.clouds.randomTail;precipitationKey=frame.precipitation.key;prepareDistrict()
                 if(changedDatabase||narrative==WorldDisplayNarrative.SETTLEMENT&&spatial!=frame.spatialKey)loading=true
                 val animateSingleArrival=narrative==WorldDisplayNarrative.SINGLE&&priorSpatial!=null&&priorSpatial.startsWith("single:")&&priorSpatial!=frame.spatialKey
                 if(view==null||changedDatabase||recreateNeeded){

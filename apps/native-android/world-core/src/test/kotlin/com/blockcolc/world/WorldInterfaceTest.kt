@@ -157,6 +157,114 @@ class WorldInterfaceTest {
         assertEquals(45,scale.move(.001));assertEquals(55,scale.move(.25))
         assertEquals(5,scale.move(-2.0));assertEquals(120,scale.move(2.0))
     }
+    @Test fun calendarAndExhibitsRevisitOnlyExactWorldContentAndViewport(){
+        val compiler=WorldInterfaceCompiler{NativePixelTexture(24,12,ByteBuffer.wrap(ByteArray(24*12*4){-1}),mipmaps=false,minFilter=1003)}
+        val anchor=WorldInterfaceAnchor.place(WorldInterfaceSite.STATISTICS,camera,house,null)
+        fun viewport(width:Int)=WorldInkPlacement(camera,listOf(house),null,width,1440,NativeWorldPickIndex.EMPTY,WorldInterfaceOcclusion())
+        val portrait=viewport(720)
+        fun page(title:String)=WorldInterfaceScene(WorldInterfaceSite.STATISTICS,title,listOf(
+            WorldInterfaceObject("day/2026-11-26",WorldInterfaceRole.CELL,title,action="select")))
+        val stats=page("26")
+        val first=compiler.prepare(stats,anchor,false,inkPlacement=portrait)
+        compiler.prepare(page("Selected 26"),anchor,false,inkPlacement=portrait)
+        val revisit=compiler.prepare(stats,anchor,false,inkPlacement=portrait)
+        assertSame(first.structures,revisit.structures)
+        assertSame(first.layout,revisit.layout)
+        assertTrue(revisit.cost.revisited)
+        assertFalse(compiler.prepare(page("Different range"),anchor,false,inkPlacement=portrait).cost.revisited)
+        repeat(4){i->compiler.prepare(page("Exhibit "+i),anchor,false,inkPlacement=portrait)}
+        assertFalse(compiler.prepare(stats,anchor,false,inkPlacement=portrait).cost.revisited)
+        assertFalse(compiler.prepare(stats,anchor,false,inkPlacement=viewport(840)).cost.revisited)
+    }
+    @Test fun anOversizedPacketIsNeverRetainedAcrossVisits(){
+        val compiler=WorldInterfaceCompiler{text->
+            val width=if(text.contains("huge"))2048 else 16
+            val height=if(width==2048)1100 else 16
+            NativePixelTexture(width,height,ByteBuffer.allocate(width*height*4),mipmaps=false,minFilter=1003)
+        }
+        val placement=WorldInkPlacement(camera,listOf(house),null,720,1440,NativeWorldPickIndex.EMPTY,WorldInterfaceOcclusion())
+        val anchor=WorldInterfaceAnchor.place(WorldInterfaceSite.STATISTICS,camera,house,null)
+        fun page(title:String)=WorldInterfaceScene(WorldInterfaceSite.STATISTICS,title,listOf(
+            WorldInterfaceObject("display",WorldInterfaceRole.DISPLAY,title)))
+        val big=page("huge")
+        compiler.prepare(big,anchor,false,inkPlacement=placement)
+        val little=compiler.prepare(page("small"),anchor,false,inkPlacement=placement)
+        assertFalse(compiler.prepare(big,anchor,false,inkPlacement=placement).cost.revisited)
+        val restored=compiler.prepare(page("small"),anchor,false,inkPlacement=placement)
+        assertSame(little.structures,restored.structures)
+        assertTrue(restored.cost.revisited)
+        assertFalse(compiler.prepare(page("small"),anchor,true,inkPlacement=placement).cost.revisited)
+    }
+    private fun groundField(height:(Double,Double)->Float):NativePrecipitationGround {
+        val size=128
+        val data=ByteBuffer.allocate(size*size*4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for(z in 0 until size)for(x in 0 until size)data.putFloat(height(x*2.0-128,z*2.0-128))
+        data.flip()
+        return NativePrecipitationGround(NativeGroundTexture(size,size,data),-128.0,-128.0,256.0,256.0,0.0,100.0)
+    }
+    @Test fun northernRidgeRedirectsOnlyTheObstructedOverview(){
+        val scene=WorldInterfaceScene(WorldInterfaceSite.CLOCK,"Village",emptyList(),WorldInterfaceShot.OVERVIEW)
+        val homes=listOf(house)
+        val anchor=WorldDistrictTour.anchor(scene.site,camera,house,homes,null,scene.shot,0.0)
+        val clear=groundField{_,_->0f}
+        assertSame(anchor,WorldDistrictTour.visibleOverview(scene,anchor,camera,homes,.5,clear))
+        val ridge=groundField{x,z->if(x in 25.0..45.0 && abs(z-house.position.z)<18.0)80f else 0f}
+        val chosen=WorldDistrictTour.visibleOverview(scene,anchor,camera,homes,.5,ridge)
+        assertNotEquals(anchor.bearing,chosen.bearing,.01)
+        val orbit=NativeWorldNavigation(camera,homes,.5)
+        orbit.interfaceFraming(WorldInterfaceArchitecture.layout(scene,chosen).framing)
+        orbit.direct(ImmersiveCameraCue(ImmersiveShot.PANORAMA),true)
+        val eye=orbit.frame.eye
+        val vector=NativeWorldNavigation.sub(house.position.copy(y=house.position.y+house.height*.76),eye)
+        val length=sqrt(NativeWorldNavigation.dot(vector,vector))
+        assertFalse(WorldInterfaceOcclusion(ridge).blocked(NativePickRay(eye,NativeWorldNavigation.unit(vector)),length))
+    }
+    @Test fun hillyStudyRaisesWindowFurnitureAndCameraTogetherAboveTheFootprint(){
+        val compiler=NativeInteriorCompiler()
+        val chair=NativeInteriorItem("reading-chair",1.0,0.0,1.0)
+        val classic=compiler.prepare(camera,listOf(house),listOf(chair))
+        val floorY=classic.pose.eye.y-NativeInteriorBlocks.EYE_HEIGHT+12
+        val repaired=compiler.onLandscape(groundField{_,_->floorY.toFloat()},null).prepare(camera,listOf(house),listOf(chair))
+        assertEquals(floorY+.18,repaired.pose.eye.y-NativeInteriorBlocks.EYE_HEIGHT,.001)
+        assertEquals(classic.pose.eye.x,repaired.pose.eye.x,.0001)
+        assertEquals(classic.lamp.y-classic.pose.eye.y,repaired.lamp.y-repaired.pose.eye.y,.0001)
+        assertEquals(classic.items,repaired.items)
+        assertEquals(classic.blocks,repaired.blocks)
+    }
+    @Test fun theTerrainOwnersTreesParticipateInEveryCloseShot(){
+        fun block(owner:String,at:BlockPoint,w:Double,h:Double,d:Double):NativePacketSource {
+            val matrix=floatArrayOf(w.toFloat(),0f,0f,0f,0f,h.toFloat(),0f,0f,0f,0f,d.toFloat(),0f,at.x.toFloat(),at.y.toFloat(),at.z.toFloat(),1f)
+            return NativePacketBuilder(owner).also{it.add(CuboidGeometry.create(),NativeRenderMaterial(),FloatBuffer.wrap(matrix))}.build()
+        }
+        val home=block("building:"+house.id,house.position.copy(y=5.0),9.0,8.0,10.0)
+        val town=listOf(house)
+        val pick=NativeWorldPickCompiler().prepare(listOf(home))
+        fun select(landscape:List<NativePacketSource>)=WorldDistrictTour.facadeBearing(camera,house,town,pick,emptyList(),.5,sources=listOf(home)+landscape)
+        fun pose(bearing:Double,shot:WorldInterfaceShot):WorldScreenProjection {
+            val address=WorldDistrictTour.anchor(WorldInterfaceSite.CLOCK,camera,house,town,null,shot,bearing)
+            val orbit=NativeWorldNavigation(camera,town,.5)
+            orbit.interfaceFraming(WorldInterfaceArchitecture.layout(scene(shot),address).framing)
+            orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,house.id),true)
+            return orbit.projection(256,512)
+        }
+        val original=select(emptyList())
+        val near=pose(original,WorldInterfaceShot.FOCUS).frame
+        fun between(a:Double,b:Double)=a+(b-a)*.46
+        val tree=block("world",BlockPoint(between(near.eye.x,house.position.x),between(near.eye.y,5.0),between(near.eye.z,house.position.z)),10.0,18.0,10.0)
+        val repaired=select(listOf(tree))
+        assertTrue(abs(repaired-original)>.10)
+        for(shot in listOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS)){
+            val projection=pose(repaired,shot)
+            val face=WorldMeshDepth(projection,80).apply{add(home)}
+            val forest=WorldMeshDepth(projection,80).apply{add(tree)}
+            var visible=0;var sampled=0
+            for(y in 0 until 80)for(x in 0 until 40){
+                val px=(x+.5)*256/40;val py=(y+.5)*512/80;val distance=face.at(px,py)
+                if(distance.isFinite()){sampled++;if(forest.at(px,py)>=distance-.04)visible++}
+            }
+            assertTrue(sampled>50 && visible.toDouble()/sampled>.97)
+        }
+    }
     @Test fun contourTracesTheWholeInstalledMeshWithoutDoorHolesOrVoxelSeams(){
         val boxes=FloatBuffer.allocate(16*4)
         fun box(x:Float,y:Float,w:Float,h:Float){

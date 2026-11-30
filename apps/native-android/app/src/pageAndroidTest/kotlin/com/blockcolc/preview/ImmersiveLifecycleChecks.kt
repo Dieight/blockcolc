@@ -2,6 +2,7 @@ package com.blockcolc.preview
 
 import android.app.KeyguardManager
 import android.content.Intent
+import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
@@ -12,6 +13,10 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
     val ctx = test.targetContext
     val power = ctx.getSystemService(PowerManager::class.java)
     val keyguard = ctx.getSystemService(KeyguardManager::class.java)
+    val receipt = JSONObject()
+    val baseline = workspaceReceipt(readWorldWorkspace(test))
+    val projectId = baseline.getString("activeProjectId")
+    receipt.put("baseline", baseline)
     check(!keyguard.isDeviceSecure) { "Use a dedicated test device with an unsecured lock screen" }
     fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
         test.uiAutomation.executeShellCommand(command)).bufferedReader().use { it.readText() }
@@ -23,8 +28,26 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
         }
     }
     fun frame() = checkNotNull(readWorldFrame(test)) { "Missing world view" }
-    await("first displayed native world",180_000) { readWorldFrame(test)?.optLong("gpuReadyFrames", 0L)?.let { it > 0 } == true }
-    val receipt = JSONObject()
+    fun focusedSurface(): Rect? = test.worldUi {
+        val activity = test.activity
+        val native = nativeWorld(activity.window.decorView)
+        val rect = Rect()
+        if (activity.hasWindowFocus() && native != null && native.isEnabled && native.isShown && native.isAttachedToWindow &&
+            native.getLocalVisibleRect(rect) && !rect.isEmpty) {
+            val origin = IntArray(2)
+            native.getLocationOnScreen(origin)
+            rect.offset(origin[0], origin[1])
+            rect
+        } else null
+    }
+    fun readyAtProject(): Boolean {
+        if (test.uiAutomation.rootInActiveWindow?.packageName?.toString() != ctx.packageName || focusedSurface() == null) return false
+        val f = readWorldFrame(test) ?: return false
+        if (!f.optBoolean("active") || !f.optBoolean("swapReady") || f.optLong("gpuReadyFrames") == 0L ||
+            f.optString("interfaceShot") != "QUICK" || f.optString("interfaceBuilding") != projectId ||
+            f.optJSONObject("ownerIdentities")?.has("building:$projectId") != true || !worldTravelSettled(f)) return false
+        return projectedWorldObjects(test).map { it.id }.containsAll(listOf("clock/idle", "clock/info", "clock/scale"))
+    }
     fun verifyPaused(name: String) {
         await("$name pause") { !frame().getBoolean("active") }
         val first = frame()
@@ -39,21 +62,38 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
     }
     fun bringBack() {
         ctx.startActivity(checkNotNull(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        await("resumed world") { readWorldFrame(test)?.let { it.getBoolean("active") && it.getBoolean("swapReady") } == true }
+        await("foreground world and saved project after resume", 120_000, ::readyAtProject)
     }
     fun rotate(label: String) {
+        await("$label ready for physical input", 120_000, ::readyAtProject)
         val before = frame()
-        val metrics = ctx.resources.displayMetrics
-        val wide = metrics.widthPixels > metrics.heightPixels
-        val x = (metrics.widthPixels * .26).toInt()
-        val y = (metrics.heightPixels * if(wide) .45 else .25).toInt()
-        shell("input touchscreen swipe $x $y ${x + (metrics.widthPixels*.12).toInt()} $y 360")
-        await("$label manual orbit") {
-            val now = frame()
-            now.getLong("frames") > before.getLong("frames") &&
-                kotlin.math.abs(now.getJSONObject("camera").getDouble("azimuth") - before.getJSONObject("camera").getDouble("azimuth")) > .015
+        val surface = checkNotNull(focusedSurface())
+        val objects = projectedWorldObjects(test)
+        val route = sequence {
+            for (row in listOf(.32, .43, .74, .87, .15, .54)) for (col in listOf(.23, .52, .08, .67)) {
+                val y = surface.top + (surface.height() * row).toInt()
+                val x = surface.left + (surface.width() * col).toInt()
+                val endX = x + (surface.width() * .16).toInt()
+                if (objects.none { y >= it.top - 12 && y <= it.bottom + 12 && endX >= it.left - 12 && x <= it.right + 12 })
+                    yield(Triple(x, endX, y))
+            }
+        }.firstOrNull() ?: error("No open scenery within the focused Surface to orbit from")
+        val (x, endX, y) = route
+        val observation = JSONObject().put("owner", projectId).put("surface", surface.flattenToString())
+            .put("downX", x).put("upX", endX).put("y", y).put("before", shotReceipt(before))
+            .put("beforeNavigation", before.opt("navigation")).put("targetIds", org.json.JSONArray(objects.map { it.id }))
+        receipt.put(label, observation)
+        test.screenshot("lifecycle-" + label + "-before")
+        shell("input touchscreen swipe $x $y $endX $y 360")
+        val yaw = before.getDouble("interfaceCameraAzimuth")
+        await("$label manual orbit", 25_000) {
+            val next = frame()
+            val delta = next.optDouble("interfaceCameraAzimuth") - yaw
+            val moved = kotlin.math.abs(kotlin.math.atan2(kotlin.math.sin(delta), kotlin.math.cos(delta))) > .015
+            observation.put("after", shotReceipt(next)).put("afterNavigation", next.opt("navigation"))
+            moved && next.optString("interfaceBuilding") == projectId && next.optLong("frames") > before.optLong("frames")
         }
-        receipt.put(label, frame().getJSONObject("camera"))
+        test.screenshot("lifecycle-" + label + "-after")
     }
     fun verifyStill(label: String) {
         await("$label applied") { !frame().getBoolean("sceneMotionEnabled") }
@@ -69,6 +109,7 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
     var unpluggedByTest = false
     var sleepingByTest = false
     try {
+        await("first focused world and saved project", 180_000, ::readyAtProject)
         shell("input keyevent KEYCODE_HOME")
         verifyPaused("background")
         bringBack()
@@ -99,6 +140,12 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
         await("system battery saver") { power.isPowerSaveMode }
         verifyStill("systemSaver")
         rotate("manualInSaver")
+    } catch (failure: Throwable) {
+        receipt.put("error", failure.toString()).put("foregroundPackage", test.uiAutomation.rootInActiveWindow?.packageName?.toString())
+            .put("lastFrame", runCatching { readWorldFrame(test) }.getOrNull())
+            .put("lastSQLite", runCatching { workspaceReceipt(readWorldWorkspace(test)) }.getOrNull())
+        runCatching { test.screenshot("lifecycle-failed-world-action") }
+        throw failure
     } finally {
         if (sleepingByTest) {
             shell("input keyevent KEYCODE_WAKEUP")

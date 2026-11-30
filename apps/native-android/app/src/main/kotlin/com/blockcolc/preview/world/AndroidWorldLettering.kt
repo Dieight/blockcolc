@@ -45,20 +45,29 @@ internal class AndroidWorldLettering(context:Context,style:String):WorldLetterRa
         }
         if(lines.isEmpty())lines+=""
         val pad=8
-        val width=max(4,ceil(lines.maxOf{paint.measureText(it)}).toInt()+pad*2)
+        val fullWidth=max(4,ceil(lines.maxOf{paint.measureText(it)}).toInt()+pad*2)
         val metrics=paint.fontMetrics
         val lineHeight=ceil(metrics.descent-metrics.ascent).toInt()
-        val height=lineHeight*lines.size+pad*2
+        val fullHeight=lineHeight*lines.size+pad*2
+        // Ordinary glyphs retain native resolution. A long multiline note is supersampled
+        // only as far as its small world surface can use, with bounded temporary allocations.
+        val density=minOf(1.0,kotlin.math.sqrt(512.0*1024/(fullWidth.toDouble()*fullHeight)),4096.0/fullHeight)
+        val width=max(4,(fullWidth*density).toInt())
+        val height=max(4,(fullHeight*density).toInt())
         val bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
         try{
-            val canvas=Canvas(bitmap)
+            val canvas=Canvas(bitmap).apply{scale(density.toFloat(),density.toFloat())}
             for((row,line)in lines.withIndex()){
                 val y=pad-metrics.ascent+row*lineHeight
-                val x=width*.5f
+                val x=fullWidth*.5f
                 paint.style=Paint.Style.FILL;paint.color=Color.argb(if(brightBackground)44 else 62,244,250,255);paint.maskFilter=glow
                 canvas.drawText(line,x,y,paint)
-                paint.maskFilter=null;paint.style=Paint.Style.STROKE;paint.strokeWidth=if(brightBackground)3.05f else 1.9f
-                paint.strokeJoin=Paint.Join.ROUND;paint.color=Color.argb(if(brightBackground)211 else 151,33,49,60)
+                paint.maskFilter=null;paint.style=Paint.Style.STROKE
+                // Leave a visible outer edge after the white fill covers the inner half
+                // and mip filtering shrinks a two-line title against the midday sky.
+                paint.strokeWidth=if(brightBackground)5.8f else 1.9f
+                paint.strokeJoin=Paint.Join.ROUND
+                paint.color=if(brightBackground)Color.argb(245,18,27,32) else Color.argb(151,33,49,60)
                 canvas.drawText(line,x,y,paint)
                 paint.style=Paint.Style.FILL;paint.color=Color.WHITE
                 canvas.drawText(line,x,y,paint)

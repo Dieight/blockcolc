@@ -90,6 +90,15 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
         test.tap(target.x, target.y)
     }
 
+    fun holdLabel(action: String) {
+        val target = targets().single { it.id == action && it.action == action }
+        val threshold = android.view.ViewConfiguration.getLongPressTimeout().toLong()
+        val contact = test.tap(target.x, target.y, threshold + 150)
+        check(contact >= threshold)
+        observation("label-held", JSONObject().put("id", target.id).put("x", target.x.toDouble())
+            .put("y", target.y.toDouble()).put("contactMillis", contact).put("longPressTimeoutMillis", threshold))
+    }
+
     fun database(scene: String): JSONObject {
         val receipt = workspaceReceipt(readWorldWorkspace(test))
         facts.put(JSONObject().put("scene", scene).put("atNs", SystemClock.elapsedRealtimeNanos()).put("sqlite", receipt))

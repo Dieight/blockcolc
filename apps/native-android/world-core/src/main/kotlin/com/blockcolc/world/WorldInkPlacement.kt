@@ -17,12 +17,15 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
         orbit.interfaceFraming(layout.framing)
         orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,layout.framing.anchor.subject?.id),true)
         val projection=orbit.projection(width,height)
-        val depth=if(meshes.isEmpty())null else WorldMeshDepth(projection,144,includeTone=true).apply{for(mesh in meshes)add(mesh)}
         val framing=layout.framing
         val shot=framing.shot
         val short=min(width,height).toDouble()
         val near=if(room==null).6 else .18
         val subject=if(room!=null) 3.5 else max(near*2,projection.frame.distance-framing.nearDepth)
+        // Only geometry between the eye and the lettering can occlude it. Keep the nearby
+        // backdrop for material contrast; distant sky uses the bright-background treatment.
+        val backdropLimit=if(room!=null)18.0 else max(30.0,projection.frame.distance*1.75+framing.nearDepth)
+        val depth=if(meshes.isEmpty())null else WorldMeshDepth(projection,144,includeTone=shot!=WorldInterfaceShot.OVERVIEW,maxDepth=backdropLimit).apply{for(mesh in meshes)add(mesh)}
         val viewportSlope=2*tan(projection.frame.fov*PI/360)/height
         val body=layout.objects.map{it.obj}
         val cells=body.filter{it.role==WorldInterfaceRole.CELL}
@@ -108,9 +111,11 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             }
             // A roof can cover the last word while the centre ray is clear. Check the complete
             // physical lettering footprint at both ends, upper/lower edges and the centre.
-            var safe=Double.POSITIVE_INFINITY
-            for(column in -1..1)for(row in -1..1)safe=min(safe,frontAt(x+column*m.w*width*.52,y+row*m.h*short*.53))
-            depth?.let{map->
+            var safe=subject*m.depth-min(if(room!=null).25 else 1.75,subject*m.depth*.10)
+            if(depth==null){
+                safe=Double.POSITIVE_INFINITY
+                for(column in -1..1)for(row in -1..1)safe=min(safe,frontAt(x+column*m.w*width*.52,y+row*m.h*short*.53))
+            }else depth.let{map->
                 val surface=map.nearest(x,y,m.w*width*.55,m.h*short*.58)
                 if(surface.isFinite())safe=min(safe,(surface-min(1.65,surface*.12)).coerceAtLeast(.11))
             }

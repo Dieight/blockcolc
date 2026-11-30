@@ -136,6 +136,53 @@ private fun tapTwice(test:ImmersivePageInstrumentation,node:AccessibilityNodeInf
     }
 }
 
+private fun focusWindowReceipt(test: ImmersivePageInstrumentation): JSONObject {
+    val root = runCatching { test.uiAutomation.rootInActiveWindow }.getOrNull()
+    val result = JSONObject().put("foregroundPackage", root?.packageName?.toString() ?: JSONObject.NULL)
+        .put("foregroundWindowId", root?.windowId ?: JSONObject.NULL)
+        .put("foregroundRootClass", root?.className?.toString() ?: JSONObject.NULL)
+    fun componentIn(command: String, marker: String): String? = runCatching {
+        val descriptor = test.uiAutomation.executeShellCommand(command)
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().useLines { lines ->
+            lines.filter { it.contains(marker) }.mapNotNull { line ->
+                Regex("""[\w.-]+/[\w.$-]+""").find(line)?.value
+            }.firstOrNull()
+        }
+    }.getOrNull()
+    result.put("systemTopResumedActivity", componentIn("dumpsys activity activities", "topResumedActivity") ?: JSONObject.NULL)
+        .put("systemFocusedWindow", componentIn("dumpsys window displays", "mCurrentFocus") ?: JSONObject.NULL)
+    fun viewReceipt(view: View): JSONObject {
+        val visible = Rect()
+        val hasVisibleRect = view.getGlobalVisibleRect(visible)
+        return JSONObject().put("width", view.width).put("height", view.height)
+            .put("attached", view.isAttachedToWindow).put("isShown", view.isShown)
+            .put("visibility", view.visibility).put("windowVisibility", view.windowVisibility)
+            .put("windowFocused", view.hasWindowFocus()).put("visibleRect", if (hasVisibleRect) visible.flattenToString() else JSONObject.NULL)
+    }
+    val activity = runCatching { test.activity }.getOrNull()
+    if (activity == null) return result.put("activity", JSONObject.NULL).put("worldView", JSONObject().put("exists", false))
+    test.worldUi {
+        val decor = activity.window.decorView
+        val world = nativeWorld(decor)
+        val surface = world?.let { container ->
+            (0 until container.childCount).map { container.getChildAt(it) }.filterIsInstance<android.view.SurfaceView>().firstOrNull()
+        }
+        result.put("activity", activity.componentName.flattenToShortString()).put("taskId", activity.taskId)
+            .put("activityWindowTitle", activity.window.attributes.title?.toString() ?: JSONObject.NULL)
+            .put("hasWindowFocus", activity.hasWindowFocus()).put("finishing", activity.isFinishing)
+            .put("destroyed", activity.isDestroyed).put("decor", viewReceipt(decor))
+            .put("worldView", if (world == null) JSONObject().put("exists", false) else viewReceipt(world)
+                .put("exists", true).put("surfaceView", surface?.let(::viewReceipt) ?: JSONObject.NULL)
+                .put("surfaceValid", surface?.holder?.surface?.isValid == true))
+    }
+    val task = runCatching {
+        test.targetContext.getSystemService(android.app.ActivityManager::class.java).appTasks
+            .map { it.taskInfo }.firstOrNull { it.taskId == activity.taskId }
+    }.getOrNull()
+    result.put("ownTaskTopActivity", task?.topActivity?.flattenToShortString() ?: JSONObject.NULL)
+    return result
+}
+
 private fun facts(test:ImmersivePageInstrumentation):DomainDocument{
     return readWorldWorkspace(test).domain
 }
@@ -273,12 +320,76 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
         val deadline=runtime.latest.timer!!.deadline
         val id=checkNotNull(runtime.latest.planId)
         val sessionId=facts(test).activeFocusSession()!!.getString("id")
+        evidence.database("classic-focus-before-switch")
+        evidence.observation("classic-focus-before-switch", JSONObject().put("planId", id).put("sessionId", sessionId)
+            .put("wallMillis", System.currentTimeMillis()).put("runtimeMillis", runtime.focusNow()).put("deadline", deadline))
         val clock=checkNotNull(findClock(test))
         tapTwice(test,clock)
         test.click("结束本次专注")
         test.click("沉浸式界面")
         waitForFact("immersive focusing"){runtime.latest.preferences.interfaceStyle=="immersive"&&!runtime.latest.preferencesSaving}
-        evidence.awaitTarget("clock");evidence.still("focus")
+        val switched = SystemClock.elapsedRealtime()
+        var haveGpu = false
+        var firstOwnerAt: Long? = null
+        var haveProjectedControl = false
+        var sixtySecondReceipt = false
+        var latestFrame: JSONObject? = null
+        var latestError: String? = null
+        var physicalClock = false
+        fun probe(label: String) {
+            val now = SystemClock.elapsedRealtime()
+            val ids = runCatching { evidence.targets().map { it.id } }.getOrDefault(emptyList())
+            val screenshot = "flow-control-" + label
+            val screenshotError = runCatching { test.screenshot(screenshot) }.exceptionOrNull()?.toString()
+            evidence.observation(label, JSONObject().put("sinceSwitchMillis", now - switched)
+                .put("wallMillis", System.currentTimeMillis()).put("runtimeMillis", runtime.focusNow())
+                .put("phase", runtime.latest.phase).put("planId", runtime.latest.planId ?: JSONObject.NULL)
+                .put("deadline", runtime.latest.timer?.deadline ?: JSONObject.NULL)
+                .put("window", focusWindowReceipt(test)).put("renderError", latestError ?: JSONObject.NULL)
+                .put("frame", latestFrame ?: JSONObject.NULL).put("physicalIds", JSONArray(ids))
+                .put("windowFile", if (screenshotError == null) screenshot + ".png" else JSONObject.NULL)
+                .put("windowError", screenshotError ?: JSONObject.NULL))
+            evidence.database(label)
+        }
+        probe("style-committed")
+        while (SystemClock.elapsedRealtime() < minOf(switched + 150_000L, (firstOwnerAt ?: switched + 150_000L) + 27_000L)) {
+            val raw = runCatching { readWorldFrame(test) }
+            latestError = raw.exceptionOrNull()?.toString()
+            latestFrame = raw.getOrNull()
+            val f = latestFrame
+            if (!haveGpu && f != null && f.optLong("gpuReadyFrames") > 0) {
+                haveGpu = true
+                probe("first-gpu")
+            }
+            if (firstOwnerAt == null && f != null && f.optLong("gpuReadyFrames") > 0 &&
+                f.optJSONObject("ownerIdentities")?.keys()?.asSequence()?.any { it.startsWith("building:") } == true) {
+                firstOwnerAt = SystemClock.elapsedRealtime()
+                probe("first-building")
+                evidence.still("first-presented")
+            }
+            val objects = runCatching { evidence.targets() }.getOrDefault(emptyList())
+            if (objects.isNotEmpty() && !haveProjectedControl) {
+                haveProjectedControl = true
+                probe("first-projection")
+            }
+            if (firstOwnerAt != null && f?.optString("interfaceShot") == "FOCUS" &&
+                objects.any { it.id == "clock/focus" && it.action == "clock" }) {
+                physicalClock = true
+                break
+            }
+            if (!sixtySecondReceipt && SystemClock.elapsedRealtime() - switched >= 60_000) {
+                sixtySecondReceipt = true
+                probe("sixty-seconds")
+            }
+            if (runtime.latest.phase != "FOCUS" || runtime.latest.planId != id || f?.optBoolean("failed") == true) break
+            SystemClock.sleep(140)
+        }
+        if (!physicalClock) {
+            probe("clock-missing")
+            error("Immersive focus clock missing after switch; firstGpu=$haveGpu, firstBuilding=$firstOwnerAt, projected=$haveProjectedControl, runtimePhase=" + runtime.latest.phase)
+        }
+        evidence.still("focus")
+        evidence.database("immersive-focus")
         check(runtime.latest.phase=="FOCUS"&&runtime.latest.planId==id&&runtime.latest.timer!!.deadline==deadline)
         check(facts(test).activeFocusSession()!!.getString("id")==sessionId)
         evidence.tapObject("open/end");evidence.tapObject("style/classic")
@@ -295,7 +406,7 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
     waitForFact("first round"){runtime.latest.phase=="FOCUS"}
     check(runtime.latest.timer!!.totalRounds==2)
     evidence.still("focus")
-    evidence.database("focus")
+    val firstFocus = evidence.database("focus")
     if(!habit&&!pooled){
         deadlineTransition(test,evidence,"focus","report"){runtime.latest.phase=="REPORT"&&evidence.targets().any{it.id.startsWith("report/")}}
         evidence.awaitTarget("report/save",120_000)
@@ -310,8 +421,21 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
     waitForFact("next round ready",90000){runtime.latest.timer?.surface==com.blockcolc.presentation.TimerSurface.WAITING}
     check(runtime.latest.timer!!.completedRounds==1)
     val nextStart=readyStart(evidence)
-    evidence.transition("waiting","focus",nextStart,{evidence.tap(nextStart)},{runtime.latest.phase=="FOCUS"&&evidence.targets().any{it.id=="clock/focus"}})
+    if (suite == "flow-marathon") {
+        evidence.still("waiting-next-round")
+        evidence.database("waiting-next-round")
+    }
+    evidence.transition("waiting","focus",nextStart,{
+        if (suite == "flow-marathon") evidence.holdLabel(nextStart) else evidence.tap(nextStart)
+    },{runtime.latest.phase=="FOCUS"&&evidence.targets().any{it.id=="clock/focus"}})
     waitForFact("second round"){runtime.latest.phase=="FOCUS"&&runtime.latest.timer?.completedRounds==1}
+    if (suite == "flow-marathon") {
+        val firstPlan = firstFocus.getJSONObject("plan")
+        val secondPlan = evidence.database("second-focus").getJSONObject("plan")
+        check(secondPlan.getString("id") == firstPlan.getString("id") && secondPlan.getString("phase") == "FOCUS")
+        check(!secondPlan.isNull("sessionId") && !firstPlan.isNull("sessionId") &&
+            secondPlan.getString("sessionId") != firstPlan.getString("sessionId"))
+    }
     if(!habit){
         deadlineTransition(test,evidence,"focus","report"){runtime.latest.phase=="REPORT"&&evidence.targets().any{it.id.startsWith("report/")}}
         waitForFact("final report",150000){runtime.latest.phase=="REPORT"}

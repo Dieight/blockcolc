@@ -2,7 +2,6 @@ package com.blockcolc.preview
 
 import android.app.UiAutomation
 import android.os.SystemClock
-import android.view.ViewConfiguration
 import com.blockcolc.audio.NativeAudioController
 import com.blockcolc.preview.environment.NativeEnvironmentSession
 import com.blockcolc.world.NativeDebugWeather
@@ -126,14 +125,7 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
             visibleAction(from, action)
             var firstStudyProjection = false
             evidence.transition(from, to, action, {
-                if (hold) {
-                    val target = live().single { it.id == action && it.action == action }
-                    val timeout = ViewConfiguration.getLongPressTimeout().toLong()
-                    val pressed = test.tap(target.x, target.y, timeout + 150)
-                    check(pressed >= timeout)
-                    evidence.observation("navigation-held", JSONObject().put("id", target.id)
-                        .put("contactMillis", pressed).put("longPressTimeoutMillis", timeout))
-                } else evidence.tap(action)
+                if (hold) evidence.holdLabel(action) else evidence.tap(action)
             }, {
                 if (!arrived(live(), to)) false else if (to != "study") true else {
                     val frame = readWorldFrame(test)

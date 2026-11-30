@@ -9,7 +9,7 @@ fun interface WorldLetterRasterizer {
     fun lettering(text:String):NativePixelTexture
     fun lettering(text:String,brightBackground:Boolean):NativePixelTexture=lettering(text)
 }
-data class WorldInterfaceCost(val placeNs:Long=0,val shapeNs:Long=0,val surveyNs:Long=0,val queueNs:Long=0,val reused:Boolean=false)
+data class WorldInterfaceCost(val placeNs:Long=0,val shapeNs:Long=0,val surveyNs:Long=0,val queueNs:Long=0,val reused:Boolean=false,val revisited:Boolean=false)
 data class WorldInterfacePackets(val layout:WorldInterfaceLayout,val structures:NativePacketSource,val readout:NativePacketSource,
                                  val occlusion:WorldInterfaceOcclusion=WorldInterfaceOcclusion(),val contourSource:NativePacketSource?=null,val cost:WorldInterfaceCost=WorldInterfaceCost())
 
@@ -26,8 +26,30 @@ class WorldInterfaceCompiler(private val rasterizer:WorldLetterRasterizer) {
     private var placed:WorldInterfaceLayout?=null
     private var structure=emptyStructure
     private var readout=emptyReadout
+    private data class Visit(val scene:WorldInterfaceScene,val anchor:WorldInterfaceAnchor,val paper:Boolean,
+                             val ground:NativePrecipitationGround?,val packets:WorldInterfacePackets,val bytes:Long)
+    // Only statistics and its exhibits can be revisited exactly. Each compiler belongs to
+    // one font, and a new world mesh, room or viewport creates a different ink placement.
+    private val visits=ArrayDeque<Visit>()
+    private fun rememberVisit(packets:WorldInterfacePackets,paper:Boolean,ground:NativePrecipitationGround?){
+        val sources=listOf(packets.structures,packets.readout)
+        val bytes=sources.sumOf{source->(source.world?.byteSize?:0).toLong()+source.textures.sumOf{image->
+            image.width.toLong()*image.height*4+image.manualMipmaps.sumOf{it.width.toLong()*it.height*4}}}+packets.layout.objects.size*512L
+        if(bytes>VISIT_BYTES)return
+        while(visits.size>=4 || visits.sumOf{it.bytes}+bytes>VISIT_BYTES)visits.removeFirst()
+        visits.addLast(Visit(packets.layout.scene,packets.layout.framing.anchor,paper,ground,packets,bytes))
+    }
     fun prepare(scene:WorldInterfaceScene,placement:WorldInterfaceAnchor,paper:Boolean,ground:NativePrecipitationGround?=null,inkPlacement:WorldInkPlacement?=null):WorldInterfacePackets {
         val started=System.nanoTime()
+        if(previousInk!==inkPlacement)visits.clear()
+        val remember=scene.site==WorldInterfaceSite.STATISTICS && inkPlacement!=null
+        if(remember){
+            val hit=visits.firstOrNull{it.scene==scene && it.anchor==placement && it.paper==paper && it.ground===ground}
+            if(hit!=null){
+                visits.remove(hit);visits.addLast(hit)
+                return hit.packets.copy(cost=WorldInterfaceCost(placeNs=System.nanoTime()-started,reused=true,revisited=true))
+            }
+        }
         val raw=WorldInterfaceArchitecture.layout(scene,placement)
         val last=original
         val retained=placed
@@ -47,7 +69,9 @@ class WorldInterfaceCompiler(private val rasterizer:WorldLetterRasterizer) {
         val (dynamic,stable)=layout.lettering.partition{it.live}
         if(stable!=staticKey){structure=compile(PacketOwners.INTERFACE,stable);staticKey=stable}
         if(dynamic!=dynamicKey){readout=compile(PacketOwners.INTERFACE_READOUT,dynamic);dynamicKey=dynamic}
-        return WorldInterfacePackets(layout,structure,readout,WorldInterfaceOcclusion(ground),cost=WorldInterfaceCost(positioned-started,System.nanoTime()-positioned,reused=sameShape))
+        return WorldInterfacePackets(layout,structure,readout,WorldInterfaceOcclusion(ground),cost=WorldInterfaceCost(positioned-started,System.nanoTime()-positioned,reused=sameShape)).also{
+            if(remember)rememberVisit(it,paper,ground)
+        }
     }
     private fun compile(owner:String,words:List<SiteLettering>):NativePacketSource {
         val builder=NativePacketBuilder(owner)
@@ -70,6 +94,7 @@ class WorldInterfaceCompiler(private val rasterizer:WorldLetterRasterizer) {
         return builder.build()
     }
     companion object {
+        private const val VISIT_BYTES=8L*1024*1024
         val emptyStructure by lazy{NativePacketBuilder(PacketOwners.INTERFACE).build()}
         val emptyContour by lazy{NativePacketBuilder(PacketOwners.INTERFACE_CONTOUR).build()}
         val emptyReadout by lazy{NativePacketBuilder(PacketOwners.INTERFACE_READOUT).build()}
