@@ -1007,13 +1007,17 @@ private val TIME_QUOTES = listOf(
 }
 
 @Composable private fun NativeTimerFrame(wide:Boolean,immersive:Boolean,panelWidth:Dp,onWorldHeight:(Int)->Unit,stageStyle:Boolean,worldVeil:@Composable BoxScope.()->Unit={},panel:@Composable (Modifier)->Unit){
+    // Reparent the existing face when the window crosses the side-panel threshold.
+    // Text selection, report drafts and the minimal pager then survive a resize.
+    val latestPanel by rememberUpdatedState(panel)
+    val placePanel = remember { movableContentOf<Modifier> { bounds -> latestPanel(bounds) } }
     if(wide)Row(Modifier.fillMaxSize()){
         Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged{onWorldHeight(it.height)},content=worldVeil)
-        panel(Modifier.width(panelWidth).fillMaxHeight())
+        placePanel(Modifier.width(panelWidth).fillMaxHeight())
     }else Column(Modifier.fillMaxSize()){
         val worldFraction=if(stageStyle) .40f else NORMAL_WORLD_FRACTION
         Box(Modifier.fillMaxWidth().weight(if(immersive)1f else worldFraction).onSizeChanged{onWorldHeight(it.height)},content=worldVeil)
-        panel(if(immersive)Modifier.fillMaxWidth()else Modifier.fillMaxWidth().weight(1f-worldFraction))
+        placePanel(if(immersive)Modifier.fillMaxWidth()else Modifier.fillMaxWidth().weight(1f-worldFraction))
     }
 }
 

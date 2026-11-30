@@ -78,7 +78,7 @@ internal fun prepareImmersiveWorkspace(test: ImmersivePageInstrumentation) {
         focusMinutes=if(minimal)2 else 25, breakMinutes=if(minimal)1 else 5,
         minimalMode=minimal, lightingQuality="paper", themeMode="light")
     initializePageWorkspace(test, document, preferences) { coordinator ->
-        if (suite !in setOf("flow-control","flow-draft","flow-minimal","flow-input","flow-backup")) {
+        if (suite !in setOf("flow-control","flow-draft","flow-minimal","flow-input","flow-backup","flow-rotation")) {
             val mode = when (suite) {
                 "flow-marathon" -> PlanMode.MARATHON
                 "flow-habit","flow-regular" -> PlanMode.ROUNDS
@@ -150,6 +150,10 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
     }
     if(suite=="flow-backup"){
         checkPortableBackup(test,runtime)
+        return
+    }
+    if(suite=="flow-rotation"){
+        checkRotation(test,runtime)
         return
     }
     if(suite=="flow-draft"){
@@ -288,17 +292,63 @@ private fun checkPortableBackup(test:ImmersivePageInstrumentation,runtime:Previe
     test.screenshot("flow-backup-restored")
 }
 
-private fun checkOverlayInput(test:ImmersivePageInstrumentation){
+private fun residentWorld(test:ImmersivePageInstrumentation):NativeWorldView?{
     fun findView(view:View):NativeWorldView?{
         if(view is NativeWorldView)return view
         if(view is ViewGroup)for(i in 0 until view.childCount)findView(view.getChildAt(i))?.let{return it}
         return null
     }
-    fun host():NativeWorldView?{
-        val result=AtomicReference<NativeWorldView?>()
-        test.runOnMainSync{result.set(findView(test.activity.window.decorView))}
-        return result.get()
+    val result=AtomicReference<NativeWorldView?>()
+    test.runOnMainSync{result.set(findView(test.activity.window.decorView))}
+    return result.get()
+}
+
+private fun checkRotation(test:ImmersivePageInstrumentation,runtime:PreviewRuntime){
+    waitForFact("world attached",120000){residentWorld(test)!=null}
+    val world=checkNotNull(residentWorld(test))
+    val originalActivity=test.activity
+    val wm=test.targetContext.getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager
+    @Suppress("DEPRECATION") val original=wm.defaultDisplay.rotation
+    val automatic=android.provider.Settings.System.getInt(test.targetContext.contentResolver,
+        android.provider.Settings.System.ACCELEROMETER_ROTATION,0)==1
+    fun rotate(value:Int){
+        check(test.uiAutomation.setRotation(value))
+        val horizontal=value==1||value==3
+        waitForFact("window orientation"){test.activity.resources.configuration.orientation==
+            if(horizontal)android.content.res.Configuration.ORIENTATION_LANDSCAPE else android.content.res.Configuration.ORIENTATION_PORTRAIT}
+        check(test.activity===originalActivity)
+        check(residentWorld(test)===world)
     }
+    try{
+        rotate(0)
+        test.click("任务")
+        val draft="转屏继续输入"
+        test.setText("写一条便签",draft)
+        test.waitFor(draft)
+        val before=Rect().also(test.waitFor("写一条便签")::getBoundsInScreen)
+        rotate(1)
+        test.waitFor(draft)
+        test.screenshot("flow-rotation-landscape-draft")
+        rotate(0)
+        test.waitFor(draft)
+        val returned=Rect().also(test.waitFor("写一条便签")::getBoundsInScreen)
+        check(kotlin.math.abs(returned.top-before.top)<48*test.activity.resources.displayMetrics.density){
+            "The note scroll location moved from "+before+" to "+returned
+        }
+        test.click("计时")
+        test.click("开始 1 轮")
+        waitForFact("active timer"){runtime.latest.phase=="FOCUS"}
+        val id=runtime.latest.planId
+        val deadline=runtime.latest.timer!!.deadline
+        for(rotation in listOf(1,0)){
+            rotate(rotation)
+            check(runtime.latest.phase=="FOCUS"&&runtime.latest.planId==id&&runtime.latest.timer!!.deadline==deadline)
+            test.screenshot("flow-rotation-focus-"+rotation)
+        }
+    }finally{check(test.uiAutomation.setRotation(if(automatic)android.app.UiAutomation.ROTATION_UNFREEZE else original))}
+}
+
+private fun checkOverlayInput(test:ImmersivePageInstrumentation){
     fun frame(world:NativeWorldView):JSONObject{
         val done=CountDownLatch(1)
         val result=AtomicReference<JSONObject>()
@@ -317,12 +367,12 @@ private fun checkOverlayInput(test:ImmersivePageInstrumentation){
             SystemClock.sleep(24)
         }
     }
-    waitForFact("first world frame",120000){host()?.let{frame(it).optLong("gpuReadyFrames")>0}==true}
-    val world=checkNotNull(host())
+    waitForFact("first world frame",120000){residentWorld(test)?.let{frame(it).optLong("gpuReadyFrames")>0}==true}
+    val world=checkNotNull(residentWorld(test))
     for(page in listOf("任务","统计","设置")){
         test.click(page)
         test.waitFor(when(page){"任务"->"写一条便签";"统计"->"专注日历";else->"界面风格"})
-        check(host()===world)
+        check(residentWorld(test)===world)
         val full=frame(world)
         check(kotlin.math.abs(full.getInt("presentationHeight")-full.getInt("surfaceHeight"))<=2)
         if(page!="统计")continue

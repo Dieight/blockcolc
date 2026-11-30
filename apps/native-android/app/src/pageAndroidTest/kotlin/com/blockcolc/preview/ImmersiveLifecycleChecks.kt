@@ -84,8 +84,9 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
         rotate("afterWake")
         runtime.updatePreferences { it.copy(reduceMotion = true) }
         verifyStill("reduceMotion")
+        runtime.updatePreferences { it.copy(reduceMotion = false) }
+        await("saved motion preference") { !runtime.latest.preferences.reduceMotion && !runtime.latest.preferencesSaving }
         if (!originalSaver) {
-            runtime.updatePreferences { it.copy(reduceMotion = false) }
             await("normal motion") { frame().getBoolean("sceneMotionEnabled") }
             val battery = shell("dumpsys battery")
             if (Regex("(?im)^\\s*(AC|USB|Wireless|Dock) powered: true").containsMatchIn(battery)) {
@@ -103,7 +104,7 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
             shell("input keyevent KEYCODE_WAKEUP")
             shell("wm dismiss-keyguard")
         }
-        if (!originalSaver && power.isPowerSaveMode) shell("cmd power set-mode 0")
+        if (!originalSaver) shell("cmd power set-mode 0")
         if (unpluggedByTest) shell("cmd battery reset")
         runtime.updatePreferences { prefs }
         val directory = File(ctx.filesDir, "page-instrumentation").apply { mkdirs() }

@@ -143,7 +143,17 @@ class ImmersivePageInstrumentation : Instrumentation() {
     fun setText(label: String, value: String) {
         val node = waitFor(label)
         val data = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) }
-        check(node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, data)) { "Could not type into $label" }
+        var ancestor: AccessibilityNodeInfo? = node
+        while (ancestor != null) {
+            if (ancestor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, data)) return
+            ancestor = ancestor.parent
+        }
+        // Some input decorators expose the hint and editable child separately.
+        click(label)
+        val focused = uiAutomation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        check(focused?.isEditable == true && focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, data)) {
+            "Could not type into $label"
+        }
     }
     fun screenshot(label: String): File {
         require(label.matches(Regex("[a-zA-Z0-9_.-]{1,120}")))

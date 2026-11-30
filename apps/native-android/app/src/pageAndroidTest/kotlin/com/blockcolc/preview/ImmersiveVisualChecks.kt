@@ -44,7 +44,7 @@ internal fun prepareImmersiveVisuals(test: ImmersivePageInstrumentation) {
     val quality = test.arguments.getString("visualQuality", "paper").let { if (it == "both") "paper" else it }
     require(quality in setOf("paper", "cinematic"))
     val landscape = test.arguments.getString("orientation", "portrait") == "landscape"
-    if (test.arguments.getString("suite") != "prepare") {
+    if (test.arguments.getString("suite", "visuals") == "visuals") {
         check(test.uiAutomation.setRotation(if (landscape) UiAutomation.ROTATION_FREEZE_90 else UiAutomation.ROTATION_FREEZE_0))
     }
     initializePageWorkspace(test, immersiveVisualFixture(), ClientPreferences(
