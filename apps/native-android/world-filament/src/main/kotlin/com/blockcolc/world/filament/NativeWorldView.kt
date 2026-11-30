@@ -18,6 +18,11 @@ import com.blockcolc.world.SourceWorldColor
 import com.blockcolc.world.NativeColorEncoding
 import com.blockcolc.world.WorldRuntimeClock
 import com.blockcolc.world.SourceCamera
+import com.blockcolc.world.WorldInterfacePackets
+import com.blockcolc.world.WorldInterfaceCompiler
+import com.blockcolc.world.WorldInterfaceTarget
+import com.blockcolc.world.WorldInterfaceRole
+import com.blockcolc.world.WorldInterfaceSite
 import com.blockcolc.world.ImmersiveCameraCue
 import com.blockcolc.world.CameraFrame
 import com.blockcolc.world.NativeGeneratedScene
@@ -160,6 +165,52 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private var radius=24.0;private var fitted=24.0;private var pitch=.6;private var azimuth=0.0;private var fov=40.0
     private var sourceCamera:SourceCamera?=null
     private var navigation:NativeWorldNavigation?=null
+    private var interfacePackets:WorldInterfacePackets?=null
+    private var installedInterface=listOf<Long>()
+    @Volatile private var projectedInterface:List<WorldInterfaceTarget> = emptyList()
+    fun interfaceTargets():List<WorldInterfaceTarget> = projectedInterface
+    var onInterfaceAction:(String)->Unit = {}
+    var onInterfacePresented:()->Unit = {}
+    private var interfaceAnnounced=false
+    private var interfaceProjectionDirty=false
+    private var lastInterfaceProjection=0L
+    private var previousInterfaceFrame:NativeOrbitFrame?=null
+    private var previousInterfaceViewport:Triple<Int,Int,Int>?=null
+    private fun installInterface(force:Boolean=false) {
+        val active=packets ?: return
+        if(active.ownerToken(PacketOwners.INTERFACE)==null)return
+        val value=interfacePackets
+        val sources=listOf(value?.structures?:WorldInterfaceCompiler.emptyStructure,value?.readout?:WorldInterfaceCompiler.emptyReadout)
+        val next=sources.map{it.uploadIdentity}
+        val changed=sources.filterIndexed{index,source->force || installedInterface.getOrNull(index)!=source.uploadIdentity}
+        if(changed.isNotEmpty())check(active.replaceGeneratedMany(changed,changed.associate{it.owner to checkNotNull(active.ownerToken(it.owner))}).accepted)
+        installedInterface=next
+        navigation?.interfaceFraming(value?.layout?.framing)
+        interfaceProjectionDirty=true;cameraDirty=true;requestFrame()
+    }
+    fun worldInterface(value:WorldInterfacePackets?){render.post{
+        if(closed||failed)return@post
+        val switched=interfacePackets?.layout?.framing?.site!=value?.layout?.framing?.site
+        if(switched || value==null){projectedInterface=emptyList();interfaceAnnounced=false}
+        interfacePackets=value
+        invalidatePicks()
+        try{installInterface()}catch(e:Exception){android.util.Log.e("BlockcolcWorld","District adoption failed",e);report("NATIVE_UPDATE_ERROR")}
+    }}
+    private fun publishInterface(){
+        val layout=interfacePackets?.layout?:return
+        val orbit=navigation?:return
+        val window=NativeViewportWindow.clamped(viewportHeight,presentationTop,if(presentationHeight>0)presentationHeight else viewportHeight)
+        val size=Triple(viewportWidth,window.height,presentationTop)
+        if(!interfaceProjectionDirty && previousInterfaceFrame==orbit.frame && previousInterfaceViewport==size)return
+        val now=System.nanoTime()
+        if(!interfaceProjectionDirty&&orbit.transitionActive&&now-lastInterfaceProjection<90_000_000L)return
+        lastInterfaceProjection=now
+        previousInterfaceFrame=orbit.frame;previousInterfaceViewport=size;interfaceProjectionDirty=false
+        projectedInterface=layout.targets(orbit,viewportWidth,window.height,presentationTop,pickIndex)
+        if(!interfaceAnnounced&&projectedInterface.any{it.action.isNotEmpty()}){
+            interfaceAnnounced=true;main.post{if(!closed)onInterfacePresented()}
+        }
+    }
     private var pickIndex=NativeWorldPickIndex.EMPTY
     private var orbitTargets=emptyList<NativeOrbitTarget>()
     private var lastPickMs=0.0
@@ -345,6 +396,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         syncRasterSize()
         if(generated!=null){generatedPost=post;generatedOwners=generated.sources.associate{it.owner to it.ownerIdentity};generatedGeneration=generated.generation;generatedRevision=generated.revision
             generatedPresentation=generated.presentationIdentity;pendingGeneratedFrame=Triple(generated.generation,generated.revision,generated.presentationIdentity);pendingGenerated=null
+            if(interfacePackets!=null)installInterface(true)
             report("NATIVE_PREPARED")
         }else report("P1 prepared · ${p.loadedPackets} real instance packets · custom shader parity pending")
     }
@@ -404,7 +456,12 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     }
     fun updateGenerated(input:NativeGeneratedScene,resetCamera:Boolean=false,animateSingleArrival:Boolean=false){render.post{
         if(closed||failed||!generatedMode||input.generation<generatedGeneration||input.generation==generatedGeneration&&input.revision<generatedRevision)return@post
-        val old=packets?:return@post;val changed=input.sources.filter{generatedOwners[it.owner]!=it.ownerIdentity}
+        val old=packets?:run{
+            val newer=pendingGenerated
+            if(newer==null||input.generation>newer.generation||input.generation==newer.generation&&input.revision>=newer.revision)pendingGenerated=input
+            return@post
+        }
+        val changed=input.sources.filter{generatedOwners[it.owner]!=it.ownerIdentity}
         if(BuildConfig.NATIVE_DIAGNOSTICS)generatedAdoptionStartedNs=System.nanoTime()
         var preparedPost:PreparedColorConfiguration?=null
         var stagedShadows: DirectionalShadowCache? = null
@@ -459,6 +516,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             }
             invalidatePicks()
             pickIndex=input.picking;orbitTargets=input.orbitTargets
+            if(interfacePackets!=null)installInterface(force=!local)
             sourceCamera=input.camera.volume
             shadowCamera=input.camera
             generatedPost=input.post
@@ -527,6 +585,18 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         }catch(error:Throwable){retireInteriorLamp(stagedLamp);android.util.Log.e("BlockcolcWorld","Study update failed",error);report("NATIVE_INTERIOR_ERROR")}
     }}
     /** Lightweight display preference, independent of generation and time. */
+    fun focusFurniture(id:String){render.post{
+        if(closed||failed)return@post
+        val room=currentInterior ?: return@post
+        val item=room.items.find{it.id==id} ?: return@post
+        val eye=room.pose.eye
+        val height=if(item.wall).48 else when(id){"cabinet","bookcase","floor-lamp"->.95;else->.26}
+        val center=com.blockcolc.world.generation.BlockPoint(eye.x+item.x,
+            eye.y-com.blockcolc.world.NativeInteriorBlocks.EYE_HEIGHT+item.y+height,
+            eye.z-com.blockcolc.world.NativeInteriorBlocks.VIEW_Z+item.z)
+        navigation?.lookAtFurniture(center,immersiveStill||!platformMotionAllowed())
+        cameraDirty=true;requestFrame()
+    }}
     fun glassRegions(value:List<com.blockcolc.world.NativeGlassRegion>){render.post{
         if(closed||failed)return@post
         try{desiredGlassRegions=value.toList();colorPipeline?.glassRegions(desiredGlassRegions);requestFrame()}
@@ -884,6 +954,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 directionalShadows?.draw(r)
                 colorPipeline?.draw(r)?:r.render(v);r.endFrame()
                 if (cached) frameQueue?.submitted()
+                if(interfacePackets!=null)publishInterface()
                 cameraDirty=false;lastDrawNs=timestamp
                 if(pendingInteriorFrame){pendingInteriorFrame=false;awaitInteriorFrame(surfaceTicket,interiorSequence)}
                 if(pendingProjectionFrame&&projectionReceipt?.let{it.surfaceWidth==0||it.surfaceWidth==viewportWidth}==true){
@@ -913,6 +984,8 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         }
     }
     private var downX=0f;private var downY=0f;private var downTimeMs=0L;private var touchMoved=false;private var multiTouch=false;private var cameraMovedNotified=false
+    private var chordStartX=0f;private var chordStartY=0f;private var chordSpan=0.0;private var chordPinched=false
+    private var deferredClockTap:Runnable?=null;private var clockTapTime=0L;private var clockTapId:String?=null
     private var pinchDistance=0.0;private var pinchCenter=0.0
     private val touchSlop=android.view.ViewConfiguration.get(context).scaledTouchSlop
     private fun pinchReference(event:MotionEvent){pinchDistance=hypot((event.getX(1)-event.getX(0)).toDouble(),(event.getY(1)-event.getY(0)).toDouble());pinchCenter=(event.getY(0)+event.getY(1))/2.0}
@@ -933,9 +1006,21 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         when(event.actionMasked){
             MotionEvent.ACTION_DOWN->{downX=event.x;downY=event.y;downTimeMs=event.eventTime;lastX=event.x;lastY=event.y;touchMoved=false;multiTouch=false;cameraMovedNotified=false;pinchDistance=0.0;parent?.requestDisallowInterceptTouchEvent(true)
                 render.post{navigation?.gesture(true);if(optimizeRendering)gestureChangedCamera=false}}
-            MotionEvent.ACTION_POINTER_DOWN->{multiTouch=true;if(event.pointerCount==2)pinchReference(event)}
+            MotionEvent.ACTION_POINTER_DOWN->{multiTouch=true;if(event.pointerCount==2){
+                pinchReference(event);chordStartX=(event.getX(1)+event.x)/2;chordStartY=(event.getY(1)+event.y)/2;chordSpan=pinchDistance;chordPinched=false
+            }else chordPinched=true}
+            MotionEvent.ACTION_POINTER_UP->{
+                if(event.pointerCount==2 && projectedInterface.isNotEmpty() && !chordPinched){
+                    val dx=((event.getX(1)+event.x)/2-chordStartX)/density
+                    val dy=((event.getY(1)+event.y)/2-chordStartY)/density
+                    val action=when{abs(dx)>68 && abs(dx)>2*abs(dy)->if(dx<0)"gesture/next" else "gesture/previous"
+                        dy>80 && dy>2*abs(dx)->"gesture/back";else->null}
+                    if(action!=null)render.post{navigation?.gesture(false);main.post{if(!closed)onInterfaceAction(action)}}
+                }
+            }
             MotionEvent.ACTION_MOVE->{
                 if(event.pointerCount==2){val before=pinchDistance;val beforeCenter=pinchCenter;pinchReference(event);val current=pinchDistance;val delta=(pinchCenter-beforeCenter)/density
+                    if(chordSpan>0 && abs(current/chordSpan-1)>.14)chordPinched=true
                     if(before>0&&current>0){
                         if(!cameraMovedNotified){cameraMovedNotified=true;onCameraMoved?.invoke()}
                         render.post{moveCamera{pinch(before,current,delta)}}
@@ -948,9 +1033,11 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                     }}
             }
             MotionEvent.ACTION_UP->{parent?.requestDisallowInterceptTouchEvent(false)
-                render.post{navigation?.gesture(false);if(optimizeRendering)gestureChangedCamera=false}
+                val plainTap=!touchMoved&&!multiTouch
+                render.post{if(plainTap)navigation?.releaseTap() else navigation?.gesture(false);if(optimizeRendering)gestureChangedCamera=false}
                 if(!touchMoved&&!multiTouch&&hypot(event.x-downX,event.y-downY)<=touchSlop){performClick();onWorldTap?.invoke();val x=event.x.toDouble();val y=event.y.toDouble()
-                    render.post{if(!closed&&active&&!failed)queryPick(x,y)}
+                    val held=event.eventTime-downTimeMs>=android.view.ViewConfiguration.getLongPressTimeout()
+                    render.post{if(!closed&&active&&!failed)queryPick(x,y,held)}
                 }
             }
             MotionEvent.ACTION_CANCEL->{parent?.requestDisallowInterceptTouchEvent(false);multiTouch=false;touchMoved=false;cameraMovedNotified=false;pinchDistance=0.0
@@ -968,23 +1055,45 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         invalidatePicks();cameraDirty=true;requestFrame()
     }
     private fun invalidatePicks(){pickGate.invalidate();pickFuture?.cancel(true);pickFuture=null}
-    private fun queryPick(x:Double,y:Double){
+    private fun queryPick(x:Double,y:Double,held:Boolean=false){
         // Walls and furniture must not become invisible pick-through surfaces
         // that unexpectedly select a building behind the viewer.
-        if(navigation?.indoors==true)return
+        val indoor=navigation?.indoors==true
+        if(indoor&&interfacePackets==null)return
         val orbit=navigation?:return;invalidatePicks();val ticket=pickGate.issue()
         val window=NativeViewportWindow.clamped(viewportHeight,presentationTop,if(presentationHeight>0)presentationHeight else viewportHeight)
-        val ray=orbit.ray(x,window.localY(y),viewportWidth,window.height);val index=pickIndex;val animals=packets?.animalPickSnapshot()
+        val ray=orbit.ray(x,window.localY(y),viewportWidth,window.height);val index=pickIndex;val animals=if(indoor)null else packets?.animalPickSnapshot()
+        val district=interfacePackets?.layout
         val generation=generatedGeneration;val revision=generatedRevision;val presentation=generatedPresentation
         pickFuture=pickWorker.submit{
             val start=System.nanoTime()
             try{
-                val animal=animals?.pick(ray,index);val hit=if(animal==null)index.pick(ray)else null
+                val animal=animals?.pick(ray,index)
+                val hit=if(indoor)null else index.pick(ray)
+                val furnishing=district?.pick(ray)?.takeIf{(_,d)->d<(hit?.distance?:Double.POSITIVE_INFINITY) &&
+                    d<(animal?.distance?:Double.POSITIVE_INFINITY) && !index.occluded(ray,d)}?.first
                 val duration=(System.nanoTime()-start)/1e6;val worker=Thread.currentThread().name
                 render.post{if(!closed&&active&&!failed&&pickGate.accepts(ticket)){
                     pickFuture=null;lastPickMs=duration;lastPickId=animal?.let{"animal:${it.id}"}?:hit?.id;lastPickThread=worker;pickCount++
-                    if(animal!=null&&packets?.tapAnimal(animal.id)==true)requestFrame()
-                    if(hit!=null)main.post{if(!closed&&pickGate.accepts(ticket))generatedSelection?.invoke(generation,revision,presentation,hit.id)}
+                    if(furnishing!=null){
+                        main.post{if(!closed&&pickGate.accepts(ticket)){
+                            if(held)onInterfaceAction("gesture/detail")
+                            else if(district?.framing?.site==WorldInterfaceSite.CLOCK && furnishing.role==WorldInterfaceRole.DISPLAY){
+                                val now=android.os.SystemClock.uptimeMillis()
+                                val timeout=android.view.ViewConfiguration.getDoubleTapTimeout().toLong()
+                                deferredClockTap?.let(main::removeCallbacks)
+                                if(clockTapId==furnishing.id&&now-clockTapTime<=timeout){
+                                    clockTapId=null;deferredClockTap=null;onInterfaceAction("gesture/primary")
+                                }else{
+                                    clockTapId=furnishing.id;clockTapTime=now
+                                    deferredClockTap=Runnable{clockTapId=null;deferredClockTap=null;if(!closed)furnishing.action?.let(onInterfaceAction)}
+                                        .also{main.postDelayed(it,timeout)}
+                                }
+                            }else furnishing.action?.let(onInterfaceAction)
+                        }}
+                    }else if(animal!=null){
+                        if(packets?.tapAnimal(animal.id)==true)requestFrame()
+                    }else if(hit!=null)main.post{if(!closed&&pickGate.accepts(ticket))generatedSelection?.invoke(generation,revision,presentation,hit.id)}
                 }}
             }catch(_:java.util.concurrent.CancellationException){}catch(error:Exception){
                 render.post{if(!closed&&pickGate.accepts(ticket)){pickFuture=null;android.util.Log.e("BlockcolcP3","Native pick failed",error)}}
@@ -994,7 +1103,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     override fun performClick():Boolean {super.performClick();return true}
     fun close() {
         check(Looper.myLooper()==main.looper){"World views are closed by their UI owner"}
-        if(closed)return;closed=true;helper.detach()
+        if(closed)return;closed=true;deferredClockTap?.let(main::removeCallbacks);projectedInterface=emptyList();helper.detach()
         render.post {
             invalidatePicks();pickWorker.shutdownNow()
             pickIndex=NativeWorldPickIndex.EMPTY;orbitTargets=emptyList();navigation=null

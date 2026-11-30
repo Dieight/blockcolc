@@ -310,7 +310,6 @@ internal fun nativeSegmentRows(count:Int,fits:(perRow:Int)->Boolean):List<Int>{
     var open by remember{mutableStateOf(false)}
     Box{
         NativeIconAction(LocalNativeUi.current.text("{0}说明",title),"info",{open=!open})
-        ObserveImmersiveOverlay(open && LocalNativePageActive.current)
         DropdownMenu(open,{open=false},content=content)
     }
 }

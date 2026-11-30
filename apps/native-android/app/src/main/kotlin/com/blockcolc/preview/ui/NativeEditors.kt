@@ -178,7 +178,7 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
         var note by rememberSaveable(planId,stateSaver=TextFieldValue.Saver){mutableStateOf(TextFieldValue())}
         val enabled=!request.busy&&!s.busy
         if(operation==null && onStylePicker!=null)
-            FormalGlassAction(ui.text("界面风格"),onStylePicker,enabled=enabled,reading=true)
+            FormalGlassAction(ui.text("沉浸式界面"),onStylePicker,enabled=enabled,reading=true)
         if(extending){
             FormalGlassAction(ui.text("结束并完成本次专注"),{request.submit{runtime.decideFocus(FocusDecision.FinishExtension,it)}},
                 pending=request.busy,enabled=enabled,reading=true)

@@ -17,7 +17,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
@@ -30,7 +29,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import kotlin.math.abs
@@ -102,8 +100,6 @@ private val TIME_QUOTES = listOf(
     hasRoom:Boolean=false,
     onSelectTask:(String?)->Unit={},
     onFocusLaunch:(Boolean)->Unit={},
-    onStylePicker:(()->Unit)?=null,
-    onPanelBounds:(androidx.compose.ui.geometry.Rect)->Unit={},
 ){
     val ui=LocalNativeUi.current;val timer=s.timer?:return
     val view=LocalView.current
@@ -268,7 +264,6 @@ private val TIME_QUOTES = listOf(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()){
-      val stageStyle = s.preferences.interfaceStyle == "immersive"
       val reportMax=maxHeight*.76f
       val focusPanelHeight=minimalPanelHeight(maxHeight)
       val memoryHeight=maxHeight
@@ -287,12 +282,12 @@ private val TIME_QUOTES = listOf(
       val leftInset=insets.calculateLeftPadding(direction)
       val rightInset=insets.calculateRightPadding(direction)
       val safeWidth=(maxWidth-leftInset-rightInset).coerceAtLeast(0.dp)
-      val panelWidth=if(stageStyle && wide) immersiveWorkWidth(safeWidth) + rightInset else if(immersive)minimalPanelWidth(safeWidth)+rightInset else maxWidth-wideWorld
+      val panelWidth=if(immersive)minimalPanelWidth(safeWidth)+rightInset else maxWidth-wideWorld
       val colors=MaterialTheme.colorScheme
 
-      NativeTimerFrame(wide,immersive,panelWidth,onWorldHeight,stageStyle,worldVeil={
+      NativeTimerFrame(wide,immersive,panelWidth,onWorldHeight,worldVeil={
           // Seamless atmospheric bottom veil blending the 3D world organically into the Gallery canvas (ZERO hard cut!)
-          if(!stageStyle&&!immersive&&!wide&&!maquetteMode){
+          if(!immersive&&!wide&&!maquetteMode){
               Box(
                   Modifier
                       .fillMaxWidth()
@@ -307,12 +302,10 @@ private val TIME_QUOTES = listOf(
                       ),
               )
           }
-      }){frame->
-        val panel = if(stageStyle) frame.padding(start=12.dp,end=12.dp,top=8.dp,bottom=8.dp)
-            .onGloballyPositioned { onPanelBounds(it.boundsInRoot()) } else frame
+      }){panel->
         if(!immersive&&memory!=null&&reward==null){NativeBuildingMemory(s,runtime,memory,onCloseMemory,panel.windowInsetsPadding(panelInsets).then(panelMotion));return@NativeTimerFrame}
         if(!immersive){
-          BoxWithConstraints(panel.then(if(stageStyle) Modifier.immersivePanel() else Modifier.background(colors.background)).windowInsetsPadding(panelInsets)
+          BoxWithConstraints(panel.background(colors.background).windowInsetsPadding(panelInsets)
               .testTag("formal-normal-workbench").onGloballyPositioned{onPanelTop(it.positionInRoot().y.roundToInt())}){
             val panelHeight=maxHeight
             if(project==null){
@@ -767,9 +760,9 @@ private val TIME_QUOTES = listOf(
           val topInset=WindowInsets.statusBars.asPaddingValues().calculateTopPadding()+8.dp
           val hudWidthMod=if(wide)Modifier.width(wideWorld)else Modifier.fillMaxWidth()
           val sides=WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
-          val titleInk=if(stageStyle)colors.onSurface else if(overSky)Color(0xFFF8F8F5)else colors.onBackground
-          val pctInk=if(stageStyle)colors.primary else if(overSky)Color(0xFF9CF0BE)else colors.primary
-          val textShadow=if(overSky && !stageStyle)Shadow(Color(0x70000000),Offset(0f,2f),10f)else Shadow.None
+          val titleInk=if(overSky)Color(0xFFF8F8F5)else colors.onBackground
+          val pctInk=if(overSky)Color(0xFF9CF0BE)else colors.primary
+          val textShadow=if(overSky)Shadow(Color(0x70000000),Offset(0f,2f),10f)else Shadow.None
           val progressPct=if(project.habit){
               val t=(details?.habitTarget?:10).coerceAtLeast(1)
               val a=if(details?.awaitingBuilding==true)t else details?.habitApplied?:0
@@ -805,7 +798,6 @@ private val TIME_QUOTES = listOf(
                               projectSheetOpen=true
                           }
                           .semantics{contentDescription=ui.text("切换任务")}
-                          .then(if(stageStyle) Modifier.immersivePanel(ImmersivePanelRole.NAVIGATION).padding(horizontal=10.dp,vertical=4.dp) else Modifier)
                           .padding(vertical=4.dp),
                       verticalAlignment=Alignment.CenterVertically,
                       horizontalArrangement=Arrangement.spacedBy(7.dp),
@@ -860,7 +852,7 @@ private val TIME_QUOTES = listOf(
       }
 
       // Tap-to-reveal World Camera Controls during active Focus/Rest/Waiting (reuses exact Timer page buttons, auto-hides after 5s)
-      val focusWorldControlsAllowed=immersive && worldInteraction!=null
+      val focusWorldControlsAllowed=immersive&&pool==null&&worldInteraction!=null&&timer.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST,TimerSurface.WAITING)
       var focusWorldHudVisible by remember(focusWorldControlsAllowed,timer.planId){mutableStateOf(false)}
       var focusWorldHudSerial by remember(focusWorldControlsAllowed,timer.planId){mutableIntStateOf(0)}
       var lastSeenWorldTap by remember(focusWorldControlsAllowed,timer.planId){mutableIntStateOf(worldInteraction?.worldTapSerial?:0)}
@@ -920,9 +912,6 @@ private val TIME_QUOTES = listOf(
                           focusWorldHudSerial++
                       }
                   }
-                  if(onStylePicker!=null){
-                      GalleryWorldIcon(ui.text("界面风格"),"gear",overSky,onStylePicker)
-                  }
                   if(!singleMode&&hasRoom){
                       GalleryWorldIcon(ui.text(if(worldInteraction.indoors)"返回聚落"else"室内视角"),if(worldInteraction.indoors)"map"else"study",overSky){
                           NativeTactileAudio.tick(context,1120f)
@@ -972,18 +961,16 @@ private val TIME_QUOTES = listOf(
     }
 }
 
-@Composable internal fun GalleryWorldIcon(title:String,icon:String,overSky:Boolean,onClick:()->Unit){
+@Composable private fun GalleryWorldIcon(title:String,icon:String,overSky:Boolean,onClick:()->Unit){
     var motion by remember{mutableIntStateOf(0)}
     val colors=MaterialTheme.colorScheme
     val interaction=remember{MutableInteractionSource()}
-    val stage=LocalImmersiveMaterial.current!=null
-    val bg=if(stage)Color(0xC521302E)else if(overSky)Color(0x5A0E1412)else colors.background.copy(alpha=0.82f)
+    val bg=if(overSky)Color(0x5A0E1412)else colors.background.copy(alpha=0.82f)
     val border=if(overSky)Color(0x48FFFFFF)else colors.outlineVariant
-    val tint=if(stage||overSky)Color(0xFFF8F8F5)else colors.onBackground
+    val tint=if(overSky)Color(0xFFF8F8F5)else colors.onBackground
     Box(
         Modifier
-            .size(if(stage)44.dp else 36.dp)
-            .then(if(stage) Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)) else Modifier)
+            .size(36.dp)
             .background(bg)
             .border(1.dp,border)
             .clickable(role=Role.Button,interactionSource=interaction,indication=null){motion++;onClick()}
@@ -1006,18 +993,13 @@ private val TIME_QUOTES = listOf(
     }
 }
 
-@Composable private fun NativeTimerFrame(wide:Boolean,immersive:Boolean,panelWidth:Dp,onWorldHeight:(Int)->Unit,stageStyle:Boolean,worldVeil:@Composable BoxScope.()->Unit={},panel:@Composable (Modifier)->Unit){
-    // Reparent the existing face when the window crosses the side-panel threshold.
-    // Text selection, report drafts and the minimal pager then survive a resize.
-    val latestPanel by rememberUpdatedState(panel)
-    val placePanel = remember { movableContentOf<Modifier> { bounds -> latestPanel(bounds) } }
+@Composable private fun NativeTimerFrame(wide:Boolean,immersive:Boolean,panelWidth:Dp,onWorldHeight:(Int)->Unit,worldVeil:@Composable BoxScope.()->Unit={},panel:@Composable (Modifier)->Unit){
     if(wide)Row(Modifier.fillMaxSize()){
         Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged{onWorldHeight(it.height)},content=worldVeil)
-        placePanel(Modifier.width(panelWidth).fillMaxHeight())
+        panel(Modifier.width(panelWidth).fillMaxHeight())
     }else Column(Modifier.fillMaxSize()){
-        val worldFraction=if(stageStyle) .40f else NORMAL_WORLD_FRACTION
-        Box(Modifier.fillMaxWidth().weight(if(immersive)1f else worldFraction).onSizeChanged{onWorldHeight(it.height)},content=worldVeil)
-        placePanel(if(immersive)Modifier.fillMaxWidth()else Modifier.fillMaxWidth().weight(1f-worldFraction))
+        Box(Modifier.fillMaxWidth().weight(if(immersive)1f else NORMAL_WORLD_FRACTION).onSizeChanged{onWorldHeight(it.height)},content=worldVeil)
+        panel(if(immersive)Modifier.fillMaxWidth()else Modifier.fillMaxWidth().weight(1f-NORMAL_WORLD_FRACTION))
     }
 }
 

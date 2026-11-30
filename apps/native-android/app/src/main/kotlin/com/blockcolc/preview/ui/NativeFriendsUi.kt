@@ -366,9 +366,7 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
     val summary=friendStatus(friend,live)
     val time=friendPeriod(friend,live)
     val description=listOfNotNull(summary,time).joinToString("\n").ifEmpty{null}
-    val card = if(LocalImmersiveMaterial.current!=null)
-        Modifier.immersivePanel(ImmersivePanelRole.CARD).padding(horizontal=10.dp) else Modifier
-    Column(modifier.fillMaxWidth().then(card).then(if(dragging)Modifier.border(1.dp,MaterialTheme.colorScheme.primary).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.6f)).padding(horizontal=10.dp)else Modifier)){
+    Column(modifier.fillMaxWidth().then(if(dragging)Modifier.border(1.dp,MaterialTheme.colorScheme.primary).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.6f)).padding(horizontal=10.dp)else Modifier)){
         NativeDisclosure(name,description,expanded,{expanded=it},
             titleStyle=MaterialTheme.typography.titleMedium,descriptionStyle=MaterialTheme.typography.bodySmall,
             leading={

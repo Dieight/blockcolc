@@ -22,8 +22,7 @@ import com.blockcolc.preview.WorkspaceUiState
     val title=if(memory.cycleNumber==null)memory.title else ui.text("{0} · 第 {1} 座",memory.title,memory.cycleNumber)
     val entry=remember(id){Animatable(if(ui.reduceMotion)1f else 0f)}
     LaunchedEffect(id){entry.animateTo(1f,tween(if(ui.reduceMotion)0 else 280,easing=CubicBezierEasing(.2f,.75f,.25f,1f)))}
-    val face = if (LocalImmersiveMaterial.current != null) modifier.immersivePanel() else modifier.background(colors.background)
-    BoxWithConstraints(face.semantics{paneTitle=ui.text("建筑记忆")}){
+    BoxWithConstraints(modifier.background(colors.background).semantics{paneTitle=ui.text("建筑记忆")}){
         val available=maxHeight
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min=available).graphicsLayer{translationY=(1-entry.value)*24.dp.toPx();alpha=entry.value}.padding(horizontal=24.dp,vertical=18.dp)){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -76,10 +75,7 @@ import com.blockcolc.preview.WorkspaceUiState
 
 @Composable internal fun NativeRewardMemoryPlate(reward:RewardMemoryFact,onClose:()->Unit,modifier:Modifier=Modifier){
     val ui=LocalNativeUi.current
-    val bar = modifier.fillMaxWidth()
-    val face = if (LocalImmersiveMaterial.current != null) bar.immersivePanel(ImmersivePanelRole.NAVIGATION)
-        else bar.background(MaterialTheme.colorScheme.surface.copy(alpha=.94f))
-    Row(face.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+    Row(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha=.94f)).padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
         PixelGlyph("chest",Modifier.size(22.dp),MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
             NativeText(reward.title?:ui.text(when(reward.kind){WorldAssetKind.BIRTHDAY->"生日蛋糕";WorldAssetKind.HOLIDAY->"节日奖励";else->"每日奖励"}),NativeTextRole.BODY)

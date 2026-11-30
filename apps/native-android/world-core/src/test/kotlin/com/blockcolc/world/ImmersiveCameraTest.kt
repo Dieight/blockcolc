@@ -8,18 +8,18 @@ import org.junit.Test
 
 class ImmersiveCameraTest {
     private val house = NativeOrbitTarget("house", BlockPoint(10.0, 1.0, -12.0), 12.0, 8.0, 14.0)
-    private fun navigation(paper: Boolean = false, aspect: Double = .58): NativeWorldNavigation {
+    private fun navigation(paper: Boolean = false, aspect: Double = .58, subject: NativeOrbitTarget = house): NativeWorldNavigation {
         val camera = NativeSceneCamera(BlockPoint(0.0, 3.0, 0.0), BlockPoint(8.0, 6.0, 8.0), 100.0, 40.0,
             SourceCamera(58.0, listOf(listOf(-80.0, -8.0, -80.0), listOf(80.0, 40.0, 80.0)), 360.0, .82, .91, 1.5, 360.0),
             paper = paper)
-        return NativeWorldNavigation(camera, listOf(house), aspect)
+        return NativeWorldNavigation(camera, listOf(subject), aspect)
     }
     private fun NativeWorldNavigation.finish(start: Long = 0L) {
         advanceOpening(start)
         advanceOpening(start + 1_000_000_000L)
         assertFalse(transitionActive)
     }
-    @Test fun pageTourComposesTheSubjectInTheExposedAreaAtBothProjectionsAndWidths() {
+    @Test fun pageTourComposesTheSubjectAtBothProjectionsAndWidths() {
         for (paper in listOf(false, true)) for (wide in listOf(false, true)) {
             val width = if (wide) 1000 else 580
             val height = if (wide) 580 else 1000
@@ -27,7 +27,7 @@ class ImmersiveCameraTest {
             orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER, house.id, sidePanel = wide), true)
             val timer = orbit.frame
             val (x, y) = checkNotNull(orbit.screen(house.center, width, height))
-            if (wide) assertEquals(.34, x / width, .002) else assertEquals(.33, y / height, .002)
+            assertEquals(.5, x / width, .002);assertEquals(.5, y / height, .002)
             orbit.direct(ImmersiveCameraCue(ImmersiveShot.TASKS, sidePanel = wide), false)
             assertEquals(timer.eye, orbit.frame.eye)
             orbit.finish()

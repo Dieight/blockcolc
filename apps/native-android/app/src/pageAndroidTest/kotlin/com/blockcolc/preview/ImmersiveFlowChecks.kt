@@ -74,19 +74,20 @@ internal fun prepareImmersiveWorkspace(test: ImmersivePageInstrumentation) {
         document = result.state
     }
     val style = if (suite in setOf("flow-draft","flow-control")) "classic" else "immersive"
-    val preferences = ClientPreferences(interfaceStyle=style, reduceMotion=true, quickNotesEnabled=true,
+    val preferences = ClientPreferences(interfaceStyle=style, reduceMotion=false, quickNotesEnabled=true,
         focusMinutes=if(minimal)2 else 25, breakMinutes=if(minimal)1 else 5,
         minimalMode=minimal, lightingQuality="paper", themeMode="light")
     initializePageWorkspace(test, document, preferences) { coordinator ->
-        if (suite !in setOf("flow-control","flow-draft","flow-minimal","flow-input","flow-backup","flow-rotation")) {
+        if (suite !in setOf("flow-control","flow-draft","flow-input","flow-backup","flow-rotation")) {
             val mode = when (suite) {
                 "flow-marathon" -> PlanMode.MARATHON
+                "flow-minimal" -> PlanMode.MINIMAL
                 "flow-habit","flow-regular" -> PlanMode.ROUNDS
                 else -> error("Unknown flow suite: "+suite)
             }
             coordinator.confirm("plan-seed",PlanRequest("field-test", if(habit)"habit" else "work",
-                if(habit)null else "first", mode, 2, 15000, 15000,
-                exactEndAt=if(mode==PlanMode.MARATHON)com.blockcolc.domain.DomainTime.format(clock+180000) else null),clock)
+                if(habit||minimal)null else "first", mode, 2, 45000, 30000,
+                exactEndAt=if(mode!=PlanMode.ROUNDS)com.blockcolc.domain.DomainTime.format(clock+180000) else null),clock)
         }
     }
 }
@@ -140,40 +141,76 @@ private fun facts(test:ImmersivePageInstrumentation):DomainDocument{
     return AndroidStateDatabase(test.targetContext,name).use{db->checkNotNull(NativeStateStore(db).load()).domain}
 }
 
+private fun WorldVisualEvidence.awaitTarget(action:String,timeout:Long=60_000):PhysicalObject{
+    var target:PhysicalObject?=null
+    waitForFact("visible physical object "+action,timeout){
+        target=targets().firstOrNull{it.action==action}
+        target!=null
+    }
+    return checkNotNull(target)
+}
+
+private fun WorldVisualEvidence.tapObject(action:String){
+    awaitTarget(action)
+    tap(action)
+}
+
+private fun hideKeyboard(test:ImmersivePageInstrumentation){
+    val manager=test.targetContext.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+    test.runOnMainSync{manager.hideSoftInputFromWindow(test.activity.window.decorView.windowToken,0)}
+}
+
+/** Use the same InputConnection as the system IME on the focused native editor. */
+private fun enterWorldText(test:ImmersivePageInstrumentation,value:String){
+    waitForFact("focused native editor"){var ready=false;test.runOnMainSync{ready=test.activity.currentFocus is android.widget.EditText};ready}
+    test.runOnMainSync{
+        val field=test.activity.currentFocus as android.widget.EditText
+        val input=checkNotNull(field.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
+        check(input.setSelection(0,field.length()))
+        check(input.commitText(value,1))
+    }
+}
+
 internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
     val suite=checkNotNull(test.arguments.getString("suite"))
     val runtime=PreviewRuntime.get(test.targetContext)
     waitForFact("interactive workspace",90000){runtime.latest.ready}
+    val evidence=WorldVisualEvidence(test,suite)
     if(suite=="flow-input"){
-        checkOverlayInput(test)
+        checkWorldInput(test,evidence)
+        evidence.finish()
         return
     }
     if(suite=="flow-backup"){
-        checkPortableBackup(test,runtime)
+        checkPortableBackup(test,runtime,evidence)
+        evidence.finish()
         return
     }
     if(suite=="flow-rotation"){
-        checkRotation(test,runtime)
+        checkRotation(test,runtime,evidence)
+        evidence.finish()
         return
     }
     if(suite=="flow-draft"){
         test.click("任务")
         val draft="明天继续在这里写"
         test.setText("写一条便签",draft)
-        val imm=test.targetContext.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-        test.runOnMainSync{imm.hideSoftInputFromWindow(test.activity.window.decorView.windowToken,0)}
+        hideKeyboard(test)
         val identity=facts(test).sha256
-        for((style,label) in listOf("immersive" to "沉浸式界面","classic" to "经典界面")){
-            test.click("设置");test.click(label)
-            waitForFact(style){runtime.latest.preferences.interfaceStyle==style&&!runtime.latest.preferencesSaving}
-            check(runtime.latest.preferences.lightingQuality=="paper")
-            test.click("任务")
-            test.waitFor(draft)
-            check(facts(test).sha256==identity)
-        }
+        test.click("设置");test.click("沉浸式界面")
+        waitForFact("immersive"){runtime.latest.preferences.interfaceStyle=="immersive"&&!runtime.latest.preferencesSaving}
+        evidence.tapObject("nav/tasks");evidence.tapObject("open/notes");evidence.tapObject("text/note-add")
+        waitForFact("shared draft"){evidence.targets().any{it.id=="input"&&it.text.contains(draft)}}
+        hideKeyboard(test)
+        evidence.still("unfinished-note")
+        evidence.tapObject("input/cancel");evidence.tapObject("nav/settings");evidence.tapObject("style/classic")
+        waitForFact("classic"){runtime.latest.preferences.interfaceStyle=="classic"&&!runtime.latest.preferencesSaving}
+        check(runtime.latest.preferences.lightingQuality=="paper"&&facts(test).sha256==identity)
+        test.click("任务");test.waitFor(draft)
         test.click("添加便签")
         waitForFact("one saved note"){runtime.latest.notes.singleOrNull()?.text==draft}
         test.screenshot("draft-saved")
+        evidence.finish()
         return
     }
     if(suite=="flow-control"){
@@ -185,48 +222,55 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
         val clock=checkNotNull(findClock(test))
         tapTwice(test,clock)
         test.click("结束本次专注")
-        for((style,label) in listOf("immersive" to "沉浸式界面","classic" to "经典界面")){
-            test.click("界面风格");test.click(label)
-            waitForFact(style){runtime.latest.preferences.interfaceStyle==style&&!runtime.latest.preferencesSaving}
-            check(runtime.latest.phase=="FOCUS"&&runtime.latest.planId==id&&runtime.latest.timer!!.deadline==deadline)
-            check(facts(test).activeFocusSession()!!.getString("id")==sessionId)
-        }
+        test.click("界面风格");test.click("沉浸式界面")
+        waitForFact("immersive focusing"){runtime.latest.preferences.interfaceStyle=="immersive"&&!runtime.latest.preferencesSaving}
+        evidence.awaitTarget("clock");evidence.still("focus")
+        check(runtime.latest.phase=="FOCUS"&&runtime.latest.planId==id&&runtime.latest.timer!!.deadline==deadline)
+        check(facts(test).activeFocusSession()!!.getString("id")==sessionId)
+        evidence.tapObject("open/end");evidence.tapObject("style/classic")
+        waitForFact("classic focusing"){runtime.latest.preferences.interfaceStyle=="classic"&&!runtime.latest.preferencesSaving}
+        check(runtime.latest.planId==id&&runtime.latest.timer!!.deadline==deadline&&facts(test).activeFocusSession()!!.getString("id")==sessionId)
         test.screenshot("same-focus-deadline")
+        evidence.finish()
         return
     }
     val habit=suite=="flow-habit"
     val pooled=suite in setOf("flow-marathon","flow-minimal")
-    if(suite=="flow-minimal"){
-        val picker=test.waitFor("结束时间，上下滑动或按方向键调整")
-        val progress=android.os.Bundle().apply{putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,1f)}
-        check(picker.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,progress))
-        tapTwice(test,test.waitFor("结束时间，上下滑动或按方向键调整"))
-    }else if(suite=="flow-marathon"){
-        val deadline=com.blockcolc.domain.DomainTime.millis(checkNotNull(runtime.latest.timer?.deadline))
-        val time=java.time.Instant.ofEpochMilli(deadline).atZone(java.time.ZoneId.systemDefault())
-            .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-        test.click("开始专注至 "+time)
-    }else test.click("开始 2 轮")
+    evidence.awaitTarget("start",120_000)
+    evidence.transition("prepared","focus","start",{evidence.tap("start")},{runtime.latest.phase=="FOCUS"&&evidence.targets().any{it.id=="clock/focus"}})
     waitForFact("first round"){runtime.latest.phase=="FOCUS"}
     check(runtime.latest.timer!!.totalRounds==2)
-    test.screenshot(suite+"-round-one")
-    if(!habit&&!pooled){test.waitFor(45000,"保持 0%");test.click("保持 0%")}
+    evidence.still("focus")
+    if(!habit&&!pooled){
+        evidence.awaitTarget("report/save",120_000)
+        evidence.still("report")
+        evidence.transition("report","rest","report/save",{evidence.tap("report/save")},{runtime.latest.phase=="REST"&&evidence.targets().any{it.id=="clock/rest"}})
+    }
     waitForFact("rest",150000){runtime.latest.phase=="REST"}
-    test.waitFor("休息中")
-    test.screenshot(suite+"-rest")
+    evidence.awaitTarget("clock")
+    evidence.still("rest")
     waitForFact("next round ready",90000){runtime.latest.timer?.surface==com.blockcolc.presentation.TimerSurface.WAITING}
     check(runtime.latest.timer!!.completedRounds==1)
-    test.waitFor("剩余专注总时间")
-    tapTwice(test,checkNotNull(findClock(test)))
+    evidence.awaitTarget("start")
+    evidence.transition("waiting","focus","start",{evidence.tap("start")},{runtime.latest.phase=="FOCUS"&&evidence.targets().any{it.id=="clock/focus"}})
     waitForFact("second round"){runtime.latest.phase=="FOCUS"&&runtime.latest.timer?.completedRounds==1}
     if(!habit){
         waitForFact("final report",150000){runtime.latest.phase=="REPORT"}
-        test.screenshot(suite+"-report")
+        evidence.awaitTarget("report/save")
+        evidence.still("report")
         if(pooled){
             check(runtime.latest.reportPool!!.totalRounds==2)
-            test.click("阅读习惯");test.click("增加轮数");test.click("增加轮数")
-            test.click("一次提交本次推进")
-        }else test.click("保持 0%")
+            val target="report/target"
+            repeat(runtime.latest.reportPool!!.targets.size){if(!evidence.awaitTarget(target).text.contains("阅读习惯")){
+                evidence.tap(target);SystemClock.sleep(260)
+            }}
+            check(evidence.awaitTarget(target).text.contains("阅读习惯"))
+            evidence.tapObject("report/plus")
+            waitForFact("one assigned round"){evidence.targets().any{it.id=="report/face"&&it.text.contains("1/2")}}
+            evidence.tapObject("report/plus")
+            waitForFact("both assigned rounds"){evidence.targets().any{it.id=="report/face"&&it.text.contains("2/2")}}
+        }
+        evidence.tapObject("report/save")
     }
     waitForFact("committed settlement"){runtime.latest.planId==null&&!runtime.latest.busy}
     val doc=facts(test).json()
@@ -242,6 +286,7 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
     check(habitRounds+reported==2)
     check(habitRounds==if(habit||pooled)2 else 0)
     test.screenshot(suite+"-settled")
+    evidence.finish()
 }
 
 private fun findClock(test:ImmersivePageInstrumentation):AccessibilityNodeInfo?{
@@ -253,14 +298,12 @@ private fun findClock(test:ImmersivePageInstrumentation):AccessibilityNodeInfo?{
     return test.uiAutomation.rootInActiveWindow?.let(::visit)
 }
 
-private fun checkPortableBackup(test:ImmersivePageInstrumentation,runtime:PreviewRuntime){
-    test.click("任务")
-    test.setText("写一条便签","备份前的草稿")
-    test.click("添加便签")
+private fun checkPortableBackup(test:ImmersivePageInstrumentation,runtime:PreviewRuntime,evidence:WorldVisualEvidence){
+    evidence.tapObject("nav/tasks");evidence.tapObject("open/notes");evidence.tapObject("text/note-add")
+    enterWorldText(test,"备份前的草稿");hideKeyboard(test);evidence.tapObject("input/save")
     waitForFact("initial note"){runtime.latest.notes.singleOrNull()?.text=="备份前的草稿"}
-    tapTwice(test,test.waitFor("编辑便签"))
-    test.setText("修改便签","给明天的便签")
-    test.click("保存便签")
+    evidence.tapObject("select-note/"+runtime.latest.notes.single().id);evidence.tapObject("text/note-edit")
+    enterWorldText(test,"给明天的便签");hideKeyboard(test);evidence.tapObject("input/save")
     waitForFact("edited note"){runtime.latest.notes.singleOrNull()?.text=="给明天的便签"}
     val exported=facts(test).sha256
     val file=File(test.targetContext.filesDir,"flow-export-"+UUID.randomUUID()+".json")
@@ -270,9 +313,9 @@ private fun checkPortableBackup(test:ImmersivePageInstrumentation,runtime:Previe
     val backup=com.blockcolc.storage.BackupCodec.read(file.readBytes())
     check(backup.domain.sha256==exported)
     check(ClientPreferences.parseText(checkNotNull(backup.preferences)).interfaceStyle=="immersive")
-    test.click("删除便签")
+    evidence.tapObject("note/delete");evidence.tapObject("confirm/yes")
     waitForFact("saved deletion"){runtime.latest.notes.isEmpty()}
-    test.click("设置");test.click("经典界面")
+    evidence.tapObject("nav/settings");evidence.tapObject("style/classic")
     waitForFact("classic receipt"){runtime.latest.preferences.interfaceStyle=="classic"&&!runtime.latest.preferencesSaving}
     val deleted=facts(test).sha256
     runtime.import(uri)
@@ -282,11 +325,11 @@ private fun checkPortableBackup(test:ImmersivePageInstrumentation,runtime:Previe
     waitForFact("portable settings and note"){!runtime.latest.busy&&runtime.latest.preferences.interfaceStyle=="immersive"&&
         runtime.latest.notes.singleOrNull()?.text=="给明天的便签"}
     check(facts(test).sha256==exported)
-    test.click("设置");test.click("本地备份");test.click("操作回滚")
+    evidence.tapObject("nav/settings");evidence.tapObject("open/backups")
     waitForFact("rollback listing"){runtime.latest.backupListingReady&&runtime.latest.roots.any{it.reason=="before-import"}}
     val rollback=runtime.latest.roots.first{it.reason=="before-import"}
-    test.click(rollback.date?:rollback.id)
-    test.click("确认恢复")
+    evidence.tapObject("restore/"+rollback.id)
+    evidence.tapObject("confirm/yes")
     waitForFact("rollback restored"){runtime.latest.preferences.interfaceStyle=="classic"&&runtime.latest.notes.isEmpty()&&!runtime.latest.busy}
     check(facts(test).sha256==deleted)
     test.screenshot("flow-backup-restored")
@@ -303,7 +346,7 @@ private fun residentWorld(test:ImmersivePageInstrumentation):NativeWorldView?{
     return result.get()
 }
 
-private fun checkRotation(test:ImmersivePageInstrumentation,runtime:PreviewRuntime){
+private fun checkRotation(test:ImmersivePageInstrumentation,runtime:PreviewRuntime,evidence:WorldVisualEvidence){
     waitForFact("world attached",120000){residentWorld(test)!=null}
     val world=checkNotNull(residentWorld(test))
     val originalActivity=test.activity
@@ -321,22 +364,18 @@ private fun checkRotation(test:ImmersivePageInstrumentation,runtime:PreviewRunti
     }
     try{
         rotate(0)
-        test.click("任务")
+        evidence.tapObject("nav/tasks");evidence.tapObject("open/notes");evidence.tapObject("text/note-add")
         val draft="转屏继续输入"
-        test.setText("写一条便签",draft)
-        test.waitFor(draft)
-        val before=Rect().also(test.waitFor("写一条便签")::getBoundsInScreen)
+        enterWorldText(test,draft);hideKeyboard(test)
+        waitForFact("visible draft"){evidence.targets().any{it.id=="input"&&it.text.contains(draft)}}
+        val identity=facts(test).sha256
         rotate(1)
-        test.waitFor(draft)
-        test.screenshot("flow-rotation-landscape-draft")
+        waitForFact("landscape draft"){evidence.targets().any{it.id=="input"&&it.text.contains(draft)}}
+        evidence.still("note-landscape")
         rotate(0)
-        test.waitFor(draft)
-        val returned=Rect().also(test.waitFor("写一条便签")::getBoundsInScreen)
-        check(kotlin.math.abs(returned.top-before.top)<48*test.activity.resources.displayMetrics.density){
-            "The note scroll location moved from "+before+" to "+returned
-        }
-        test.click("计时")
-        test.click("开始 1 轮")
+        waitForFact("portrait draft restored"){evidence.targets().any{it.id=="input"&&it.text.contains(draft)}}
+        check(facts(test).sha256==identity)
+        evidence.tapObject("input/cancel");evidence.tapObject("nav/timer");evidence.tapObject("start")
         waitForFact("active timer"){runtime.latest.phase=="FOCUS"}
         val id=runtime.latest.planId
         val deadline=runtime.latest.timer!!.deadline
@@ -348,7 +387,7 @@ private fun checkRotation(test:ImmersivePageInstrumentation,runtime:PreviewRunti
     }finally{check(test.uiAutomation.setRotation(if(automatic)android.app.UiAutomation.ROTATION_UNFREEZE else original))}
 }
 
-private fun checkOverlayInput(test:ImmersivePageInstrumentation){
+private fun checkWorldInput(test:ImmersivePageInstrumentation,evidence:WorldVisualEvidence){
     fun frame(world:NativeWorldView):JSONObject{
         val done=CountDownLatch(1)
         val result=AtomicReference<JSONObject>()
@@ -369,28 +408,29 @@ private fun checkOverlayInput(test:ImmersivePageInstrumentation){
     }
     waitForFact("first world frame",120000){residentWorld(test)?.let{frame(it).optLong("gpuReadyFrames")>0}==true}
     val world=checkNotNull(residentWorld(test))
-    for(page in listOf("任务","统计","设置")){
-        test.click(page)
-        test.waitFor(when(page){"任务"->"写一条便签";"统计"->"专注日历";else->"界面风格"})
+    for(page in listOf("tasks","statistics","settings")){
+        evidence.tapObject("nav/"+page)
+        evidence.awaitTarget(when(page){"tasks"->"open/projects";"statistics"->"day/range";else->"style/classic"})
         check(residentWorld(test)===world)
         val full=frame(world)
         check(kotlin.math.abs(full.getInt("presentationHeight")-full.getInt("surfaceHeight"))<=2)
-        if(page!="统计")continue
-        val chart=Rect().also(test.waitFor("专注日历")::getBoundsInScreen)
-        val before=frame(world)
-        val azimuth=before.getJSONObject("camera").getDouble("azimuth")
-        drag(chart.left+chart.width()*.15f,chart.top+chart.height()*.23f,
-            chart.left+chart.width()*.7f,chart.top+chart.height()*.64f)
-        val after=frame(world)
-        check(before.getJSONObject("navigation").getLong("pickCount")==after.getJSONObject("navigation").getLong("pickCount"))
-        check(kotlin.math.abs(azimuth-after.getJSONObject("camera").getDouble("azimuth"))<.001)
-        if(android.os.Build.VERSION.SDK_INT>=30)check(test.waitFor("专注日历").stateDescription.toString().contains("—"))
+        if(page!="statistics")continue
+        val cells=evidence.targets().filter{it.id.startsWith("day/")&&it.id!="day/range"}
+        check(cells.size>=2)
+        evidence.tap(cells.first().action)
+        evidence.tapObject("day/range")
+        evidence.tap(cells.last().action)
+        evidence.still("selected-calendar-range")
+        val azimuth=frame(world).getJSONObject("camera").getDouble("azimuth")
         val location=IntArray(2)
         test.runOnMainSync{world.getLocationOnScreen(location)}
         val width=full.getInt("surfaceWidth")
         val height=full.getInt("surfaceHeight")
         drag(location[0]+width*.10f,location[1]+height*.18f,location[0]+width*.30f,location[1]+height*.18f)
         waitForFact("manual world rotation"){kotlin.math.abs(frame(world).getJSONObject("camera").getDouble("azimuth")-azimuth)>.01}
-        test.screenshot("flow-input-calendar")
+        evidence.still("calendar-orbit")
+        // The free orbit can hide the travel post. Request the native reset gesture on the empty sky.
+        test.tap(location[0]+width*.10f,location[1]+height*.10f)
+        test.tap(location[0]+width*.10f,location[1]+height*.10f)
     }
 }

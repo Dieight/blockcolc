@@ -49,7 +49,7 @@ import com.blockcolc.preview.world.automaticQuality
         NativeSection(ui.text(SettingsCatalog.group("appearance").title)){
             NativeSettingAnchor("界面风格"){
                 NativeSettingsOptionTitle(ui.text("界面风格")){
-                    NativeInfoAction(ui.text("界面风格"),ui.text("经典界面在计时页显示聚落。沉浸式界面让聚落铺满屏幕，可在面板外拖动或缩放视角。"))
+                    NativeInfoAction(ui.text("界面风格"),ui.text("点建筑上的物件进行操作。单指环顾，双指缩放，双指横扫前往另一处建筑。"))
                 }
                 NativeSegments(
                     listOf("classic" to ui.text("经典界面"),"immersive" to ui.text("沉浸式界面")),

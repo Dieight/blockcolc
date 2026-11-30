@@ -33,9 +33,22 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private var interiorPitch=0.0
     private var interiorFov=55.0
     private var cue: ImmersiveCameraCue? = null
+    private var district: WorldInterfaceFraming? = null
+
+    fun interfaceFraming(value: WorldInterfaceFraming?) {
+        if (district == value) return
+        val old = district
+        district = value
+        if (value != null && old?.site != value.site) manualComposition = false
+        if (old!=null && value!=null && manualComposition && !touching && old.anchor!=value.anchor && !indoors) {
+            target=BlockPoint(target.x+value.pivot.x-old.pivot.x,target.y+value.pivot.y-old.pivot.y,target.z+value.pivot.z-old.pivot.z)
+        }
+        if (!manualComposition && !touching) cue?.let { composeShot(it, false) }
+    }
     private var reduceCameraMotion = false
     private var manualComposition = false
     private var touching = false
+    private var manualBeforeContact = false
     private data class ClassicPose(val selected: String?, val zoom: Double, val pitch: Double, val bearing: Double,
                                    val roomPitch: Double, val roomBearing: Double, val roomFov: Double)
     private var classicPose: ClassicPose? = null
@@ -167,10 +180,21 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         value.previous=timestamp;applyOpening(value)
         return true
     }
+    fun lookAtFurniture(point:BlockPoint,stationary:Boolean){
+        val eye=interior?.eye?:return
+        if(touching)return
+        val x=eye.x-point.x;val y=eye.y-point.y;val z=eye.z-point.z
+        val bearing=nearestBearing(interiorAzimuth,atan2(z,x))
+        val seatPitch=atan2(y,hypot(x,z)).coerceIn(-65*PI/180,68*PI/180)
+        val arc=CameraTransition(target,target,interiorFov,49.0,interiorPitch,seatPitch,interiorAzimuth,bearing,650_000_000L,cinematic=true,room=true)
+        manualComposition=true;opening=arc
+        if(stationary){arc.elapsed=arc.durationNs;applyOpening(arc)}
+    }
     fun pauseOpening(){opening?.previous=null}
     /** The render owner submits only presentation changes. A world touch
      * takes ownership immediately, even before it crosses touch slop. */
     fun gesture(active: Boolean) {
+        if (active && !touching) manualBeforeContact = manualComposition
         touching = active
         if (active && cue != null) {
             opening = null
@@ -182,6 +206,10 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         }
     }
 
+    fun releaseTap(){
+        touching=false
+        manualComposition=manualBeforeContact
+    }
     fun direct(next: ImmersiveCameraCue?, reduceMotion: Boolean) {
         val previous = cue
         if (next == previous && (next == null || reduceCameraMotion == reduceMotion)) return
@@ -221,32 +249,40 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val duration = if (celebrate) 640_000_000L else if (detail) 520_000_000L else 860_000_000L
         val room = interior
         val transition = if (room != null) {
-            val bearing = PI / 2 + if (detail) .056 else -.035
+            val bearing = if (district != null) PI / 2 else PI / 2 + if (detail) .056 else -.035
             val seatedPitch = room.pitch + if (shot == ImmersiveShot.FOCUS) .045 else .018
-            CameraTransition(target, target, interiorFov, (room.fov - if (detail) 2.0 else 0.5).coerceIn(38.0, 72.0),
-                interiorPitch, seatedPitch, interiorAzimuth, nearestBearing(interiorAzimuth, bearing),
-                duration, cinematic = true, room = true)
+            val deskPitch = if (district != null) .23 else seatedPitch
+            val deskFov = if (district != null) Math.toDegrees(2*atan(.46 / (1.05 * aspect))).coerceIn(48.0,92.0)
+                else (room.fov - if (detail) 2.0 else 0.5).coerceIn(38.0,72.0)
+            CameraTransition(target, target, interiorFov, deskFov,
+                interiorPitch, deskPitch, interiorAzimuth, nearestBearing(interiorAzimuth, bearing),
+                duration, arcLift = if (celebrate) .022 else 0.0, cinematic = true, room = true)
         } else {
             val fromTarget = target
             val fromDistance = distance
             selected = next.buildingId?.takeIf { shot != ImmersiveShot.TASKS && shot != ImmersiveShot.PANORAMA && targets.any { t -> t.id == it } }
             fit(true)
             val ratio = if (selected == null) shot.townDistance else shot.buildingDistance
-            val toDistance = (fitted * (ratio + if (detail) .024 else 0.0)).coerceIn(minimum, maximum)
             val toPitch = Math.toRadians(shot.pitchDegrees + if (detail) 1.4 else 0.0)
             val bearing = Math.toRadians(shot.bearingDegrees + if (detail) 2.0 else 0.0)
-            val halfHeight = toDistance * tan(camera.fov * PI / 360)
-            // Move the optical axis towards the workspace. The subject then
-            // stays in the exposed glass-free portion at portrait or wide size.
-            val horizontal = if (next.sidePanel) halfHeight * aspect * .32 else 0.0
-            val vertical = if (next.sidePanel) 0.0 else -.34 * halfHeight
-            val to = BlockPoint(target.x + sin(bearing)*horizontal - sin(toPitch)*cos(bearing)*vertical,
-                target.y + cos(toPitch)*vertical, target.z - cos(bearing)*horizontal - sin(toPitch)*sin(bearing)*vertical)
+            val district = this.district
+            val districtBearing = district?.anchor?.bearing ?: bearing
+            val districtPitch = district?.let { Math.toRadians(it.site.pitch + if (detail) 2.0 else 0.0) } ?: toPitch
+            val to = district?.pivot ?: target
+            val toDistance = if (district == null) (fitted * (ratio + if (detail) .024 else 0.0)).coerceIn(minimum,maximum)
+                else {
+                    val slope = tan(camera.fov * PI / 360)
+                    val scale = max(district.width / (2 * aspect * slope), district.height / (2 * slope))
+                    scale * 1.09 + if (orthographic) 0.0 else district.nearDepth
+                }
+            if (district != null) {
+                fitted = toDistance; minimum = toDistance * .27; maximum = max(toDistance * 4.0,fromDistance)
+            }
             val arc = if (celebrate) (toDistance * .028).coerceIn(.35, 2.0) else 0.0
             target = fromTarget
             distance = fromDistance
-            CameraTransition(fromTarget, to, fromDistance, toDistance, pitch, toPitch, azimuth,
-                nearestBearing(azimuth, bearing), duration, arcLift = arc, cinematic = true)
+            CameraTransition(fromTarget, to, fromDistance, toDistance, pitch, districtPitch, azimuth,
+                nearestBearing(azimuth, districtBearing), duration, arcLift = arc, cinematic = true)
         }
         opening = transition
         val settled = transition.from == transition.to && abs(transition.fromDistance - transition.toDistance) < 1e-7 &&
@@ -264,8 +300,9 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val p=(value.elapsed/value.durationNs.toDouble()).coerceIn(0.0,1.0)
         val eased=if(value.isOpening || value.cinematic)p*p*(3-2*p) else 1.0-(1.0-p).pow(3)
         if (value.room) {
-            interiorPitch = value.fromPitch + (value.toPitch - value.fromPitch) * eased
-            interiorAzimuth = value.fromAzimuth + (value.toAzimuth - value.fromAzimuth) * eased
+            val arrival = sin(PI*p) * value.arcLift
+            interiorPitch = value.fromPitch + (value.toPitch - value.fromPitch) * eased - arrival*.55
+            interiorAzimuth = value.fromAzimuth + (value.toAzimuth - value.fromAzimuth) * eased + arrival
             interiorFov = value.fromDistance + (value.toDistance - value.fromDistance) * eased
             if (p >= 1.0) opening = null
             return

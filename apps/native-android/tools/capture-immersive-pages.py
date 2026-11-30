@@ -1,8 +1,10 @@
 """Capture production UI on the isolated pages APK and verify the device receipts.
 
 Build/install :app:assemblePagesDebugPair, then run this script with --serial.
-For an initial review use --profile smoke --quality paper. A full round covers
-both orientations. Use distinct output directories for successive UI revisions.
+For a first world tour use --profile world-smoke --orientation portrait.
+World-tour captures every directed station pair plus secondary spaces.
+Use distinct output directories for successive UI revisions. --collect-group
+retrieves an existing world-evidence group from a separate business flow.
 """
 
 import argparse
@@ -13,11 +15,101 @@ import re
 import struct
 import subprocess
 import sys
+import threading
+import time
+import uuid
 
 
 PACKAGE = "com.blockcolc.preview.pages"
 COMPONENT = f"{PACKAGE}.test/com.blockcolc.preview.ImmersivePageInstrumentation"
 REMOTE = "files/page-instrumentation"
+
+
+class DisplayRecording:
+    """Retain Android's continuous encoded screen frames with device-uptime brackets."""
+
+    def __init__(self, adb, group, output):
+        self.adb, self.group, self.output = adb, group, output
+        self.stop = threading.Event()
+        self.clips = []
+        self.error = None
+        self.worker = threading.Thread(target=self.capture)
+
+    def capture(self):
+        stem = "/data/local/tmp/blockcolc-visual-" + uuid.uuid4().hex
+        try:
+            while not self.stop.is_set():
+                number = len(self.clips) + 1
+                remote = f"{stem}-{number}.mp4"
+                pid_file = stem + ".pid"
+                # Both uptime lines use CLOCK_BOOTTIME, also used by elapsedRealtimeNanos on Android.
+                script = (f"cat /proc/uptime; screenrecord --bit-rate 3000000 --time-limit 165 {remote} & "
+                          f"p=$!; echo $p > {pid_file}; wait $p; cat /proc/uptime")
+                proc = subprocess.Popen(self.adb + ["shell", "-T", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                try:
+                    while proc.poll() is None:
+                        if self.stop.wait(.4):
+                            pid = subprocess.run(self.adb + ["shell", "cat", pid_file], capture_output=True, text=True)
+                            value = pid.stdout.strip()
+                            if value.isdecimal():
+                                owner = subprocess.run(self.adb + ["exec-out", "cat", f"/proc/{value}/cmdline"], capture_output=True)
+                                if b"screenrecord" in owner.stdout and remote.encode() in owner.stdout.split(b"\0"):
+                                    subprocess.run(self.adb + ["shell", "kill", "-2", value], capture_output=True)
+                                    break
+                            time.sleep(.25)
+                    stdout, stderr = proc.communicate(timeout=20)
+                    times = [float(line.split()[0]) for line in stdout.decode().splitlines()
+                             if re.fullmatch(r"[0-9.]+\s+[0-9.]+", line.strip())]
+                    if len(times) != 2:
+                        raise ValueError("Screen recorder returned no complete device-time bracket")
+                    local = self.output / f"{self.group}-display-{number:02}.mp4"
+                    subprocess.run(self.adb + ["pull", remote, str(local)], check=True, capture_output=True)
+                    if local.stat().st_size < 64:
+                        raise ValueError("Screen recorder produced an empty clip: " + stderr.decode(errors="replace"))
+                    self.clips.append({"file": local.name, "deviceStartedSeconds": times[0], "deviceEndedSeconds": times[1]})
+                finally:
+                    if proc.poll() is None:
+                        proc.terminate()
+                    subprocess.run(self.adb + ["shell", "rm", "-f", remote, pid_file], capture_output=True)
+                (self.output / f"{self.group}-video.json").write_text(json.dumps(self.clips, indent=2), encoding="utf-8")
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            self.error = str(error)
+
+    def __enter__(self):
+        self.worker.start()
+        return self
+
+    def __exit__(self, exc_type, exc, trace):
+        self.stop.set()
+        self.worker.join()
+        if self.error:
+            print("Continuous recording unavailable: " + self.error, file=sys.stderr)
+
+
+def get_world_bundle(group, read_file, output):
+    name = f"{group}-world.json"
+    manifest = json.loads(read_file(name))
+    if manifest.get("schema") != 2 or manifest.get("group") != group:
+        raise ValueError(f"Wrong world evidence manifest for {group}")
+    parts = [s[k] for s in manifest["stills"] for k in ("before", "screen", "after")]
+    parts.extend(f for t in manifest["transitions"] for f in t["frames"])
+    seen = set()
+    for part in parts:
+        filename = part["file"]
+        if filename in seen or not filename.startswith(group + "-"):
+            raise ValueError(f"Invalid group image {filename}")
+        seen.add(filename)
+        data = read_file(filename)
+        if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+            raise ValueError(f"Corrupt PNG {filename}")
+        width, height = struct.unpack(">II", data[16:24])
+        if "width" in part and (width, height) != (part["width"], part["height"]):
+            raise ValueError(f"Unexpected dimensions {filename}")
+        (output / filename).write_bytes(data)
+        part["sha256"] = hashlib.sha256(data).hexdigest()
+    (output / name).write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"{group}: {len(manifest['stills'])} scenes, {len(manifest['transitions'])} transitions, {len(seen)} PNGs", flush=True)
+    return manifest
 
 
 def main():
@@ -26,10 +118,12 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--round", type=int, default=1)
-    parser.add_argument("--profile", choices=["smoke", "matrix", "adapt"], default="matrix")
-    parser.add_argument("--quality", choices=["paper", "cinematic", "both"], default="both")
+    parser.add_argument("--profile", choices=["smoke", "matrix", "adapt", "world-smoke", "world-tour"], default="world-smoke")
+    parser.add_argument("--quality", choices=["paper", "cinematic", "both"], default="paper")
     parser.add_argument("--orientation", choices=["portrait", "landscape", "both"], default="both")
     parser.add_argument("--collect-only", action="store_true", help="Retrieve the existing run with the same parameters.")
+    parser.add_argument("--collect-group", metavar="GROUP", help="Retrieve existing world-evidence files without running the app.")
+    parser.add_argument("--video", action="store_true", help="Also record a continuous Android MP4 with device-time brackets for every clip.")
     args = parser.parse_args()
     if args.round < 1:
         parser.error("--round must be positive")
@@ -43,22 +137,47 @@ def main():
             raise ValueError(f"Unrecognized evidence filename {name!r}")
         return subprocess.check_output(base + ["exec-out", "run-as", PACKAGE, "cat", f"{REMOTE}/{name}"])
 
+    if args.collect_group:
+        receipt = get_world_bundle(args.collect_group, read_file, args.output)
+        if not receipt["complete"]:
+            raise RuntimeError(f"{args.collect_group} ended before all actions completed. Partial evidence retrieved.")
+        return
+    if args.profile.startswith("world-") and args.quality == "both":
+        parser.error("World tours use one physical renderer quality per run. Choose paper or cinematic.")
     for orientation in orientations:
         group = f"r{args.round}-{orientation}-{args.profile}-{args.quality}"
         run_ok = True
+        video_error = False
         if not args.collect_only:
             command = base + ["shell", "am", "instrument", "-w",
                               "-e", "suite", "visuals", "-e", "visualGroup", group,
                               "-e", "orientation", orientation, "-e", "visualProfile", args.profile,
                               "-e", "visualQuality", args.quality, COMPONENT]
             print(f"Capturing {group} on {args.serial}", flush=True)
-            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+            if args.video:
+                with DisplayRecording(base, group, args.output) as recording:
+                    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+                if recording.error:
+                    video_error = True
+                    (args.output / f"{group}-video-error.txt").write_text(recording.error)
+            else:
+                result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
             (args.output / f"{group}-instrumentation.txt").write_bytes(result.stdout)
             run_ok = result.returncode == 0 and b"PASS visuals" in result.stdout and b"INSTRUMENTATION_CODE: -1" in result.stdout
+        if args.profile.startswith("world-"):
+            receipt = get_world_bundle(group, read_file, args.output)
+            if not run_ok or not receipt["complete"] or video_error:
+                raise RuntimeError(f"{group}: incomplete. Partial world evidence retrieved.")
+            continue
         name = f"{group}-manifest.json"
         receipt = json.loads(read_file(name))
         if receipt["group"] != group or receipt["orientation"] != orientation:
             raise ValueError("Retrieved a receipt for another run.")
+        if receipt.get("awardsScreenshot") == f"{group}-awards.png":
+            awards = read_file(receipt["awardsScreenshot"])
+            if awards[:8] != b"\x89PNG\r\n\x1a\n":
+                raise ValueError("Invalid historical awards screenshot.")
+            (args.output / receipt["awardsScreenshot"]).write_bytes(awards)
         unique = set()
         for sample in receipt["samples"]:
             image = sample["file"]
@@ -94,11 +213,12 @@ def main():
             expected = {(*case, page) for case in cases for page in ["timer", "statistics"]}
             actual = {(row["settlement"], row["quality"], row["theme"], row["language"], row["font"],
                        row["clarity"], row["page"]) for row in receipt["samples"]}
-        if not run_ok or not receipt.get("complete") or actual != expected or len(unique) != len(expected):
+        if not run_ok or not receipt.get("complete") or actual != expected or len(unique) != len(expected) or video_error:
             raise RuntimeError(f"{group} incomplete. Retrieved {len(unique)} of {len(expected)} frames. Missing {sorted(expected - actual)}")
         combined.extend(receipt["samples"])
         print(f"Verified {len(unique)} PNGs from {group}", flush=True)
-    (args.output / "captures.json").write_text(json.dumps(combined, ensure_ascii=False, indent=2), encoding="utf-8")
+    if combined:
+        (args.output / "captures.json").write_text(json.dumps(combined, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":

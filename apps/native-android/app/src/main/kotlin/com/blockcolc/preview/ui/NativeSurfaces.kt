@@ -224,7 +224,6 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     // A Dialog is an independent window: not placing a page is insufficient.
     // Retain its model and saveable form state; hiding is not user dismissal.
     if(!pageActive)return
-    ObserveImmersiveOverlay()
     val colors=MaterialTheme.colorScheme
     // Compose UI 1.7.5's generic full-width Dialog fixes its height from
     // screenHeightDp. On the measured edge-to-edge OnePlus window this placed

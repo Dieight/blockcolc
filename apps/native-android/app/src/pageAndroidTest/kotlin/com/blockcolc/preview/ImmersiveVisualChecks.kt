@@ -8,7 +8,6 @@ import android.view.ViewGroup
 import com.blockcolc.audio.NativeAudioController
 import com.blockcolc.domain.DomainEngine
 import com.blockcolc.presentation.ClientPreferences
-import com.blockcolc.presentation.UiResources
 import com.blockcolc.preview.environment.NativeEnvironmentSession
 import com.blockcolc.world.NativeDebugWeather
 import com.blockcolc.world.NativeWorldDebug
@@ -87,7 +86,11 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
     val orientation = test.arguments.getString("orientation", "portrait")
     val profile = test.arguments.getString("visualProfile", "matrix")
     val group = test.arguments.getString("visualGroup", "visuals")
-    require(group.matches(Regex("[a-z0-9-]{1,56}")) && profile in setOf("smoke", "matrix", "adapt"))
+    require(group.matches(Regex("[a-z0-9-]{1,56}")) && profile in setOf("smoke", "matrix", "adapt", "world-smoke", "world-tour"))
+    if (profile.startsWith("world-")) {
+        checkWorldTour(test, group, extended = profile == "world-tour")
+        return
+    }
     val onlyQuality = test.arguments.getString("visualQuality", "both")
     require(onlyQuality in setOf("paper", "cinematic", "both"))
     val directory = File(ctx.filesDir, "page-instrumentation").apply { mkdirs() }
@@ -164,19 +167,28 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
         runtime.updatePreferences { base }
         waitForVisual("persisted interface preferences") { !runtime.latest.preferencesSaving && runtime.latest.preferences == base }
     }
+    fun objectPoint(id: String): Pair<Float, Float>? {
+        var point: Pair<Float, Float>? = null
+        test.runOnMainSync {
+            val view = nativeWorld(test.activity.window.decorView) ?: return@runOnMainSync
+            val item = view.interfaceTargets().firstOrNull { it.id == id } ?: return@runOnMainSync
+            val offset = IntArray(2).also(view::getLocationOnScreen)
+            point = (item.x + offset[0]) to (item.y + offset[1])
+        }
+        return point
+    }
+    fun objectReady(marker: String) = waitForVisual("world object $marker", 120_000) { objectPoint(marker) != null }
+    fun travel(action: String, marker: String) {
+        objectReady(action)
+        val point = checkNotNull(objectPoint(action))
+        test.tap(point.first, point.second)
+        objectReady(marker)
+    }
     try {
         waitForVisual("live workspace", 180_000) { runtime.latest.ready && !runtime.latest.setupRequired }
-        test.waitFor("统计")
         submitted()
-        test.click("统计")
-        // Imported history legitimately unlocks the historical awards. Read
-        // and dismiss them through the same UI a returning user would see.
-        if (test.find("全部关闭") == null) SystemClock.sleep(1100)
-        if (test.find("全部关闭") != null) test.click("全部关闭")
-        test.waitFor("专注日历")
-        test.click("计时")
+        objectReady("open/plan")
         if (profile == "adapt") {
-            val copy = UiResources.load()
             for (case in adaptationCases) {
                 val prefs = runtime.latest.preferences.copy(lightingQuality=case.quality, themeMode=case.theme,
                     language=case.language, fontStyle=case.font, focusGlassTransparency=case.clarity, reduceMotion=true)
@@ -190,14 +202,11 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
                             !it.optBoolean("fencePending") } == true
                 }
                 setWeather(case.sky)
-                fun caption(key: String) = copy.text(case.language, key)
-                test.waitFor(caption("调整"))
+                objectReady("open/plan")
                 capture("timer", case.sky, prefs, "-" + case.settlement)
-                test.click(caption("统计"))
-                test.waitFor(caption("专注日历"))
+                travel("nav/statistics", "day/range")
                 capture("statistics", case.sky, prefs, "-" + case.settlement)
-                test.click(caption("计时"))
-                test.waitFor(caption("调整"))
+                travel("nav/timer", "open/plan")
             }
             manifest.put("complete", true)
             return
@@ -211,15 +220,13 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
                 for (weather in scenes) {
                     setWeather(weather)
                     submitted()
-                    test.waitFor("调整")
+                    objectReady("open/plan")
                     SystemClock.sleep(if (reduced) 180 else 900)
                     capture("timer", weather, prefs)
-                    test.click("统计")
-                    test.waitFor("专注日历")
+                    travel("nav/statistics", "day/range")
                     SystemClock.sleep(if (reduced) 180 else 1800)
                     capture("statistics", weather, prefs)
-                    test.click("计时")
-                    test.waitFor("调整")
+                    travel("nav/timer", "open/plan")
                 }
             }
         }
@@ -227,21 +234,17 @@ internal fun checkImmersiveVisuals(test: ImmersivePageInstrumentation) {
         val fallback = runtime.latest.preferences.copy(reduceMotion = true, reduceTransparency = true)
         settings(fallback)
         setWeather(sample)
-        test.click("任务")
-        test.waitFor("任务")
+        travel("nav/tasks", "open/projects")
         SystemClock.sleep(500)
         capture("tasks", sample, fallback)
-        test.click("设置")
-        test.waitFor("外观与阅读")
+        travel("nav/settings", "settings/appearance")
         capture("settings", sample, fallback)
-        test.click("计时")
-        test.click("调整")
+        travel("nav/timer", "open/plan")
+        travel("open/plan", "plan/mode")
         SystemClock.sleep(500)
         capture("adjustment", sample, fallback)
-        test.click("返回")
-        test.waitFor("调整")
-        if (test.find("室内视角") == null) { test.click("显示世界操作"); SystemClock.sleep(450) }
-        test.click("室内视角")
+        travel("back", "open/plan")
+        travel("nav/study", "open/achievements")
         waitForVisual("study presentation", 60_000) {
             readWorldFrame(test)?.optJSONObject("interior")?.let { it.optBoolean("active") &&
                 it.optLong("presentedSequence") > 0 && it.optLong("sequence") == it.optLong("presentedSequence") } == true

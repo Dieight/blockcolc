@@ -1465,7 +1465,7 @@ zdrcgubjo4的小喷泉：围绕中央水景展开的小型喷泉，池边构件�
 界面风格|Interface style
 经典界面|Classic
 沉浸式界面|Immersive
-经典界面在计时页显示聚落。沉浸式界面让聚落铺满屏幕，可在面板外拖动或缩放视角。|Classic shows the settlement on the timer page. Immersive fills the screen with your settlement. Drag or pinch outside a panel to change the view.
+点建筑上的物件进行操作。单指环顾，双指缩放，双指横扫前往另一处建筑。|Classic shows the settlement on the timer page. Immersive fills the screen with your settlement. Drag or pinch outside a panel to change the view.
 减少透明度|Reduce transparency
 减少动态效果|Reduce motion
 大世界|Settlement

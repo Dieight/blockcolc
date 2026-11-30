@@ -107,8 +107,7 @@ val LocalNativeAtmosphere=compositionLocalOf<NativeAtmosphereFacts?>{null}
     val ui=LocalNativeUi.current;val backdrop=LocalNativeBackdrop.current
     val colors=MaterialTheme.colorScheme;val dark=colors.background.luminance()<.5f
     val night=(LocalNativeAtmosphere.current?.sun?.nightFactor?:0.0)>.55
-    val immersiveStyle = LocalImmersiveMaterial.current != null
-    val sampling=!immersiveStyle&&(LocalNativePageActive.current||backdrop?.immersive==true)&&weatherEnabled&&!ui.reduceTransparency&&backdrop!=null
+    val sampling=(LocalNativePageActive.current||backdrop?.immersive==true)&&weatherEnabled&&!ui.reduceTransparency&&backdrop!=null
     val fixedBlur=LocalNativeFixedBlur.current&&!weatherEnabled&&!ui.reduceTransparency
     val material=remember(transparency,dark,night){com.blockcolc.world.NativeGlassMaterial.forClarity(transparency,dark,night)}
     val key=remember{Any()};val nativeView=androidx.compose.ui.platform.LocalView.current
@@ -120,15 +119,9 @@ val LocalNativeAtmosphere=compositionLocalOf<NativeAtmosphereFacts?>{null}
     DisposableEffect(backdrop,sampling){if(sampling&&backdrop!=null)backdrop.glassConsumers++
         onDispose{backdrop?.remove(key);if(sampling&&backdrop!=null)backdrop.glassConsumers--}}
     SideEffect{if(sampling)backdrop?.panel(key,panelBounds,material)else backdrop?.remove(key)}
-    val ink=if(immersiveStyle)colors.onSurface else if(dark||sampling&&backdrop?.ready==true&&com.blockcolc.world.NativeGlassMaterial.usesLightInk(transparency,dark,night))Color.White else Color.Black
-    val host = if(immersiveStyle) modifier else modifier.onGloballyPositioned{localBounds=it.nativeScreenBounds(nativeView)}
-    Box(host){
-        if (immersiveStyle) {
-            // Weather stays behind the protective face, including lightning
-            // and bright snow, so it cannot erase the report or clock.
-            if (weatherEnabled && !ui.reduceTransparency) NativePanelWeather(Modifier.matchParentSize())
-            Box(Modifier.matchParentSize().immersivePanel(if (weatherEnabled) ImmersivePanelRole.WORKSPACE else ImmersivePanelRole.SHEET))
-        } else Canvas(Modifier.matchParentSize()){
+    val ink=if(dark||sampling&&backdrop?.ready==true&&com.blockcolc.world.NativeGlassMaterial.usesLightInk(transparency,dark,night))Color.White else Color.Black
+    Box(modifier.onGloballyPositioned{localBounds=it.nativeScreenBounds(nativeView)}){
+        Canvas(Modifier.matchParentSize()){
             if(fixedBlur)drawRect(Brush.verticalGradient(if(dark)listOf(Color(0xff141816).copy(alpha=.90f),Color(0xff0b0d0c).copy(alpha=.86f))
                 else listOf(Color(0xfffaf9f6).copy(alpha=.94f),Color(0xfff6f5f1).copy(alpha=.90f))))
             else drawRect(colors.surface.copy(alpha=if(sampling&&backdrop?.ready==true)material.tintAlpha else 1f))
@@ -137,8 +130,8 @@ val LocalNativeAtmosphere=compositionLocalOf<NativeAtmosphereFacts?>{null}
                 drawLine(ink.copy(alpha=.12f),Offset(0f,size.height-1),Offset(size.width,size.height-1),1f)
             }
         }
-        if(weatherEnabled&&!immersiveStyle)NativePanelWeather(Modifier.matchParentSize())
-        CompositionLocalProvider(LocalContentColor provides ink){MaterialTheme(colorScheme=if(immersiveStyle)colors else colors.withGlassInk(ink)){content()}}
+        if(weatherEnabled)NativePanelWeather(Modifier.matchParentSize())
+        CompositionLocalProvider(LocalContentColor provides ink){MaterialTheme(colorScheme=colors.withGlassInk(ink)){content()}}
     }
 }
 

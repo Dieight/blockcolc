@@ -184,6 +184,8 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val targets=world.input.buildings.map{b->val p=b.placement;NativeOrbitTarget(b.fact.id,BlockPoint(p.worldPosition.x,p.worldPosition.y,p.worldPosition.z),p.footprint.width.toDouble(),p.footprint.depth.toDouble(),(b.blueprint.bounds.maxY-b.blueprint.bounds.minY+1).toDouble())}+
             world.rewards.map{r->val p=r.support.placement;NativeOrbitTarget("reward:${r.source.fact.rewardId}",BlockPoint(p.worldPosition.x,p.worldPosition.y,p.worldPosition.z),p.footprint.width.toDouble(),p.footprint.depth.toDouble(),(r.source.blueprint.bounds.maxY-r.source.blueprint.bounds.minY+1).toDouble())}
         inputs+=NativeInteriorCompiler.empty()
+        inputs+=com.blockcolc.world.WorldInterfaceCompiler.emptyStructure
+        inputs+=com.blockcolc.world.WorldInterfaceCompiler.emptyReadout
         val pickIndex=com.blockcolc.preview.NativeStartupTrace.measure("packets-picking"){
             picking.prepare(if(paper)inputs.filter{it.owner!="world"} else inputs,animal!=null,cancelled)
         }
@@ -300,6 +302,8 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val stormContext=NativeStormContext(target,padWidth*2.0,padDepth*2.0,cloudContext.baseY)
         inputs+=lightning.prepare(stormContext,cancelled)
         inputs+=NativeInteriorCompiler.empty()
+        inputs+=com.blockcolc.world.WorldInterfaceCompiler.emptyStructure
+        inputs+=com.blockcolc.world.WorldInterfaceCompiler.emptyReadout
 
         val targets=listOf(NativeOrbitTarget(building.fact.id,BlockPoint(0.0,0.0,0.0),width,depth,height))
         val pickIndex=picking.prepare(inputs.filter{it.owner!="world"},false,cancelled)

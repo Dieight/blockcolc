@@ -80,6 +80,8 @@ android {
             debuggable false
         }
     }
+    sourceSets.debug.manifest.srcFile 'src/window/AndroidManifest.xml'
+    sourceSets.release.manifest.srcFile 'src/window/AndroidManifest.xml'
     sourceSets.main.java.srcDir upgradeCandidate?'src/upgradeCandidate/kotlin':diagnostics?'src/diagnostic/kotlin':'src/userPreview/kotlin'
     if(!diagnostics) sourceSets.main.java.srcDir 'src/optimized/kotlin'
     if(diagnostics)sourceSets.test.java.srcDir 'src/diagnosticTest/kotlin'

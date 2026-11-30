@@ -1,0 +1,175 @@
+package com.blockcolc.preview
+
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import com.blockcolc.world.filament.NativeWorldView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+/** Receipts from the production surface and Android's composed screen. No pixels are added to the app. */
+internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentation, private val group: String) {
+    private val directory = File(test.targetContext.filesDir, "page-instrumentation").apply { mkdirs() }
+    private val stills = JSONArray()
+    private val journeys = JSONArray()
+    private val manifest = JSONObject().put("schema", 2).put("group", group).put("complete", false)
+        .put("stills", stills).put("transitions", journeys)
+    private var ordinal = 0
+
+    init {
+        require(group.matches(Regex("[a-z0-9-]{1,56}")))
+        persist()
+    }
+
+    private fun persist() {
+        File(directory, "$group-world.json").writeText(manifest.toString(2))
+    }
+
+    private fun base(): String = "$group-" + (++ordinal).toString().padStart(3, '0')
+
+    private fun save(image: Bitmap, name: String): String {
+        File(directory, name).outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        return name
+    }
+
+    private fun world(): NativeWorldView {
+        lateinit var view: NativeWorldView
+        test.runOnMainSync { view = checkNotNull(nativeWorld(test.activity.window.decorView)) }
+        return view
+    }
+
+    private fun copySurface(view: NativeWorldView, name: String): JSONObject {
+        val ready = CountDownLatch(1)
+        val location = IntArray(2)
+        var ok = false
+        lateinit var image: Bitmap
+        test.runOnMainSync {
+            view.getLocationOnScreen(location)
+            image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            if (!view.copyBackdrop(image, Handler(Looper.getMainLooper())) { copied -> ok = copied; ready.countDown() }) {
+                ready.countDown()
+            }
+        }
+        try {
+            check(ready.await(8, TimeUnit.SECONDS) && ok) { "Could not copy the actual world surface for $name" }
+            val captured = SystemClock.elapsedRealtimeNanos()
+            return JSONObject().put("file", save(image, name)).put("atNs", captured)
+                .put("x", location[0]).put("y", location[1]).put("width", image.width).put("height", image.height)
+        } finally { image.recycle() }
+    }
+
+    fun targets(): List<PhysicalObject> {
+        val view = world()
+        var targets = emptyList<PhysicalObject>()
+        test.runOnMainSync {
+            val origin = IntArray(2).also(view::getLocationOnScreen)
+            targets = view.interfaceTargets().map {
+                PhysicalObject(it.id, it.action, it.text, it.x + origin[0], it.y + origin[1],
+                    it.left + origin[0], it.top + origin[1], it.right + origin[0], it.bottom + origin[1])
+            }
+        }
+        return targets
+    }
+
+    fun tap(action: String) {
+        val target = checkNotNull(targets().find { it.action == action }) { "No visible world target $action" }
+        test.tap(target.x, target.y)
+    }
+
+    fun still(scene: String) {
+        val prefix = base()
+        val view = world()
+        val frame = checkNotNull(readWorldFrame(test))
+        check(frame.optBoolean("active") && frame.optLong("gpuReadyFrames") > 0 && !frame.optBoolean("failed"))
+        val before = copySurface(view, "$prefix-before.png")
+        val screen = checkNotNull(test.uiAutomation.takeScreenshot())
+        val shot = try {
+            val captured = SystemClock.elapsedRealtimeNanos()
+            JSONObject().put("file", save(screen, "$prefix-screen.png")).put("width", screen.width)
+                .put("height", screen.height).put("atNs", captured)
+        } finally { screen.recycle() }
+        val after = copySurface(view, "$prefix-after.png")
+        val objects = JSONArray()
+        targets().forEach {
+            objects.put(JSONObject().put("id", it.id).put("action", it.action).put("text", it.text)
+                .put("x", it.x.toDouble()).put("y", it.y.toDouble()).put("left", it.left.toDouble())
+                .put("top", it.top.toDouble()).put("right", it.right.toDouble()).put("bottom", it.bottom.toDouble()))
+        }
+        stills.put(JSONObject().put("scene", scene).put("screen", shot).put("before", before).put("after", after)
+            .put("targets", objects).put("camera", frame.opt("camera")).put("gpuReadyFrames", frame.optLong("gpuReadyFrames"))
+            .put("owners", frame.opt("ownerIdentities")).put("interior", frame.opt("interior"))
+            .put("generation", frame.optLong("generation")).put("revision", frame.optLong("revision")))
+        persist()
+    }
+
+    private data class Sample(val atNs: Long, val image: Bitmap)
+
+    private fun sample(): Sample {
+        val original = checkNotNull(test.uiAutomation.takeScreenshot()) { "Window capture failed" }
+        val at = SystemClock.elapsedRealtimeNanos()
+        val scale = (420.0 / maxOf(original.width, original.height)).coerceAtMost(1.0)
+        val scaled = Bitmap.createScaledBitmap(original, (original.width * scale).toInt(), (original.height * scale).toInt(), true)
+        if (scaled !== original) original.recycle()
+        return Sample(at, scaled)
+    }
+
+    fun transition(from: String, to: String, action: String, trigger: () -> Unit, arrived: () -> Boolean, physicalId: String? = null) {
+        val prefix = base()
+        val projected = targets().find { if (physicalId != null) it.id == physicalId else it.action == action }
+        val samples = mutableListOf(sample())
+        val failure = AtomicReference<Throwable>()
+        val ready = CountDownLatch(1)
+        val triggerStart = SystemClock.elapsedRealtimeNanos()
+        val capture = Thread {
+            try {
+                ready.countDown()
+                val until = SystemClock.elapsedRealtime() + 1900
+                do {
+                    samples.add(sample())
+                    SystemClock.sleep(28)
+                } while ((SystemClock.elapsedRealtime() < until || samples.size < 5) && samples.size < 28)
+            } catch (error: Throwable) { failure.set(error) }
+        }
+        val frames = JSONArray()
+        val row = JSONObject().put("from", from).put("to", to).put("action", action).put("startNs", triggerStart)
+            .put("frames", frames).put("arrived", false)
+        if (projected != null) row.put("touchX", projected.x.toDouble()).put("touchY", projected.y.toDouble())
+        journeys.put(row)
+        try {
+            capture.start()
+            check(ready.await(3, TimeUnit.SECONDS))
+            row.put("inputNs", SystemClock.elapsedRealtimeNanos())
+            trigger()
+            val deadline = SystemClock.elapsedRealtime() + 26_000
+            while (!arrived() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(120)
+            row.put("arrived", arrived())
+        } finally {
+            capture.join(15_000)
+            check(!capture.isAlive) { "Timed out while sampling $from to $to" }
+            try {
+                failure.get()?.let { throw it }
+                samples.add(sample())
+                samples.forEachIndexed { index, frame ->
+                    frames.put(JSONObject().put("atNs", frame.atNs).put("file", save(frame.image, "$prefix-f" + index.toString().padStart(2, '0') + ".png")))
+                }
+            } finally {
+                samples.forEach { it.image.recycle() }
+                persist()
+            }
+        }
+        check(row.getBoolean("arrived")) { "Tapped $action on $from; could not verify $to" }
+    }
+
+    fun finish() {
+        manifest.put("complete", true)
+        persist()
+    }
+}
+
+internal data class PhysicalObject(val id: String, val action: String, val text: String,
+    val x: Float, val y: Float, val left: Float, val top: Float, val right: Float, val bottom: Float)
