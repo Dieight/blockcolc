@@ -1,6 +1,6 @@
 package com.blockcolc.preview.world
 
-import com.blockcolc.world.NativeResourceWorldAssets
+import com.blockcolc.world.resource.ResourcePackStack
 import org.json.JSONArray
 import java.io.File
 import java.io.FileOutputStream
@@ -16,9 +16,9 @@ import java.util.zip.ZipOutputStream
 /** Reuse the validated, ordered native resource stack. Only pack data reaches
  * Minecraft. A locally imported client JAR never becomes a mod or classpath entry. */
 @android.annotation.TargetApi(26)
-internal fun irisResourcePacks(game: File, resources: NativeResourceWorldAssets?, cancelled: ()->Boolean): JSONArray {
+internal fun irisResourcePacks(game: File, stack: ResourcePackStack?, cancelled: ()->Boolean): JSONArray {
     val selected=JSONArray()
-    val layers=resources?.stack?.layers ?: return selected
+    val layers=stack?.layers ?: return selected
     val dir=File(game,"resourcepacks")
     check(dir.isDirectory || dir.mkdirs())
     val mappings=File(game,"bridge/resource-hashes")

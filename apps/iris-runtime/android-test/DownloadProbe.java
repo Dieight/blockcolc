@@ -69,8 +69,13 @@ public final class DownloadProbe extends Instrumentation {
             if(downloads.id()!=firstId) throw new IOException("Lost pending transfer after reopening");
             downloads.cancel();
             File[] leftovers=app.getExternalFilesDir("iris-download").listFiles();
-            if(downloads.state()!=null || leftovers==null || leftovers.length!=0)
-                throw new IOException("Cancelled transfer left a file");
+            var manager=app.getSystemService(DownloadManager.class);
+            try(var cancelled=manager.query(new DownloadManager.Query().setFilterById(firstId))) {
+                if(cancelled==null || cancelled.moveToFirst() || downloads.state()!=null)
+                    throw new IOException("Cancelled system transfer still exists");
+            }
+            if(leftovers==null || leftovers.length!=0)
+                throw new IOException("Cancelled transfer left files: "+java.util.Arrays.toString(leftovers));
             downloads.start(Uri.parse(base+"/missing"),BYTES,hash.toString());
             await(downloads,DownloadManager.STATUS_FAILED,false);
             downloads.start(good,BYTES,hash.toString());

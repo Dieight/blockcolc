@@ -204,6 +204,44 @@ def wait_frame(proc,bridge,revision,shader,started,*,startup=False):
     raise TimeoutError(f"No live chunk receipt for {revision}")
 
 
+def verify_resources(proc,bridge,scene,shader,folder):
+    import re
+    rows=json.loads((folder/"expected.json").read_bytes())
+    if len(rows)!=2:
+        raise ValueError("Expected a two-layer native resource fixture")
+    destination=bridge.parent/"resourcepacks"
+    destination.mkdir(exist_ok=True)
+    for row in rows:
+        match=re.fullmatch(r"file/(blockcolc-([a-f0-9]{64})\.zip)",row["id"])
+        if not match or not re.fullmatch("[a-f0-9]{64}",row["textureSha256"]):
+            raise ValueError("Invalid native resource fixture identity")
+        archive=folder/match[1]
+        if hashlib.sha256(archive.read_bytes()).hexdigest()!=match[2]:
+            raise ValueError("Damaged native resource fixture")
+        shutil.copyfile(archive,destination/match[1])
+    original=scene["revision"]
+    manifest=json.loads((bridge/"objects"/(original+".json")).read_bytes())
+    baseline=json.loads((bridge/"frame.json").read_bytes())
+    if manifest.get("resources"):
+        raise ValueError("Start this test with the procedural town's default resources")
+    results=[]
+    for layers in (rows[:1],rows,[]):
+        if layers:
+            data=json.dumps({**manifest,"resources":[r["id"] for r in layers]}).encode()
+            digest=hashlib.sha256(data).hexdigest()
+            (bridge/"objects"/(digest+".json")).write_bytes(data)
+        else:
+            digest=original
+        started=time.monotonic()
+        set_pointer(bridge,digest)
+        report=wait_frame(proc,bridge,digest,shader,started)
+        expected=layers[-1] if layers else {"id":baseline["texturePack"],"textureSha256":baseline["textureSha256"]}
+        if (report["texturePack"],report["textureSha256"])!=(expected["id"],expected["textureSha256"]):
+            raise RuntimeError("MC resource manager returned the wrong texture or layer")
+        results.append({"layers":len(layers),"textureSha256":report["textureSha256"],"elapsedMs":report["clientReadyMs"]})
+    return results
+
+
 def verify_camera(bridge,scene):
     data=json.loads((bridge/"objects"/(scene["revision"]+".json")).read_bytes())
     cam=data["camera"]
@@ -246,13 +284,14 @@ def main():
     parser.add_argument("--verify-invalid", action="store_true", help="Require a failure receipt on a deliberately damaged final pack")
     parser.add_argument("--towns",type=Path,help="CI fixture directory containing all four procedural settlements")
     parser.add_argument("--cold-runs",type=int,default=0,help="Additional process starts using the built world cache")
+    parser.add_argument("--verify-resources",type=Path,help="Exercise the two layers from the native CI resource-stack fixture")
     parser.add_argument("--verify-night", action="store_true", help="Compare final client sky pixels with galaxy/aurora off/on/off (requires Pillow)")
     parser.add_argument("--verify-study-weather", action="store_true", help="Enter the native study and observe real client time, rain and snow")
     parser.add_argument("--verify-camera",action="store_true",help="Observe real client orbit, zoom and reset on the first town")
     args = parser.parse_args()
     if args.cold_runs<0:
         parser.error("--cold-runs cannot be negative")
-    if (args.verify_camera or args.verify_study_weather or args.verify_night) and not args.towns:
+    if (args.verify_camera or args.verify_study_weather or args.verify_night or args.verify_resources) and not args.towns:
         parser.error("The camera, study and weather tests require source-tagged town fixtures")
     root, instance, shader, work = [p.resolve() for p in [args.minecraft_root, args.instance, args.shader, args.work]]
     work.mkdir(parents=True, exist_ok=False)
@@ -291,6 +330,7 @@ def main():
           "--demo","--version","26.2","--gameDir",".","--assetsDir",str(root/"assets"),
           "--assetIndex",metadata["assetIndex"]["id"],"--accessToken","0","--username","Player",
           "--graphicsBackend","opengl","--width","640","--height","480"]
+    if args.verify_resources: vm.insert(1,"-Dblockcolc.iris.verifyResourceStack=true")
     argfile = work/"vm.args"
     argfile.write_text("\n".join('"'+s.replace("\\","/").replace('"','\\"')+'"' for s in vm), "utf-8")
     receipts=[]
@@ -322,6 +362,8 @@ def main():
                     if "expectedFurnishings" in scene and scene["expectedFurnishings"]!=receipt["furnishingParts"]:
                         raise ValueError("Client furnishing count differs from the native study")
                     record({**scene,**receipt,"operation":"world switch" if index else "process start","run":run})
+                    if args.verify_resources and run==0 and index==0:
+                        record({"operation":"resource pack selection","samples":verify_resources(proc,bridge,scene,selected,args.verify_resources)})
                     if args.verify_night and run==0 and index==0:
                         record({"operation":"night framebuffer","shader":selected,"metrics":verify_night(bridge,scene,work)})
                     if args.verify_study_weather and run==0 and index==0:

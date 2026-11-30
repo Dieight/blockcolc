@@ -271,7 +271,7 @@ internal class IrisWorldExport(private val bridge: File, private val onPublished
         val manifest=JSONObject().put("format",1).put("source",frame.identity.irisSource())
             .put("sections",geometry.getJSONArray("sections")).put("camera",view).put("dayTicks",ticks)
             .put("animals",animals)
-            .put("resources",irisResourcePacks(checkNotNull(bridge.parentFile),options.resources,cancelled))
+            .put("resources",irisResourcePacks(checkNotNull(bridge.parentFile),options.resources?.stack,cancelled))
             .put("raining",weather.kind==NativeWeatherKind.RAIN || weather.kind==NativeWeatherKind.SNOW)
             .put("snowing",weather.kind==NativeWeatherKind.SNOW)
             .put("thundering",weather.thunderstorm).put("witnessX",geometry.getInt("witnessX"))

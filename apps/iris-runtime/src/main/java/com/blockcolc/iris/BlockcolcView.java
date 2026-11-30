@@ -196,6 +196,15 @@ public final class BlockcolcView implements ClientModInitializer {
             info.addProperty("revision", ready.revision());
             info.addProperty("source",ready.source());
             info.addProperty("furnishingParts",roomParts);
+            if (Boolean.getBoolean("blockcolc.iris.verifyResourceStack")) {
+                var texture = mc.getResourceManager().getResourceOrThrow(
+                    net.minecraft.resources.Identifier.parse("minecraft:textures/block/stone.png"));
+                try (var bytes = texture.open()) {
+                    var digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes.readAllBytes());
+                    info.addProperty("textureSha256",java.util.HexFormat.of().formatHex(digest));
+                    info.addProperty("texturePack",texture.sourcePackId());
+                }
+            }
             info.addProperty("shader", Iris.getCurrentPackName());
             info.addProperty("renderer", GL11.glGetString(GL11.GL_RENDERER));
             info.addProperty("gl", GL11.glGetString(GL11.GL_VERSION));

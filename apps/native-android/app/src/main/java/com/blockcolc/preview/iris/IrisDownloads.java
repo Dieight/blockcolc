@@ -10,7 +10,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 import java.util.ArrayList;
-import java.util.UUID;
+
 
 /** System-owned transfers survive Activity and process recreation. A verified
  * APK stays private until the package manager has checked the app signature. */
@@ -21,6 +21,8 @@ public final class IrisDownloads {
         public final long bytes,total;
         Transfer(int status,long bytes,long total) { this.status=status; this.bytes=bytes; this.total=total; }
     }
+    private static final String TITLE = "Blockcolc · Iris";
+    private static final String DESCRIPTION = "Iris 光影渲染可选包 / Optional Iris renderer";
     private final Context app;
     private final SharedPreferences prefs;
     private final DownloadManager manager;
@@ -33,9 +35,10 @@ public final class IrisDownloads {
     public long id() { return prefs.getLong("downloadId",-1); }
     public void start(Uri url,long length,String hash) throws IOException {
         cancel();
-        var request=new DownloadManager.Request(url).setTitle("Blockcolc · Iris")
-            .setAllowedOverRoaming(false).setMimeType("application/vnd.android.package-archive")
-            .setDestinationInExternalFilesDir(app,"iris-download","runtime-"+UUID.randomUUID()+".apk");
+        // DownloadProvider owns the temporary file and the transfer together.
+        // Removing its row also stages cleanup if its writer is still closing.
+        var request=new DownloadManager.Request(url).setTitle(TITLE).setDescription(DESCRIPTION)
+            .setAllowedOverRoaming(false).setMimeType("application/vnd.android.package-archive");
         long id=manager.enqueue(request);
         if(!prefs.edit().putLong("downloadId",id).putLong("assetBytes",length).putString("assetHash",hash).commit()) {
             manager.remove(id);
@@ -66,14 +69,20 @@ public final class IrisDownloads {
         if(id>=0) owned.add(id);
         // Reclaim jobs even if the process stopped after enqueue but before saving the ID.
         // Other DownloadManager clients in this app may use different directories.
-        if(directory!=null) try(Cursor c=manager.query(new DownloadManager.Query())) {
+        try(Cursor c=manager.query(new DownloadManager.Query())) {
             while(c!=null && c.moveToNext()) {
+                if (TITLE.equals(c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)))
+                        && DESCRIPTION.equals(c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_DESCRIPTION)))) {
+                    owned.add(c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)));
+                    continue;
+                }
+                // Also recognize this feature's legacy external-file transfers.
                 String local=c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI));
                 if(local==null) continue;
                 Uri uri=Uri.parse(local);
                 if(!"file".equals(uri.getScheme()) || uri.getPath()==null) continue;
                 File file=new File(uri.getPath());
-                if(directory.equals(file.getParentFile()) && isRuntimeFile(file))
+                if(directory!=null && directory.equals(file.getParentFile()) && isRuntimeFile(file))
                     owned.add(c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)));
             }
         }
