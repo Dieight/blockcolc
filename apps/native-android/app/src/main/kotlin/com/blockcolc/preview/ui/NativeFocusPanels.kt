@@ -158,7 +158,8 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
         }
         val minutes=if(owner?.habit==true&&type==PlanMode.ROUNDS)s.preferences.habitFocusMinutes else s.preferences.focusMinutes
         if(type==PlanMode.ROUNDS)FormalRoundChoices(rounds,pending==null){rounds=it}
-        else NativeClockPicker(end,System.currentTimeMillis(),minutes,s.preferences.breakMinutes,enabled=pending==null,onChange={end=it})
+        else NativeClockPicker(end,System.currentTimeMillis(),minutes,s.preferences.breakMinutes,enabled=pending==null,
+            goalRemaining=s.workspace?.todayGoal?.let{ClockSelection.remainingGoalRounds(it.enabled,it.target,it.completed)},onChange={end=it})
         NativeText(ui.text("每轮 {0} 分钟 · 休息 {1} 分钟",minutes,s.preferences.breakMinutes),NativeTextRole.CAPTION)
         if(type==PlanMode.ROUNDS){
             val reference=System.currentTimeMillis()

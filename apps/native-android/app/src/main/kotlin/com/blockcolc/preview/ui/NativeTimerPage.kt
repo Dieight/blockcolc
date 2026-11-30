@@ -219,6 +219,7 @@ private val TIME_QUOTES = listOf(
     val todayGoal=s.workspace?.todayGoal
     val remainingGoal=todayGoal?.let{ClockSelection.remainingGoalRounds(it.enabled,it.target,it.completed)}
     val goalReachedByDraft=draftMode==PlanMode.ROUNDS&&remainingGoal!=null&&draftRounds==remainingGoal
+    val endDetentReachesGoal=remainingGoal!=null&&activeEndDetent==remainingGoal
     val clockPineHighlight=goalReachedByDraft||activeEndDetent!=null
 
     val roundsTotalFocusMs=roundMs*draftRounds
@@ -406,16 +407,15 @@ private val TIME_QUOTES = listOf(
                                 }
                             }else{
                                 var next=ClockSelection.shift(baseEnd,ClockSelection.steps(dyDp.toDouble()),System.currentTimeMillis())
-                                val detent=ClockSelection.detent(selectedEnd?:nowAnchor,next?:nowAnchor,nowAnchor,currentFocusMin,currentBreakMin)
+                                val detent=ClockSelection.detent(selectedEnd?:nowAnchor,next?:nowAnchor,nowAnchor,currentFocusMin,currentBreakMin,currentGoalRem)
                                 if(detent!=null){
                                     next=detent.endMs
-                                    dwellUntil=stamp+ClockSelection.DWELL_MS
+                                    dwellUntil=stamp+detent.dwellMs
                                     anchorY=change.position.y
                                     baseEnd=next
                                     endDetentRound=detent.round
                                     sparkSerial++
-                                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                                    NativeTactileAudio.tick(context,1360f)
+                                    nativeClockDetentFeedback(view,context,detent)
                                 }else if(next!=selectedEnd){
                                     endDetentRound=next?.let{ClockSelection.matchingDetentRound(it,nowAnchor,currentFocusMin,currentBreakMin)}
                                     NativeTactileAudio.tick(context,1040f)
@@ -460,6 +460,7 @@ private val TIME_QUOTES = listOf(
                     Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .padding(top=if(compact)0.dp else 16.dp)
                         .then(clockGesture),
                     verticalArrangement=Arrangement.Center,
                 ){
@@ -516,17 +517,11 @@ private val TIME_QUOTES = listOf(
                         }
                     }else{
                         val info=if(selectedEndAt!=null&&marathonSchedule!=null){
-                            ui.text("共 {0} 轮 · {1}",marathonSchedule.rounds,formatDuration((selectedEndAt-now).coerceAtLeast(60_000L)))
+                            val roundLabel=if(endDetentReachesGoal)ui.text("达成今日目标")
+                                else ui.text("共 {0} 轮",activeEndDetent?:marathonSchedule.rounds)
+                            roundLabel+" · "+formatDuration((selectedEndAt-now).coerceAtLeast(60_000L))
                         }else ui.text("上下滑动设定结束时间")
-                        Row(
-                            verticalAlignment=Alignment.CenterVertically,
-                            horizontalArrangement=Arrangement.spacedBy(6.dp),
-                        ){
-                            if(activeEndDetent!=null){
-                                PixelGlyph("target",Modifier.size(14.dp),colors.primary)
-                            }
-                            NativeText(info,NativeTextRole.CAPTION,color=if(activeEndDetent!=null)colors.primary else colors.onSurfaceVariant,maxLines=1)
-                        }
+                        NativeEndTimeCaption(info,endDetentReachesGoal,if(activeEndDetent!=null)colors.primary else colors.onSurfaceVariant)
                     }
                     if(timer.mayCancelUnstarted){
                         FormalTextAction(ui.text("取消本次计划"),"close",{start.submit{runtime.decideFocus(FocusDecision.Cancel(),it)}},Modifier.padding(top=4.dp),!start.busy&&!s.busy)
@@ -717,7 +712,7 @@ private val TIME_QUOTES = listOf(
                             }
                         },timer={
                             var end by rememberSaveable{mutableStateOf<Long?>(null)}
-                            NativeClockPicker(end,now,s.preferences.focusMinutes,s.preferences.breakMinutes,doubleConfirm=true,enabled=project!=null&&!s.busy,clockStyle=MaterialTheme.typography.displayLarge,onChange={end=it},onConfirm={deadline->
+                            NativeClockPicker(end,now,s.preferences.focusMinutes,s.preferences.breakMinutes,doubleConfirm=true,enabled=project!=null&&!s.busy,clockStyle=MaterialTheme.typography.displayLarge,goalRemaining=remainingGoal,onChange={end=it},onConfirm={deadline->
                                 project?.let { owner ->
                                     val replacing = timer.planId.takeIf { timer.surface == TimerSurface.PREPARED }
                                     val draft = FocusDraft(owner.id,null,PlanMode.MINIMAL,DraftSchedule.EndAt(deadline),replacing)

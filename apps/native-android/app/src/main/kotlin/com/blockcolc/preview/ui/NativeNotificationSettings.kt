@@ -1,8 +1,8 @@
 package com.blockcolc.preview.ui
 
 import androidx.compose.runtime.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.platform.LocalContext
 import com.blockcolc.focus.TimedPhase
 import com.blockcolc.preview.FocusPlatform
@@ -43,13 +43,10 @@ import com.blockcolc.preview.PhaseAlarmMode
         lifecycle.addObserver(observer);onDispose{lifecycle.removeObserver(observer)}
     }
     @Suppress("UNUSED_VARIABLE") val observed=revision
-    androidx.compose.foundation.layout.Column {
+    Column {
         @Composable fun row(title:String,status:String,kind:String){
-            androidx.compose.foundation.layout.Row(androidx.compose.ui.Modifier.fillMaxWidth().heightIn(min=60.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.weight(1f)){
-                    NativeText(title,NativeTextRole.BODY);NativeText(status,NativeTextRole.CAPTION,color=androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                NativeAction(t("系统设置","System settings"),{onOpen(platform.settingsIntent(kind))},primary=false,icon="gear")
+            NativeInlineAction(title,{onOpen(platform.settingsIntent(kind))},"gear",action=t("系统设置","System settings")){
+                NativeText(status,NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         row(t("通知权限","Notifications"),t(if(platform.notificationAllowed())"已开启"else"未开启",if(platform.notificationAllowed())"Enabled"else"Disabled"),"notifications")

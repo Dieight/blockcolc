@@ -9,6 +9,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -66,6 +67,7 @@ import java.util.Locale
 // Keep the selected surface through Activity recreation and storage reloads,
 // but use preferences for a new process instead of restoring yesterday's tab.
 private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
+private const val PREPARING_WORLD_PROGRESS=0.34f
 
 /** The default native application. P1/P2 diagnostic routes remain explicit
  * Activity extras; no synthetic 25-building fixture is loaded into a workspace. */
@@ -76,7 +78,9 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
     ReportDrawnWhen{interactive}
     var snapshot by remember{mutableStateOf(runtime.latest.forWorkspace())}
     DisposableEffect(runtime){val unsubscribe=runtime.subscribe{snapshot=it.forWorkspace()};onDispose{unsubscribe()}}
-    val loadingChoice=remember(runtime,loadingOverride){loadingOverride?:NativeLoadingChoice()}
+    val loadingChoice=remember(runtime,loadingOverride){
+        loadingOverride?:NativeLoadingChoice(tomato=kotlin.random.Random.nextBoolean())
+    }
     val resources=snapshot.uiResources
     if(resources==null){
         MaterialTheme{Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),contentAlignment=Alignment.Center){
@@ -273,6 +277,8 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
     var everReady by remember{mutableStateOf(false)}
     var workspaceShown by remember{mutableStateOf(false)}
     val worldReady=backdrop?.ready==true
+    val loadingChoice=LocalNativeLoading.current
+    LaunchedEffect(worldReady){if(worldReady)loadingChoice.reportBootProgress(1f)}
     val worldOpening=backdrop?.opening==true
     LaunchedEffect(worldReady){if(worldReady)everReady=true}
     var pagesPrepared by remember{mutableStateOf(setOf("timer",pageSelection.value))}
@@ -566,7 +572,7 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                      val loading=ui.text("正在建造世界")
                      NativeLoadingScene(loading,Modifier.width(if(wideTimer&&!immersive)wideWorld else maxWidth).then(worldSize).semantics{
                          contentDescription=ui.text("聚落世界");stateDescription=loading
-                     },embedded=true,progress=0.34f)
+                     },embedded=true,progress=PREPARING_WORLD_PROGRESS)
                  }
         if(modeMotion)NativeModeWorldCover(modeFrame,modeFrameAlpha.asState(),MaterialTheme.colorScheme.background,Modifier.fillMaxSize())
         // The transition cover consumes touch. Hide covered controls from
@@ -602,7 +608,7 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                     val timerActive=timerVisible&&(page=="timer"||immersive)&&startupOpen&&foreground&&!pageMoving
                     val hasRoom=s.workspace?.takeIf{it.details==WorkspaceDetails.READY}?.achievements!=null
                     val friendsFocusing=remember(cloudView.friends){cloudView.friends.any{it.optString("status")=="accepted"&&friendLiveStatus(it,runtime.focusNow()).focusing}}
-                    Box(Modifier.fillMaxSize().graphicsLayer{alpha=if(timerVisible)1f else 0f;translationX=routeX("timer")}.then(if(timerActive)Modifier else Modifier.clearAndSetSemantics{}).layout{measurable,constraints->val measured=measurable.measure(constraints);layout(measured.width,measured.height){if(timerVisible)measured.place(0,0)}}){key("$pageIdentity/timer"){NativePageActivation(timerActive){NativePageState("$pageIdentity/timer",timerScroll,timerMemory){NativeTimerPage(s,runtime,displayedMinimal,displayedImmersive,pool,submit.busy,delivered,submit.error,selectedTask,
+                    Box(Modifier.fillMaxSize().graphicsLayer{alpha=if(timerVisible)1f else 0f;translationX=routeX("timer")}.then(if(timerActive)Modifier else Modifier.clearAndSetSemantics{}).retainedPageLayout(timerVisible)){key("$pageIdentity/timer"){NativePageActivation(timerActive){NativePageState("$pageIdentity/timer",timerScroll,timerMemory){NativeTimerPage(s,runtime,displayedMinimal,displayedImmersive,pool,submit.busy,delivered,submit.error,selectedTask,
                         onMinimal={minimalSelection.value=it},onAdjust={editor=it},onManual={manual=true},onCreate={projectEditor=ProjectEditor()},
                         onSubmit={draft->if(!submit.busy&&!delivered){heldReport=pool;submit.submit{runtime.submitReport(draft,it)}}},onWorldHeight={if(!displayedImmersive)worldHeight=it},memory=worldInteraction.memory,onCloseMemory=worldInteraction::closeMemory,panelVisibility=panelAlpha.asState(),active=timerActive,onPanelTop={timerPanelTop=it},wide=wideTimer,wideWorld=wideWorld,
                         minimalFriends=if(cloudView.account?.optBoolean("friendsEnabled")==true)({shown->NativeMinimalFriends(cloudView,shown&&foreground&&!friendsOpen,cloud::refreshFriends)}) else null,
@@ -614,7 +620,7 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
                         val placedPage=projectEditor==null&&!immersive&&(page==preparedPage||swipeTarget==preparedPage||pageMoving&&settledPage==preparedPage)
                         Box(Modifier.fillMaxSize().graphicsLayer{alpha=if(placedPage)1f else 0f;translationX=routeX(preparedPage);clip=true}
                             .background(MaterialTheme.colorScheme.background).windowInsetsPadding(safeSides).statusBarsPadding()
-                            .then(if(activePage)Modifier else Modifier.clearAndSetSemantics{}).layout{measurable,constraints->val measured=measurable.measure(constraints);layout(measured.width,measured.height){if(placedPage)measured.place(0,0)}}){
+                            .then(if(activePage)Modifier else Modifier.clearAndSetSemantics{}).retainedPageLayout(placedPage)){
                             key("$pageIdentity/$preparedPage"){NativePageActivation(activePage){NativePageState("$pageIdentity/$preparedPage",when(preparedPage){"tasks"->tasksScroll;"statistics"->statisticsScroll;else->settingsScroll},when(preparedPage){"tasks"->tasksMemory;"statistics"->statisticsMemory;else->settingsMemory}){when(preparedPage){
                                 "tasks"->NativeTasksPage(held,runtime,{projectEditor=ProjectEditor()},{goal=true},{titleEditor=it},{_,task->selectedTask=task;page="timer"},{projectEditor=ProjectEditor(nextHabit=true)},onView={worldInteraction.pick(it);page="timer"},onFriends={friendsOpen=true},friendsEnabled=cloudView.account?.optBoolean("friendsEnabled")==true,friendsFocusing=friendsFocusing)
                                 "statistics"->NativeStatisticsPage(held,runtime)
@@ -666,7 +672,7 @@ private val NATIVE_UI_PROCESS=java.util.UUID.randomUUID().toString()
         })
         if(!startupOpen)NativeLoadingScene(ui.text("正在建造世界"),Modifier.fillMaxSize().pointerInput(Unit){
             awaitPointerEventScope{while(true)awaitPointerEvent().changes.forEach{it.consume()}}
-        })
+        },progress=PREPARING_WORLD_PROGRESS)
         if(!displayedImmersive&&!(page=="timer"&&!pageMoving))Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
             .background(MaterialTheme.colorScheme.background))
       }
@@ -814,6 +820,25 @@ private data class TutorialStep(val page:String,val title:String,val description
         Row(Modifier.fillMaxWidth().padding(top=4.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
             if(index>0)NativeAction(ui.text("上一页"),{index--},Modifier.weight(1f),primary=false,icon="back")
             NativeAction(ui.text(if(index>=lesson.lastIndex)"开始使用" else "下一页"),{if(index>=lesson.lastIndex)onClose()else index++},Modifier.weight(1.4f))
+        }
+    }
+}
+
+private class RetainedPageMeasurement {
+    var constraints:Constraints?=null
+}
+
+@Composable private fun Modifier.retainedPageLayout(visible:Boolean):Modifier {
+    val measured=remember{RetainedPageMeasurement()}
+    return layout{measurable,constraints->
+        // Prewarm once per viewport. Hidden pages keep UI state without
+        // making an active page lay out their dirty subtrees.
+        if(!visible&&constraints==measured.constraints&&constraints.hasFixedWidth&&constraints.hasFixedHeight){
+            layout(constraints.maxWidth,constraints.maxHeight){}
+        }else{
+            val child=measurable.measure(constraints)
+            measured.constraints=constraints
+            layout(child.width,child.height){if(visible)child.place(0,0)}
         }
     }
 }

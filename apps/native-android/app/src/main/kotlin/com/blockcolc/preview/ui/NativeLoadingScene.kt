@@ -16,9 +16,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.delay
 
-/** The formal loading scene artwork and clock handoff. Uses one unified
- * gallery pine architectural cottage style across storage/world handoffs and
- * preserves monotonic boot progress so house construction aligns with loading. */
+/** One artwork choice and monotonic progress across the startup handoffs. */
 class NativeLoadingChoice(val tomato:Boolean=false,val house:Int=0,val animate:Boolean=true) {
     internal var phase by mutableFloatStateOf(0f)
         private set
@@ -129,7 +127,13 @@ private val GALLERY_HOUSE_TILES:List<GalleryTile> = run {
     raw.mapIndexed{idx,(x,y,mat)->GalleryTile(x,y,mat,idx.toFloat()/total.toFloat())}
 }
 
-private fun tomatoFruitPhase(time:Float)=((time-2.2f).coerceAtLeast(0f)%6)/6
+private fun tomatoFruitPhase(time:Float)=((time-2.2f)/6f).coerceIn(0f,1f)
+internal fun tomatoLoadingTime(progress:Float):Float {
+    val fraction=progress.coerceIn(0f,1f)
+    val sproutEnd=.28f
+    return if(fraction<sproutEnd)fraction/sproutEnd*1.1f
+        else 1.1f+(fraction-sproutEnd)/(1f-sproutEnd)*7.1f
+}
 private val FRUIT_FALL=CubicBezierEasing(.42f,0f,1f,1f)
 private val FRUIT_BOUNCE=CubicBezierEasing(0f,.65f,.35f,1f)
 private val FRUIT_LAND=CubicBezierEasing(.45f,0f,1f,1f)
@@ -147,7 +151,7 @@ private val FRUIT_LAND=CubicBezierEasing(.45f,0f,1f,1f)
     var active by remember{mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))}
     DisposableEffect(lifecycle){val observer=androidx.lifecycle.LifecycleEventObserver{_,event->if(event==androidx.lifecycle.Lifecycle.Event.ON_START)active=true else if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP)active=false};lifecycle.addObserver(observer);onDispose{lifecycle.removeObserver(observer)}}
     val animate=active&&pageActive&&!ui.reduceMotion&&choice.animate
-    val useClock=progress==null||choice.tomato
+    val useClock=progress==null
     DisposableEffect(choice,animate,useClock){
         if(animate&&useClock)choice.attach(lease,SystemClock.elapsedRealtimeNanos())
         onDispose{if(animate&&useClock)choice.detach(lease,SystemClock.elapsedRealtimeNanos())}
@@ -161,7 +165,7 @@ private val FRUIT_LAND=CubicBezierEasing(.45f,0f,1f,1f)
         }
     }
 
-    // Align house construction smoothly with real loading progress.
+    // Both artworks advance with the same smoothed loading progress.
     val initialProgress=remember(choice,embedded){
         val reported=progress?.coerceIn(0f,1f)
         when{
@@ -207,7 +211,7 @@ private val FRUIT_LAND=CubicBezierEasing(.45f,0f,1f,1f)
         "fruit" to "M29 18h6v1h1v5h-1v1h-6v-1h-1v-5h1z"
     ).mapValues{PathParser().parsePathString(it.value).toPath()}}
     val dark=colors.background.luminance()<.5f
-    val barProgress=if(progress!=null) displayedProgress.value.coerceIn(0f,1f)
+    fun barProgress()=if(progress!=null) displayedProgress.value.coerceIn(0f,1f)
         else if(ui.reduceMotion||!choice.animate) 1f
         else ((choice.phase%3.6f)/2.4f).coerceIn(0f,1f)
 
@@ -215,7 +219,7 @@ private val FRUIT_LAND=CubicBezierEasing(.45f,0f,1f,1f)
       Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(if(embedded)6.dp else 14.dp)){
         Canvas(Modifier.size(if(embedded)136.dp else 176.dp,if(embedded)120.dp else 156.dp).testTag("formal-loading-art")){
             val still=ui.reduceMotion||!choice.animate
-            val time=if(still)3.5f else choice.phase;val pixelDensity=density
+            val pixelDensity=density
             if(!choice.tomato){
                 // Crisp whole-pixel grid for the 16x14 architectural gallery cottage.
                 val cell=nativePixelCell(minOf(size.width/18f,size.height/16f)).coerceAtLeast(1f)
@@ -223,7 +227,7 @@ private val FRUIT_LAND=CubicBezierEasing(.45f,0f,1f,1f)
                 val gridH=cell*14f
                 val ox=nativePixelOrigin(size.width,gridW)
                 val oy=nativePixelOrigin(size.height,gridH)
-                val buildFraction=if(still) 1f else barProgress
+                val buildFraction=if(still)1f else barProgress()
                 // Subtle architectural ground shadow beneath the stepped plinth.
                 val shadowAlpha=(buildFraction*5f).coerceIn(0.15f,1f)*(if(dark)0.35f else 0.14f)
                 drawRect(
@@ -263,6 +267,11 @@ private val FRUIT_LAND=CubicBezierEasing(.45f,0f,1f,1f)
                     }
                 }
             }else{
+                val time=when{
+                    still->5f
+                    progress!=null->tomatoLoadingTime(barProgress())
+                    else->choice.phase
+                }
                 val u=minOf(size.width/48,size.height/40)
                 val stem=Color(if(dark)0xff63874e else 0xff507446);val leaf=Color(if(dark)0xff769f5d else 0xff618b50);val lit=Color(if(dark)0xffa4c776 else 0xff85ab62)
                 withTransform({translate((size.width-48*u)/2,(size.height-40*u)/2);scale(u,u,Offset.Zero)}){
@@ -291,8 +300,9 @@ private val FRUIT_LAND=CubicBezierEasing(.45f,0f,1f,1f)
         }
         // Minimal 2dp gallery hairline progress rule synced 1:1 with the house bricks.
         if(!choice.tomato){
-            Box(Modifier.width(if(embedded)112.dp else 136.dp).height(2.dp).background(colors.outlineVariant)){
-                Box(Modifier.fillMaxHeight().fillMaxWidth(barProgress.coerceIn(0.04f,1f)).background(colors.primary))
+            Canvas(Modifier.width(if(embedded)112.dp else 136.dp).height(2.dp)){
+                drawRect(colors.outlineVariant)
+                drawRect(colors.primary,size=Size(size.width*barProgress().coerceIn(.04f,1f),size.height))
             }
         }
         if(!embedded){

@@ -27,6 +27,7 @@ internal object NativeSystemCopy {
         "更新渠道" to "Update channel",
         "正式版" to "Stable",
         "测试通道没有较新的版本。" to "No newer version on the selected test channel.",
+        "共 {0} 轮" to "{0} rounds",
         "每轮只计入一个目标。不足一轮的时长均分到已分配轮次；保持进度也可计入轮次。" to "Each round counts toward one task. Short focus time is shared across assigned rounds. A round can count without advancing progress.",
         "根据设备内存和图形能力选择。本机：{0}。" to "Based on device memory and graphics capabilities. This device: {0}.",
         "用纸雕色块表现世界，渲染负担最低。" to "A paper-cut world with the lightest rendering load.",

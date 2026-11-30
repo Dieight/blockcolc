@@ -36,6 +36,8 @@ import com.blockcolc.preview.world.automaticQuality
     val domain=rememberNativeRequest(s)
     val settlement=rememberNativeRequest(s)
     val backdrop=LocalNativeBackdrop.current
+    val worldMode=backdrop?.takeUnless{it.worldSettingFailed}?.requestedNarrative?:prefs.worldDisplayMode
+    val singleMode=worldMode=="single"
     fun command(value:WorkspaceMutation){domain.submit{runtime.dispatch(value,it)}}
     fun update(change:(ClientPreferences)->ClientPreferences)=runtime.updatePreferences(change)
     val jump=remember{SettingsJump()}
@@ -98,9 +100,9 @@ import com.blockcolc.preview.world.automaticQuality
                 }
                 NativeSegments(
                     listOf("settlement" to ui.text("大世界"),"single" to ui.text("单体")),
-                    prefs.worldDisplayMode,
+                    worldMode,
                     {v->
-                        if(v!=prefs.worldDisplayMode){
+                        if(v!=worldMode){
                             backdrop?.requestedNarrative=v
                             update{it.copy(worldDisplayMode=v)}
                         }
@@ -111,28 +113,30 @@ import com.blockcolc.preview.world.automaticQuality
             }
             NativeSeparator()
             NativeSettingAnchor("单体画面背景"){
-                NativeSettingsOptionTitle(ui.text("单体画面背景")){
+                val enabled=singleMode&&!s.preferencesReadFailed
+                NativeSettingsOptionTitle(ui.text("单体画面背景"),enabled){
                     if(backdrop?.requestedBackdrop!=null&&!backdrop.worldSettingFailed)WorldSettingProgress()
-                    NativeInfoAction(ui.text("单体画面背景"),ui.text("建筑展台或真实天光，可随时切换。"))
+                    NativeInfoAction(ui.text("单体画面背景"),ui.text("建筑展台或真实天光，可随时切换。"),enabled=enabled)
                 }
                 NativeSegments(
                     listOf("maquette" to ui.text("展台"),"sky" to ui.text("天光")),
                     prefs.singleBuildingBackdrop,
                     {v->
                         if(v!=prefs.singleBuildingBackdrop){
-                            if(prefs.worldDisplayMode=="single")backdrop?.requestedBackdrop=v
+                            backdrop?.requestedBackdrop=v
                             update{it.copy(singleBuildingBackdrop=v)}
                         }
                     },
-                    !s.preferencesReadFailed,
+                    enabled,
                 )
             }
             NativeSeparator()
             NativeSettingAnchor("聚落环境"){
+                val enabled=!singleMode&&!s.preferencesReadFailed
                 val pending=settlement.busy||backdrop?.preparingSettlement==true||
                     backdrop?.let{it.requestedSettlement!=null&&!it.worldSettingFailed}==true
                 LaunchedEffect(settlement.error){if(settlement.error!=null)backdrop?.requestedSettlement=null}
-                NativeSettingsOptionTitle(ui.text("聚落环境")){
+                NativeSettingsOptionTitle(ui.text("聚落环境"),enabled){
                     if(pending)WorldSettingProgress()
                 }
                 NativeSegments(listOf("classic-island" to ui.text("空岛"),"natural-valley" to ui.text("山谷"),"ocean-island" to ui.text("海岛"),"mosaic-coast" to ui.text("海岸")),workspace.settings.environment,{v->
@@ -140,7 +144,7 @@ import com.blockcolc.preview.world.automaticQuality
                         backdrop?.requestedSettlement=v
                         runtime.dispatch(WorkspaceMutation.Environment(v),it)
                     }
-                },!settlement.busy&&!s.busy)
+                },enabled&&!settlement.busy&&!s.busy)
                 NativeRequestError(settlement)
             }
             NativeSeparator()
@@ -322,10 +326,11 @@ import com.blockcolc.preview.world.automaticQuality
     }
 }
 
-@Composable internal fun NativeSettingsOptionTitle(title:String,actions:@Composable RowScope.()->Unit={}){
+@Composable internal fun NativeSettingsOptionTitle(title:String,enabled:Boolean=true,actions:@Composable RowScope.()->Unit={}){
     Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(bottom=4.dp),verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.spacedBy(NativeSettingActionGap)){
-        Text(title,Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge)
+        val ink=if(enabled)LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.50f)
+        Text(title,Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge,color=ink)
         actions()
     }
 }

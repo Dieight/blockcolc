@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
@@ -19,6 +20,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.blockcolc.presentation.ClockSelection
 import com.blockcolc.presentation.EndTimeSchedule
+import com.blockcolc.presentation.RoundDetent
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -28,7 +30,7 @@ import kotlin.math.sign
 
 /** Shared five-minute clock gesture, not another ticking plan or native picker.
  * Horizontal motion is left unconsumed for the surrounding minimal pager. */
-@Composable fun NativeClockPicker(value:Long?,now:Long,focusMinutes:Int,breakMinutes:Int,enabled:Boolean=true,doubleConfirm:Boolean=false,timeOfDay:Boolean=false,clockStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.displayMedium,onChange:(Long?)->Unit,onConfirm:(Long)->Unit={}){
+@Composable fun NativeClockPicker(value:Long?,now:Long,focusMinutes:Int,breakMinutes:Int,enabled:Boolean=true,doubleConfirm:Boolean=false,timeOfDay:Boolean=false,clockStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.displayMedium,goalRemaining:Int?=null,onChange:(Long?)->Unit,onConfirm:(Long)->Unit={}){
     val ui=LocalNativeUi.current;val view=LocalView.current;val context=LocalContext.current
     val colors=MaterialTheme.colorScheme
     val current by rememberUpdatedState(value);val change by rememberUpdatedState(onChange);val confirm by rememberUpdatedState(onConfirm)
@@ -37,13 +39,17 @@ import kotlin.math.sign
     val day=ui.text(if(Instant.ofEpochMilli(value?:now).atZone(zone).toLocalDate()==Instant.ofEpochMilli(now).atZone(zone).toLocalDate())"今天" else "明天")
     val label=ui.text(if(timeOfDay)"世界调试时间"else"结束时间，上下滑动或按方向键调整")
     val reference by rememberUpdatedState(now)
+    val goalTarget by rememberUpdatedState(goalRemaining)
     fun shifted(base:Long?,steps:Int)=if(timeOfDay)ClockSelection.shiftTimeOfDay(base,steps,reference,zone.id)else ClockSelection.shift(base,steps,System.currentTimeMillis())
     val local=Instant.ofEpochMilli(value?:now).atZone(zone)
     var held by remember{mutableStateOf<Int?>(null)}
     var snappedRound by remember{mutableStateOf<Int?>(null)}
     var sparkSerial by remember{mutableIntStateOf(0)}
     val clockScale=remember{Animatable(1f)}
-    LaunchedEffect(held){if(held!=null){delay(ClockSelection.DWELL_MS);held=null}}
+    LaunchedEffect(held,goalRemaining){if(held!=null){
+        delay(if(held==goalRemaining)ClockSelection.GOAL_DWELL_MS else ClockSelection.DWELL_MS)
+        held=null
+    }}
     LaunchedEffect(sparkSerial,ui.reduceMotion){
         if(sparkSerial>0&&!ui.reduceMotion){
             clockScale.snapTo(1f)
@@ -54,6 +60,12 @@ import kotlin.math.sign
     LaunchedEffect(value){if(value==null)snappedRound=null}
     val matchedDetent=if(timeOfDay||value==null)null else held?:snappedRound?:ClockSelection.matchingDetentRound(value,now,focusMinutes,breakMinutes)
     val detentActive=matchedDetent!=null
+    val atGoal=goalRemaining!=null&&matchedDetent==goalRemaining
+    val captionColor=if(detentActive)colors.primary else LocalContentColor.current
+    val scheduledRounds=if(value!=null&&!timeOfDay)
+        matchedDetent?:EndTimeSchedule.forDuration(value-now,focusMinutes,breakMinutes,25)?.rounds?.takeIf{it<=24}
+        else null
+    val roundCaption=if(atGoal)ui.text("达成今日目标")else scheduledRounds?.let{ui.text("共 {0} 轮",it)}
     Column(Modifier.fillMaxWidth().heightIn(min=112.dp).semantics{
         contentDescription=label;if(doubleConfirm)role=Role.Button
         progressBarRangeInfo=if(timeOfDay)ProgressBarRangeInfo((local.hour*60+local.minute)/5f,0f..287f,286)
@@ -89,10 +101,9 @@ import kotlin.math.sign
                     direction=nextDirection
                     if(stamp<until){y=pointer.position.y;base=selected;continue}
                     var next=shifted(base,ClockSelection.steps(delta.toDouble()))
-                    val detent=if(timeOfDay)null else ClockSelection.detent(selected?:anchor,next?:anchor,anchor,focusMinutes,breakMinutes)
-                    if(detent!=null){next=detent.endMs;until=stamp+ClockSelection.DWELL_MS;y=pointer.position.y;base=next;held=detent.round;snappedRound=detent.round;sparkSerial++
-                        view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                        NativeTactileAudio.tick(context,1360f)}
+                    val detent=if(timeOfDay)null else ClockSelection.detent(selected?:anchor,next?:anchor,anchor,focusMinutes,breakMinutes,goalTarget)
+                    if(detent!=null){next=detent.endMs;until=stamp+detent.dwellMs;y=pointer.position.y;base=next;held=detent.round;snappedRound=detent.round;sparkSerial++
+                        nativeClockDetentFeedback(view,context,detent)}
                     else if(next!=selected){
                         snappedRound=next?.let{ClockSelection.matchingDetentRound(it,anchor,focusMinutes,breakMinutes)}
                         NativeTactileAudio.tick(context,1040f)
@@ -107,16 +118,31 @@ import kotlin.math.sign
                 clock,
                 modifier=Modifier.graphicsLayer{scaleX=clockScale.value;scaleY=clockScale.value},
                 style=clockStyle,
-                color=if(detentActive)colors.primary else LocalContentColor.current,
+                color=captionColor,
             )
             if(doubleConfirm&&value!=null){
                 val endLabel = ui.text("{0}结束 · 双击确认",day)
-                val rounds = EndTimeSchedule.forDuration(value - now,focusMinutes,breakMinutes,25)?.rounds
-                val caption = if (rounds != null && rounds <= 24) ui.rounds(rounds) + " · " + endLabel else endLabel
-                Text(caption,Modifier.align(Alignment.BottomCenter).offset(y=25.dp),style=MaterialTheme.typography.bodySmall,color=if(detentActive)colors.primary else LocalContentColor.current)
+                val caption=roundCaption?.let{it+" · "+endLabel}?:endLabel
+                NativeEndTimeCaption(caption,atGoal,captionColor,Modifier.align(Alignment.BottomCenter).offset(y=25.dp))
             }
         }
-        if(!doubleConfirm)Text(if(timeOfDay||value==null)ui.text("上下滑动调整")else ui.text("{0}结束 · 上下滑动调整",day),style=MaterialTheme.typography.bodySmall,color=if(detentActive)colors.primary else LocalContentColor.current)
+        if(!doubleConfirm){
+            val endLabel=if(timeOfDay||value==null)ui.text("上下滑动调整")else ui.text("{0}结束 · 上下滑动调整",day)
+            NativeEndTimeCaption(roundCaption?.let{it+" · "+endLabel}?:endLabel,atGoal,captionColor)
+        }
 
+    }
+}
+
+internal fun nativeClockDetentFeedback(view:android.view.View,context:android.content.Context,detent:RoundDetent){
+    val feedback=if(detent.reachesDailyGoal)android.view.HapticFeedbackConstants.LONG_PRESS else android.view.HapticFeedbackConstants.CLOCK_TICK
+    view.performHapticFeedback(feedback)
+    NativeTactileAudio.tick(context,if(detent.reachesDailyGoal)1520f else 1360f)
+}
+
+@Composable internal fun NativeEndTimeCaption(text:String,atGoal:Boolean,color:Color,modifier:Modifier=Modifier){
+    Row(modifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+        if(atGoal)PixelGlyph("target",Modifier.size(14.dp),color)
+        NativeText(text,NativeTextRole.CAPTION,color=color,maxLines=1)
     }
 }

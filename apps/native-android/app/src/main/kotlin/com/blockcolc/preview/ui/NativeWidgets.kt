@@ -232,7 +232,11 @@ internal val NativeOptionSpacing = 8.dp
             val interaction=remember{MutableInteractionSource()}
             val itemStyle=optionTextStyles[id]?:style
             val annotated=optionAnnotatedLabels[id]
-            val itemColor=if(id==value)colors.primary else colors.onSurfaceVariant
+            val itemColor=when{
+                !enabled->colors.onSurfaceVariant.copy(alpha=.50f)
+                id==value->colors.primary
+                else->colors.onSurfaceVariant
+            }
             Box(modifier.heightIn(min=rowHeight).selectable(id==value,enabled=enabled,role=Role.Tab,
                 interactionSource=interaction,indication=null,onClick={onChange(id)})
                 .nativePressMotion(interaction,enabled).padding(horizontal=8.dp,vertical=12.dp),contentAlignment=Alignment.Center){
@@ -248,8 +252,8 @@ internal val NativeOptionSpacing = 8.dp
         Canvas(Modifier.matchParentSize()){
             val height=size.height/rows.size
             val x=selectionX*size.width;val y=selectionRow*height;val width=selectionWidth*size.width
-            drawRect(colors.surfaceVariant,Offset(x,y),Size(width,height))
-            drawRect(colors.primary,Offset(x,(y+height-2.dp.toPx()).coerceAtLeast(0f)),Size(width,2.dp.toPx()))
+            drawRect(if(enabled)colors.surfaceVariant else colors.surfaceVariant.copy(alpha=.50f),Offset(x,y),Size(width,height))
+            drawRect(if(enabled)colors.primary else colors.outlineVariant,Offset(x,(y+height-2.dp.toPx()).coerceAtLeast(0f)),Size(width,2.dp.toPx()))
         }
         Column(Modifier.fillMaxWidth().selectableGroup()){
             for((line,count) in rows.withIndex())Row(Modifier.fillMaxWidth()){
@@ -300,16 +304,16 @@ internal fun nativeSegmentRows(count:Int,fits:(perRow:Int)->Boolean):List<Int>{
 
 /** Explanations stay out of the reading flow, but remain available by tap,
  * keyboard activation and accessibility focus; never a hover-only tooltip. */
-@Composable internal fun NativeInfoAction(title:String,explanation:String){
-    NativeInfoAction(title){
+@Composable internal fun NativeInfoAction(title:String,explanation:String,enabled:Boolean=true){
+    NativeInfoAction(title,enabled){
         Text(explanation,Modifier.widthIn(max=300.dp).padding(horizontal=16.dp,vertical=8.dp),style=MaterialTheme.typography.bodySmall)
     }
 }
 
-@Composable internal fun NativeInfoAction(title:String,content:@Composable ColumnScope.()->Unit){
+@Composable internal fun NativeInfoAction(title:String,enabled:Boolean=true,content:@Composable ColumnScope.()->Unit){
     var open by remember{mutableStateOf(false)}
     Box{
-        NativeIconAction(LocalNativeUi.current.text("{0}说明",title),"info",{open=!open})
-        DropdownMenu(open,{open=false},content=content)
+        NativeIconAction(LocalNativeUi.current.text("{0}说明",title),"info",{open=!open},enabled=enabled)
+        DropdownMenu(open&&enabled,{open=false},content=content)
     }
 }

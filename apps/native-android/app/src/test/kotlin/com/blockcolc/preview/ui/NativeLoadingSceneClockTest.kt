@@ -2,6 +2,7 @@ package com.blockcolc.preview.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NativeLoadingSceneClockTest {
@@ -49,5 +50,14 @@ class NativeLoadingSceneClockTest {
         assertEquals(7.6f,choice.phase,.001f)
         choice.sample(lease,ns(8.0))
         assertEquals(8.0f,choice.phase,.001f)
+        choice.sample(lease,ns(12.0))
+        assertEquals(8.0f,choice.phase,.001f)
+    }
+
+    @Test fun tomatoKeepsTheSproutVisibleDuringStorageAndFinishesWithProgress() {
+        assertEquals(0f,tomatoLoadingTime(0f),.001f)
+        assertTrue(tomatoLoadingTime(.22f)<1.1f)
+        assertEquals(1.1f,tomatoLoadingTime(.28f),.001f)
+        assertEquals(8.2f,tomatoLoadingTime(1f),.001f)
     }
 }

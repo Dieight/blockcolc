@@ -4,6 +4,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -11,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.TextFieldValue
@@ -24,6 +28,8 @@ private val blueprintGroups=listOf("native" to "原生图纸","supplemental" to 
 
 @Composable fun NativeBlueprintSettings(s:WorkspaceUiState,runtime:WorkspaceActions,importer:NativeBlueprintImport,onImport:()->Unit){
     val ui=LocalNativeUi.current;val library=s.blueprints
+    val groups=remember(library.items){library.items.groupBy{it.category}}
+    val listHeight=(LocalConfiguration.current.screenHeightDp.dp*.55f).coerceIn(160.dp,360.dp)
     var state by remember(importer){mutableStateOf(importer.snapshot())}
     DisposableEffect(importer){val unsubscribe=importer.subscribe{state=it};onDispose{unsubscribe()}}
     var preview by remember{mutableStateOf<NativeBlueprintItem?>(null)}
@@ -45,30 +51,33 @@ private val blueprintGroups=listOf("native" to "原生图纸","supplemental" to 
         for((index,group)in blueprintGroups.withIndex()){
             val (category,label)=group
             if(index>0)NativeSeparator()
-            val entries=library.items.filter{it.category==category}
+            val entries=groups[category].orEmpty()
             var expanded by rememberNativePageState("blueprints/library/$category"){false}
+            val listState by rememberNativePageState("blueprints/list/$category",stateSaver=LazyListState.Saver){LazyListState()}
             NativeDisclosure(ui.text(label),expanded=expanded,onExpandedChange={expanded=it},valueLabel=entries.size.toString(),contentSpacing=0.dp){
                 if(entries.isEmpty())Text(ui.text("暂无图纸"),style=MaterialTheme.typography.bodySmall)
-                entries.forEachIndexed{i,item->key(item.id){
-                    if(i>0)NativeSeparator()
-                    Row(Modifier.fillMaxWidth().testTag("blueprint-library-${item.id}"),verticalAlignment=Alignment.CenterVertically){
-                        val interaction=remember{MutableInteractionSource()}
-                        Row(Modifier.weight(1f).heightIn(min=NativeSettingsRowHeight).clickable(enabled=available,
-                            interactionSource=interaction,indication=null){preview=item}.nativePressMotion(interaction,available),
-                            verticalAlignment=Alignment.CenterVertically){
-                            if(item.locked)Text("?",Modifier.width(36.dp),style=MaterialTheme.typography.titleLarge)
-                            else PixelGlyph("cube",Modifier.size(24.dp).padding(end=4.dp))
-                            Column(Modifier.weight(1f)){
-                                Text(if(item.localized)ui.text(item.displayName)else item.displayName,style=MaterialTheme.typography.bodyLarge)
-                                Text(ui.text(if(item.locked)"待发现"else item.description),style=MaterialTheme.typography.bodySmall)
+                else LazyColumn(Modifier.fillMaxWidth().heightIn(max=listHeight),state=listState){
+                    itemsIndexed(entries,key={_,item->item.id}){i,item->
+                        if(i>0)NativeSeparator()
+                        Row(Modifier.fillMaxWidth().testTag("blueprint-library-${item.id}"),verticalAlignment=Alignment.CenterVertically){
+                            val interaction=remember{MutableInteractionSource()}
+                            Row(Modifier.weight(1f).heightIn(min=NativeSettingsRowHeight).clickable(enabled=available,
+                                interactionSource=interaction,indication=null){preview=item}.nativePressMotion(interaction,available),
+                                verticalAlignment=Alignment.CenterVertically){
+                                if(item.locked)Text("?",Modifier.width(36.dp),style=MaterialTheme.typography.titleLarge)
+                                else PixelGlyph("cube",Modifier.size(24.dp).padding(end=4.dp))
+                                Column(Modifier.weight(1f)){
+                                    Text(if(item.localized)ui.text(item.displayName)else item.displayName,style=MaterialTheme.typography.bodyLarge)
+                                    Text(ui.text(if(item.locked)"待发现"else item.description),style=MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            if(category=="user"){
+                                NativeIconAction(ui.text("重命名"),"edit",{renaming=item.id;renameValue=TextFieldValue(item.displayName)},enabled=available)
+                                NativeIconAction(ui.text("删除蓝图"),"close",{deleting=item.id},enabled=available)
                             }
                         }
-                        if(category=="user"){
-                            NativeIconAction(ui.text("重命名"),"edit",{renaming=item.id;renameValue=TextFieldValue(item.displayName)},enabled=available)
-                            NativeIconAction(ui.text("删除蓝图"),"close",{deleting=item.id},enabled=available)
-                        }
                     }
-                }}
+                }
             }
         }
     }
