@@ -104,12 +104,12 @@ jobs:
           java-version: '21'
       - name: Test a real system transfer on an isolated Android 15 device
         run: |
-          sdkmanager --install "system-images;android-35;google_apis;x86_64" "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "system-images;android-35;google_apis;x86_64" "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           avd=BlockcolcIrisDownloadQA
           serial=emulator-5586
           adb="$ANDROID_HOME/platform-tools/adb"
-          printf 'no\n' | avdmanager create avd --name "$avd" --package "system-images;android-35;google_apis;x86_64"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name "$avd" --package "system-images;android-35;google_apis;x86_64"
           keytool -genkeypair -keystore "$RUNNER_TEMP/qa.jks" -storepass android -keypass android \
             -alias androiddebugkey -keyalg RSA -validity 2 -dname "CN=Iris Download QA"
           python3 apps/iris-runtime/tools/smoke_android_render.py build \

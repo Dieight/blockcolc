@@ -28,7 +28,7 @@ runs:
         VERSION_CODE: ${{ inputs.code }}
         DESTINATION: ${{ inputs.output }}
       run: |
-        sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
         python3 apps/iris-runtime/android/build_candidate.py \
           --cache "$RUNNER_TEMP/iris-compile-inputs" --output "$DESTINATION" \
           --android-jar "$ANDROID_HOME/platforms/android-36/android.jar" \
