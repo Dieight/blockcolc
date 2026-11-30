@@ -58,6 +58,22 @@ class WorldWorkspaceProjectionTest {
         click("confirm/yes",s,confirmation.draft)
         assertEquals(FocusDecision.CompleteEarly,writer.commands.single())
     }
+    @Test fun leavingBreakControlsForClassicReturnsToTheSameRunningClock(){
+        val t=timer.copy(surface=TimerSurface.REST,planId="same-plan",mode=PlanMode.MARATHON,totalRounds=2,
+            taskTitle="Roof",deadline=com.blockcolc.domain.DomainTime.format(now+120000))
+        val s=state.copy(timer=t,planId=t.planId)
+        val controls=click("open/end",s).draft
+        assertEquals("end",controls.section)
+        val result=click("style/classic",s,controls)
+        assertEquals("classic",writer.prefs.interfaceStyle)
+        assertEquals("",result.draft.section)
+        assertNull(result.host)
+        assertTrue(writer.commands.isEmpty())
+        val face=WorldWorkspaceProjection.scene("timer",s,result.draft,now+30000).objects.single{it.id=="clock/rest"}
+        assertEquals("Roof",face.text)
+        assertEquals("01:30",face.value)
+        assertEquals(controls,click("style/classic",s.copy(preferencesReadFailed=true),controls).draft)
+    }
     @Test fun calendarsHonorSavedDaysAndReverseRange(){
         val settings=WorkspaceSettings("Asia/Shanghai",emptyList(),IntegritySettings(false,1,10),BirthdaySettings(false,null,null),"mosaic-coast")
         val days=(1..4).map{n->DayStatistics("2026-11-0"+n,(n*3-2)*3600000L,1,0,3,emptyList())}

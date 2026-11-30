@@ -250,7 +250,11 @@ internal object WorldWorkspaceActions {
             "day/range"->result(d.copy(selectingRange=!d.selectingRange,startDay=d.endDay?:s.workspace?.today))
             "week/prev"->result(d.copy(calendarWeek=(d.calendarWeek+5).coerceAtMost(2600)))
             "week/next"->result(d.copy(calendarWeek=(d.calendarWeek-5).coerceAtLeast(0)))
-            "style/classic"->{if(!s.preferencesReadFailed)a.updatePreferences{it.copy(interfaceStyle="classic")};result()}
+            "style/classic"->{
+                if(s.preferencesReadFailed)return result()
+                a.updatePreferences{it.copy(interfaceStyle="classic")}
+                result(if(d.section=="end")back(d) else d)
+            }
             "file/import","file/export","import/confirm","import/cancel","account/open"->result(host=WorldHostAction(
                 when(action){"file/import"->"file-import";"file/export"->"file-export";"import/confirm"->"import-confirm";"import/cancel"->"import-cancel";else->"account"}))
             "retry"->write{a.refreshWorkspace(it)}

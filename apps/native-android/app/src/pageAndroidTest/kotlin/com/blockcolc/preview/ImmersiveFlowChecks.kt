@@ -80,14 +80,16 @@ internal fun prepareImmersiveWorkspace(test: ImmersivePageInstrumentation) {
     initializePageWorkspace(test, document, preferences) { coordinator ->
         if (suite !in setOf("flow-control","flow-draft","flow-input","flow-backup","flow-rotation")) {
             val mode = when (suite) {
-                "flow-marathon" -> PlanMode.MARATHON
+                "flow-marathon", "flow-phase-switch" -> PlanMode.MARATHON
                 "flow-minimal" -> PlanMode.MINIMAL
                 "flow-habit","flow-regular" -> PlanMode.ROUNDS
                 else -> error("Unknown flow suite: "+suite)
             }
+            val restMs = if (suite == "flow-phase-switch") 180_000L else 30_000L
+            val exactPlanMs = if (suite == "flow-phase-switch") 330_000L else 180_000L
             coordinator.confirm("plan-seed",PlanRequest("field-test", if(habit)"habit" else "work",
-                if(habit||minimal)null else "first", mode, 2, 45000, 30000,
-                exactEndAt=if(mode!=PlanMode.ROUNDS)com.blockcolc.domain.DomainTime.format(clock+180000) else null),clock)
+                if(habit||minimal)null else "first", mode, 2, 45000, restMs,
+                exactEndAt=if(mode!=PlanMode.ROUNDS)com.blockcolc.domain.DomainTime.format(clock+exactPlanMs) else null),clock)
         }
     }
 }
@@ -113,7 +115,7 @@ internal fun prepareImmersivePerformance(test:ImmersivePageInstrumentation){
     }
 }
 
-private fun waitForFact(label:String, timeout:Long=45000, accept:()->Boolean) {
+internal fun waitForFact(label:String, timeout:Long=45000, accept:()->Boolean) {
     val until=SystemClock.elapsedRealtime()+timeout
     while(SystemClock.elapsedRealtime()<until){
         if(accept())return
@@ -196,7 +198,7 @@ private fun WorldVisualEvidence.awaitTarget(action:String,timeout:Long=60_000):P
     return checkNotNull(target)
 }
 
-private fun WorldVisualEvidence.visitPage(test: ImmersivePageInstrumentation, page: String) {
+internal fun WorldVisualEvidence.visitPage(test: ImmersivePageInstrumentation, page: String) {
     val requested = "nav/$page"
     repeat(8) {
         waitForFact("current physical scene", 120_000) { targets().isNotEmpty() }
@@ -234,7 +236,7 @@ private fun WorldVisualEvidence.visitPage(test: ImmersivePageInstrumentation, pa
     error("Could not reach $page using the actual returns and overview inputs")
 }
 
-private fun WorldVisualEvidence.tapObject(action:String){
+internal fun WorldVisualEvidence.tapObject(action:String){
     awaitTarget(action)
     tap(action)
 }
@@ -255,7 +257,7 @@ private fun enterWorldText(test:ImmersivePageInstrumentation,value:String){
     }
 }
 
-private fun readyStart(evidence: WorldVisualEvidence): String {
+internal fun readyStart(evidence: WorldVisualEvidence): String {
     var target: PhysicalObject? = null
     waitForFact("visible action for the prepared round", 120_000) {
         target = evidence.targets().firstOrNull { it.action in setOf("start", "timer/start") }
@@ -264,7 +266,7 @@ private fun readyStart(evidence: WorldVisualEvidence): String {
     return checkNotNull(target).action
 }
 
-private fun deadlineTransition(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, from: String, to: String,
+internal fun deadlineTransition(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, from: String, to: String,
                                dueFromReceipt: String? = null,
                                reached: () -> Boolean) {
     val due = dueFromReceipt ?: checkNotNull(readWorldWorkspace(test).recovery.plan?.phaseEndsAt) { "Saved $from phase lacks a deadline" }
@@ -278,6 +280,11 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
     val runtime=PreviewRuntime.get(test.targetContext)
     waitForFact("interactive workspace",90000){runtime.latest.ready}
     val evidence=WorldVisualEvidence(test,suite)
+    if(suite=="flow-phase-switch"){
+        checkPhaseStyleSwitch(test,runtime,evidence)
+        evidence.finish()
+        return
+    }
     if(suite=="flow-input"){
         checkWorldInput(test,evidence)
         evidence.finish()
@@ -401,8 +408,26 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
         check(facts(test).activeFocusSession()!!.getString("id")==sessionId)
         evidence.tapObject("open/end");evidence.tapObject("style/classic")
         waitForFact("classic focusing"){runtime.latest.preferences.interfaceStyle=="classic"&&!runtime.latest.preferencesSaving}
+        var nativeClock: AccessibilityNodeInfo? = null
+        waitForFact("classic timer face and native focus controls", 60_000) {
+            nativeClock = findClock(test)
+            nativeClock?.isVisibleToUser == true && test.find("专注操作区")?.isVisibleToUser == true &&
+                test.find("第一章")?.isVisibleToUser == true &&
+                evidence.targets().none { it.id == "clock/focus" || it.id == "style/classic" }
+        }
+        val firstReading = checkNotNull(nativeClock?.text).toString()
+        waitForFact("visible native countdown advanced", 15_000) {
+            nativeClock = findClock(test)
+            nativeClock?.text?.toString()?.let { it < firstReading } == true &&
+                test.find("专注操作区")?.isVisibleToUser == true
+        }
         check(runtime.latest.planId==id&&runtime.latest.timer!!.deadline==deadline&&facts(test).activeFocusSession()!!.getString("id")==sessionId)
-        test.screenshot("same-focus-deadline")
+        val bounds=Rect().also(checkNotNull(nativeClock)::getBoundsInScreen)
+        check(!bounds.isEmpty)
+        evidence.observation("classic-focus-returned",JSONObject().put("control","专注操作区").put("clockBounds",bounds.flattenToString())
+            .put("previousClock",firstReading).put("clock",nativeClock?.text?.toString()).put("sessionId",sessionId)
+            .put("image",test.screenshot("same-focus-deadline").name))
+        evidence.database("classic-focus-returned")
         evidence.finish()
         return
     }
@@ -505,7 +530,7 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
 
 private fun findClock(test:ImmersivePageInstrumentation):AccessibilityNodeInfo?{
     fun visit(node:AccessibilityNodeInfo):AccessibilityNodeInfo?{
-        if(node.text?.toString()?.matches(Regex("[0-9]{2}:[0-9]{2}"))==true)return node
+        if(node.isVisibleToUser && node.text?.toString()?.matches(Regex("[0-9]{2}:[0-9]{2}"))==true)return node
         for(index in 0 until node.childCount)node.getChild(index)?.let{visit(it)}?.let{return it}
         return null
     }
