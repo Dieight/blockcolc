@@ -70,6 +70,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     private val main = Handler(Looper.getMainLooper())
     private val prefs = context.getSharedPreferences("p2-storage", Context.MODE_PRIVATE)
     @Volatile private var uiPrefs=context.getSharedPreferences("native-ui",Context.MODE_PRIVATE)
+    internal fun focusEntryPreferences()=uiPrefs
     private var clientPreferences=PreferencesController(AndroidPreferencesStorage(context))
     private var testPreferences:Pair<PreferencesController,java.io.File>?=null
     private var setupFinishedInProcess=false

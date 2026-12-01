@@ -29,7 +29,7 @@ import com.blockcolc.presentation.WorkspaceMutation
 import com.blockcolc.preview.*
 import kotlin.math.*
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class,ExperimentalFoundationApi::class)
 @Composable fun NativeTasksPage(
     s:WorkspaceUiState,
     runtime:WorkspaceActions,
@@ -197,22 +197,25 @@ import kotlin.math.*
             // Cardless Today's Goal Strip (sole daily-goal entry across the app)
             if(workspace!=null){
                 val goal=workspace.todayGoal
+                val goalAccent=if(goal.isComplete)NativePalette.goalText(colors.surface.luminance()<.5f)else colors.primary
                 FormalCard(padding=12.dp){
                     val goalInteraction=remember{MutableInteractionSource()}
+                    var goalKnock by remember{mutableIntStateOf(0)}
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .heightIn(min=44.dp)
-                            .clickable(role=Role.Button,interactionSource=goalInteraction,indication=null,onClick=onGoal)
+                            .combinedClickable(role=Role.Button,interactionSource=goalInteraction,indication=null,
+                                onClick=onGoal,onLongClick={goalKnock++})
                             .nativePressMotion(goalInteraction),
                         verticalAlignment=Alignment.CenterVertically,
                         horizontalArrangement=Arrangement.spacedBy(10.dp),
                     ){
-                        PixelGlyph("target",Modifier.size(18.dp),if(goal.enabled)colors.primary else colors.onSurfaceVariant)
+                         NativePixelSecretMark(NativePixelSecret.GOAL,goalKnock,Modifier.size(18.dp),if(goal.enabled)colors.primary else colors.onSurfaceVariant)
                         NativeText(ui.text("今日目标"),NativeTextRole.BODY,Modifier.weight(1f))
                         if(goal.enabled){
                             Row(verticalAlignment=Alignment.Bottom){
-                                NativeText("${goal.completed}",NativeTextRole.SECTION,color=colors.primary,accent=true)
+                                NativeText("${goal.completed}",NativeTextRole.SECTION,color=goalAccent,accent=true)
                                 NativeText(ui.text(" / {0} 轮",goal.target),NativeTextRole.CAPTION,Modifier.padding(bottom=2.dp),color=colors.onSurfaceVariant)
                             }
                         }else{
@@ -222,13 +225,13 @@ import kotlin.math.*
                     }
                     if(goal.enabled){
                         Spacer(Modifier.height(10.dp))
-                        FormalProgress(goal.completed,max=goal.target,segments=goal.target.coerceIn(1,20),height=3.dp)
+                        FormalProgress(goal.completed,max=goal.target,segments=goal.target.coerceIn(1,20),height=3.dp,fill=goalAccent)
                         val left=(goal.target-goal.completed).coerceAtLeast(0)
                         NativeText(
                             if(left==0)ui.text("今日目标已达成")else ui.text("还差 {0} · 约 {1}",ui.rounds(left),formatDuration(left*s.preferences.focusMinutes*60_000L)),
                             NativeTextRole.CAPTION,
                             Modifier.padding(top=8.dp),
-                            color=if(left==0)colors.primary else colors.onSurfaceVariant,
+                            color=if(goal.isComplete)goalAccent else colors.onSurfaceVariant,
                         )
                     }
                 }

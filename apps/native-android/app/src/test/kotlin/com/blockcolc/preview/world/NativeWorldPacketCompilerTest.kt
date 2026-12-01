@@ -330,4 +330,50 @@ class NativeWorldPacketCompilerTest {
             assertEquals(listOf("a"),sky.scene.orbitTargets.map{it.id})
         }finally{builder.clear();compiler.clear()}
     }
+
+    @Test fun awaitingHabitUsesANonInteractivePlaceholderInBothSingleBackdrops(){
+        val builder=WorldPlanBuilder()
+        val compiler=NativeWorldPacketCompiler()
+        try{
+            val world=builder.terrain(builder.prepare(WorldFacts.from(initial())))
+            for(backdrop in SingleBuildingBackdrop.entries){
+                val frame=compiler.prepare(WorldRequestIdentity("placeholder.db",0,1),world,options.copy(
+                    narrative=WorldDisplayNarrative.SINGLE,singleBackdrop=backdrop,singleOwnerId="awaiting-habit"))
+                val owners=frame.scene.sources.map{it.owner}
+                assertTrue(PacketOwners.BLUEPRINT_PLACEHOLDER in owners)
+                assertTrue(owners.none{it.startsWith("building:")})
+                assertTrue(frame.scene.picking.ids.isEmpty())
+                assertTrue(frame.scene.orbitTargets.isEmpty())
+                assertNull(frame.scene.constructionArrival)
+            }
+        }finally{compiler.close();builder.clear()}
+    }
+
+    @Test fun progressAdoptsOneFinalSceneWithBoundedStaggeredConstruction(){
+        val builder=WorldPlanBuilder()
+        val compiler=NativeWorldPacketCompiler()
+        fun frame(document:DomainDocument,generation:Long,revision:Long)=compiler.prepare(
+            WorldRequestIdentity("construction.db",generation,revision),
+            builder.terrain(builder.prepare(WorldFacts.from(document))),
+            options.copy(narrative=WorldDisplayNarrative.SINGLE,singleOwnerId="a"))
+        try{
+            var document=apply(initial(),"SwitchActiveProject","projectId" to "a")
+            assertNull(frame(document,0,1).scene.constructionArrival)
+            document=apply(document,"StartFocus","sessionId" to "construction","subtaskId" to "t-a","plannedDurationMs" to 1000)
+            document=apply(document,"CompleteFocus",at=now+1000)
+            document=apply(document,"ReportSubtaskProgress","reportId" to "build","subtaskId" to "t-a",
+                "focusSessionIds" to JSONArray(listOf("construction")),"progressBasisPoints" to 5500,at=now+1000)
+            val settled=frame(document,0,2).scene
+            val motion=checkNotNull(settled.constructionArrival)
+            assertEquals(1L,motion.previousRevision)
+            assertTrue(motion.durationMs in 1000L..1400L)
+            assertNull(motion.height(1,0L))
+            assertTrue(checkNotNull(motion.height(0,400L))<checkNotNull(motion.height(0,100L)))
+            assertEquals(0f,checkNotNull(motion.height(0,motion.durationMs)),.001f)
+            assertTrue(motion.waves.sumOf{it.world!!.packets.sumOf{it.count}}<=NativeConstructionArrival.MAX_BLOCKS)
+            assertTrue(settled.sources.none{it.owner==PacketOwners.CONSTRUCTION_WAVE})
+            assertNull(frame(document,0,3).scene.constructionArrival)
+            assertNull(frame(document,1,4).scene.constructionArrival)
+        }finally{compiler.close();builder.clear()}
+    }
 }

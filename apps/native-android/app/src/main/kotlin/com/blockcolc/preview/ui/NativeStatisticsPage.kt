@@ -41,7 +41,11 @@ import java.time.LocalDate
         // Naked hero stats + frameless 26-week heatmap directly on canvas
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                PixelGlyph("clock",Modifier.size(15.dp),colors.primary)
+                var winding by remember{mutableIntStateOf(0)}
+                val clockInteraction=remember{MutableInteractionSource()}
+                NativePixelSecretMark(NativePixelSecret.STATISTICS_CLOCK,winding,
+                    Modifier.size(15.dp).clickable(role=Role.Button,interactionSource=clockInteraction,indication=null){winding++}
+                        .semantics{contentDescription=ui.text("统计时钟")},colors.primary)
                 NativeText(ui.text("{0}的投入",label),NativeTextRole.CAPTION,Modifier.weight(1f),colors.onSurfaceVariant)
                 NativeOccasionEmblems(workspace.today,2,workspace.settings.birthday)
             }

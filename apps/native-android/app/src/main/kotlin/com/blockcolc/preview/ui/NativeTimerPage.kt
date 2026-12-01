@@ -100,6 +100,9 @@ private val TIME_QUOTES = listOf(
     hasRoom:Boolean=false,
     onSelectTask:(String?)->Unit={},
     onFocusLaunch:(Boolean)->Unit={},
+    onNextBlueprint:(String)->Unit={},
+    onOpenAccount:()->Unit={},
+    onDismissReportError:()->Unit={},
 ){
     val ui=LocalNativeUi.current;val timer=s.timer?:return
     val view=LocalView.current
@@ -129,8 +132,11 @@ private val TIME_QUOTES = listOf(
         unfinishedTasks.find{it.id==timer.subtaskId}?:unfinishedTasks.find{it.id==selectedTask}?:unfinishedTasks.firstOrNull{it.progress<10000}
     }
     val details=s.workspace?.projects?.find{it.id==project?.id}
-    val start=rememberNativeRequest(s)
+    val waitingHabit=project?.takeIf{it.habit&&!it.canStart}
+    var launchSource by rememberSaveable(s.generation,s.roomContext){mutableStateOf<Boolean?>(null)}
+    val start=rememberNativeRequest(s){launchSource?.let(onFocusLaunch);launchSource=null}
     val projectSwitch=rememberNativeRequest(s)
+    var noteNotice by remember{mutableStateOf<String?>(null)}
     val singleMode=s.preferences.worldDisplayMode=="single"
     val maquetteMode=singleMode&&s.preferences.singleBuildingBackdrop=="maquette"
     var enteringFocus by remember{mutableStateOf(false)}
@@ -182,8 +188,10 @@ private val TIME_QUOTES = listOf(
 
     fun begin(){
         val owner=project?:return
+        if(!owner.canStart){onNextBlueprint(owner.id);return}
         if(s.planId!=null&&timer.surface==TimerSurface.WAITING){
             enteringFocus=true
+            launchSource=null
             start.submit{runtime.startPlan(it)}
             return
         }
@@ -192,7 +200,7 @@ private val TIME_QUOTES = listOf(
                 draftMode==PlanMode.ROUNDS&&timer.mode==PlanMode.ROUNDS&&timer.totalRounds==draftRounds&&timer.subtaskId==task?.id)
         if(unchangedPrepared){
             enteringFocus=true
-            onFocusLaunch(false)
+            launchSource=false
             start.submit{runtime.startPlan(it)}
             return
         }
@@ -207,7 +215,7 @@ private val TIME_QUOTES = listOf(
             FocusDraft(owner.id,if(owner.habit)null else task?.id,PlanMode.ROUNDS,DraftSchedule.Rounds(draftRounds),replacing)
         }
         enteringFocus=true
-        onFocusLaunch(false)
+        launchSource=false
         start.submit{runtime.beginFocus(draft,it)}
     }
     fun adjust(){onAdjust(PlanEditorModel(projectId=project?.id,taskId=task?.id,mode=timer.mode?:PlanMode.ROUNDS,rounds=timer.totalRounds,endAt=timer.deadline?.let(DomainTime::millis),replacingPlanId=s.planId))}
@@ -321,11 +329,10 @@ private val TIME_QUOTES = listOf(
                     NativeText(ui.text("其他任务"),NativeTextRole.SECTION)
                     if(s.choices.isEmpty())NativeText(ui.text("暂无其他任务"),NativeTextRole.BODY)
                     for(choice in s.choices){NativeText(choice.title,NativeTextRole.BODY)
-                        if(choice.habit)FormalTextAction(choice.title,"play",{onFocusLaunch(false);start.submit{runtime.beginFocus(FocusDraft(choice.id,null,PlanMode.ROUNDS,DraftSchedule.Rounds(1)),it)}},enabled=choice.canStart&&!s.busy)
-                        else for(candidate in choice.tasks)FormalTextAction(candidate.title,"play",{onFocusLaunch(false);start.submit{runtime.beginFocus(FocusDraft(choice.id,candidate.id,PlanMode.ROUNDS,DraftSchedule.Rounds(1)),it)}},enabled=!s.busy)
+                         if(choice.habit)FormalTextAction(choice.title,"play",{launchSource=false;start.submit{runtime.beginFocus(FocusDraft(choice.id,null,PlanMode.ROUNDS,DraftSchedule.Rounds(1)),it)}},enabled=choice.canStart&&!s.busy)
+                         else for(candidate in choice.tasks)FormalTextAction(candidate.title,"play",{launchSource=false;start.submit{runtime.beginFocus(FocusDraft(choice.id,candidate.id,PlanMode.ROUNDS,DraftSchedule.Rounds(1)),it)}},enabled=!s.busy)
                     }
                     NativeAction(ui.text("新增任务"),onCreate,Modifier.fillMaxWidth(),icon="plus",enabled=!s.busy)
-                    NativeRequestError(start)
                 }
                 return@BoxWithConstraints
             }
@@ -654,21 +661,20 @@ private val TIME_QUOTES = listOf(
 
                 // 3. Razor-Sharp Gallery Ink CTA Bar with Black-to-Pine Curtain Sweep Animation!
                 Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                    NativeRequestError(start)
-                    NativeRequestError(projectSwitch)
                     val ctaLockedPine=start.busy||enteringFocus||timer.surface==TimerSurface.FOCUS
                     NativeAction(
-                        label=startLabel,
+                         label=if(waitingHabit!=null)ui.text("选择下一栋建筑")else startLabel,
                         onClick={
                             NativeTactileAudio.tick(context,1240f)
                             begin()
                         },
                         modifier=Modifier.fillMaxWidth(),
                         pending=start.busy||enteringFocus,
-                        enabled=canStartNow||ctaLockedPine,
-                        icon="play",
+                         enabled=canStartNow||ctaLockedPine||waitingHabit!=null&&!s.busy,
+                         icon=if(waitingHabit!=null)"cube"else"play",
                         tag=startTag,
                         holdAccent=ctaLockedPine,
+                        goalReached=todayGoal?.isComplete==true&&waitingHabit==null,
                     )
                 }
             }
@@ -677,7 +683,6 @@ private val TIME_QUOTES = listOf(
             NativeGlass(s.preferences.focusGlassTransparency,panel.then(if(wide)Modifier else Modifier.heightIn(max=reportMax)).onGloballyPositioned{onPanelTop(it.positionInRoot().y.roundToInt())}){
                 Column(Modifier.fillMaxWidth().windowInsetsPadding(focusInsets).then(panelMotion).verticalScroll(rememberScrollState()).padding(start=20.dp,end=20.dp,top=24.dp,bottom=16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                     NativeReportPanel(pool,reportPending,delivered,onSubmit)
-                    if(reportError!=null)Text(ui.text("保存失败，请重试。"),color=MaterialTheme.colorScheme.error)
                 }
             }
         }else{
@@ -699,7 +704,7 @@ private val TIME_QUOTES = listOf(
                 HorizontalPager(pager,Modifier.weight(1f).fillMaxWidth().testTag("minimal-info-pager").onKeyEvent{event->if(event.type==KeyEventType.KeyDown&&event.key in listOf(Key.DirectionLeft,Key.DirectionRight)){val direction=if(event.key==Key.DirectionLeft)-1 else 1;pagerScope.launch{pager.animateScrollToPage((pager.currentPage+direction).coerceIn(0,pager.pageCount-1))};true}else false},key={pages[it]}){index->
                     val key=pages[index]
                     when(key){
-                        "notes"->NativeQuickNotes(s,runtime,compact=true)
+                         "notes"->NativeQuickNotes(s,runtime,compact=true,onIssue={noteNotice=it})
                         "statistics"->Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())){
                             val timeline=s.workspace?.todayTimeline
                             if(timeline!=null)NativeTodayFocusPanel(timeline)else NativeHistoryDetailsStatus(s,runtime)
@@ -708,21 +713,28 @@ private val TIME_QUOTES = listOf(
                         else->FormalFocusFace(stretch=true,context={
                             Column(horizontalAlignment=Alignment.CenterHorizontally){
                                 NativeDateCountdown(countdown,now)
-                                NativeRequestError(start)
+                                 if(waitingHabit!=null)Text(ui.text("先选择下一栋建筑，再继续这项习惯。"),
+                                     textAlign=TextAlign.Center,style=MaterialTheme.typography.bodySmall,
+                                     color=colors.onSurface,maxLines=2)
                             }
                         },timer={
                             var end by rememberSaveable{mutableStateOf<Long?>(null)}
-                            NativeClockPicker(end,now,s.preferences.focusMinutes,s.preferences.breakMinutes,doubleConfirm=true,enabled=project!=null&&!s.busy,clockStyle=MaterialTheme.typography.displayLarge,goalRemaining=remainingGoal,onChange={end=it},onConfirm={deadline->
-                                project?.let { owner ->
+                             NativeClockPicker(end,now,s.preferences.focusMinutes,s.preferences.breakMinutes,doubleConfirm=true,enabled=project?.canStart==true&&!s.busy&&!start.busy,clockStyle=MaterialTheme.typography.displayLarge,goalRemaining=remainingGoal,onChange={end=it},onConfirm={deadline->
+                                 project?.takeIf{it.canStart}?.let { owner ->
                                     val replacing = timer.planId.takeIf { timer.surface == TimerSurface.PREPARED }
                                     val draft = FocusDraft(owner.id,null,PlanMode.MINIMAL,DraftSchedule.EndAt(deadline),replacing)
-                                    onFocusLaunch(true)
+                                     launchSource=true
                                     start.submit { runtime.beginFocus(draft,it) }
                                 }
                             })
                         },controls={
                             Box(Modifier.fillMaxWidth().height(48.dp),contentAlignment=Alignment.Center){
-                                if(revealed)FormalTextAction(ui.text("返回普通模式"),"",{onMinimal(false)},Modifier.offset(y=(-8).dp))
+                                 if(waitingHabit!=null){
+                                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                         FormalTextAction(ui.text("选择下一栋建筑"),"cube",{onNextBlueprint(waitingHabit.id)},enabled=!s.busy)
+                                         if(revealed)NativeIconAction(ui.text("返回普通模式"),"expand",{onMinimal(false)})
+                                     }
+                                 }else if(revealed)FormalTextAction(ui.text("返回普通模式"),"",{onMinimal(false)},Modifier.offset(y=(-8).dp))
                             }
                         })
                     }
@@ -747,7 +759,7 @@ private val TIME_QUOTES = listOf(
                     when(timer.surface){
                         TimerSurface.FOCUS->NativeFocusExitControl(checkNotNull(focusExit),!s.busy,onManual)
                         TimerSurface.REST->if(timer.mode==PlanMode.MARATHON&&revealed)FormalTextAction(ui.text("调整计划"),"edit",::adjust,enabled=!s.busy)
-                        else->NativeRequestError(start)
+                         else->Unit
                     }
                 })
               }
@@ -925,7 +937,30 @@ private val TIME_QUOTES = listOf(
           }
       }
 
-      if(!immersive&&reward!=null)NativeRewardMemoryPlate(reward,onCloseMemory,if(wide)Modifier.width(wideWorld).align(Alignment.BottomStart).padding(12.dp)else Modifier.align(Alignment.TopCenter).padding(start=12.dp,end=12.dp,top=(memoryHeight*NORMAL_WORLD_FRACTION-76.dp).coerceAtLeast(0.dp)))
+       if(!immersive&&reward!=null)NativeRewardMemoryPlate(reward,onCloseMemory,if(wide)Modifier.width(wideWorld).align(Alignment.BottomStart).padding(12.dp)else Modifier.align(Alignment.TopCenter).padding(start=12.dp,end=12.dp,top=(memoryHeight*NORMAL_WORLD_FRACTION-76.dp).coerceAtLeast(0.dp)))
+       if(active){
+           val failedReport=reportError.takeIf{pool!=null}
+           val overrides=failedReport?:start.error?:projectSwitch.error
+           val notice=when{
+               failedReport!=null->nativeRequestErrorKey(failedReport,"汇报未保存，请重试。")
+               start.error!=null->nativeRequestErrorKey(checkNotNull(start.error),"开始专注失败，请重试。")
+               projectSwitch.error!=null->nativeRequestErrorKey(checkNotNull(projectSwitch.error),"切换任务失败，请重试。")
+               minimal&&!s.busy->noteNotice
+               else->null
+           }
+           if(notice!=null){
+               NativeTimerNotice(notice,overrides=="CLOUD_VIEW_ONLY",{
+                   when{
+                       failedReport!=null->onDismissReportError()
+                       start.error!=null->start.clearError()
+                       projectSwitch.error!=null->projectSwitch.clearError()
+                       else->noteNotice=null
+                   }
+               },onOpenAccount,
+                   Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top+WindowInsetsSides.Horizontal))
+                       .padding(start=16.dp,end=16.dp,top=56.dp).widthIn(max=400.dp))
+           }
+       }
     }
 
     // Slim frameless Project Quick-Switch Sheet (stable project order!)
@@ -959,6 +994,23 @@ private val TIME_QUOTES = listOf(
                 NativeTactileAudio.tick(context,1180f)
                 onSelectTask(candidate.id)
             }
+        }
+    }
+}
+
+/** Drawn beside the world and glass, without changing the clock or pager bounds. */
+@Composable private fun NativeTimerNotice(message:String,takeover:Boolean,onClose:()->Unit,onOpenAccount:()->Unit,modifier:Modifier=Modifier){
+    val ui=LocalNativeUi.current
+    val colors=MaterialTheme.colorScheme
+    Surface(modifier.testTag("timer-action-notice").semantics{liveRegion=LiveRegionMode.Polite},
+        color=colors.errorContainer,contentColor=colors.onErrorContainer){
+        Column(Modifier.padding(start=14.dp,end=2.dp,top=2.dp,bottom=2.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Text(ui.text(message),Modifier.weight(1f),
+                    style=MaterialTheme.typography.bodyMedium)
+                NativeIconAction(ui.text("关闭"),"close",onClose)
+            }
+            if(takeover)FormalTextAction(ui.text("账户与云同步"),"",{onClose();onOpenAccount()})
         }
     }
 }

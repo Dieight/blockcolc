@@ -77,14 +77,14 @@ internal enum class NativeTextRole { CAPTION, BODY, SECTION, TITLE, NUMBER, CLOC
         CompositionLocalProvider(LocalContentColor provides ink){if(pending)NativeBusy();NativeText(label,NativeTextRole.BODY,color=ink)}
     }
 }
-@Composable internal fun FormalProgress(value:Int,max:Int=10000,segments:Int=16,modifier:Modifier=Modifier,height:Dp=4.dp){
+@Composable internal fun FormalProgress(value:Int,max:Int=10000,segments:Int=16,modifier:Modifier=Modifier,height:Dp=4.dp,fill:Color=MaterialTheme.colorScheme.primary){
     val colors=MaterialTheme.colorScheme
     Canvas(modifier.fillMaxWidth().height(height).semantics{progressBarRangeInfo=ProgressBarRangeInfo(value.toFloat(),0f..max.coerceAtLeast(1).toFloat())}){
         val gap=2.dp.toPx();val width=((size.width-gap*(segments-1))/segments).coerceAtLeast(1f)
         val filled=if(max<=0)0f else (value.toFloat()/max*segments).coerceIn(0f,segments.toFloat())
         repeat(segments){
             val origin=Offset(it*(width+gap),0f);drawRect(colors.outlineVariant,origin,Size(width,size.height))
-            val fraction=(filled-it).coerceIn(0f,1f);if(fraction>0)drawRect(colors.primary,origin,Size(width*fraction,size.height))
+            val fraction=(filled-it).coerceIn(0f,1f);if(fraction>0)drawRect(fill,origin,Size(width*fraction,size.height))
         }
     }
 }

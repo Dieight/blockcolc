@@ -25,7 +25,8 @@ class NativeSceneCamera(val target:BlockPoint,val position:BlockPoint,val fitted
 class NativeGeneratedScene(sources:List<NativePacketSource>,lighting:SourceLighting,val post:SourcePost,val camera:NativeSceneCamera,
     val generation:Long,val revision:Long,surfaceState:NativeSurfaceState?=null,cloudColor:LinearRgb?=null,sky:NativeSkyState?=null,fogProjection:NativeFogProjection?=null,
     storm:NativeStormWeather?=null,val stormContext:NativeStormContext?=null,
-    orbitTargets:List<NativeOrbitTarget> = emptyList(),val picking:NativeWorldPickIndex=NativeWorldPickIndex.EMPTY,val animals:NativeAnimalScene?=null) {
+    orbitTargets:List<NativeOrbitTarget> = emptyList(),val picking:NativeWorldPickIndex=NativeWorldPickIndex.EMPTY,val animals:NativeAnimalScene?=null,
+    val constructionArrival:NativeConstructionArrival?=null) {
     companion object {private val identities=java.util.concurrent.atomic.AtomicLong()}
     val presentationIdentity:Long=identities.incrementAndGet().also{check(it>0)}
     val sources:List<NativePacketSource> = Collections.unmodifiableList(sources.toList())
@@ -36,6 +37,7 @@ class NativeGeneratedScene(sources:List<NativePacketSource>,lighting:SourceLight
     val inventory:NativeSceneInventory
     init {
         require(generation>=0&&revision>=0&&sources.isNotEmpty()&&sources.first().owner=="world"&&sources.first().world!=null)
+        require(constructionArrival==null||constructionArrival.previousRevision<revision)
         require(sources.size<=4096&&sources.map{it.owner}.distinct().size==sources.size)
         require(this.orbitTargets.size<=4095&&this.orbitTargets.map{it.id}.distinct().size==this.orbitTargets.size)
         require(picking.ids.toSet()==this.orbitTargets.map{it.id}.toSet()){"Picking and orbit identities must refer to the same scene"}
@@ -49,7 +51,7 @@ class NativeGeneratedScene(sources:List<NativePacketSource>,lighting:SourceLight
     /** Camera / uniform probes retain all runtime and picking contracts. */
     fun withPresentation(sources:List<NativePacketSource> = this.sources,lighting:SourceLighting=this.lighting,post:SourcePost=this.post,
         camera:NativeSceneCamera=this.camera)=NativeGeneratedScene(sources,lighting,post,camera,generation,revision,environment.surfaceState,
-        environment.cloudColor,environment.sky,environment.fogProjection,environment.storm,stormContext,orbitTargets,picking,animals)
+        environment.cloudColor,environment.sky,environment.fogProjection,environment.storm,stormContext,orbitTargets,picking,animals,constructionArrival)
 }
 
 /** Small resource charges only, not source buffers/pixels. The renderer can

@@ -25,8 +25,9 @@ object BirthdayObservation {
 }
 
 enum class CelebrationKind { BIRTHDAY, BUILDING, GOAL, ACHIEVEMENT, BUILDING_PREVIEW, GOAL_PREVIEW }
-data class CelebrationBurst(val serial:Long,val kind:CelebrationKind) {
+data class CelebrationBurst(val serial:Long,val kind:CelebrationKind,val completion:ProjectCompletion?=null,val goalDate:String?=null) {
     val preview:Boolean get()=kind==CelebrationKind.BUILDING_PREVIEW||kind==CelebrationKind.GOAL_PREVIEW
+    val milestone:Boolean get()=kind==CelebrationKind.BUILDING||kind==CelebrationKind.GOAL
 }
 
 /** Events enter only after COMMIT. Replays and restored snapshots never enter
@@ -35,17 +36,21 @@ class CelebrationQueue {
     private val pending=java.util.ArrayDeque<CelebrationBurst>()
     private val goals=hashSetOf<String>()
     private var serial=0L
-    private fun add(kind:CelebrationKind){pending.add(CelebrationBurst(++serial,kind))}
-    fun accept(events:List<String>,replayed:Boolean=false) {
+    private fun add(kind:CelebrationKind,completion:ProjectCompletion?=null,goalDate:String?=null){pending.add(CelebrationBurst(++serial,kind,completion,goalDate))}
+    fun accept(events:List<String>,replayed:Boolean=false,completion:ProjectCompletion?=null) {
         if(replayed)return
         val parsed=events.map{JSONObject(it)}
         if(parsed.any{it.optString("type")=="BirthdayRewardGranted"})add(CelebrationKind.BIRTHDAY)
-        if(parsed.any{it.optString("type") in setOf("ProjectSealedAsMonument","HabitBuildingCompleted")})add(CelebrationKind.BUILDING)
-        for(event in parsed)if(event.optString("type")=="DailyGoalReached"&&goals.add(event.getString("date")))add(CelebrationKind.GOAL)
+        if(parsed.any{it.optString("type") in setOf("ProjectSealedAsMonument","HabitBuildingCompleted")})add(CelebrationKind.BUILDING,completion)
+        for(event in parsed)if(event.optString("type")=="DailyGoalReached"){
+            val date=event.getString("date")
+            if(goals.add(date))add(CelebrationKind.GOAL,goalDate=date)
+        }
     }
     fun preview(goal:Boolean){if(pending.none{it.preview})add(if(goal)CelebrationKind.GOAL_PREVIEW else CelebrationKind.BUILDING_PREVIEW)}
     fun peek(worldReady:Boolean=true):CelebrationBurst?=if(worldReady)pending.peek()else pending.firstOrNull{it.preview}
     fun take(worldReady:Boolean=true):CelebrationBurst?=peek(worldReady)?.also{pending.remove(it)}
+    fun hasMilestone():Boolean=pending.any{it.milestone}
 }
 
 /** Accumulates only visible frame time. Starting a new burst gets a new clock,

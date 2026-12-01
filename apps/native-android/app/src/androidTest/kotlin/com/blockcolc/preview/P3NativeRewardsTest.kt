@@ -68,20 +68,39 @@ class P3NativeRewardsTest {
     @Test fun celebrationWaitsForVisibleWorldPausesAndDoesNotInterceptThePage(){
         val queue=NativeCelebrations();var ready by mutableStateOf(false);var foreground by mutableStateOf(true);var taps by mutableIntStateOf(0)
         compose.mainClock.autoAdvance=false
-        queue.accept(listOf("{\"type\":\"ProjectSealedAsMonument\"}"),false)
+        queue.accept(listOf("{\"type\":\"BirthdayRewardGranted\"}"),false)
         theme{Box(Modifier.fillMaxSize()){
             Text("Tap $taps",Modifier.size(100.dp).clickable{taps++})
             NativeCelebrationOverlay(queue,foreground,ready)
         }}
         compose.mainClock.advanceTimeBy(100)
-        compose.onNodeWithContentDescription("建筑落成！").assertDoesNotExist()
+        val message="生日快乐！小蛋糕已送到聚落。"
+        compose.onNodeWithContentDescription(message).assertDoesNotExist()
         compose.runOnIdle{ready=true};compose.mainClock.advanceTimeBy(1000)
-        compose.onNodeWithContentDescription("建筑落成！").assertExists()
+        compose.onNodeWithContentDescription(message).assertExists()
         compose.onNodeWithText("Tap 0").performClick();compose.runOnIdle{assertEquals(1,taps);foreground=false}
-        compose.mainClock.advanceTimeBy(10000);compose.onNodeWithContentDescription("建筑落成！").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(10000);compose.onNodeWithContentDescription(message).assertDoesNotExist()
         compose.runOnIdle{foreground=true};compose.mainClock.advanceTimeBy(1000)
-        compose.onNodeWithContentDescription("建筑落成！").assertExists()
-        compose.mainClock.advanceTimeBy(2500);compose.onNodeWithContentDescription("建筑落成！").assertDoesNotExist()
+        compose.onNodeWithContentDescription(message).assertExists()
+        compose.mainClock.advanceTimeBy(2500);compose.onNodeWithContentDescription(message).assertDoesNotExist()
+    }
+
+    @Test fun immersedMilestonesWaitForReportAndOpenTwoDistinctSheets(){
+        val queue=NativeCelebrations()
+        var reportOpen by mutableStateOf(true)
+        queue.accept(listOf("{\"type\":\"HabitBuildingCompleted\"}",
+            "{\"type\":\"DailyGoalReached\",\"date\":\"2026-12-01\"}"),false,ProjectCompletion("h","每日阅读",habit=true))
+        theme{Box(Modifier.fillMaxSize()){NativeCelebrationOverlay(queue,true,false,allowMilestone=!reportOpen,minimal=true)}}
+        compose.onNodeWithText("习惯建筑落成").assertDoesNotExist()
+        compose.onNodeWithText("今日目标达成").assertDoesNotExist()
+        compose.runOnIdle{reportOpen=false}
+        compose.onNodeWithText("习惯建筑落成").assertIsDisplayed()
+        compose.onNodeWithText("每日阅读").assertIsDisplayed()
+        compose.onNodeWithText("今日目标达成").assertDoesNotExist()
+        compose.onNodeWithText("留在此刻").performClick()
+        compose.onNodeWithText("今日目标达成").assertIsDisplayed()
+        compose.onNodeWithText("完成").performClick()
+        compose.onNodeWithText("今日目标达成").assertDoesNotExist()
     }
     @Test fun actualAtomicReceiptsReopenAndBadBytesRemainRecoverable(){
         val context=InstrumentationRegistry.getInstrumentation().targetContext

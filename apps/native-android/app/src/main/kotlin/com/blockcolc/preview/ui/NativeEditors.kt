@@ -18,7 +18,7 @@ import com.blockcolc.storage.PlanMode
 import com.blockcolc.preview.*
 import java.util.UUID
 
-data class ProjectEditor(val token:String=UUID.randomUUID().toString(),val nextHabit:Boolean=false,val initialHabit:Boolean=false)
+data class ProjectEditor(val token:String=UUID.randomUUID().toString(),val nextHabit:Boolean=false,val initialHabit:Boolean=false,val nextHabitProject:String?=null)
 data class TitleEditor(val token:String=UUID.randomUUID().toString(),val projectId:String,val taskId:String?,val initial:String,val add:Boolean=false)
 private data class SubtaskDraft(val id:String,val value:TextFieldValue)
 
@@ -30,7 +30,7 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
     androidx.compose.runtime.key(entry.token){
       var habit by rememberSaveable(entry.token){mutableStateOf(entry.nextHabit||entry.initialHabit)}
       var title by rememberSaveable(entry.token,stateSaver=TextFieldValue.Saver){mutableStateOf(TextFieldValue(ui.text("我的第一座工坊")))}
-      var blueprint by rememberSaveable(entry.token){mutableStateOf("builtin-small-workshop")}
+      var blueprint by rememberSaveable(entry.token){mutableStateOf(if(entry.nextHabit)"" else "builtin-small-workshop")}
       val target=rememberSaveable(entry.token){s.preferences.habitTargetRounds}
       var adding by rememberSaveable(entry.token,stateSaver=TextFieldValue.Saver){mutableStateOf(TextFieldValue())}
       var tasks by rememberSaveable(entry.token,stateSaver=listSaver<List<SubtaskDraft>,Any>(
@@ -80,7 +80,7 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
             FormalTextAction(ui.text("取消"),"",onClose,Modifier.widthIn(min=64.dp),!request.busy)
             NativeAction(ui.text(if(request.busy)"正在创建…"else if(entry.nextHabit)"确认选择"else"开始建造"),{
                 if(BuildConfig.NATIVE_DIAGNOSTICS)android.util.Log.i("BlockcolcEditor","explicit-create habit=$habit")
-                val cmd=if(entry.nextHabit)WorkspaceMutation.NextHabitBuilding(s.activeProject?:return@NativeAction,blueprint,target)
+                val cmd=if(entry.nextHabit)WorkspaceMutation.NextHabitBuilding(entry.nextHabitProject?:s.activeProject?:return@NativeAction,blueprint,target)
                     else if(habit)WorkspaceMutation.CreateHabit(UUID.randomUUID().toString(),title.text,blueprint,target)
                     else WorkspaceMutation.CreateProject(UUID.randomUUID().toString(),title.text,blueprint,tasks.map{WorkspaceMutation.NewSubtask(it.id,it.value.text)})
                 // An explicit save commits the visible composing text. IME

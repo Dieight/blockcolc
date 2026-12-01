@@ -283,15 +283,17 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
     LaunchedEffect(worldReady){if(worldReady)everReady=true}
     var pagesPrepared by remember{mutableStateOf(setOf("timer",pageSelection.value))}
     var page by pageSelection
-    val uiPrefs=remember(cloudContext){cloudContext.getSharedPreferences("native-ui",android.content.Context.MODE_PRIVATE)}
-    var launchedFromMinimal by rememberSaveable{
+    val uiPrefs=runtime.focusEntryPreferences()
+    var launchedFromMinimal by rememberSaveable(s.roomContext){
         mutableStateOf(if(uiPrefs.contains("focus_entry_minimal"))uiPrefs.getBoolean("focus_entry_minimal",false)else null)
     }
-    var launchedPlanId by rememberSaveable{mutableStateOf(uiPrefs.getString("focus_entry_plan",null))}
+    var launchedPlanId by rememberSaveable(s.roomContext){mutableStateOf(uiPrefs.getString("focus_entry_plan",null))}
     fun recordFocusLaunch(fromMinimal:Boolean){
         launchedFromMinimal=fromMinimal
-        launchedPlanId=null
-        uiPrefs.edit().putBoolean("focus_entry_minimal",fromMinimal).remove("focus_entry_plan").apply()
+        launchedPlanId=s.planId
+        uiPrefs.edit().putBoolean("focus_entry_minimal",fromMinimal).apply {
+            if(s.planId==null)remove("focus_entry_plan")else putString("focus_entry_plan",s.planId)
+        }.apply()
     }
     LaunchedEffect(s.planId,s.timer?.surface){
         val pid=s.planId
@@ -345,7 +347,11 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
     var tutorialReturnMinimal by rememberSaveable{mutableStateOf<Boolean?>(null)}
     var heldReport by remember(s.generation){mutableStateOf<ReportPool?>(null)}
     var delivered by remember(s.generation){mutableStateOf(false)}
-    val submit=rememberNativeRequest(s){delivered=true}
+    var celebrateInFocus by remember(s.generation,s.roomContext){mutableStateOf(false)}
+    val submit=rememberNativeRequest(s){
+        delivered=true
+        celebrateInFocus=runtime.celebrations.hasMilestone()
+    }
     LaunchedEffect(s.generation){editor=null;projectEditor=null;titleEditor=null;goal=false;manual=false}
     LaunchedEffect(interruption?.sessionId){if(interruption!=null)manual=false}
     LaunchedEffect(delivered){if(delivered){delay(2000);heldReport=null;delivered=false}}
@@ -358,7 +364,9 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
     }
     val pool=heldReport?:s.reportPool
     val ongoing=s.timer?.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST,TimerSurface.WAITING,TimerSurface.REPORT)||pool!=null
-    val immersive=(minimal&&page=="timer")||ongoing
+    val celebratingReport=celebrateInFocus&&runtime.celebrations.hasMilestone()
+    LaunchedEffect(celebratingReport){if(!celebratingReport)celebrateInFocus=false}
+    val immersive=(minimal&&page=="timer")||ongoing||celebratingReport
     val worldVisible=s.ready&&s.error==null&&!s.refreshRequired&&projectEditor==null&&(immersive||onRoute("timer"))
     // Readiness gates the first workspace only. After showing the workbench,
     // even retrying a failed first scene must not revoke the saved controls.
@@ -380,7 +388,7 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
     }
     SideEffect{onInteractive(startupOpen)}
     LaunchedEffect(startupOpen){if(startupOpen){workspaceShown=true;NativeStartupTrace.point("workspace-interactive")}}
-    val canPresentUpdate=s.ready&&s.error==null&&!s.refreshRequired&&!s.busy&&!s.setupRequired&&!s.tutorialPending&&!ongoing&&projectEditor==null&&editor==null&&s.importSummary==null&&s.backupImportIssue==null
+    val canPresentUpdate=s.ready&&s.error==null&&!s.refreshRequired&&!s.busy&&!s.setupRequired&&!s.tutorialPending&&!ongoing&&!celebratingReport&&projectEditor==null&&editor==null&&s.importSummary==null&&s.backupImportIssue==null
     val automaticUpdates=s.ready&&!s.preferencesReadFailed&&s.preferences.autoCheckUpdates
     LaunchedEffect(corePresented,automaticUpdates,s.preferences.language,canPresentUpdate){
         if(corePresented)updates.configure(automaticUpdates,canPresentUpdate,s.preferences.language)
@@ -594,7 +602,8 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
                         onMinimal={minimalSelection.value=it},onAdjust={editor=it},onManual={manual=true},onCreate={projectEditor=ProjectEditor()},
                         onSubmit={draft->if(!submit.busy&&!delivered){heldReport=pool;submit.submit{runtime.submitReport(draft,it)}}},onWorldHeight={if(!displayedImmersive)worldHeight=it},memory=worldInteraction.memory,onCloseMemory=worldInteraction::closeMemory,panelVisibility=panelAlpha.asState(),active=timerActive,onPanelTop={timerPanelTop=it},wide=wideTimer,wideWorld=wideWorld,
                         minimalFriends=if(cloudView.account?.optBoolean("friendsEnabled")==true)({shown->NativeMinimalFriends(cloudView,shown&&foreground&&!friendsOpen,cloud::refreshFriends)}) else null,
-                        clockNow=runtime::focusNow,worldInteraction=worldInteraction,hasRoom=hasRoom,onSelectTask={selectedTask=it},onFocusLaunch=::recordFocusLaunch)}}}}
+                         clockNow=runtime::focusNow,worldInteraction=worldInteraction,hasRoom=hasRoom,onSelectTask={selectedTask=it},onFocusLaunch=::recordFocusLaunch,
+                         onNextBlueprint={projectEditor=ProjectEditor(nextHabit=true,nextHabitProject=it)},onOpenAccount={accountOpen=true},onDismissReportError=submit::clearError)}}}}
                     for(preparedPage in pagesPrepared.filter{it!="timer"})key(preparedPage){
                         val activePage=projectEditor==null&&!immersive&&page==preparedPage&&startupOpen&&foreground&&!pageMoving
                         var held by remember{mutableStateOf(s)}
@@ -661,8 +670,6 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
             .background(MaterialTheme.colorScheme.background))
       }
     }
-    val celebrationReady=worldReady&&(immersive||page=="timer")&&startupOpen&&s.timer?.surface!=TimerSurface.FOCUS
-    NativeCelebrationOverlay(runtime.celebrations,foreground,celebrationReady)
     val bannerGap=with(density){12.dp.roundToPx()}
     val bannerInset=WindowInsets.safeDrawing.getTop(density)+bannerGap
     val bannerAnchor=if(timerPanelTop>0&&!wideTimer)timerPanelTop else viewportHeight-navigationHeight
@@ -679,28 +686,15 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
     NativeManualEditor(manual,s,runtime){manual=false}
     val achievementSafe=foreground&&startupOpen&&!s.busy&&!s.refreshRequired&&s.error==null&&!s.setupRequired&&!s.tutorialPending&&!ongoing&&!modeMotion&&
         !manual&&!goal&&!tutorial&&!about&&editor==null&&projectEditor==null&&titleEditor==null&&s.importSummary==null&&s.backupImportIssue==null
-    val completion=runtime.celebrations.completion()
-    var completionClosing by remember{mutableStateOf(false)}
-    fun closeCompletion(){if(!completionClosing){completionClosing=true;runtime.celebrations.closeCompletion()}}
-    val completionShown=completion?.takeIf{achievementSafe&&worldReady&&page=="timer"}
-    LaunchedEffect(completionShown){if(completionShown!=null)NativeTactileAudio.chime(cloudContext)}
-    NativeSheet(completionShown,{ui.text("主体建筑完成")},::closeCompletion,onHidden={completionClosing=false}){notice->
-        val colors=MaterialTheme.colorScheme
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-            Box(Modifier.size(36.dp).border(1.dp,colors.primary).background(colors.surfaceVariant),contentAlignment=Alignment.Center){
-                PixelGlyph("cube",Modifier.size(20.dp),colors.primary)
-            }
-            Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
-                NativeText(ui.text("已落成纪念建筑"),NativeTextRole.CAPTION,color=colors.primary)
-                Text(notice.title,style=MaterialTheme.typography.headlineMedium,color=colors.onBackground)
-            }
-        }
-        NativeSeparator()
-        Text(ui.text("这项长期工作已经在聚落中留下完整建筑。"),style=MaterialTheme.typography.bodyLarge,color=colors.onSurfaceVariant)
-        NativeAction(ui.text(if(minimal)"留在此刻"else"回到聚落"),::closeCompletion,Modifier.fillMaxWidth(),tag="BUILD")
+    val celebrationRoute=(immersive||page=="timer")&&s.timer?.surface!=TimerSurface.FOCUS
+    Box(Modifier.fillMaxSize()){
+        NativeCelebrationOverlay(runtime.celebrations,foreground,worldReady&&celebrationRoute,
+            allowMilestone=celebrationRoute&&achievementSafe&&!accountOpen&&!friendsOpen&&worldInteraction.memory==null,
+            minimal=minimal,dailyTargets=s.workspace?.dailyTargets.orEmpty())
     }
     key(s.generation,runtime.committedWorld?.identity?.database){
-        NativeAchievementUnlock(s.workspace?.achievements.orEmpty(),runtime,achievementSafe&&completion==null&&!completionClosing,page=="statistics",s.achievementAttention)
+        NativeAchievementUnlock(s.workspace?.achievements.orEmpty(),runtime,
+            achievementSafe&&(page!="timer"||!runtime.celebrations.hasMilestone()),page=="statistics",s.achievementAttention)
     }
     val tutorialVisible=(tutorial||s.tutorialPending)&&startupOpen&&!ongoing&&!s.setupRequired&&
         editor==null&&projectEditor==null&&s.importSummary==null&&s.backupImportIssue==null&&!accountOpen

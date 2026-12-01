@@ -31,6 +31,8 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
                                  val environment:NativeMaterialBinding?=null,val emission:LinearRgb=LinearRgb.BLACK,val emissionStrength:Float=0f,
                                  val roughness:Float=.9f,val metallic:Float=0f,val lit:Boolean=true,val cloudOriginSeconds:Float?=null,val weatherOriginMs:Float?=null,var skyVisible:Boolean=true,val toneMapped:Boolean=true,
                                  val paper:Boolean=false,val staticCaster:Boolean=false,val casterDepthOverride:Boolean=false)
+    private var constructionWaves:List<List<PacketGpu>> = emptyList()
+    private val constructionTransform=FloatArray(16){if(it%5==0)1f else 0f}
     private data class Source(val metadata: JSONObject, val world: WorldPackets, val geometryKeys: List<String>,
                               val surfaceCoverage: List<SurfaceCoverage>,val lighting:SourceLighting,val footprint:GpuFootprint,
                               val weather:SourceWeatherContext?,val groundImages:Map<Int,GroundHeights>,val animalInput:AnimalHabitatInput?,val animalInitial:AnimalInitialState?,val animalScale:Double,
@@ -397,6 +399,40 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
         }
     }
     fun ownerToken(owner:String):OwnerToken?=owners?.token(owner)
+
+    internal fun prepareConstruction(arrival:NativeConstructionArrival){
+        val live=checkNotNull(nativeEnvironment)
+        val staged=ArrayList<MutableList<PacketGpu>>()
+        try{
+            for(wave in arrival.waves){
+                val source=generatedSource(wave,live.uniforms,live.camera)
+                val draws=ArrayList<PacketGpu>()
+                staged+=draws
+                for(packet in source.world.packets)draws+=createPacket(source,packet)
+            }
+        }catch(error:Throwable){
+            staged.flatten().forEach(::destroyPacket)
+            throw error
+        }
+        constructionWaves=staged
+    }
+
+    internal fun positionConstruction(arrival:NativeConstructionArrival,elapsedMs:Long){
+        val transforms=engine.transformManager
+        constructionWaves.forEachIndexed{wave,draws->
+            val height=arrival.height(wave,elapsedMs)?:return@forEachIndexed
+            constructionTransform[13]=height
+            for(draw in draws){
+                transforms.setTransform(transforms.getInstance(draw.entity),constructionTransform)
+                attach(draw,true,updateShadows=false)
+            }
+        }
+    }
+
+    internal fun clearConstruction(){
+        constructionWaves.flatten().forEach(::destroyPacket)
+        constructionWaves=emptyList()
+    }
     fun moonCenter():DoubleArray {
         val draw=skyPackets.firstOrNull{it.coverage.optics.moon!=null}?:error("No source moon for this probe")
         return DoubleArray(3){(draw.packet.bounds.min[it].toDouble()+draw.packet.bounds.max[it])*.5}
@@ -1039,6 +1075,7 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
         for(k in draw.atlasKeys)textures.release(k)
     }
     fun close(){
+        clearConstruction()
         if(closed)return;closed=true
         val errors=owners?.close()?:0;owners=null
         skyPackets=emptyList()

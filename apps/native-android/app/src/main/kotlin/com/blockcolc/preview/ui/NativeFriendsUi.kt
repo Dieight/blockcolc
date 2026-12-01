@@ -317,7 +317,14 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
     val friends=remember(view.friends,view.friendOrder){view.orderedFriends()}
     val divider=LocalContentColor.current.copy(alpha=.18f)
     Column(Modifier.fillMaxSize().testTag("minimal-friends")){
-        NativeMinimalPanelLabel(cloudText("好友","Friends"),"friends")
+        Box(Modifier.fillMaxWidth()){
+            NativeMinimalPanelLabel(cloudText("好友","Friends"),"friends")
+            if(view.friendsError!=null&&friends.isNotEmpty()){
+                Box(Modifier.matchParentSize(),contentAlignment=Alignment.CenterEnd){
+                    FormalTextAction(cloudText("刷新失败，重试","Refresh failed · Retry"),"refresh",refresh)
+                }
+            }
+        }
         if(friends.isEmpty())Text(
             if(view.friendsError!=null)cloudText("好友暂不可用","Friends are unavailable")else cloudText("还没有好友","No friends yet"),
             style=MaterialTheme.typography.bodyMedium,

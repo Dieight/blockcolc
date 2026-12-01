@@ -16,7 +16,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -36,9 +39,10 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     }
 }
 
-@Composable fun NativeAction(label:String,onClick:()->Unit,modifier:Modifier=Modifier,pending:Boolean=false,enabled:Boolean=true,icon:String="check",primary:Boolean=true,danger:Boolean=false,tag:String?=null,holdAccent:Boolean=false,leading:(@Composable ()->Unit)?=null){
+@Composable fun NativeAction(label:String,onClick:()->Unit,modifier:Modifier=Modifier,pending:Boolean=false,enabled:Boolean=true,icon:String="check",primary:Boolean=true,danger:Boolean=false,tag:String?=null,holdAccent:Boolean=false,goalReached:Boolean=false,leading:(@Composable ()->Unit)?=null){
     val colors=MaterialTheme.colorScheme
-    val reduce=LocalNativeUi.current.reduceMotion
+    val ui=LocalNativeUi.current
+    val reduce=ui.reduceMotion
     val interaction=remember{MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()
     val active=LocalNativePageActive.current
@@ -66,11 +70,17 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
         }
     }
     val visualEnabled=enabled||lockedAccent
-    val baseInk=if(primary)if(danger)colors.onError else colors.inverseOnSurface else if(danger)colors.error else colors.onSurface
+    val gold=goalReached&&primary&&!danger
+    val baseInk=if(gold)NativePalette.onGoalGold else if(primary)if(danger)colors.onError else colors.inverseOnSurface else if(danger)colors.error else colors.onSurface
     val filled by remember(showSweep,lockedAccent){derivedStateOf{showSweep&&(lockedAccent||sweep.value>.42f)}}
-    val ink=if(filled)colors.onPrimary else baseInk
-    val background=if(primary)if(danger)colors.error else colors.inverseSurface else androidx.compose.ui.graphics.Color.Transparent
-    val sweepColor=colors.primary
+    val ink=if(filled&&!gold)colors.onPrimary else baseInk
+    val background=when{
+        gold->NativePalette.goalGold(colors.surface.luminance()<.5f)
+        !primary->Color.Transparent
+        danger->colors.error
+        else->colors.inverseSurface
+    }
+    val sweepColor=if(gold)lerp(background,Color(0xff674014),.16f)else colors.primary
     Box(
         modifier
             .heightIn(min=if(tag!=null)50.dp else 48.dp)
@@ -83,12 +93,21 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
             }
             .then(if(!primary)Modifier.border(1.dp,if(danger)colors.error else colors.outline)else Modifier)
             .background(if(visualEnabled)background else colors.surfaceVariant)
-            .semantics{if(pending)stateDescription=label},
+            .semantics{
+                if(pending)stateDescription=label
+                else if(gold&&enabled)stateDescription=ui.text("今日目标已达成")
+            },
     ){
         if(showSweep){
             Canvas(Modifier.matchParentSize()){
                 val fraction=if(lockedAccent)1f else sweep.value
                 if(fraction>0f)drawRect(sweepColor,Offset.Zero,Size(size.width*fraction,size.height))
+                if(gold){
+                    val base=lerp(background,sweepColor,fraction)
+                    val bottom=3.dp.toPx()
+                    drawRect(lerp(base,Color(0xfffff6d8),.44f),size=Size(size.width,2.dp.toPx()))
+                    drawRect(lerp(base,Color(0xff674014),.38f),topLeft=Offset(0f,size.height-bottom),size=Size(size.width,bottom))
+                }
             }
         }
         Row(

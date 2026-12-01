@@ -7,6 +7,10 @@ import androidx.compose.ui.graphics.Color
 /** Fully specified semantic palette: leaving Material roles at their defaults
  * leaks unrelated purple tracks/containers into otherwise green controls. */
 internal object NativePalette {
+    val onGoalGold=Color(0xff302111)
+    fun goalGold(dark:Boolean)=if(dark)Color(0xffdfaf50)else Color(0xffe9bc62)
+    fun goalText(dark:Boolean)=if(dark)Color(0xfff3c773)else Color(0xff7a5420)
+
     val dark=darkColorScheme(
         primary=Color(0xff6fce96),onPrimary=Color(0xff0b0d0c),primaryContainer=Color(0xff181d1a),onPrimaryContainer=Color(0xffefeee9),inversePrimary=Color(0xff256244),
         secondary=Color(0xff6fce96),onSecondary=Color(0xff0b0d0c),secondaryContainer=Color(0xff181d1a),onSecondaryContainer=Color(0xffefeee9),

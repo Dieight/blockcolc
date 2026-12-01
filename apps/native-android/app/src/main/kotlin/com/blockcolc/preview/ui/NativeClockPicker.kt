@@ -68,6 +68,7 @@ import kotlin.math.sign
     val roundCaption=if(atGoal)ui.text("达成今日目标")else scheduledRounds?.let{ui.text("共 {0} 轮",it)}
     Column(Modifier.fillMaxWidth().heightIn(min=112.dp).semantics{
         contentDescription=label;if(doubleConfirm)role=Role.Button
+        if(!enabled)disabled()
         progressBarRangeInfo=if(timeOfDay)ProgressBarRangeInfo((local.hour*60+local.minute)/5f,0f..287f,286)
             else ProgressBarRangeInfo(((value?:now)-now).coerceAtLeast(0)/300000f,0f..288f,287)
         setProgress{next->if(!enabled||!next.isFinite())false else{snappedRound=null;change(if(timeOfDay)ClockSelection.timeOfDay(next.toInt().coerceIn(0,287)*5,reference,zone.id)

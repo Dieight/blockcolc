@@ -127,7 +127,7 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
             androidx.activity.compose.BackHandler{choosingTask=false}
             for((index,p) in s.choices.withIndex()){key(p.id){
                 if(index>0)NativeSeparator()
-                if(p.habit)FormalFocusChoice(p.title,null,project==p.id,pending==null&&p.canStart,habit=true){project=p.id;task=null;choosingTask=false}
+                if(p.habit)FormalFocusChoice(p.title,if(p.canStart)null else ui.text("等待下一座建筑"),project==p.id,pending==null&&p.canStart,habit=true){project=p.id;task=null;choosingTask=false}
                 else {
                     var expanded by rememberSaveable(entry.token,p.id){mutableStateOf(p.id==project)}
                     NativeDisclosure(p.title,null,expanded,{expanded=it},rowHeight=NativeSettingsRowHeight,contentSpacing=0.dp){
@@ -166,7 +166,7 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
             val totalMs=minutes*60000L*rounds+s.preferences.breakMinutes*60000L*(rounds-1)
             NativeText(ui.text("共 {0} · 预计 {1} 结束",formatDuration(totalMs),formalEndLabel(reference+totalMs,reference)),NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.primary)
         }
-        NativeRequestError(error)
+        NativeRequestError(error?:if(owner?.habit==true&&!owner.canStart)"HABIT_BUILDING_SELECTION_REQUIRED"else null)
         val valid=owner!=null&&owner.canStart&&(owner.habit||type!=PlanMode.ROUNDS||owner.tasks.any{it.id==task})&&(type==PlanMode.ROUNDS||end?.let{it>System.currentTimeMillis()}==true)
         NativeAction(ui.text(if(pending==null)"确认计划" else "保存中…"),{
             val target=project?:return@NativeAction

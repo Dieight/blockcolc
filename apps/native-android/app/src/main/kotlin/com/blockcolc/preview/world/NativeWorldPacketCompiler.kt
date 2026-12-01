@@ -41,6 +41,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
     private var rootCompiler:NativeWorldRootCompiler?=null
     private val materials=NativeOriginalMaterials();private val originals=NativeOriginalPackets(materials);private val compiler=OriginalStructureCompiler()
     private val construction=NativeConstructionDetails(materials)
+    private val constructionFeedback=NativeConstructionFeedback()
     private val picking=NativeWorldPickCompiler()
     private val entities=NativeStaticBlockEntities(signRasterizer)
     private val clouds=NativeCloudCompiler()
@@ -89,7 +90,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             resourcePackets=options.resources?.let{NativeResourcePackets(it.textures)}
             root=null;owners.clear()
         }
-        if(options.narrative==WorldDisplayNarrative.SINGLE&&world.input.buildings.isNotEmpty()){
+        if(options.narrative==WorldDisplayNarrative.SINGLE){
             return prepareSingleBuilding(request,world,options,cancelled)
         }
         val camera=camera(world,options.aspect,paper);val t=world.terrain;val b=t.bounds
@@ -187,8 +188,13 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val pickIndex=com.blockcolc.preview.NativeStartupTrace.measure("packets-picking"){
             picking.prepare(if(paper)inputs.filter{it.owner!="world"} else inputs,animal!=null,cancelled)
         }
-        check(cancelled);val scene=NativeGeneratedScene(inputs,sample.lighting,sample.post.copy(worldColor=options.worldColor),camera,request.replacementGeneration,request.revision,sample.surface,sample.cloudColor,sample.sky,sample.fogProjection,
-            NativeStormWeather(sample.weather.thunderstorm,sample.weather.seed),stormContext,targets,pickIndex,animal?.first)
+        check(cancelled)
+        val arrival=constructionFeedback.prepare(request,"settlement:${world.input.spatial.environment}:$paper",
+            world.input.buildings.map{building->val p=building.placement
+                building to placement(p.worldPosition,p.rotationY,p.blueprintOffset)
+            },paper,cancelled)
+        val scene=NativeGeneratedScene(inputs,sample.lighting,sample.post.copy(worldColor=options.worldColor),camera,request.replacementGeneration,request.revision,sample.surface,sample.cloudColor,sample.sky,sample.fogProjection,
+            NativeStormWeather(sample.weather.thunderstorm,sample.weather.seed),stormContext,targets,pickIndex,animal?.first,arrival)
         // Cache only the current result. Failed/cancelled packing cannot replace
         // the reusable inputs still supporting the visible generation.
         check(cancelled);root=key to rootSource;owners.clear();owners.putAll(adopted);this.ground=world.cacheKey to ground;preparedResources.clear()
@@ -204,18 +210,20 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         check(cancelled)
         val paper=options.quality==NativeLightingQuality.PAPER
         val maquette=options.singleBackdrop==SingleBuildingBackdrop.MAQUETTE
-        val building=world.input.buildings.find{it.fact.id==options.singleOwnerId}
-            ?:world.input.buildings.find{it.fact.active}
-            ?:world.input.buildings.first()
-        val bounds=building.blueprint.bounds
+        val building=if(options.singleOwnerId!=null)world.input.buildings.find{it.fact.id==options.singleOwnerId}
+            else world.input.buildings.find{it.fact.active}
+        val finishedHabit=if(building!=null||options.singleOwnerId==null)null else world.input.buildings
+            .filter{b->b.fact.cycleNumber?.let{b.fact.id=="habit-building:${options.singleOwnerId}:$it"}==true}
+            .maxByOrNull{it.fact.cycleNumber?:0}
+        // An archived habit building has a different owner. A missing live
+        // owner must never make another task's building stand in for it.
+        val bounds=building?.blueprint?.bounds?:BlueprintBox(-2,2,0,6,0,0)
         val width=(bounds.maxX-bounds.minX+1).toDouble()
         val depth=(bounds.maxZ-bounds.minZ+1).toDouble()
         val height=(bounds.maxY-bounds.minY+1).toDouble()
         val hx=(ceil(width/2.0).toInt()+2).coerceIn(4,34)
         val hz=(ceil(depth/2.0).toInt()+2).coerceIn(4,34)
-        val cx=(bounds.minX+bounds.maxX)/2.0
-        val cz=(bounds.minZ+bounds.maxZ)/2.0
-        val pose=NativeStructurePlacement(BlockPoint(0.0,-bounds.minY.toDouble(),0.0),0.0,Position2(-cx,-cz))
+        val pose=singlePlacement(bounds,if(building==null)PI/4 else 0.0)
 
         val padWidth=(hx*2+1).toDouble()
         val padDepth=(hz*2+1).toDouble()
@@ -258,19 +266,22 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             }.build(cancelled).also{singlePlinth=plinthKey to it}
         }
 
-        val owner="building:${building.fact.id}"
-        val showOutline=options.outlines.shows(true,building.fact.completion)
-        val entityPlans=if(paper)emptyMap() else entities.prepare(listOf(entityRequest(owner,building.recipe,building.originalGeometry,cancelled)),cancelled)
+        val owner=building?.let{"building:${it.fact.id}"}?:PacketOwners.BLUEPRINT_PLACEHOLDER
+        val origin=building?.origin?:BlockPoint(0.0,0.0,0.0)
+        val recipe=building?.recipe?:UNKNOWN_BLUEPRINT
+        val showOutline=building!=null&&options.outlines.shows(true,building.fact.completion)
+        val entityPlans=if(paper||building==null)emptyMap() else entities.prepare(listOf(entityRequest(owner,recipe,building.originalGeometry,cancelled)),cancelled)
         val entityPlan=entityPlans[owner]
         val buildingSource=NativePacketBuilder(owner).also{builder->
-            if(paper)PaperWorldMesh.appendOwner(builder,building.recipe.intact,emptyList(),building.origin,pose,building.recipe.weathering,allocator,cancelled)
+            if(paper)PaperWorldMesh.appendOwner(builder,recipe.intact,emptyList(),origin,pose,recipe.weathering,allocator,cancelled)
+            else if(building==null)originals.append(builder,compiler.compile(recipe,origin,cancelled),pose,materialState,cancelled=cancelled)
             else {
                 val plan=checkNotNull(entityPlan)
                 appendStructure(builder,owner,building.recipe,building.originalGeometry,pose,materialState,building.recipe.weathering,plan.replacedIndices,cancelled=cancelled)
                 entities.append(builder,plan,building.origin,pose,cancelled)
                 construction.appendVines(builder,building.recipe.vines,building.origin,pose,materialState,cancelled)
             }
-            construction.appendOutline(builder,building.blueprint,building.fact.completion,showOutline,building.origin,pose,cancelled,paper=paper)
+            if(building!=null)construction.appendOutline(builder,building.blueprint,building.fact.completion,showOutline,building.origin,pose,cancelled,paper=paper)
         }.build(cancelled)
 
         val inputs=ArrayList<NativePacketSource>()
@@ -301,20 +312,33 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         inputs+=lightning.prepare(stormContext,cancelled)
         inputs+=NativeInteriorCompiler.empty()
 
-        val targets=listOf(NativeOrbitTarget(building.fact.id,BlockPoint(0.0,0.0,0.0),width,depth,height))
-        val pickIndex=picking.prepare(inputs.filter{it.owner!="world"},false,cancelled)
+        val targets=building?.let{listOf(NativeOrbitTarget(it.fact.id,BlockPoint(0.0,0.0,0.0),width,depth,height))}.orEmpty()
+        val pickIndex=if(building==null)NativeWorldPickIndex.EMPTY else picking.prepare(inputs.filter{it.owner!="world"},false,cancelled)
         val post=if(maquette)SourcePost.NONE.copy(direct=true,samples=if(paper)0 else 4,worldColor=options.worldColor)
             else sample.post.copy(worldColor=options.worldColor)
         check(cancelled)
+        val arrival=constructionFeedback.prepare(request,"single:${options.singleBackdrop}:${options.singleOwnerId}:$paper",
+            (building?:finishedHabit)?.let{listOf(it to singlePlacement(it.blueprint.bounds))}.orEmpty(),paper,cancelled,finishedHabit?.fact?.settlementIndex)
         val scene=NativeGeneratedScene(inputs,sample.lighting,post,camera,request.replacementGeneration,request.revision,
             sample.surface,sample.cloudColor,if(maquette)null else sample.sky,if(maquette)null else sample.fogProjection,
-            NativeStormWeather(sample.weather.thunderstorm,sample.weather.seed),stormContext,targets,pickIndex,null)
+            NativeStormWeather(sample.weather.thunderstorm,sample.weather.seed),stormContext,targets,pickIndex,null,arrival)
         preparedResources.clear()
-        val spatialKey="single:${options.singleBackdrop.wire}:${building.fact.id}:${options.darkSurface}"
+        val spatialKey="single:${options.singleBackdrop.wire}:${building?.fact?.id.orEmpty()}:${options.darkSurface}"
         return NativeWorldFrame(request,scene,sample,spatialKey,plinthKey,"single",entityPlan?.pendingBlocks?:0,environmentContext,cloudContext,cloud,precipitationContext,rain)
     }
 
     companion object {
+        private fun singlePlacement(bounds:BlueprintBox,rotation:Double=0.0)=NativeStructurePlacement(
+            BlockPoint(0.0,-bounds.minY.toDouble(),0.0),rotation,Position2(-(bounds.minX+bounds.maxX)/2.0,-(bounds.minZ+bounds.maxZ)/2.0))
+
+        private val UNKNOWN_BLUEPRINT by lazy {
+            val rows=listOf(".###.","##.##","...##","..##.","..#..",".....","..#..")
+            val voxels=rows.flatMapIndexed{y,row->row.mapIndexedNotNull{x,mark->
+                if(mark=='.')null else RenderVoxel(x-2.0,rows.lastIndex-y.toDouble(),0.0,"accent",0,"minecraft:cyan_terracotta")
+            }}
+            BuildingPreparation.staticStructure(voxels,"preview:unknown-blueprint")
+        }
+
         internal fun maquetteEnvironment(base:NativeEnvironmentSample,quality:NativeLightingQuality,dark:Boolean):NativeEnvironmentSample {
             fun rgb(hex:Int)=LinearRgb.fromSrgb(hex).let{listOf(it.red,it.green,it.blue)}
             fun blend(a:List<Float>,b:List<Float>,t:Float):List<Float>{

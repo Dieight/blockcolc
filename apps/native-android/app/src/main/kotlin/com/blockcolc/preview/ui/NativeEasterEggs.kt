@@ -25,6 +25,8 @@ import com.blockcolc.preview.R
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.PI
+import kotlin.math.cos
 
 @Composable fun NativeBrand(modifier:Modifier=Modifier){
     val reduced=LocalNativeUi.current.reduceMotion
@@ -117,6 +119,57 @@ import kotlin.math.sin
             drawRect(Color(0xffae7049),Offset(x,y),Size(4*unit,2*unit))
             drawRect(Color(0xffdfae77),Offset(x,y),Size(4*unit,unit))
             drawRect(Color(0xff805038),Offset(x+3*unit,y+unit),Size(unit,unit))
+        }
+    }
+}
+
+internal enum class NativePixelSecret(val icon:String){ GOAL("target"), STATISTICS_CLOCK("clock") }
+
+/** Decorations borrow the existing glyphs and stop drawing motion as soon as
+ * their page leaves the foreground. A tap never changes the displayed data. */
+@Composable internal fun NativePixelSecretMark(secret:NativePixelSecret,serial:Int,modifier:Modifier,color:Color){
+    val ui=LocalNativeUi.current
+    val active=LocalNativePageActive.current
+    val phase=remember{Animatable(0f)}
+    var played by remember{mutableIntStateOf(0)}
+    LaunchedEffect(serial,active,ui.reduceMotion){
+        phase.snapTo(0f)
+        val play=active&&serial!=played
+        played=serial
+        if(play){
+            if(ui.reduceMotion){phase.snapTo(.52f);delay(520)}
+            else phase.animateTo(1f,tween(780,easing=LinearEasing))
+            phase.snapTo(0f)
+        }
+    }
+    Box(modifier,contentAlignment=Alignment.Center){
+        PixelGlyph(secret.icon,Modifier.matchParentSize().graphicsLayer{
+            val t=phase.value
+            if(!ui.reduceMotion&&t>0f){
+                if(secret==NativePixelSecret.GOAL){
+                    val pulse=1f+(.12*sin(PI*t)).toFloat()
+                    scaleX=pulse;scaleY=pulse
+                }else{
+                    rotationZ=(t*12).roundToInt()*30f
+                    translationY=(-size.height*.16*sin(PI*t)).toFloat()
+                }
+            }
+        },color)
+        Canvas(Modifier.matchParentSize()){
+            val t=phase.value
+            if(t<=.12f||t>=.9f)return@Canvas
+            val unit=nativePixelCell(size.minDimension/12f)
+            val progress=(t-.12f)/.78f
+            val accent=if(secret==NativePixelSecret.GOAL)Color(0xffc7812c)else color
+            val dots=if(secret==NativePixelSecret.GOAL)4 else 3
+            repeat(dots){index->
+                val angle=(if(dots==4)PI/4 else -PI*.85)+index*PI/(if(dots==4)2 else 3)
+                val radius=unit*(5f+3f*progress)
+                val x=(cos(angle)*radius/unit).roundToInt()*unit
+                val y=(sin(angle)*radius/unit).roundToInt()*unit
+                drawRect(accent.copy(alpha=(1f-progress*.8f).coerceIn(0f,1f)),
+                    Offset(center.x+x-unit/2,center.y+y-unit/2),Size(unit,unit))
+            }
         }
     }
 }

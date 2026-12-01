@@ -14,18 +14,21 @@ import java.io.File
 /** Main-thread presentation queue, never part of a world input. */
 class NativeCelebrations {
     private val queue=CelebrationQueue()
-    private val completions=java.util.ArrayDeque<ProjectCompletion>()
     var version by mutableIntStateOf(0);private set
+    var presenting by androidx.compose.runtime.mutableStateOf<CelebrationBurst?>(null);private set
     fun accept(events:List<String>,replayed:Boolean,completion:ProjectCompletion?=null){
-        queue.accept(events,replayed)
-        if(!replayed&&completion!=null&&completions.none{it.projectId==completion.projectId})completions.addLast(completion)
+        queue.accept(events,replayed,completion)
         version++
     }
-    fun completion():ProjectCompletion? {version;return completions.peekFirst()}
-    fun closeCompletion(){completions.pollFirst();version++}
     fun preview(goal:Boolean){queue.preview(goal);version++}
-    fun peek(worldReady:Boolean=true):CelebrationBurst?=queue.peek(worldReady)
-    fun take(worldReady:Boolean=true):CelebrationBurst?=queue.take(worldReady).also{version++}
+    fun hasMilestone():Boolean { version;return presenting?.milestone==true||queue.hasMilestone() }
+    fun present(worldReady:Boolean,allowMilestone:Boolean){
+        if(presenting!=null)return
+        val next=queue.peek()
+        val canShow=next?.let{if(it.milestone)allowMilestone else worldReady||it.preview}==true
+        presenting=queue.take(canShow)
+    }
+    fun finish(serial:Long){if(presenting?.serial==serial)presenting=null}
 }
 
 /** Verify AtomicFile's adopted bytes: finishWrite can log some failures. */

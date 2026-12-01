@@ -20,6 +20,7 @@ import com.blockcolc.world.WorldRuntimeClock
 import com.blockcolc.world.SourceCamera
 import com.blockcolc.world.CameraFrame
 import com.blockcolc.world.NativeGeneratedScene
+import com.blockcolc.world.NativeConstructionArrival
 import com.blockcolc.world.NativeInteriorScene
 import com.blockcolc.world.NativeInteriorCompiler
 import com.blockcolc.world.NativeSceneEnvironment
@@ -73,6 +74,18 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private val generatedMode=!BuildConfig.NATIVE_DIAGNOSTICS||generatedInput!=null
     private var pendingGenerated=generatedInput
     private var generatedOwners=emptyMap<String,String>()
+    private class ConstructionPlayback(val input:NativeGeneratedScene,val arrival:NativeConstructionArrival,
+        val resetCamera:Boolean,val animateSingleArrival:Boolean){
+        var previousFrame:Long?=null
+        private var visibleNanos=0L
+        fun frame(timestamp:Long):Long {
+            previousFrame?.let{visibleNanos+=(timestamp-it).coerceIn(0L,100_000_000L)}
+            previousFrame=timestamp
+            return visibleNanos/1_000_000L
+        }
+    }
+    private var constructionPlayback:ConstructionPlayback?=null
+    private var constructionFrames=0L
     private var generatedGeneration=-1L;private var generatedRevision=-1L
     private var pendingGeneratedFrame:Triple<Long,Long,Long>?=null
     private var generatedSubmittedFrames=0L
@@ -402,7 +415,23 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     }
     fun updateGenerated(input:NativeGeneratedScene,resetCamera:Boolean=false,animateSingleArrival:Boolean=false){render.post{
         if(closed||failed||!generatedMode||input.generation<generatedGeneration||input.generation==generatedGeneration&&input.revision<generatedRevision)return@post
-        val old=packets?:return@post;val changed=input.sources.filter{generatedOwners[it.owner]!=it.ownerIdentity}
+        if(constructionPlayback!=null){packets?.clearConstruction();constructionPlayback=null}
+        val arrival=input.constructionArrival
+        if(arrival!=null&&active&&currentInterior==null&&!colorProbe&&platformMotionAllowed()&&
+            input.generation==generatedGeneration&&arrival.previousRevision==generatedRevision){
+            val started=runCatching{checkNotNull(packets).prepareConstruction(arrival)}
+            if(started.isSuccess){
+                constructionPlayback=ConstructionPlayback(input,arrival,resetCamera,animateSingleArrival)
+                requestFrame()
+                return@post
+            }
+            android.util.Log.w("BlockcolcP3","Construction motion unavailable",started.exceptionOrNull())
+        }
+        adoptGenerated(input,resetCamera,animateSingleArrival)
+    }}
+
+    private fun adoptGenerated(input:NativeGeneratedScene,resetCamera:Boolean,animateSingleArrival:Boolean){
+        val old=packets?:return;val changed=input.sources.filter{generatedOwners[it.owner]!=it.ownerIdentity}
         if(BuildConfig.NATIVE_DIAGNOSTICS)generatedAdoptionStartedNs=System.nanoTime()
         var preparedPost:PreparedColorConfiguration?=null
         var stagedShadows: DirectionalShadowCache? = null
@@ -472,7 +501,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             syncRasterSize()
             android.util.Log.e("BlockcolcP3","Generated scene adoption failed",error);report("NATIVE_UPDATE_ERROR")
         }
-    }}
+    }
     /** Render-thread only camera commands, independent of scene generation. */
     private fun syncRasterSize(){colorPipeline?.let{packets?.resize(it.sceneWidth,it.sceneHeight)}}
     fun navigate(id:String?,reset:Boolean=false,animate:Boolean=false){render.post{
@@ -570,6 +599,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     fun generatedDiagnostics(includeResources:Boolean,result:(JSONObject)->Unit){render.post{
         val value=JSONObject().put("sourceKind",if(!BuildConfig.NATIVE_DIAGNOSTICS||generatedMode)"native-generated"else"fixture").put("generation",generatedGeneration).put("revision",generatedRevision)
             .put("frames",generatedSubmittedFrames).put("gpuReadyFrames",generatedReadyFrames).put("presentationIdentity",generatedPresentation)
+            .put("constructionFrames",constructionFrames)
             .put("diagnosticSubmittedNs",if(BuildConfig.NATIVE_DIAGNOSTICS)generatedSubmittedNs.toString()else org.json.JSONObject.NULL)
             .put("diagnosticGpuCompleteNs",if(BuildConfig.NATIVE_DIAGNOSTICS)generatedGpuCompleteNs.toString()else org.json.JSONObject.NULL)
             .put("diagnosticAdoptionStartedNs",if(BuildConfig.NATIVE_DIAGNOSTICS)generatedAdoptionStartedNs.toString()else org.json.JSONObject.NULL)
@@ -745,7 +775,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         if(android.os.Build.VERSION.SDK_INT<24||closed||!surface.isAttachedToWindow||!surface.holder.surface.isValid)return false
         return try{android.view.PixelCopy.request(surface,target,{result->done(result==android.view.PixelCopy.SUCCESS)},handler);true}catch(_:IllegalArgumentException){false}
     }
-    fun pause() {render.post {invalidatePicks();cancelProjectionFence(false);cancelInteriorFence(false);if(interiorReadySequence<interiorSequence)pendingInteriorFrame=true;active=false;gestureChangedCamera=false;clock.pause();navigation?.pauseOpening();packets?.pauseRuntime();frameRequested=false;Choreographer.getInstance().removeFrameCallback(this)}}
+    fun pause() {render.post {invalidatePicks();cancelProjectionFence(false);cancelInteriorFence(false);if(interiorReadySequence<interiorSequence)pendingInteriorFrame=true;active=false;gestureChangedCamera=false;clock.pause();constructionPlayback?.previousFrame=null;navigation?.pauseOpening();packets?.pauseRuntime();frameRequested=false;Choreographer.getInstance().removeFrameCallback(this)}}
     fun sampleRuntime(){render.post {
         if(closed||failed||!submitted)return@post
         val snapshot=JSONObject().put("fixture",fixture).put("package",context.packageName).put("sampleId",++runtimeSampleId)
@@ -833,12 +863,20 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             if(openingPlaying&&navigation?.openingActive!=true){
                 openingPlaying=false;openingFinished?.let{main.post(it)};openingFinished=null
             }
-            val animated=runtimeEnabled&&packets?.hasAnimation==true&&!colorProbe
+            val animated=(runtimeEnabled&&packets?.hasAnimation==true||constructionPlayback!=null)&&!colorProbe
             val measure=if(BuildConfig.NATIVE_DIAGNOSTICS)orbit else null
             if(measure!=null&&!measure.completed){azimuth=orbitStart-measure.angle(System.nanoTime());cameraDirty=true}
             val paper=navigation?.orthographic==true
             if(animated&&!cameraDirty&&timestamp-lastDrawNs<(if(paper)41_000_000L else 32_000_000L)){requestFrame();return}
             if (frameQueue?.hasSpace() == false) {requestFrame();return}
+            constructionPlayback?.let{construction->
+                val elapsed=construction.frame(timestamp)
+                if(elapsed>=construction.arrival.durationMs||!stormMotionAllowed||currentInterior!=null){
+                    packets?.clearConstruction()
+                    constructionPlayback=null
+                    adoptGenerated(construction.input,construction.resetCamera,construction.animateSingleArrival)
+                }else packets?.positionConstruction(construction.arrival,elapsed)
+            }
             val nightActive=!generatedMode||packets?.hasNightAnimation==true
             if(animated&&clock.advance(timestamp,nightActive))packets?.setRuntime(if(weatherOnly||animalOnly)0f else clock.seconds,!weatherOnly&&!animalOnly&&nightActive,
                 if(weatherOnly||animalOnly)0f else clock.cloudSeconds,if(animalOnly)0f else clock.weatherElapsedMs.toFloat(),
@@ -862,6 +900,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             if (accepted || (cached && gestureChangedCamera && frameQueue?.canContinueDrag == true)) {
                 directionalShadows?.draw(r)
                 colorPipeline?.draw(r)?:r.render(v);r.endFrame()
+                if(BuildConfig.NATIVE_DIAGNOSTICS&&constructionPlayback!=null)constructionFrames++
                 if (cached) frameQueue?.submitted()
                 cameraDirty=false;lastDrawNs=timestamp
                 if(pendingInteriorFrame){pendingInteriorFrame=false;awaitInteriorFrame(surfaceTicket,interiorSequence)}

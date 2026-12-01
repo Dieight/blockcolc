@@ -37,7 +37,7 @@ import kotlinx.coroutines.delay
 
 /** The released QuickNotes row, inline editor and one-line entry. Both pages
  * share the same saved facts; only the list's available height is different. */
-@Composable fun NativeQuickNotes(s:WorkspaceUiState,runtime:WorkspaceActions,compact:Boolean=false){
+@Composable fun NativeQuickNotes(s:WorkspaceUiState,runtime:WorkspaceActions,compact:Boolean=false,onIssue:((String)->Unit)?=null){
     val ui=LocalNativeUi.current;val ink=LocalContentColor.current;val colors=MaterialTheme.colorScheme
     var input by rememberNativePageState("notes/new",stateSaver=TextFieldValue.Saver){TextFieldValue()}
     var validation by remember{mutableStateOf<String?>(null)}
@@ -48,6 +48,12 @@ import kotlinx.coroutines.delay
     var removed by remember{mutableStateOf<PendingNoteRemoval?>(null)}
     val deleting=remember{mutableStateMapOf<String,String>()}
     var deleteFailed by remember{mutableStateOf(false)}
+    val sendIssue by rememberUpdatedState(onIssue)
+    LaunchedEffect(validation,create.error,deleteFailed){
+        val issue=validation?:create.error?.let{nativeRequestErrorKey(it,"添加便签失败，请重试。")}
+            ?:if(deleteFailed)"删除便签失败，请重试。"else null
+        if(issue!=null)sendIssue?.let{show->show(issue);validation=null;create.clearError();deleteFailed=false}
+    }
     fun commitDelete(pending:PendingNoteRemoval){
         val request=UUID.randomUUID().toString();deleting[request]=pending.note.id;deleteFailed=false
         runtime.dispatch(WorkspaceMutation.DeleteNote(pending.note.id,pending.workspace),request)
@@ -83,7 +89,7 @@ import kotlinx.coroutines.delay
             if(decorations>0)Spacer(Modifier.width((decorations*44).dp))
         }
         Column(Modifier.fillMaxWidth().then(if(compact)Modifier.weight(1f)else Modifier.heightIn(max=320.dp)).verticalScroll(rememberScrollState())){
-            for(note in active)key(note.id){NativeNoteRow(note,false,s,runtime,{held[note.id]=note},{held.remove(note.id)},::startDelete)}
+            for(note in active)key(note.id){NativeNoteRow(note,false,s,runtime,{held[note.id]=note},{held.remove(note.id)},::startDelete,onIssue)}
             removed?.note?.let{note->
                 Row(Modifier.fillMaxWidth().heightIn(min=44.dp).semantics{liveRegion=LiveRegionMode.Polite},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     NativeText(ui.text("待删除“{0}”",note.text),NativeTextRole.CAPTION,Modifier.weight(1f),maxLines=1)
@@ -92,19 +98,21 @@ import kotlinx.coroutines.delay
             }
             if(done.isNotEmpty())NativeDisclosure(ui.text("已完成便签")+" "+done.size,expanded=expanded,onExpandedChange={expanded=it},rowHeight=44.dp,rowPadding=0.dp,
                 titleStyle=MaterialTheme.typography.bodySmall,indicatorSize=16.dp,contentSpacing=0.dp){
-                for(note in done)key(note.id){NativeNoteRow(note,true,s,runtime,{},{},::startDelete)}
+                for(note in done)key(note.id){NativeNoteRow(note,true,s,runtime,{},{},::startDelete,onIssue)}
             }
         }
         Row(Modifier.fillMaxWidth().padding(top=6.dp).then(if(compact)Modifier else Modifier.background(colors.surfaceVariant.copy(alpha=.3f))).drawBehind{
             if(compact)drawLine(ink.copy(alpha=.22f),Offset.Zero,Offset(size.width,0f),1.dp.toPx())
             else drawRect(colors.outlineVariant,style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(),4.dp.toPx()))))
         }.padding(horizontal=if(compact)0.dp else 6.dp,vertical=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            NativeNoteInput(ui.text("写一条便签"),input,{input=it;validation=null},Modifier.weight(1f),enabled=!create.busy&&s.notes.size<100,placeholder=ui.text("写一条便签"),compact=compact,onDone=::add)
+            NativeNoteInput(ui.text("写一条便签"),input,{input=it;validation=null},Modifier.weight(1f),enabled=!create.busy&&s.notes.size<100,placeholder=ui.text(if(s.notes.size>=100)"便签已满（100 条）"else"写一条便签"),compact=compact,onDone=::add)
             NativeNoteAction(ui.text("添加便签"),"plus",::add,enabled=input.text.isNotBlank()&&!create.busy&&s.notes.size<100,pending=create.busy)
         }
-        validation?.let{NativeText(ui.text(it),NativeTextRole.CAPTION,color=colors.error)}
-        if(deleteFailed)NativeText(ui.text("保存失败，请重试。"),NativeTextRole.CAPTION,color=colors.error)
-        NativeRequestError(create)
+        if(onIssue==null){
+            validation?.let{NativeText(ui.text(it),NativeTextRole.CAPTION,color=colors.error)}
+            if(deleteFailed)NativeText(ui.text("删除便签失败，请重试。"),NativeTextRole.CAPTION,color=colors.error)
+            NativeRequestError(create,"添加便签失败，请重试。")
+        }
     }
 }
 
@@ -122,7 +130,7 @@ private data class PendingNoteRemoval(val note:NoteRow,val workspace:String)
     NativeIconAction(title,icon,onClick,enabled=enabled,pending=pending)
 }
 
-@Composable private fun NativeNoteRow(note:NoteRow,completedView:Boolean,s:WorkspaceUiState,runtime:WorkspaceActions,onCompleting:()->Unit,onAnimationEnd:()->Unit,onDelete:(NoteRow)->Unit){
+@Composable private fun NativeNoteRow(note:NoteRow,completedView:Boolean,s:WorkspaceUiState,runtime:WorkspaceActions,onCompleting:()->Unit,onAnimationEnd:()->Unit,onDelete:(NoteRow)->Unit,onIssue:((String)->Unit)?){
     val ui=LocalNativeUi.current;val ink=LocalContentColor.current
     var editing by rememberNativePageState("notes/${note.id}/editing"){false}
     var input by rememberNativePageState("notes/${note.id}/input",stateSaver=TextFieldValue.Saver){TextFieldValue(note.text)}
@@ -130,7 +138,12 @@ private data class PendingNoteRemoval(val note:NoteRow,val workspace:String)
     var animateStrike by remember{mutableStateOf(false)};val strike=remember(note.id){Animatable(if(completedView)1f else 0f)}
     val request=rememberNativeRequest(s){if(completing)animateStrike=true else editing=false}
     LaunchedEffect(animateStrike){if(animateStrike){strike.animateTo(1f,tween(if(ui.reduceMotion)0 else 180));completing=false;onAnimationEnd()}}
-    LaunchedEffect(request.error){if(request.error!=null&&completing){completing=false;onAnimationEnd()}}
+    val showIssue by rememberUpdatedState(onIssue)
+    LaunchedEffect(request.error){
+        val reason=request.error?:return@LaunchedEffect
+        if(completing){completing=false;onAnimationEnd()}
+        showIssue?.let{show->show(nativeRequestErrorKey(reason));request.clearError()}
+    }
     LaunchedEffect(note.text,editing){if(!editing)input=TextFieldValue(note.text)}
     fun save(){if(input.composition==null&&input.text.isNotBlank()&&input.text.trim().length<=200)request.submit{runtime.dispatch(WorkspaceMutation.RenameNote(note.id,input.text),it)}}
     Row(Modifier.fillMaxWidth().heightIn(min=44.dp).drawBehind{drawLine(ink.copy(alpha=.18f),Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())},verticalAlignment=Alignment.CenterVertically){
@@ -159,5 +172,5 @@ private data class PendingNoteRemoval(val note:NoteRow,val workspace:String)
             NativeNoteAction(ui.text("删除便签"),"close",{onDelete(note)},!request.busy&&!animateStrike)
         }
     }
-    NativeRequestError(request)
+    if(onIssue==null)NativeRequestError(request)
 }

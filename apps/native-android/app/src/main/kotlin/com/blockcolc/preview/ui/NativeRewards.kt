@@ -54,18 +54,60 @@ import com.blockcolc.preview.NativeCelebrations
 
 /** Runs on Compose's frame clock only while its host and visible world are
  * active. Canvas reads the elapsed value in draw, not in the world tree. */
-@Composable fun NativeCelebrationOverlay(queue:NativeCelebrations,foreground:Boolean,worldReady:Boolean){
-    var current by remember(queue){mutableStateOf<CelebrationBurst?>(null)}
+@Composable fun NativeCelebrationOverlay(queue:NativeCelebrations,foreground:Boolean,worldReady:Boolean,allowMilestone:Boolean=worldReady,minimal:Boolean=false,
+    dailyTargets:List<DailyTarget> = emptyList()){
+    val current=queue.presenting
     val version=queue.version
-    LaunchedEffect(queue,version,foreground,worldReady,current){
-        val next=queue.peek(worldReady)
-        if(current==null&&foreground&&next!=null)current=queue.take(worldReady)
+    LaunchedEffect(queue,version,foreground,worldReady,allowMilestone,current){
+        if(current==null&&foreground)queue.present(worldReady,allowMilestone)
     }
     val burst=current?:return
-    key(burst.serial){NativeCelebrationBurst(burst,foreground&&(worldReady||burst.preview)){if(current?.serial==burst.serial)current=null}}
+    key(burst.serial){
+        val finish={queue.finish(burst.serial)}
+        if(burst.milestone)NativeMilestone(burst,foreground&&allowMilestone,minimal,
+            dailyTargets.firstOrNull{it.date==burst.goalDate},finish)
+        else NativeCelebrationBurst(burst,foreground&&(worldReady||burst.preview),onFinished=finish)
+    }
 }
 
-@Composable private fun NativeCelebrationBurst(burst:CelebrationBurst,active:Boolean,onFinished:()->Unit){
+@Composable private fun NativeMilestone(burst:CelebrationBurst,visible:Boolean,minimal:Boolean,target:DailyTarget?,onClose:()->Unit){
+    val ui=LocalNativeUi.current
+    val colors=MaterialTheme.colorScheme
+    val goal=burst.kind==CelebrationKind.GOAL
+    val title=ui.text(when{
+        goal->"今日目标达成"
+        burst.completion?.habit==true->"习惯建筑落成"
+        else->"主体建筑完成"
+    })
+    var finished by remember{mutableStateOf(false)}
+    var dismissing by remember{mutableStateOf(false)}
+    var sounded by remember{mutableStateOf(false)}
+    val context=androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(visible){
+        if(visible&&!sounded){NativeTactileAudio.chime(context);sounded=true}
+    }
+    NativeSheet(burst.takeIf{visible&&!dismissing},{title},onClose,onHidden={if(dismissing)onClose()}){
+        Box(Modifier.fillMaxWidth().height(76.dp),contentAlignment=Alignment.Center) {
+            if(!finished)NativeCelebrationBurst(burst,visible,banner=false){finished=true}
+            PixelGlyph(if(goal)"check"else"cube",Modifier.size(44.dp),colors.primary)
+        }
+        if(goal&&target!=null&&target.target>0){
+            Text(ui.text("{0} / {1} 轮",target.completed,target.target),
+                style=MaterialTheme.typography.headlineMedium,color=colors.onSurface)
+            FormalProgress(target.completed,max=target.target,segments=target.target.coerceAtMost(20),height=4.dp)
+        }
+        burst.completion?.let{Text(it.title,style=MaterialTheme.typography.headlineMedium,color=colors.onSurface)}
+        if(burst.completion?.habit==true)Text(ui.text("先选择下一栋建筑，再继续这项习惯。"),color=colors.onSurface)
+        val action=when{
+            goal->"完成"
+            minimal->"留在此刻"
+            else->"回到聚落"
+        }
+        NativeAction(ui.text(action),{dismissing=true},Modifier.fillMaxWidth(),tag=if(goal)"GOAL-CELEBRATION"else"BUILD")
+    }
+}
+
+@Composable private fun NativeCelebrationBurst(burst:CelebrationBurst,active:Boolean,banner:Boolean=true,onFinished:()->Unit){
     val ui=LocalNativeUi.current;val kind=burst.kind
     val context=androidx.compose.ui.platform.LocalContext.current
     val duration=if(ui.reduceMotion)1200 else CelebrationFrames.DURATION_MS
@@ -73,7 +115,7 @@ import com.blockcolc.preview.NativeCelebrations
     var elapsed by remember{mutableLongStateOf(0L)}
     val finish by rememberUpdatedState(onFinished)
     LaunchedEffect(burst.serial,active){
-        if(active&&kind in setOf(CelebrationKind.BUILDING,CelebrationKind.GOAL,CelebrationKind.BIRTHDAY,CelebrationKind.ACHIEVEMENT)){
+        if(active&&banner&&kind in setOf(CelebrationKind.BUILDING,CelebrationKind.GOAL,CelebrationKind.BIRTHDAY,CelebrationKind.ACHIEVEMENT)){
             NativeTactileAudio.chime(context)
         }
     }
@@ -112,7 +154,7 @@ import com.blockcolc.preview.NativeCelebrations
             }
         }
         // Editorial Gallery Exhibition Toast Plate sliding gently at top safe-area
-        if(kind!=CelebrationKind.ACHIEVEMENT){
+        if(banner&&kind!=CelebrationKind.ACHIEVEMENT){
             val enterFrac=(elapsed/360f).coerceIn(0f,1f)
             val exitFrac=((duration-elapsed)/360f).coerceIn(0f,1f)
             val toastAlpha=if(ui.reduceMotion)1f else minOf(enterFrac,exitFrac)

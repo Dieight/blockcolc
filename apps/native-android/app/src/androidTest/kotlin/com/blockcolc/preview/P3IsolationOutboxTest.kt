@@ -67,7 +67,9 @@ class P3IsolationOutboxTest {
             val isolated=runtime.celebrations
             instrumentation.runOnMainSync{
                 isolated.accept(listOf(JSONObject().put("type","DailyGoalReached").put("date","2099-01-01").toString()),false)
-                assertNotNull(isolated.take());assertNull(isolated.peek())
+                isolated.present(worldReady=true,allowMilestone=true)
+                isolated.finish(checkNotNull(isolated.presenting).serial)
+                assertFalse(isolated.hasMilestone())
             }
             val done=CountDownLatch(1);var failed=true
             runtime.acknowledgeAchievements(listOf("synthetic-only")){_,error->failed=error;done.countDown()}

@@ -140,7 +140,7 @@ private val blueprintGroups=listOf("native" to "原生图纸","supplemental" to 
 @Composable fun NativeBlueprintPicker(library:NativeBlueprintLibrary,selected:String,enabled:Boolean,onSelect:(String)->Unit){
     val ui=LocalNativeUi.current;val entry=library.items.firstOrNull{it.id==selected&&it.selectable}
             if(entry!=null){NativeBlueprintPreview(entry);Text(ui.text(entry.description),style=MaterialTheme.typography.bodySmall)}
-    else Text(ui.text("请选择可用的建筑蓝图。"),color=MaterialTheme.colorScheme.error)
+    else Text(ui.text("请选择可用的建筑蓝图。"),color=if(selected.isEmpty())MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
     Column{
         for((index,group)in blueprintGroups.take(3).withIndex()){
             val (category,label)=group

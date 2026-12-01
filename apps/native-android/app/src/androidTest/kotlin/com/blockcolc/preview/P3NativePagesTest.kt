@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -485,16 +486,22 @@ class P3NativePagesTest {
             compose.onNode(error).assertIsDisplayed()
 
             runtime.updatePreferences{it.copy(minimalMode=true)}
-            compose.waitUntilAtLeastOneExists(hasText("极简"),10000)
-            compose.onNodeWithText("极简").performClick()
+            compose.waitUntilAtLeastOneExists(hasContentDescription("极简"),10000)
+            compose.onNodeWithContentDescription("极简").performClick()
             compose.waitUntilDoesNotExist(hasTestTag("mode-transition"),15000)
             val clock=compose.onNodeWithContentDescription("结束时间，上下滑动或按方向键调整")
+            val panel=compose.onNodeWithTag("formal-minimal-panel")
             clock.performSemanticsAction(SemanticsActions.SetProgress){it(5f)}
+            val beforeBounds=clock.fetchSemanticsNode().boundsInRoot
+            val panelBounds=panel.fetchSemanticsNode().boundsInRoot
             clock.performTouchInput{doubleClick()}
             compose.waitUntil(10000){
                 runtime.latest.receipts.count{it.reason=="CLOUD_VIEW_ONLY"}==2
             }
             compose.onNode(error).assertIsDisplayed()
+            compose.onNodeWithTag("timer-action-notice").assertIsDisplayed()
+            assertEquals(beforeBounds,clock.fetchSemanticsNode().boundsInRoot)
+            assertEquals(panelBounds,panel.fetchSemanticsNode().boundsInRoot)
             assertEquals(before.token,runtime.testRead().get(30,TimeUnit.SECONDS).token)
             assertNull(runtime.latest.planId)
         }finally{runtime.testCloud(false).get(30,TimeUnit.SECONDS)}
@@ -1593,6 +1600,45 @@ class P3NativePagesTest {
         val history=runtime.testRead().get(30,TimeUnit.SECONDS).domain.json().getJSONArray("focusHistory")
         assertEquals(1,history.length());assertEquals("completed",history.getJSONObject(0).getString("status"))
     }
+    @Test fun startButtonTurnsGoldForTodaysCurrentGoalInBothThemes()=run{
+        val now=System.currentTimeMillis()
+        val date=DomainTime.localDate(DomainTime.format(now),"UTC")
+        fun target(rounds:Int){
+            runtime.testOperation{c->c.command("goal-size-$rounds",
+                DomainEngine.command("SetDailyGoal","date" to date,"targetPomodoros" to rounds),System.currentTimeMillis())}.get(30,TimeUnit.SECONDS)
+            compose.waitUntil(15000){runtime.latest.workspace?.todayGoal?.target==rounds}
+        }
+        val start=compose.onNode(hasText("开始 1 轮") and hasClickAction())
+        val achieved=SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"今日目标已达成")
+        fun assertFill(color:Long){
+            val pixels=start.captureToImage().toPixelMap()
+            assertEquals(color.toInt(),pixels[pixels.width*3/5,pixels.height/2].toArgb())
+        }
+        target(1)
+        start.assert(achieved.not())
+        assertFill(0xfff6f5f1)
+        runtime.testOperation{c->c.begin("goal-focus",PlanRequest("goal-plan","work","first",PlanMode.ROUNDS,1,3000,0),false,now)}.get(30,TimeUnit.SECONDS)
+        compose.waitUntilAtLeastOneExists(hasText("保持 0%"),15000)
+        compose.onNodeWithText("保持 0%").performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasText("今日目标达成"),30000)
+        compose.onNodeWithText("完成",substring=false).performClick()
+        compose.waitUntilAtLeastOneExists(hasText("新的成就"),15000)
+        compose.onNodeWithText("全部关闭").performScrollTo().performClick()
+        compose.waitUntilDoesNotExist(isDialog(),15000)
+        compose.waitUntilAtLeastOneExists(hasText("开始 1 轮") and achieved,15000)
+        assertFill(0xffdfaf50)
+
+        runtime.updatePreferences{it.copy(themeMode="light")}
+        compose.waitUntil(15000){runtime.latest.preferences.themeMode=="light"&&!runtime.latest.preferencesSaving}
+        assertFill(0xffe9bc62)
+        screen("gold-start")
+        nav("任务")
+        compose.onNodeWithText("今日目标已达成").performScrollTo().assertIsDisplayed()
+        nav("计时")
+        target(2)
+        compose.waitUntilAtLeastOneExists(hasText("开始 1 轮") and achieved.not(),15000)
+        assertFill(0xff151715)
+    }
     private fun singleTaskDocument():DomainDocument{
         val result=DomainEngine.execute(initial(),DomainEngine.command("RemoveSubtask","subtaskId" to "second"),System.currentTimeMillis())
         assertTrue(result.error,result.ok);return result.state
@@ -1601,8 +1647,21 @@ class P3NativePagesTest {
         val mode=if(minimal)PlanMode.MINIMAL else PlanMode.ROUNDS
         runtime.testOperation{c->c.begin("completion-flow",PlanRequest("completion-plan","work",if(minimal)null else "first",mode,1,3000,0),false,System.currentTimeMillis())}.get(30,TimeUnit.SECONDS)
         compose.waitUntil(15000){runtime.latest.phase=="REPORT"}
-        compose.waitUntilAtLeastOneExists(hasText("写作工程"),15000)
-        if(minimal)compose.onNode(hasText("写作工程") and hasClickAction()).performScrollTo().performClick()
+        if(minimal){
+            val projectRow=hasText("写作工程") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(projectRow,15000)
+            compose.onNode(projectRow).performScrollTo().performClick()
+        }
+        compose.waitUntilAtLeastOneExists(hasText("完成小任务"),15000)
+        val rendered=if(minimal)null else {
+            compose.waitUntil(45000){
+                renderedWorld()?.let{world->
+                    val frame=worldDiagnostic(world,false)
+                    frame.optLong("gpuReadyFrames")>0&&frame.isNull("pendingPresentation")&&!frame.optBoolean("fencePending")
+                }==true
+            }
+            checkNotNull(renderedWorld())
+        }
         compose.onNodeWithText("完成小任务").performScrollTo().performClick()
         if(minimal){
             compose.onNodeWithContentDescription("增加轮数").performScrollTo().performClick()
@@ -1622,17 +1681,26 @@ class P3NativePagesTest {
             }
             // The sheet is a separate Window; checking only Activity flags
             // misses bars that reappear over an immersive completion sheet.
-            compose.waitUntil(10000){focusedStatusBarVisible()==!minimal}
+            compose.waitUntil(10000){focusedStatusBarVisible()==false}
         }
         val saved=runtime.testRead().get(30,TimeUnit.SECONDS).domain.json()
         val project=saved.getJSONArray("projects").let{a->(0 until a.length()).map{a.getJSONObject(it)}}.single{it.getString("id")=="work"}
         assertEquals("monument",project.getString("status"));assertTrue(saved.isNull("activeProjectId"))
+        if(rendered!=null){
+            compose.waitUntil(20000){
+                val frame=worldDiagnostic(rendered,false)
+                frame.optLong("constructionFrames")>=3&&frame.optLong("revision")==runtime.latest.revision
+            }
+        }
         screen(if(minimal)"minimal-project-complete"else"ordinary-project-complete")
         compose.onNodeWithText(if(minimal)"留在此刻"else"回到聚落").performClick()
         compose.waitUntilAtLeastOneExists(hasText("新的成就"),15000)
         compose.onNodeWithText("全部关闭").performScrollTo().performClick()
         compose.waitUntilDoesNotExist(isDialog(),15000)
         if(minimal){
+            compose.onNodeWithTag("formal-minimal-panel").performTouchInput{
+                doubleClick(Offset(center.x,height*.08f))
+            }
             compose.onNodeWithText("返回普通模式").assertExists()
             compose.onNodeWithText("其他任务").assertDoesNotExist()
         }else{
@@ -2282,6 +2350,21 @@ class P3NativePagesTest {
         assertTrue(runtime.latest.workspace!!.projects.single{it.id=="single-habit"}.awaitingBuilding)
         val group=InstrumentationRegistry.getArguments().getString("p3Group")?:"local"
         File(context.filesDir,"p3-world-habit104-awaiting.json").writeText(JSONObject().put("schema",1).put("caseLabel",group).put("singleFinishedCycleProgress",true).put("archivedBuildingCount",1).put("awaitingBlueprint",true).toString())
+    }
+    @Test fun minimalHabitCannotStartUntilTheNextBlueprintIsExplicitlySelected()=run(habitTaskDocument(true),
+        configure={it.copy(minimalMode=true,worldDisplayMode="single")}){
+        val clock=compose.onNodeWithContentDescription("结束时间，上下滑动或按方向键调整")
+        clock.assertIsNotEnabled()
+        assertNull(runtime.latest.planId)
+        screen("minimal-waiting-blueprint")
+        compose.onNodeWithText("选择下一栋建筑").performClick()
+        compose.onNodeWithText("确认选择").performScrollTo().assertIsNotEnabled()
+        val blueprint=runtime.latest.blueprints.items.first{it.category=="native"&&it.selectable}
+        compose.onNodeWithText(blueprint.displayName).performScrollTo().performClick()
+        compose.onNodeWithText("确认选择").performScrollTo().assertIsEnabled().performClick()
+        compose.waitUntil(15000){!runtime.latest.workspace!!.projects.single{it.id=="single-habit"}.awaitingBuilding}
+        clock.assertIsEnabled()
+        compose.onNodeWithTag("formal-minimal-panel").assertIsDisplayed()
     }
     @Test fun waterAcrossAllFourSettlementsSurvivesRotationWithoutOverlappingTiles()=run(DomainDocument.parse(context.assets.open("p2-fixture-domain.json").bufferedReader().use{it.readText()}),realTimeStartup=true){
         val group=InstrumentationRegistry.getArguments().getString("p3Group")?:"local"
