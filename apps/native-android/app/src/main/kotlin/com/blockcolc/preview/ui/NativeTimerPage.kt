@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -104,6 +105,7 @@ private val TIME_QUOTES = listOf(
     onOpenAccount:()->Unit={},
     onDismissReportError:()->Unit={},
     onPrepareEndTime:()->Unit={},
+    milestonePresenting:Boolean=false,
 ){
     val ui=LocalNativeUi.current;val timer=s.timer?:return
     val view=LocalView.current
@@ -226,10 +228,11 @@ private val TIME_QUOTES = listOf(
     val runningClock=formalClock(extensionElapsed?:remaining,countUp=extensionElapsed!=null)
 
     val todayGoal=s.workspace?.todayGoal
+    val goalComplete=todayGoal?.isComplete==true
     val remainingGoal=todayGoal?.let{ClockSelection.remainingGoalRounds(it.enabled,it.target,it.completed)}
     val goalReachedByDraft=draftMode==PlanMode.ROUNDS&&remainingGoal!=null&&draftRounds==remainingGoal
     val endDetentReachesGoal=remainingGoal!=null&&activeEndDetent==remainingGoal
-    val clockPineHighlight=goalReachedByDraft||activeEndDetent!=null
+    val clockPineHighlight=!goalComplete&&(goalReachedByDraft||activeEndDetent!=null)
 
     val roundsTotalFocusMs=roundMs*draftRounds
     val roundsSpanMs=roundsTotalFocusMs+breakMs*(draftRounds-1)
@@ -338,6 +341,9 @@ private val TIME_QUOTES = listOf(
                 return@BoxWithConstraints
             }
             val compact=panelHeight<310.dp
+            val dark=colors.background.luminance()<.5f
+            val goalAccent=NativePalette.goalText(dark)
+            val gildedPhase=rememberGildedPhase(goalComplete&&active)
             val canStartNow=project.canStart&&!s.busy&&(if(draftMode==PlanMode.MARATHON)selectedEndAt!=null else project.habit||task!=null)
 
             // Vertical-only clock drag (NEVER claims horizontal gestures -> zero page-swipe conflict!)
@@ -476,39 +482,67 @@ private val TIME_QUOTES = listOf(
                         .then(clockGesture),
                     verticalArrangement=Arrangement.Center,
                 ){
-                    // Pure wordless dual hairline mode bars (tap to toggle Fixed Rounds <-> End-Time)
+                    // Pure wordless dual hairline mode bars + gilded daily-goal seal when reached
                     val roundsBarW by animateDpAsState(if(draftMode==PlanMode.ROUNDS)30.dp else 18.dp,tween(if(ui.reduceMotion)0 else 220,easing=FastOutSlowInEasing),label="rounds-bar")
                     val endBarW by animateDpAsState(if(draftMode==PlanMode.MARATHON)30.dp else 18.dp,tween(if(ui.reduceMotion)0 else 220,easing=FastOutSlowInEasing),label="end-bar")
+                    val activeBarColor=if(goalComplete)NativePalette.goalGoldDeep(dark)else colors.primary
+                    val inactiveBarColor=if(goalComplete)NativePalette.goalBorder(dark).copy(alpha=0.45f)else colors.outlineVariant
                     Row(
-                        Modifier
-                            .clickable(enabled=canEditDraft,role=Role.Button,interactionSource=remember{MutableInteractionSource()},indication=null,onClick=::toggleDraftMode)
-                            .semantics{contentDescription=ui.text("切换计时模式")}
-                            .padding(top=4.dp,bottom=10.dp,end=20.dp),
+                        Modifier.fillMaxWidth().padding(bottom=if(compact)4.dp else 8.dp),
                         verticalAlignment=Alignment.CenterVertically,
-                        horizontalArrangement=Arrangement.spacedBy(6.dp),
+                        horizontalArrangement=Arrangement.SpaceBetween,
                     ){
-                        Box(Modifier.size(width=roundsBarW,height=if(draftMode==PlanMode.ROUNDS)2.5.dp else 2.dp).background(if(draftMode==PlanMode.ROUNDS)colors.primary else colors.outlineVariant))
-                        Box(Modifier.size(width=endBarW,height=if(draftMode==PlanMode.MARATHON)2.5.dp else 2.dp).background(if(draftMode==PlanMode.MARATHON)colors.primary else colors.outlineVariant))
+                        Row(
+                            Modifier
+                                .clickable(enabled=canEditDraft,role=Role.Button,interactionSource=remember{MutableInteractionSource()},indication=null,onClick=::toggleDraftMode)
+                                .semantics{contentDescription=ui.text("切换计时模式")}
+                                .padding(top=4.dp,bottom=4.dp,end=20.dp),
+                            verticalAlignment=Alignment.CenterVertically,
+                            horizontalArrangement=Arrangement.spacedBy(6.dp),
+                        ){
+                            Box(Modifier.size(width=roundsBarW,height=if(draftMode==PlanMode.ROUNDS)2.5.dp else 2.dp).background(if(draftMode==PlanMode.ROUNDS)activeBarColor else inactiveBarColor))
+                            Box(Modifier.size(width=endBarW,height=if(draftMode==PlanMode.MARATHON)2.5.dp else 2.dp).background(if(draftMode==PlanMode.MARATHON)activeBarColor else inactiveBarColor))
+                        }
+                        todayGoal?.takeIf{goalComplete}?.let{reachedGoal->
+                            GildedGoalSeal(
+                                label="${ui.text("今日已达标")} · ${reachedGoal.completed}/${reachedGoal.target}",
+                                dark=dark,
+                                phase=gildedPhase.value,
+                                animated=!ui.reduceMotion,
+                                modifier=Modifier.testTag("normal-goal-seal"),
+                            )
+                        }
                     }
 
-                    // Giant flush-left naked numeral + subtle right micro badge
+                    // Giant flush-left naked numeral (sculpted gilded gold leaf when daily goal complete!) + subtle right micro badge
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment=Alignment.Bottom,
                         horizontalArrangement=Arrangement.SpaceBetween,
                     ){
                         val heroStyle=if(compact)MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayMedium
-                        Text(
-                            workbenchClock,
-                            modifier=Modifier.graphicsLayer{
-                                transformOrigin=androidx.compose.ui.graphics.TransformOrigin(0f,0.6f)
-                                scaleX=clockScale.value
-                                scaleY=clockScale.value
-                            },
-                            style=heroStyle,
-                            color=if(clockPineHighlight)colors.primary else colors.onBackground,
-                            maxLines=1,
-                        )
+                        val clockModifier=Modifier.testTag("normal-hero-clock").graphicsLayer{
+                            transformOrigin=androidx.compose.ui.graphics.TransformOrigin(0f,0.6f)
+                            scaleX=clockScale.value
+                            scaleY=clockScale.value
+                        }
+                        if(goalComplete){
+                            val brush=gildedTextBrush(gildedPhase.value,dark,animated=!ui.reduceMotion,widthPx=520f)
+                            Text(
+                                workbenchClock,
+                                modifier=clockModifier,
+                                style=heroStyle.copy(brush=brush),
+                                maxLines=1,
+                            )
+                        }else{
+                            Text(
+                                workbenchClock,
+                                modifier=clockModifier,
+                                style=heroStyle,
+                                color=if(clockPineHighlight)colors.primary else colors.onBackground,
+                                maxLines=1,
+                            )
+                        }
                         s.workspace?.let{NativeOccasionEmblems(it.today,0,it.settings.birthday)}
                     }
 
@@ -520,7 +554,10 @@ private val TIME_QUOTES = listOf(
                             verticalAlignment=Alignment.CenterVertically,
                             horizontalArrangement=Arrangement.spacedBy(6.dp),
                         ){
-                            if(goalReachedByDraft){
+                            if(goalComplete){
+                                PixelSparkleGlyph(Modifier.size(13.dp),goalAccent,gildedPhase.value,!ui.reduceMotion)
+                                NativeText(ui.text("{0} · 预计 {1} 结束",ui.rounds(draftRounds),roundsEndLabel),NativeTextRole.CAPTION,color=goalAccent,maxLines=1)
+                            }else if(goalReachedByDraft){
                                 PixelGlyph("target",Modifier.size(14.dp),colors.primary)
                                 NativeText(ui.text("达成今日目标")+" · "+roundsEndLabel,NativeTextRole.CAPTION,color=colors.primary,maxLines=1)
                             }else{
@@ -533,7 +570,12 @@ private val TIME_QUOTES = listOf(
                                 else ui.text("共 {0} 轮",activeEndDetent?:marathonSchedule.rounds)
                             roundLabel+" · "+formatDuration((selectedEndAt-now).coerceAtLeast(60_000L))
                         }else ui.text("上下滑动设定结束时间")
-                        NativeEndTimeCaption(info,endDetentReachesGoal,if(activeEndDetent!=null)colors.primary else colors.onSurfaceVariant)
+                        val endCaptionColor=when{
+                            goalComplete->goalAccent
+                            activeEndDetent!=null->colors.primary
+                            else->colors.onSurfaceVariant
+                        }
+                        NativeEndTimeCaption(info,endDetentReachesGoal||goalComplete,endCaptionColor,sparkle=goalComplete&&!endDetentReachesGoal)
                     }
                     if(timer.mayCancelUnstarted){
                         FormalTextAction(ui.text("取消本次计划"),"close",{start.submit{runtime.decideFocus(FocusDecision.Cancel(),it)}},Modifier.padding(top=4.dp),!start.busy&&!s.busy)
@@ -542,14 +584,15 @@ private val TIME_QUOTES = listOf(
 
                 // 2. DEMO-Faithful Cardless 2-Column Hairline Spec Strip (Left: Current Subtask | Right: Date Countdown or Time Quote!)
                 val canSwitchSubtask=draftMode==PlanMode.ROUNDS&&!project.habit&&unfinishedTasks.isNotEmpty()&&!s.busy
+                val specHairline=if(goalComplete)NativePalette.goalBorder(dark)else colors.outlineVariant
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Min)
                         .drawBehind{
                             val stroke=1.dp.toPx()
-                            drawLine(colors.outlineVariant,Offset.Zero,Offset(size.width,0f),stroke)
-                            drawLine(colors.outlineVariant,Offset(0f,size.height),Offset(size.width,size.height),stroke)
+                            drawLine(specHairline,Offset.Zero,Offset(size.width,0f),stroke)
+                            drawLine(specHairline,Offset(0f,size.height),Offset(size.width,size.height),stroke)
                         }
                         .padding(vertical=if(compact)8.dp else 11.dp),
                     verticalAlignment=Alignment.CenterVertically,
@@ -685,13 +728,20 @@ private val TIME_QUOTES = listOf(
             }
           }
         }else if(pool!=null){
-            NativeGlass(s.preferences.focusGlassTransparency,panel.then(if(wide)Modifier else Modifier.heightIn(max=reportMax)).onGloballyPositioned{onPanelTop(it.positionInRoot().y.roundToInt())}){
+            NativeGlass(s.preferences.focusGlassTransparency,panel.then(if(wide)Modifier else Modifier.heightIn(max=reportMax)).onGloballyPositioned{onPanelTop(it.positionInRoot().y.roundToInt())},goalReached=goalComplete){
                 Column(Modifier.fillMaxWidth().windowInsetsPadding(focusInsets).then(panelMotion).verticalScroll(rememberScrollState()).padding(start=20.dp,end=20.dp,top=24.dp,bottom=16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                     NativeReportPanel(pool,reportPending,delivered,onSubmit)
                 }
             }
+        }else if(milestonePresenting){
+            // Yield the bottom liquid-glass stage completely to the floating
+            // in-world milestone plaque so no competing glass or idle clock shows behind it.
+            Box(panel.then(if(wide)Modifier else Modifier.height(0.dp)))
         }else{
-          NativeGlass(s.preferences.focusGlassTransparency,panel.then(if(wide)Modifier else Modifier.height(focusPanelHeight)).testTag("formal-minimal-panel").onGloballyPositioned{onPanelTop(it.positionInRoot().y.roundToInt())}.then(reveal)){
+          NativeGlass(s.preferences.focusGlassTransparency,panel.then(if(wide)Modifier else Modifier.height(focusPanelHeight)).testTag("formal-minimal-panel").onGloballyPositioned{onPanelTop(it.positionInRoot().y.roundToInt())}.then(reveal),goalReached=goalComplete){
+            val darkGlass=colors.background.luminance()<.5f
+            val glassLightInk=LocalNativeGlassLightInk.current?:darkGlass
+            val glassGildedPhase=rememberGildedPhase(goalComplete&&active)
             Box(Modifier.fillMaxSize().windowInsetsPadding(focusInsets).then(panelMotion).padding(horizontal=20.dp,vertical=16.dp)){
               if(minimal&&timer.surface in setOf(TimerSurface.IDLE,TimerSurface.PREPARED)){
                 // Preserved pure immersive idle: ZERO top buttons, ZERO start button, ZERO length bar.
@@ -716,7 +766,18 @@ private val TIME_QUOTES = listOf(
                         }
                         "friends"->minimalFriends?.invoke(active&&pager.settledPage==index)
                         else->FormalFocusFace(stretch=true,context={
-                            Column(horizontalAlignment=Alignment.CenterHorizontally){
+                            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                todayGoal?.takeIf{goalComplete}?.let{reachedGoal->
+                                    GildedGoalSeal(
+                                        label="${ui.text("今日已达标")} · ${reachedGoal.completed}/${reachedGoal.target}",
+                                        dark=darkGlass,
+                                        onGlass=true,
+                                        lightGlassInk=glassLightInk,
+                                        phase=glassGildedPhase.value,
+                                        animated=!ui.reduceMotion,
+                                        modifier=Modifier.testTag("minimal-goal-seal"),
+                                    )
+                                }
                                 NativeDateCountdown(countdown,now)
                                  if(waitingHabit!=null)Text(ui.text("先选择下一栋建筑，再继续这项习惯。"),
                                      textAlign=TextAlign.Center,style=MaterialTheme.typography.bodySmall,
@@ -724,7 +785,7 @@ private val TIME_QUOTES = listOf(
                             }
                         },timer={
                             var end by rememberSaveable{mutableStateOf<Long?>(null)}
-                             NativeClockPicker(end,now,s.preferences.focusMinutes,s.preferences.breakMinutes,doubleConfirm=true,enabled=project?.canStart==true&&!s.busy&&!start.busy,clockStyle=MaterialTheme.typography.displayLarge,goalRemaining=remainingGoal,onChange={
+                             NativeClockPicker(end,now,s.preferences.focusMinutes,s.preferences.breakMinutes,doubleConfirm=true,enabled=project?.canStart==true&&!s.busy&&!start.busy,clockStyle=MaterialTheme.typography.displayLarge,goalRemaining=remainingGoal,goalCompleted=goalComplete,onChange={
                                  if(it!=null&&it!=end)onPrepareEndTime()
                                  end=it
                              },onConfirm={deadline->
@@ -747,7 +808,7 @@ private val TIME_QUOTES = listOf(
                         })
                     }
                 }
-                NativePagerDots(pages.size,pager.currentPage)
+                NativePagerDots(pages.size,pager.currentPage,goalReached=goalComplete)
                 }
                 s.workspace?.let{Box(Modifier.align(Alignment.TopEnd)){NativeOccasionEmblems(it.today,0,it.settings.birthday)}}
               }else{
@@ -760,9 +821,16 @@ private val TIME_QUOTES = listOf(
                         TimerSurface.WAITING->ui.text("剩余专注总时间")
                         else->""
                     }
-                    Text(contextLabel,style=MaterialTheme.typography.bodyLarge,textAlign=TextAlign.Center,maxLines=2)
+                    val liveGlass=LocalNativeGlassLive.current
+                    val focusGoalInk=gildedLiveGlassInk(glassLightInk,liveGlass)
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        if(goalComplete&&contextLabel.isNotEmpty()){
+                            PixelSparkleGlyph(Modifier.size(13.dp),focusGoalInk,glassGildedPhase.value,!ui.reduceMotion)
+                        }
+                        Text(contextLabel,style=MaterialTheme.typography.bodyLarge.copy(shadow=if(goalComplete)gildedTextShadow(true,glassLightInk,liveGlass)else Shadow.None),color=if(goalComplete)focusGoalInk else LocalContentColor.current,textAlign=TextAlign.Center,maxLines=2)
+                    }
                 },timer={
-                    NativeText(runningClock,NativeTextRole.IMMERSIVE_CLOCK,Modifier.testTag("formal-focus-time").then(if(timer.surface in setOf(TimerSurface.PREPARED,TimerSurface.WAITING))Modifier.pointerInput(timer.planId,s.busy,start.busy){detectTapGestures(onDoubleTap={if(!s.busy&&!start.busy)begin()})}else Modifier),accent=true)
+                    NativeText(runningClock,NativeTextRole.IMMERSIVE_CLOCK,Modifier.testTag("formal-focus-time").then(if(timer.surface in setOf(TimerSurface.PREPARED,TimerSurface.WAITING))Modifier.pointerInput(timer.planId,s.busy,start.busy){detectTapGestures(onDoubleTap={if(!s.busy&&!start.busy)begin()})}else Modifier),accent=true,gilded=goalComplete)
                 },controls={
                     when(timer.surface){
                         TimerSurface.FOCUS->NativeFocusExitControl(checkNotNull(focusExit),!s.busy,onManual)
@@ -1046,9 +1114,13 @@ private val TIME_QUOTES = listOf(
 
 /** Minimal pages are otherwise found only by swiping. The marks only show
  * position: taps here stay with the panel's double-tap reveal. */
-@Composable private fun NativePagerDots(count:Int,current:Int){
+@Composable private fun NativePagerDots(count:Int,current:Int,goalReached:Boolean=false){
     if(count<2)return
-    val ui=LocalNativeUi.current;val ink=LocalContentColor.current
+    val ui=LocalNativeUi.current
+    val glassLightInk=LocalNativeGlassLightInk.current
+    val liveGlass=LocalNativeGlassLive.current
+    val dark=MaterialTheme.colorScheme.background.luminance()<.5f
+    val ink=if(goalReached)gildedLiveGlassInk(glassLightInk?:dark,liveGlass)else LocalContentColor.current
     Row(Modifier.fillMaxWidth().height(16.dp).clearAndSetSemantics{stateDescription=ui.text("第 {0} 页，共 {1} 页",current+1,count)},
         horizontalArrangement=Arrangement.spacedBy(8.dp,Alignment.CenterHorizontally),verticalAlignment=Alignment.CenterVertically){
         for(page in 0 until count)Canvas(Modifier.size(6.dp)){drawRect(if(page==current)ink else ink.copy(alpha=.35f))}

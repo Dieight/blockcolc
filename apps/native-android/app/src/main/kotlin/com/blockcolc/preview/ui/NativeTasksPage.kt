@@ -197,8 +197,15 @@ import kotlin.math.*
             // Cardless Today's Goal Strip (sole daily-goal entry across the app)
             if(workspace!=null){
                 val goal=workspace.todayGoal
-                val goalAccent=if(goal.isComplete)NativePalette.goalText(colors.surface.luminance()<.5f)else colors.primary
-                FormalCard(padding=12.dp){
+                val dark=colors.surface.luminance()<.5f
+                val goalAccent=if(goal.isComplete)NativePalette.goalText(dark)else colors.primary
+                val goalPhase=rememberGildedPhase(goal.isComplete)
+                val goalModifier=if(goal.isComplete)Modifier
+                    .background(NativePalette.goalTint(dark))
+                    .border(1.dp,NativePalette.goalBorder(dark))
+                    .padding(horizontal=12.dp)
+                else Modifier
+                FormalCard(modifier=goalModifier,padding=12.dp,divider=!goal.isComplete){
                     val goalInteraction=remember{MutableInteractionSource()}
                     var goalKnock by remember{mutableIntStateOf(0)}
                     Row(
@@ -211,28 +218,30 @@ import kotlin.math.*
                         verticalAlignment=Alignment.CenterVertically,
                         horizontalArrangement=Arrangement.spacedBy(10.dp),
                     ){
-                         NativePixelSecretMark(NativePixelSecret.GOAL,goalKnock,Modifier.size(18.dp),if(goal.enabled)colors.primary else colors.onSurfaceVariant)
-                        NativeText(ui.text("今日目标"),NativeTextRole.BODY,Modifier.weight(1f))
+                        NativePixelSecretMark(NativePixelSecret.GOAL,goalKnock,Modifier.size(18.dp),if(goal.enabled)goalAccent else colors.onSurfaceVariant)
+                        NativeText(ui.text("今日目标"),NativeTextRole.BODY,Modifier.weight(1f),color=if(goal.isComplete)goalAccent else colors.onBackground)
                         if(goal.enabled){
                             Row(verticalAlignment=Alignment.Bottom){
                                 NativeText("${goal.completed}",NativeTextRole.SECTION,color=goalAccent,accent=true)
-                                NativeText(ui.text(" / {0} 轮",goal.target),NativeTextRole.CAPTION,Modifier.padding(bottom=2.dp),color=colors.onSurfaceVariant)
+                                NativeText(ui.text(" / {0} 轮",goal.target),NativeTextRole.CAPTION,Modifier.padding(bottom=2.dp),color=if(goal.isComplete)goalAccent.copy(alpha=0.82f)else colors.onSurfaceVariant)
                             }
                         }else{
                             NativeText(ui.text("关闭"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
                         }
-                        PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)
+                        PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},if(goal.isComplete)goalAccent else colors.onSurfaceVariant)
                     }
                     if(goal.enabled){
                         Spacer(Modifier.height(10.dp))
-                        FormalProgress(goal.completed,max=goal.target,segments=goal.target.coerceIn(1,20),height=3.dp,fill=goalAccent)
+                        FormalProgress(goal.completed,max=goal.target,segments=goal.target.coerceIn(1,20),height=if(goal.isComplete)4.dp else 3.dp,fill=if(goal.isComplete)NativePalette.goalGoldDeep(dark)else goalAccent,gilded=goal.isComplete)
                         val left=(goal.target-goal.completed).coerceAtLeast(0)
-                        NativeText(
-                            if(left==0)ui.text("今日目标已达成")else ui.text("还差 {0} · 约 {1}",ui.rounds(left),formatDuration(left*s.preferences.focusMinutes*60_000L)),
-                            NativeTextRole.CAPTION,
-                            Modifier.padding(top=8.dp),
-                            color=if(goal.isComplete)goalAccent else colors.onSurfaceVariant,
-                        )
+                        Row(Modifier.padding(top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                            if(goal.isComplete)PixelSparkleGlyph(Modifier.size(13.dp),goalAccent,goalPhase.value,!ui.reduceMotion)
+                            NativeText(
+                                if(left==0)ui.text("今日目标已达成")else ui.text("还差 {0} · 约 {1}",ui.rounds(left),formatDuration(left*s.preferences.focusMinutes*60_000L)),
+                                NativeTextRole.CAPTION,
+                                color=if(goal.isComplete)goalAccent else colors.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

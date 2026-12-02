@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.blockcolc.presentation.*
@@ -125,22 +126,32 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
 
 @Composable fun NativeGoalEditor(open:Boolean,s:WorkspaceUiState,runtime:WorkspaceActions,onClose:()->Unit){
     val ui=LocalNativeUi.current;val request=rememberNativeRequest(s);val colors=MaterialTheme.colorScheme
+    val dark=colors.background.luminance()<.5f
     NativeSheet(if(open)s.workspace?.today else null,{ui.text("今日目标")},onClose,!request.busy){date->
         val saved=s.workspace!!.todayGoal
         var draft by rememberSaveable(date){mutableIntStateOf(if(saved.enabled)saved.target else 0)}
-        NativeText(ui.text("目标轮次"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+        val reached=draft>0&&saved.completed>=draft
+        val goalInk=NativePalette.goalText(dark)
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+            NativeText(ui.text("目标轮次"),NativeTextRole.CAPTION,color=if(reached)goalInk else colors.onSurfaceVariant)
+            if(reached)GildedGoalSeal(ui.text("今日已达标"),dark)
+        }
         Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            Text("$draft",style=MaterialTheme.typography.displaySmall,color=if(draft>0)colors.primary else colors.onSurfaceVariant,maxLines=1)
-            NativeText(ui.text("轮"),NativeTextRole.BODY,Modifier.padding(bottom=6.dp),color=colors.onSurfaceVariant)
+            Text("$draft",style=MaterialTheme.typography.displaySmall,color=when{reached->goalInk;draft>0->colors.primary;else->colors.onSurfaceVariant},maxLines=1)
+            NativeText(ui.text("轮"),NativeTextRole.BODY,Modifier.padding(bottom=6.dp),color=if(reached)goalInk else colors.onSurfaceVariant)
         }
         NativePhysicalSlider(ui.text("目标轮次"),draft,0,20,1,enabled=!request.busy&&!s.busy){value->
             draft=value
             request.submit{runtime.dispatch(WorkspaceMutation.DailyGoal(date,value),it)}
         }
         NativeText(
-            if(draft==0)ui.text("今日目标已关闭")else ui.text("每日专注 {0} · 约 {1}",ui.rounds(draft),formatDuration(draft*s.preferences.focusMinutes*60_000L)),
+            when{
+                draft==0->ui.text("今日目标已关闭")
+                reached->ui.text("今日目标已达成")+" · "+ui.text("{0} / {1} 轮",saved.completed,draft)
+                else->ui.text("每日专注 {0} · 约 {1}",ui.rounds(draft),formatDuration(draft*s.preferences.focusMinutes*60_000L))
+            },
             NativeTextRole.CAPTION,
-            color=colors.onSurfaceVariant,
+            color=if(reached)goalInk else colors.onSurfaceVariant,
         )
         if(request.busy)NativeBusy()
         NativeRequestError(request)

@@ -1681,22 +1681,56 @@ class P3NativePagesTest {
         compose.waitUntilAtLeastOneExists(hasText("保持 0%"),15000)
         compose.onNodeWithText("保持 0%").performScrollTo().performClick()
         compose.waitUntilAtLeastOneExists(hasText("今日目标达成"),30000)
+        compose.onNodeWithTag("milestone-celebration-plaque").assertIsDisplayed()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        screen("gold-milestone-liquid-glass")
         compose.onNodeWithText("完成",substring=false).performClick()
         compose.waitUntilAtLeastOneExists(hasText("新的成就"),15000)
         compose.onNodeWithText("全部关闭").performScrollTo().performClick()
         compose.waitUntilDoesNotExist(isDialog(),15000)
         compose.waitUntilAtLeastOneExists(hasText("开始 1 轮") and achieved,15000)
+        compose.onNodeWithTag("normal-goal-seal").assertIsDisplayed()
         assertFill(0xffdfaf50)
+        screen("gold-normal-dark")
 
-        runtime.updatePreferences{it.copy(themeMode="light")}
-        compose.waitUntil(15000){runtime.latest.preferences.themeMode=="light"&&!runtime.latest.preferencesSaving}
+        runtime.updatePreferences{it.copy(themeMode="light",minimalMode=true)}
+        compose.waitUntil(15000){runtime.latest.preferences.themeMode=="light"&&runtime.latest.preferences.minimalMode&&!runtime.latest.preferencesSaving}
         assertFill(0xffe9bc62)
+        compose.onNodeWithTag("normal-goal-seal").assertIsDisplayed()
         screen("gold-start")
+
         nav("任务")
         compose.onNodeWithText("今日目标已达成").performScrollTo().assertIsDisplayed()
+        screen("gold-tasks-light")
+
+        nav("统计")
+        compose.onNodeWithTag("statistics-goal-seal").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("金标表示当日达成目标").performScrollTo().assertIsDisplayed()
+        screen("gold-statistics-light")
+
         nav("计时")
+        compose.onNodeWithContentDescription("极简").performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("mode-transition"),15000)
+        compose.onNodeWithTag("minimal-goal-seal").assertIsDisplayed()
+        screen("gold-minimal-clock-light")
+        compose.onNodeWithTag("minimal-info-pager").performTouchInput{swipeLeft()}
+        compose.waitUntilAtLeastOneExists(hasTestTag("minimal-today-timeline"),10000)
+        compose.onNodeWithText("今日已达标").assertIsDisplayed()
+        screen("gold-minimal-today-light")
+
+        runtime.updatePreferences{it.copy(themeMode="dark")}
+        compose.waitUntil(15000){runtime.latest.preferences.themeMode=="dark"&&!runtime.latest.preferencesSaving}
+        screen("gold-minimal-today-dark")
+        compose.onNodeWithTag("minimal-info-pager").performTouchInput{swipeRight()}
+        compose.waitUntilAtLeastOneExists(hasTestTag("minimal-goal-seal"),10000)
+        screen("gold-minimal-clock-dark")
+
+        runtime.updatePreferences{it.copy(themeMode="light",minimalMode=false)}
+        compose.waitUntil(15000){!runtime.latest.preferences.minimalMode&&runtime.latest.preferences.themeMode=="light"&&!runtime.latest.preferencesSaving}
+        compose.waitUntilDoesNotExist(hasTestTag("mode-transition"),15000)
         target(2)
         compose.waitUntilAtLeastOneExists(hasText("开始 1 轮") and achieved.not(),15000)
+        compose.onNodeWithTag("normal-goal-seal").assertDoesNotExist()
         assertFill(0xff151715)
     }
     private fun singleTaskDocument():DomainDocument{
@@ -1729,6 +1763,8 @@ class P3NativePagesTest {
         }
         compose.waitUntil(30000){runtime.latest.planId==null&&!runtime.latest.busy}
         compose.waitUntilAtLeastOneExists(hasText("主体建筑完成"),30000)
+        compose.onNodeWithTag("milestone-celebration-plaque").assertIsDisplayed()
+        compose.onNode(isDialog()).assertDoesNotExist()
         compose.onNodeWithText("新的成就").assertDoesNotExist()
         if(android.os.Build.VERSION.SDK_INT>=29){
             fun focusedStatusBarVisible():Boolean? {

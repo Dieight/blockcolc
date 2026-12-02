@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -30,9 +31,15 @@ import kotlin.math.sign
 
 /** Shared five-minute clock gesture, not another ticking plan or native picker.
  * Horizontal motion is left unconsumed for the surrounding minimal pager. */
-@Composable fun NativeClockPicker(value:Long?,now:Long,focusMinutes:Int,breakMinutes:Int,enabled:Boolean=true,doubleConfirm:Boolean=false,timeOfDay:Boolean=false,clockStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.displayMedium,goalRemaining:Int?=null,onChange:(Long?)->Unit,onConfirm:(Long)->Unit={}){
+@Composable fun NativeClockPicker(value:Long?,now:Long,focusMinutes:Int,breakMinutes:Int,enabled:Boolean=true,doubleConfirm:Boolean=false,timeOfDay:Boolean=false,clockStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.displayMedium,goalRemaining:Int?=null,goalCompleted:Boolean=false,onChange:(Long?)->Unit,onConfirm:(Long)->Unit={}){
     val ui=LocalNativeUi.current;val view=LocalView.current;val context=LocalContext.current
     val colors=MaterialTheme.colorScheme
+    val dark=colors.background.luminance()<.5f
+    val glassLightInk=LocalNativeGlassLightInk.current
+    val onGlass=glassLightInk!=null
+    val liveGlass=onGlass&&LocalNativeGlassLive.current
+    val gilded=goalCompleted&&!timeOfDay
+    val gildedPhase=rememberGildedPhase(gilded)
     val current by rememberUpdatedState(value);val change by rememberUpdatedState(onChange);val confirm by rememberUpdatedState(onConfirm)
     val zone=remember{ZoneId.systemDefault()};val format=remember{DateTimeFormatter.ofPattern("HH:mm")}
     val clock=Instant.ofEpochMilli(value?:now).atZone(zone).format(format)
@@ -61,7 +68,13 @@ import kotlin.math.sign
     val matchedDetent=if(timeOfDay||value==null)null else held?:snappedRound?:ClockSelection.matchingDetentRound(value,now,focusMinutes,breakMinutes)
     val detentActive=matchedDetent!=null
     val atGoal=goalRemaining!=null&&matchedDetent==goalRemaining
-    val captionColor=if(detentActive)colors.primary else LocalContentColor.current
+    val gildedInk=if(onGlass)gildedLiveGlassInk(glassLightInk?:dark,liveGlass)else NativePalette.goalText(dark)
+    val captionColor=when{
+        detentActive&&gilded->gildedInk
+        detentActive->colors.primary
+        gilded->gildedInk
+        else->LocalContentColor.current
+    }
     val scheduledRounds=if(value!=null&&!timeOfDay)
         matchedDetent?:EndTimeSchedule.forDuration(value-now,focusMinutes,breakMinutes,25)?.rounds?.takeIf{it<=24}
         else null
@@ -115,21 +128,30 @@ import kotlin.math.sign
         }
     },horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
         Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
-            Text(
-                clock,
-                modifier=Modifier.graphicsLayer{scaleX=clockScale.value;scaleY=clockScale.value},
-                style=clockStyle,
-                color=captionColor,
-            )
+            if(gilded){
+                val brush=gildedTextBrush(gildedPhase.value,dark,onGlass,glassLightInk?:dark,!ui.reduceMotion,widthPx=520f,liveGlass=liveGlass)
+                Text(
+                    clock,
+                    modifier=Modifier.graphicsLayer{scaleX=clockScale.value;scaleY=clockScale.value},
+                    style=clockStyle.copy(brush=brush,shadow=gildedTextShadow(onGlass,glassLightInk?:dark,liveGlass)),
+                )
+            }else{
+                Text(
+                    clock,
+                    modifier=Modifier.graphicsLayer{scaleX=clockScale.value;scaleY=clockScale.value},
+                    style=clockStyle,
+                    color=captionColor,
+                )
+            }
             if(doubleConfirm&&value!=null){
                 val endLabel = ui.text("{0}结束 · 双击确认",day)
                 val caption=roundCaption?.let{it+" · "+endLabel}?:endLabel
-                NativeEndTimeCaption(caption,atGoal,captionColor,Modifier.align(Alignment.BottomCenter).offset(y=25.dp))
+                NativeEndTimeCaption(caption,atGoal||gilded,captionColor,Modifier.align(Alignment.BottomCenter).offset(y=25.dp),sparkle=gilded&&!atGoal)
             }
         }
         if(!doubleConfirm){
             val endLabel=if(timeOfDay||value==null)ui.text("上下滑动调整")else ui.text("{0}结束 · 上下滑动调整",day)
-            NativeEndTimeCaption(roundCaption?.let{it+" · "+endLabel}?:endLabel,atGoal,captionColor)
+            NativeEndTimeCaption(roundCaption?.let{it+" · "+endLabel}?:endLabel,atGoal||gilded,captionColor,sparkle=gilded&&!atGoal)
         }
 
     }
@@ -141,9 +163,10 @@ internal fun nativeClockDetentFeedback(view:android.view.View,context:android.co
     NativeTactileAudio.tick(context,if(detent.reachesDailyGoal)1520f else 1360f)
 }
 
-@Composable internal fun NativeEndTimeCaption(text:String,atGoal:Boolean,color:Color,modifier:Modifier=Modifier){
+@Composable internal fun NativeEndTimeCaption(text:String,atGoal:Boolean,color:Color,modifier:Modifier=Modifier,sparkle:Boolean=false){
     Row(modifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-        if(atGoal)PixelGlyph("target",Modifier.size(14.dp),color)
+        if(sparkle)PixelSparkleGlyph(Modifier.size(13.dp),color)
+        else if(atGoal)PixelGlyph("target",Modifier.size(14.dp),color)
         NativeText(text,NativeTextRole.CAPTION,color=color,maxLines=1)
     }
 }

@@ -45,6 +45,13 @@ internal object NativeTactileAudio {
         worker.execute { playPcm(appCtx, synthChime()) }
     }
 
+    /** Radiant ascending 4-note golden bell arpeggio for daily goal attainment. */
+    fun goalChime(context: Context) {
+        if (!allowed(context)) return
+        val appCtx = context.applicationContext
+        worker.execute { playPcm(appCtx, synthGoalChime()) }
+    }
+
     private fun synthSweep(startHz: Float, endHz: Float, durationMs: Int, gain: Float, triangle: Boolean): ShortArray {
         val count = (SAMPLE_RATE * durationMs / 1000).coerceAtLeast(64)
         val out = ShortArray(count)
@@ -78,6 +85,28 @@ internal object NativeTactileAudio {
                 val attack = (sec / 0.018).coerceAtMost(1.0)
                 val decay = exp(-3.4 * sec)
                 mix[i] += sin(2.0 * PI * hz * sec) * attack * decay * noteGain
+            }
+        }
+        return ShortArray(count) { i ->
+            (mix[i] * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+    }
+
+    private fun synthGoalChime(): ShortArray {
+        val notes = floatArrayOf(523.25f, 659.25f, 783.99f, 1046.50f)
+        val totalMs = 1120
+        val count = SAMPLE_RATE * totalMs / 1000
+        val mix = DoubleArray(count)
+        notes.forEachIndexed { idx, hz ->
+            val start = idx * (SAMPLE_RATE * 66 / 1000)
+            val noteGain = 0.13 / (1.0 + idx * 0.35)
+            for (i in start until count) {
+                val sec = (i - start).toDouble() / SAMPLE_RATE
+                val attack = (sec / 0.015).coerceAtMost(1.0)
+                val decay = exp(-3.1 * sec)
+                val body = sin(2.0 * PI * hz * sec)
+                val shimmer = 0.22 * sin(2.0 * PI * hz * 2.0 * sec) * exp(-5.0 * sec)
+                mix[i] += (body + shimmer) * attack * decay * noteGain
             }
         }
         return ShortArray(count) { i ->

@@ -88,17 +88,29 @@ class P3NativeRewardsTest {
     @Test fun immersedMilestonesWaitForReportAndOpenTwoDistinctSheets(){
         val queue=NativeCelebrations()
         var reportOpen by mutableStateOf(true)
+        var worldTaps by mutableIntStateOf(0)
         queue.accept(listOf("{\"type\":\"HabitBuildingCompleted\"}",
             "{\"type\":\"DailyGoalReached\",\"date\":\"2026-12-01\"}"),false,ProjectCompletion("h","每日阅读",habit=true))
-        theme{Box(Modifier.fillMaxSize()){NativeCelebrationOverlay(queue,true,false,allowMilestone=!reportOpen,minimal=true)}}
+        theme{Box(Modifier.fillMaxSize()){
+            Text("World $worldTaps",Modifier.size(120.dp).clickable{worldTaps++})
+            NativeCelebrationOverlay(queue,true,false,allowMilestone=!reportOpen,minimal=true,
+                dailyTargets=listOf(DailyTarget("2026-12-01",4,true,4,true)))
+        }}
         compose.onNodeWithText("习惯建筑落成").assertDoesNotExist()
         compose.onNodeWithText("今日目标达成").assertDoesNotExist()
         compose.runOnIdle{reportOpen=false}
+        compose.onNodeWithTag("milestone-celebration-plaque").assertIsDisplayed()
+        compose.onNode(isDialog()).assertDoesNotExist()
         compose.onNodeWithText("习惯建筑落成").assertIsDisplayed()
         compose.onNodeWithText("每日阅读").assertIsDisplayed()
         compose.onNodeWithText("今日目标达成").assertDoesNotExist()
+        // Touches on the 3D world above the floating liquid-glass plaque stay unobstructed
+        compose.onNodeWithText("World 0").performClick()
+        compose.runOnIdle{assertEquals(1,worldTaps)}
         compose.onNodeWithText("留在此刻").performClick()
         compose.onNodeWithText("今日目标达成").assertIsDisplayed()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithText("4 / 4 轮").assertIsDisplayed()
         compose.onNodeWithText("完成").performClick()
         compose.onNodeWithText("今日目标达成").assertDoesNotExist()
     }

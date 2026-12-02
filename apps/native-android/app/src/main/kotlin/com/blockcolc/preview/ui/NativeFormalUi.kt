@@ -20,8 +20,13 @@ import androidx.compose.ui.unit.*
 /** Roles share one hierarchy in all font modes. Mixed mode reserves pixel
  * glyphs for numbers and short labels; task names and prose remain system text. */
 internal enum class NativeTextRole { CAPTION, BODY, SECTION, TITLE, NUMBER, CLOCK, IMMERSIVE_CLOCK }
-@Composable internal fun NativeText(text:String,role:NativeTextRole=NativeTextRole.BODY,modifier:Modifier=Modifier,color:Color=LocalContentColor.current,maxLines:Int=Int.MAX_VALUE,accent:Boolean=false){
+@Composable internal fun NativeText(text:String,role:NativeTextRole=NativeTextRole.BODY,modifier:Modifier=Modifier,color:Color=LocalContentColor.current,maxLines:Int=Int.MAX_VALUE,accent:Boolean=false,gilded:Boolean=false){
     val type=MaterialTheme.typography
+    val dark=MaterialTheme.colorScheme.background.luminance()<.5f
+    val glassLightInk=LocalNativeGlassLightInk.current
+    val onGlass=glassLightInk!=null
+    val liveGlass=onGlass&&LocalNativeGlassLive.current
+    val gildedPhase=rememberGildedPhase(gilded)
     val style=when(role){
         NativeTextRole.CAPTION->if(accent)type.labelMedium else type.bodySmall
         NativeTextRole.BODY->if(accent)type.labelLarge else type.bodyLarge
@@ -36,8 +41,15 @@ internal enum class NativeTextRole { CAPTION, BODY, SECTION, TITLE, NUMBER, CLOC
         BoxWithConstraints(modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
             val width=with(density){maxWidth.toPx()};val measured=measure.measure(text,style,softWrap=false,maxLines=1).size.width
             val ratio=if(measured>0)(width/measured).coerceAtMost(1f)else 1f
-            Text(text,color=color,style=style.copy(fontSize=style.fontSize*ratio,lineHeight=style.lineHeight*ratio),maxLines=1)
+            val sizedStyle=style.copy(fontSize=style.fontSize*ratio,lineHeight=style.lineHeight*ratio)
+            if(gilded){
+                val brush=gildedTextBrush(gildedPhase.value,dark,onGlass,glassLightInk?:dark,!LocalNativeUi.current.reduceMotion,widthPx=width.coerceAtLeast(240f),liveGlass=liveGlass)
+                Text(text,style=sizedStyle.copy(brush=brush,shadow=gildedTextShadow(onGlass,glassLightInk?:dark,liveGlass)),maxLines=1)
+            }else Text(text,color=color,style=sizedStyle,maxLines=1)
         }
+    }else if(gilded){
+        val brush=gildedTextBrush(gildedPhase.value,dark,onGlass,glassLightInk?:dark,!LocalNativeUi.current.reduceMotion,liveGlass=liveGlass)
+        Text(text,modifier,style=style.copy(brush=brush,shadow=gildedTextShadow(onGlass,glassLightInk?:dark,liveGlass)),maxLines=maxLines,overflow=TextOverflow.Ellipsis)
     }else Text(text,modifier,color=color,style=style,maxLines=maxLines,overflow=TextOverflow.Ellipsis)
 }
 @Composable internal fun FormalCard(modifier:Modifier=Modifier,padding:Dp=16.dp,divider:Boolean=true,content:@Composable ColumnScope.()->Unit){
@@ -77,26 +89,52 @@ internal enum class NativeTextRole { CAPTION, BODY, SECTION, TITLE, NUMBER, CLOC
         CompositionLocalProvider(LocalContentColor provides ink){if(pending)NativeBusy();NativeText(label,NativeTextRole.BODY,color=ink)}
     }
 }
-@Composable internal fun FormalProgress(value:Int,max:Int=10000,segments:Int=16,modifier:Modifier=Modifier,height:Dp=4.dp,fill:Color=MaterialTheme.colorScheme.primary){
+@Composable internal fun FormalProgress(value:Int,max:Int=10000,segments:Int=16,modifier:Modifier=Modifier,height:Dp=4.dp,fill:Color=MaterialTheme.colorScheme.primary,gilded:Boolean=false){
     val colors=MaterialTheme.colorScheme
+    val dark=colors.background.luminance()<.5f
+    val gildedPhase=rememberGildedPhase(gilded)
+    val track=if(gilded)NativePalette.goalBorder(dark).copy(alpha=0.28f)else colors.outlineVariant
     Canvas(modifier.fillMaxWidth().height(height).semantics{progressBarRangeInfo=ProgressBarRangeInfo(value.toFloat(),0f..max.coerceAtLeast(1).toFloat())}){
         val gap=2.dp.toPx();val width=((size.width-gap*(segments-1))/segments).coerceAtLeast(1f)
         val filled=if(max<=0)0f else (value.toFloat()/max*segments).coerceIn(0f,segments.toFloat())
+        val sheen=if(gilded)gildedSweepFraction(gildedPhase.value)else null
+        val sheenCenter=sheen?.let{-size.width*0.25f+size.width*1.5f*sheen}
+        val sheenHalf=size.width*0.20f
         repeat(segments){
-            val origin=Offset(it*(width+gap),0f);drawRect(colors.outlineVariant,origin,Size(width,size.height))
-            val fraction=(filled-it).coerceIn(0f,1f);if(fraction>0)drawRect(fill,origin,Size(width*fraction,size.height))
+            val origin=Offset(it*(width+gap),0f);drawRect(track,origin,Size(width,size.height))
+            val fraction=(filled-it).coerceIn(0f,1f)
+            if(fraction>0){
+                val segW=width*fraction
+                drawRect(fill,origin,Size(segW,size.height))
+                if(gilded){
+                    val highlight=NativePalette.goalGoldBright(dark)
+                    drawRect(highlight.copy(alpha=0.45f),origin,Size(segW,minOf(size.height*0.42f,1.2.dp.toPx())))
+                    if(sheenCenter!=null){
+                        val dist=kotlin.math.abs((origin.x+segW*0.5f)-sheenCenter)
+                        if(dist<sheenHalf){
+                            val strength=1f-dist/sheenHalf
+                            drawRect(highlight.copy(alpha=0.72f*strength),origin,Size(segW,size.height))
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
-@Composable internal fun FormalStatisticDuration(ms:Long,modifier:Modifier=Modifier){
+@Composable internal fun FormalStatisticDuration(ms:Long,modifier:Modifier=Modifier,gilded:Boolean=false){
     val value=formatDuration(ms);val type=MaterialTheme.typography;val color=LocalContentColor.current
+    val dark=MaterialTheme.colorScheme.background.luminance()<.5f
+    val gildedPhase=rememberGildedPhase(gilded)
     val text=androidx.compose.ui.text.buildAnnotatedString{
         append(value)
         addStyle(type.bodyLarge.toSpanStyle(),0,length)
         for(match in Regex("[0-9]+").findAll(value))addStyle(type.displaySmall.toSpanStyle(),match.range.first,match.range.last+1)
     }
-    Text(text,modifier,color=color,style=type.displaySmall)
+    if(gilded){
+        val brush=gildedTextBrush(gildedPhase.value,dark,animated=!LocalNativeUi.current.reduceMotion,widthPx=560f)
+        Text(text,modifier,style=type.displaySmall.copy(brush=brush))
+    }else Text(text,modifier,color=color,style=type.displaySmall)
 }
 
 /** Rounds as small squares beside their text; completed rounds are solid.

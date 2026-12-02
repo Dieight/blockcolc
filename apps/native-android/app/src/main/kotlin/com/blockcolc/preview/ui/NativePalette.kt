@@ -9,7 +9,16 @@ import androidx.compose.ui.graphics.Color
 internal object NativePalette {
     val onGoalGold=Color(0xff302111)
     fun goalGold(dark:Boolean)=if(dark)Color(0xffdfaf50)else Color(0xffe9bc62)
+    fun goalGoldDeep(dark:Boolean)=if(dark)Color(0xffb8862b)else Color(0xffb88224)
+    fun goalGoldBright(dark:Boolean)=if(dark)Color(0xffffefc2)else Color(0xfffff4cf)
     fun goalText(dark:Boolean)=if(dark)Color(0xfff3c773)else Color(0xff7a5420)
+    fun goalClock(dark:Boolean)=if(dark)Color(0xfff4ca74)else Color(0xff845815)
+    fun goalTint(dark:Boolean)=if(dark)Color(0x1ee9bc62)else Color(0x16d9a036)
+    fun goalBorder(dark:Boolean)=if(dark)Color(0x66f3c773)else Color(0x66b88224)
+    fun goalGlassInk(lightInk:Boolean)=if(lightInk)Color(0xffffda88)else Color(0xff6b450b)
+    fun goalGlassBorder(lightInk:Boolean)=if(lightInk)Color(0x99ffd885)else Color(0x889e6c18)
+    fun goalGlassTint(lightInk:Boolean)=if(lightInk)Color(0x22ffd885)else Color(0x18c99330)
+    fun goalHeatmapJewel(dark:Boolean)=if(dark)Color(0xffffde8a)else Color(0xffd49622)
 
     val dark=darkColorScheme(
         primary=Color(0xff6fce96),onPrimary=Color(0xff0b0d0c),primaryContainer=Color(0xff181d1a),onPrimaryContainer=Color(0xffefeee9),inversePrimary=Color(0xff256244),

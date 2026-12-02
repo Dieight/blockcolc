@@ -81,6 +81,7 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
         else->colors.inverseSurface
     }
     val sweepColor=if(gold)lerp(background,Color(0xff674014),.16f)else colors.primary
+    val goldPhase=rememberGildedPhase(gold&&visualEnabled)
     Box(
         modifier
             .heightIn(min=if(tag!=null)50.dp else 48.dp)
@@ -104,9 +105,28 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
                 if(fraction>0f)drawRect(sweepColor,Offset.Zero,Size(size.width*fraction,size.height))
                 if(gold){
                     val base=lerp(background,sweepColor,fraction)
+                    val topH=2.5.dp.toPx()
                     val bottom=3.dp.toPx()
-                    drawRect(lerp(base,Color(0xfffff6d8),.44f),size=Size(size.width,2.dp.toPx()))
+                    val edge=1.dp.toPx()
+                    val corner=3.dp.toPx()
+                    drawRect(lerp(base,Color(0xfffff6d8),.48f),size=Size(size.width,topH))
                     drawRect(lerp(base,Color(0xff674014),.38f),topLeft=Offset(0f,size.height-bottom),size=Size(size.width,bottom))
+                    // Subtle milled-brass vertical framing hairlines & corner glints (leaves interior fill pure)
+                    drawRect(lerp(base,Color(0xfffff6d8),.30f),Offset.Zero,Size(edge,size.height-bottom))
+                    drawRect(lerp(base,Color(0xff674014),.22f),Offset(size.width-edge,0f),Size(edge,size.height))
+                    val cornerBright=Color(0xfffff9e2).copy(alpha=0.58f+0.26f*gildedPulse(goldPhase.value))
+                    drawRect(cornerBright,Offset(edge,topH),Size(corner,edge))
+                    drawRect(cornerBright,Offset(size.width-edge-corner,topH),Size(corner,edge))
+                    val glint=gildedSweepFraction(goldPhase.value)
+                    if(glint!=null){
+                        val glintW=size.width*0.32f
+                        val cx=-glintW+(size.width+glintW*2f)*glint
+                        drawRect(
+                            Brush.horizontalGradient(listOf(Color.Transparent,Color(0xfffffae8).copy(alpha=0.92f),Color.Transparent),cx-glintW,cx+glintW),
+                            Offset.Zero,
+                            Size(size.width,topH),
+                        )
+                    }
                 }
             }
         }
