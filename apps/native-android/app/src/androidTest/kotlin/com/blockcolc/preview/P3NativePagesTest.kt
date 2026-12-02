@@ -506,6 +506,75 @@ class P3NativePagesTest {
             assertNull(runtime.latest.planId)
         }finally{runtime.testCloud(false).get(30,TimeUnit.SECONDS)}
     }
+
+    @Test fun minimalConfirmationWithHistoryDefersDailyBlueprintWritesUntilSettlement(){
+        val source=context.assets.open("p2-fixture-domain.json").bufferedReader().use{DomainDocument.parse(it.readText())}
+        assertEquals(25,source.projectionJson().getJSONArray("projects").length())
+        assertTrue(source.hasFocusFacts())
+        assertTrue(source.registeredDailyRewardIds().isEmpty())
+        run(source,configure={it.copy(minimalMode=true,focusMinutes=45)}){
+            val clock=compose.onNodeWithContentDescription("结束时间，上下滑动或按方向键调整")
+            clock.performSemanticsAction(SemanticsActions.SetProgress){assertTrue(it(5f))}
+            clock.performTouchInput{doubleClick()}
+            compose.waitUntil(10000){runtime.latest.phase=="FOCUS"&&!runtime.latest.busy}
+            val started=runtime.testRead().get(30,TimeUnit.SECONDS)
+            assertNotNull(started.domain.activeFocusSession())
+            assertTrue(started.domain.registeredDailyRewardIds().isEmpty())
+            runtime.decideFocus(com.blockcolc.presentation.FocusDecision.CompleteEarly,"settle-with-reward")
+            val completed=runtime.testRead().get(30,TimeUnit.SECONDS)
+            assertEquals(PlanPhase.REPORT,completed.recovery.plan?.phase)
+            assertTrue(completed.domain.registeredDailyRewardIds().isNotEmpty())
+        }
+    }
+
+    @Test fun manualFocusSheetsShowLoadingOnOnlyTheSubmittedReason(){
+        val resources=com.blockcolc.presentation.UiResources.load()
+        val timer=com.blockcolc.presentation.TimerPresentation(
+            surface=com.blockcolc.presentation.TimerSurface.FOCUS,planId="plan",mode=PlanMode.MINIMAL,
+            completedRounds=0,totalRounds=2,projectId="work",taskTitle=null,deadline=null,remainingMs=60000,
+            minimalReport=true,mayCancelUnstarted=false,mayCancelRunning=true)
+        var snapshot by mutableStateOf(WorkspaceUiState(planId="plan",timer=timer))
+        var open by mutableStateOf(true)
+        var submitted:Pair<String,com.blockcolc.presentation.FocusDecision>?=null
+        val actions=object:com.blockcolc.presentation.WorkspaceActions by runtime{
+            override fun decideFocus(decision:com.blockcolc.presentation.FocusDecision,uiRequest:String){
+                assertNull(submitted);submitted=uiRequest to decision
+            }
+        }
+        compose.setContent{com.blockcolc.preview.ui.NativeTheme(com.blockcolc.presentation.ClientPreferences(),resources){
+            com.blockcolc.preview.ui.NativeManualEditor(open,snapshot,actions){open=false}
+        }}
+        fun select(label:String)=compose.onNodeWithText(label).performScrollTo().performClick()
+        fun assertSubmitting(reason:String,other:String){
+            val loading=SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo,
+                androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate)
+            compose.onAllNodes(loading).assertCountEquals(1)
+            compose.onNode(loading and hasText(reason)).assertIsNotEnabled()
+            compose.onNodeWithText(other).assertIsNotEnabled()
+        }
+        select("中断本轮")
+        select("任务受阻")
+        assertSubmitting("任务受阻","外部打扰")
+        compose.runOnIdle{
+            val (request,decision)=checkNotNull(submitted)
+            assertEquals(com.blockcolc.presentation.FocusDecision.Interrupt(com.blockcolc.presentation.FocusEndReason.BLOCKED),decision)
+            snapshot=snapshot.copy(receipts=listOf(UiReceipt(request,false,"SAVE_FAILED")))
+            submitted=null
+        }
+        compose.onNodeWithText("任务受阻").assertIsEnabled()
+        select("返回")
+        select("取消整个计划")
+        compose.onNodeWithText("确认取消整个计划").assertIsNotEnabled()
+        select("外部打扰")
+        select("确认取消整个计划")
+        assertSubmitting("外部打扰","任务受阻")
+        compose.runOnIdle{
+            val (request,decision)=checkNotNull(submitted)
+            assertEquals(com.blockcolc.presentation.FocusDecision.Cancel(com.blockcolc.presentation.FocusEndReason.EXTERNAL,""),decision)
+            snapshot=snapshot.copy(receipts=listOf(UiReceipt(request,true)))
+        }
+        compose.waitUntilDoesNotExist(isDialog(),10000)
+    }
     private fun workspaceHomeAndResets(minimal:Boolean){
         val report=JSONArray()
         val selected=DomainEngine.execute(initial(),DomainEngine.command("ConfigureWorldEnvironment","environmentStyle" to "ocean-island"),System.currentTimeMillis())
@@ -1225,15 +1294,12 @@ class P3NativePagesTest {
     }
     @Test fun confirmedTwoRoundPlanStaysPreparedThenStartsWithTheSameDenominator()=run{
         compose.onNodeWithText("01:00").assertIsDisplayed()
-        compose.onNodeWithText("调整").performScrollTo().performClick()
-        val layouts=mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        compose.onNode(hasText("调整") and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.GetTextLayoutResult){action->assertTrue(action(layouts))}
-        assertEquals("Glass dialogs use legible white ink in dark mode",androidx.compose.ui.graphics.Color.White,layouts.single().layoutInput.style.color)
-        compose.onNodeWithContentDescription("增加轮数").performScrollTo().performClick()
-        compose.onNodeWithText("确认计划").performScrollTo().performClick()
+        runtime.confirmPlan(com.blockcolc.presentation.FocusDraft("work","first",PlanMode.ROUNDS,
+            com.blockcolc.presentation.DraftSchedule.Rounds(2)),"prepare-fixed-rounds")
         compose.waitUntil(10000){runtime.latest.planId!=null&&!runtime.latest.busy}
         val confirmed=runtime.testRead().get(30,TimeUnit.SECONDS)
         assertEquals(2,confirmed.recovery.plan!!.totalRounds);assertTrue(confirmed.domain.json().isNull("activeFocusSession"))
+        compose.waitUntilAtLeastOneExists(hasText("开始 2 轮"),10000)
         screen("prepared-two-rounds")
         compose.onNodeWithText("开始 2 轮").assertIsDisplayed().performClick()
         compose.waitUntil(10000){runtime.latest.phase=="FOCUS"}
@@ -1244,47 +1310,41 @@ class P3NativePagesTest {
         compose.runOnIdle{assertTrue(endActions.single{it.label=="显示结束操作"}.action())}
         compose.onNodeWithText("结束本次专注").assertIsDisplayed().performClick()
         compose.waitUntilAtLeastOneExists(hasText("中断本轮"),10000)
+        val layouts=mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNode(hasText("如何结束这次专注？") and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.GetTextLayoutResult){action->assertTrue(action(layouts))}
+        assertEquals("The interruption sheet uses the primary reading color in dark mode",
+            com.blockcolc.preview.ui.NativePalette.dark.onSurface,layouts.single().layoutInput.style.color)
         compose.onNodeWithText("中断本轮").performScrollTo().performClick()
         compose.onNodeWithText("不记录").performScrollTo().performClick()
         compose.waitUntil(10000){runtime.latest.timer?.surface==com.blockcolc.presentation.TimerSurface.WAITING}
         assertEquals(2,runtime.latest.timer!!.totalRounds)
         assertTrue(runtime.testRead().get(30,TimeUnit.SECONDS).domain.json().isNull("activeFocusSession"))
     }
-    @Test fun separatedPlanSelectionPreservesTheDraftAndDeadlineConfirmationDoesNotNeedASubtask()=run{
+    @Test fun inlinePlanSelectionPreservesTheDraftAndDeadlineConfirmationDoesNotNeedASubtask()=run{
         val before=runtime.testRead().get(30,TimeUnit.SECONDS).domain.sha256
-        compose.onNodeWithText("调整").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("减少轮数").assertIsNotEnabled()
-        repeat(4){compose.onNodeWithContentDescription("增加轮数").performScrollTo().performClick()}
-        val count=compose.onNode(hasText("5") and hasAnyAncestor(isDialog())).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val minus=compose.onNodeWithContentDescription("减少轮数").fetchSemanticsNode().boundsInRoot
-        val plus=compose.onNodeWithContentDescription("增加轮数").fetchSemanticsNode().boundsInRoot
-        assertEquals((minus.center.x+plus.center.x)/2,count.center.x,1f)
-        compose.onNodeWithContentDescription("减少轮数").performClick()
-        compose.onNode(hasText("4") and hasAnyAncestor(isDialog())).assertExists()
-        compose.onNodeWithContentDescription("增加轮数").performClick()
-        compose.onNodeWithContentDescription("选择小任务").performScrollTo().performClick()
-        compose.onNodeWithText("本次专注").assertIsDisplayed();screen("separate-task-selector")
+        val density=context.resources.displayMetrics.density
+        val roundClock=compose.onNodeWithContentDescription("固定轮次，上下滑动增减轮次")
+        roundClock.performTouchInput{swipe(center,center-Offset(0f,26*density),durationMillis=180)}
+        compose.onNodeWithText("开始 2 轮").assertIsDisplayed()
+        compose.onNodeWithContentDescription("切换小任务").performClick()
         compose.onNodeWithText("第二章").performScrollTo().performClick()
-        compose.onNode(hasText("第二章") and hasAnyAncestor(isDialog())).assertIsDisplayed()
-        compose.onNode(hasText("5") and hasAnyAncestor(isDialog())).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("选择小任务").performScrollTo().performClick()
-        compose.onNodeWithText("Daily habit").performScrollTo().performClick()
-        compose.onNode(hasText("Daily habit") and hasAnyAncestor(isDialog())).assertIsDisplayed()
-        screen("separate-plan-habit-draft")
+        compose.waitUntilDoesNotExist(isDialog(),10000)
+        compose.onNodeWithText("第二章").assertIsDisplayed()
+        compose.onNodeWithText("开始 2 轮").assertIsDisplayed()
+        compose.onNodeWithContentDescription("切换计时模式").performClick()
+        compose.onNodeWithContentDescription("切换小任务").assertDoesNotExist()
+        val endClock=compose.onNodeWithContentDescription("结束时间，上下滑动设定结束时间")
+        endClock.performTouchInput{swipe(center,center-Offset(0f,20*density),durationMillis=180)}
+        val start=compose.onNodeWithText("开始专注至",substring=true)
+        start.assertIsEnabled()
         assertEquals(before,runtime.testRead().get(30,TimeUnit.SECONDS).domain.sha256)
         assertNull(runtime.latest.planId)
-        compose.onNodeWithContentDescription("返回").performClick();compose.waitUntilDoesNotExist(isDialog(),10000)
-        assertEquals(before,runtime.testRead().get(30,TimeUnit.SECONDS).domain.sha256)
-        compose.onNodeWithText("调整").performScrollTo().performClick()
-        compose.onNodeWithText("按结束时间").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("选择小任务").assertDoesNotExist()
-        compose.onNodeWithContentDescription("结束时间，上下滑动或按方向键调整").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress){assertTrue(it(3f))}
-        screen("separate-deadline-original-picker")
-        compose.onNodeWithText("确认计划").performScrollTo().performClick()
-        compose.waitUntil(10000){runtime.latest.planId!=null&&!runtime.latest.busy}
-        val confirmed=runtime.testRead().get(30,TimeUnit.SECONDS)
-        assertEquals(PlanMode.MARATHON,confirmed.recovery.plan!!.mode);assertEquals("first",confirmed.recovery.plan!!.subtaskId)
-        assertTrue(confirmed.domain.json().isNull("activeFocusSession"))
+        start.performClick()
+        compose.waitUntil(10000){runtime.latest.phase=="FOCUS"&&!runtime.latest.busy}
+        val running=checkNotNull(runtime.testRead().get(30,TimeUnit.SECONDS).recovery.plan)
+        assertEquals(PlanMode.MINIMAL,running.mode)
+        assertNull(running.subtaskId)
+        assertNotNull(running.exactEndAt)
     }
     private fun consistentUiReview(language:String,theme:String,font:String,scale:Float)=run(formalCollectionInitial(),fontScale=scale,
         configure={it.copy(language=language,themeMode=theme,fontStyle=font)}){

@@ -30,6 +30,12 @@ internal enum class CloudAction { SYNC, USE_CLOUD, REPLACE_CLOUD, TAKEOVER, BACK
 internal enum class CloudResult { WORKING, COMPLETE, NEEDS_CHOICE, RETRY_PENDING, FAILED }
 internal data class CloudReceipt(val action:CloudAction,val result:CloudResult,val error:String?=null)
 
+internal interface FocusReservation {
+    fun reserve(done:(Result<Boolean>)->Unit)
+    fun isCurrent():Boolean
+    fun cancel()
+}
+
 internal data class CloudView(val ready:Boolean=false,val requestBusy:Boolean=false,val account:JSONObject?=null,val error:String?=null,
     val choiceRequired:Boolean=false,val conflicts:List<String> = emptyList(),val owner:String?=null,val owned:Boolean=false,
     val devices:List<JSONObject> = emptyList(),val friends:List<JSONObject> = emptyList(),val backup:JSONObject?=null,val lastSync:Long?=null,
@@ -48,6 +54,9 @@ internal class NativeCloudController private constructor(private val context:Con
     private val main=Handler(Looper.getMainLooper())
     private val worker=Executors.newSingleThreadScheduledExecutor{Thread(it,"blockcolc-cloud-io")}
     private val friendsWorker=Executors.newSingleThreadExecutor{Thread(it,"blockcolc-cloud-friends")}
+    private val focusWorker=Executors.newSingleThreadExecutor{Thread(it,"blockcolc-cloud-focus-start")}
+    private val warmupWorker=Executors.newSingleThreadExecutor{Thread(it,"blockcolc-cloud-warmup")}
+    private var lastFocusWarmup=-4000L
     private val friendsQueued=AtomicBoolean()
     private val storage=CloudSessionStorage(context,directory)
     private val prefs by lazy{context.getSharedPreferences(preferenceName,Context.MODE_PRIVATE)}
@@ -234,31 +243,54 @@ internal class NativeCloudController private constructor(private val context:Con
         return if(timeoutMillis==null)transport.request("/v1/"+path,method,session?.token,wire)
             else transport.request("/v1/"+path,method,session?.token,wire,timeoutMillis)
     }
-    internal fun reserveNativeFocus(request: String): Boolean {
-        val login = session ?: return false
-        val generation = execution
-        if (generation <= 0 || !runtime.cloudIoAllowed(isolatedTransport)) return false
-        val body = JSONObject().put("generation", generation).put("request", request)
-        try {
-            transport.request("/v1/execution/focus/start", "POST", login.token, StrictJson.render(body), timeoutMillis = 2200)
-            return session === login
-        } catch (failure: CloudFailure) {
-            when (failure.code) {
-                "NOT_FOUND", "HTTP_404", "REQUEST_TIMEOUT" -> return false
-                "UNAUTHORIZED", "EXECUTION_CHANGED" -> throw FocusFailure("CLOUD_VIEW_ONLY")
-                else -> throw FocusFailure(failure.code)
+    internal fun focusReservation(request:String):FocusReservation? {
+        val login=session?:return null
+        val generation=execution
+        if(generation<=0||!runtime.cloudIoAllowed(isolatedTransport))return null
+        return object:FocusReservation {
+            override fun isCurrent()=session===login&&execution==generation&&runtime.cloudIoAllowed(isolatedTransport)
+            override fun reserve(done:(Result<Boolean>)->Unit){
+                focusWorker.execute{done(runCatching{
+                    if(!isCurrent())throw FocusFailure("CLOUD_VIEW_ONLY")
+                    requestFocusReservation(login,generation,request)
+                })}
             }
-        } catch (_: IOException) {
-            // Offline intervals are still checked when the device reconnects.
-            return false
+            override fun cancel(){
+                // Use the token and request that created the hold even if
+                // logout or a device handover happened while it was in flight.
+                worker.execute{runCatching{
+                    transport.request("/v1/execution/focus/cancel","POST",login.token,
+                        StrictJson.render(JSONObject().put("request",request)),timeoutMillis=2200)
+                }}
+            }
         }
     }
-    internal fun cancelNativeReservation(request: String) {
-        val login = session ?: return
-        worker.execute {
-            if (session === login) runCatching {
-                transport.request("/v1/execution/focus/cancel", "POST", login.token,
-                    StrictJson.render(JSONObject().put("request", request)), timeoutMillis = 2200)
+    private fun requestFocusReservation(login:CloudSession,generation:Long,request:String):Boolean {
+        val body=JSONObject().put("generation",generation).put("request",request)
+        return try{
+            transport.request("/v1/execution/focus/start","POST",login.token,StrictJson.render(body),timeoutMillis=2200)
+            true
+        }catch(failure:CloudFailure){
+            when(failure.code){
+                "NOT_FOUND","HTTP_404","REQUEST_TIMEOUT"->false
+                "UNAUTHORIZED","EXECUTION_CHANGED"->throw FocusFailure("CLOUD_VIEW_ONLY")
+                else->throw FocusFailure(failure.code)
+            }
+        }catch(_:IOException){
+            // Offline intervals are still checked when the device reconnects.
+            false
+        }
+    }
+    @Synchronized internal fun warmFocusConnection(){
+        val login=session?:return
+        val now=SystemClock.elapsedRealtime()
+        if(execution<=0||!runtime.cloudIoAllowed(isolatedTransport)||now-lastFocusWarmup<4000L)return
+        lastFocusWarmup=now
+        // The same HTTPS transport can reuse the warmed socket. A slow
+        // health check must never queue ahead of a real reservation.
+        warmupWorker.execute{
+            if(session===login&&runtime.cloudIoAllowed(isolatedTransport)){
+                runCatching{transport.request("/healthz",timeoutMillis=1200)}
             }
         }
     }
@@ -631,8 +663,9 @@ internal class NativeCloudController private constructor(private val context:Con
         main.post{onResult(code)}
     }
     internal fun testClose(){check(BuildConfig.NATIVE_DIAGNOSTICS);synchronized(this){
-        started=false;worker.shutdownNow();friendsWorker.shutdownNow()}
-        worker.awaitTermination(5,TimeUnit.SECONDS);friendsWorker.awaitTermination(5,TimeUnit.SECONDS)}
+        started=false;worker.shutdownNow();friendsWorker.shutdownNow();focusWorker.shutdownNow();warmupWorker.shutdownNow()}
+        worker.awaitTermination(5,TimeUnit.SECONDS);friendsWorker.awaitTermination(5,TimeUnit.SECONDS)
+        focusWorker.awaitTermination(5,TimeUnit.SECONDS);warmupWorker.awaitTermination(5,TimeUnit.SECONDS)}
     companion object {
         @Volatile private var instance:NativeCloudController?=null
         fun get(context:Context,runtime:PreviewRuntime):NativeCloudController=instance?:synchronized(this){instance?:NativeCloudController(context.applicationContext,runtime).also{instance=it}}

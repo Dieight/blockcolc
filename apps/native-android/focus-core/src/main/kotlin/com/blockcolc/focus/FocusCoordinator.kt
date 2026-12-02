@@ -37,13 +37,14 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
         val intent = spec.json("confirm")
         return change(requestId, intent) { m -> m.confirm(spec,now) }
     }
-    @Synchronized fun begin(requestId:String,spec:PlanRequest,automatic:Boolean,now:Long,replacingUnstartedPlanId:String?=null):Operation=change(
+    @Synchronized fun begin(requestId:String,spec:PlanRequest,automatic:Boolean,now:Long,replacingUnstartedPlanId:String?=null,
+        backgroundReason:String?=null):Operation=change(
         requestId,spec.json("begin").put("automatic",automatic).apply{if(replacingUnstartedPlanId!=null)put("replacingUnstartedPlanId",replacingUnstartedPlanId)}
     ){m->
         if(replacingUnstartedPlanId!=null){
             m.clearUnstartedPlan(replacingUnstartedPlanId)
         }
-        m.confirm(spec,now);m.start(requestId,automatic,now)
+        m.confirm(spec,now);m.start(requestId,automatic,now,backgroundReason)
     }
     @Synchronized fun amend(requestId:String,expectedPlanId:String,spec:PlanRequest,now:Long):Operation=change(requestId,spec.json("amend").put("expectedPlanId",expectedPlanId)){m->
         m.clearUnstartedPlan(expectedPlanId)
@@ -69,9 +70,10 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
     @Synchronized fun revokeAutomatic(requestId:String):Operation=change(requestId,DomainEngine.command("revoke-automatic")){m->
         m.context=m.context.copy(automatic=null)
     }
-    @Synchronized fun start(requestId: String, automatic: Boolean, now: Long): Operation = change(requestId, DomainEngine.command("start", "automatic" to automatic)) { m ->
-        m.start(requestId,automatic,now)
-    }
+    @Synchronized fun start(requestId: String, automatic: Boolean, now: Long, backgroundReason:String?=null): Operation =
+        change(requestId, DomainEngine.command("start", "automatic" to automatic)) { m ->
+            m.start(requestId,automatic,now,backgroundReason)
+        }
     @Synchronized fun reconcile(requestId: String, now: Long, ticket: DeadlineTicket? = null): Operation {
         val current = load()
         if (ticket != null && ticket != deadline(current)) return Operation(current, replayed = true)
@@ -117,7 +119,8 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
             val owner = m.project(next.projectId)
             val finished = ids.size >= p.totalRounds || owner?.getString("status") == "monument" || owner?.optJSONObject("habit")?.getBoolean("awaitingNextBuilding") == true
             m.context = when {
-                cancelPlan -> m.finish(next.copy(cancelled=true,cancellationCategory=category,cancellationNote=note?.trim()?.takeIf{it.isNotEmpty()}))
+                cancelPlan || !early && active != null && p.totalRounds == 1 ->
+                    m.finish(next.copy(cancelled=true,cancellationCategory=category,cancellationNote=note?.trim()?.takeIf{it.isNotEmpty()}))
                 !early&&p.mode==PlanMode.ROUNDS&&p.totalRounds==1&&ids.isEmpty() -> RecoveryContext()
                 // Ordinary CompleteFocusEarly already completes and reports
                 // this subtask in the formal domain. End its schedule instead
@@ -313,10 +316,11 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
             if(image.opt("activeProjectId")!=spec.projectId)command(DomainEngine.command("SwitchActiveProject","projectId" to spec.projectId),now)
             context=RecoveryContext(SavedPlan(spec.id,spec.projectId,spec.subtaskId,spec.mode,spec.rounds,emptyList(),PlanPhase.READY,spec.focusMs,spec.restMs,exactEndAt=spec.exactEndAt,extendAfterPlan=spec.extendAfterPlan))
         }
-        fun start(requestId:String,automatic:Boolean,now:Long){
+        fun start(requestId:String,automatic:Boolean,now:Long,backgroundReason:String?){
             val p=context.plan?:throw FocusFailure("PLAN_NOT_FOUND");if(p.phase!=PlanPhase.READY)throw FocusFailure("PLAN_NOT_READY")
             val grant=if(automatic&&p.completedSessionIds.size+1<p.totalRounds)ContinuationGrant("grant:$requestId",base.token.replacementGeneration,p.completedSessionIds.lastOrNull())else null
             context=RecoveryContext(p,grant);startAt(now,requestId)
+            if(backgroundReason!=null&&context.plan?.phase==PlanPhase.FOCUS)recordLifecycle(false,backgroundReason,now)
         }
         fun project(id: String) = objects("projects").firstOrNull { it.getString("id") == id }
         private fun objects(name: String): List<JSONObject> { val a = image.getJSONArray(name); return List(a.length()) { a.getJSONObject(it) } }

@@ -106,7 +106,7 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
     }
 }
 
-@Composable fun NativePlanEditor(model:PlanEditorModel?,s:WorkspaceUiState,runtime:WorkspaceActions,onClose:()->Unit){
+@Composable fun NativePlanEditor(model:PlanEditorModel?,s:WorkspaceUiState,runtime:WorkspaceActions,onPrepareEndTime:()->Unit={},onClose:()->Unit){
     val ui=LocalNativeUi.current;var pending by remember(model?.token){mutableStateOf<String?>(null)};var error by remember(model?.token){mutableStateOf<String?>(null)}
     var choosingTask by rememberSaveable(model?.token){mutableStateOf(false)}
     LaunchedEffect(s.receipts,pending){pending?.let{id->s.receipts.find{it.id==id}?.let{result->
@@ -159,7 +159,10 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
         val minutes=if(owner?.habit==true&&type==PlanMode.ROUNDS)s.preferences.habitFocusMinutes else s.preferences.focusMinutes
         if(type==PlanMode.ROUNDS)FormalRoundChoices(rounds,pending==null){rounds=it}
         else NativeClockPicker(end,System.currentTimeMillis(),minutes,s.preferences.breakMinutes,enabled=pending==null,
-            goalRemaining=s.workspace?.todayGoal?.let{ClockSelection.remainingGoalRounds(it.enabled,it.target,it.completed)},onChange={end=it})
+            goalRemaining=s.workspace?.todayGoal?.let{ClockSelection.remainingGoalRounds(it.enabled,it.target,it.completed)},onChange={
+                if(it!=null&&it!=end)onPrepareEndTime()
+                end=it
+            })
         NativeText(ui.text("每轮 {0} 分钟 · 休息 {1} 分钟",minutes,s.preferences.breakMinutes),NativeTextRole.CAPTION)
         if(type==PlanMode.ROUNDS){
             val reference=System.currentTimeMillis()

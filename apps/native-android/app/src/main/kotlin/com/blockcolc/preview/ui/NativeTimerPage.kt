@@ -103,6 +103,7 @@ private val TIME_QUOTES = listOf(
     onNextBlueprint:(String)->Unit={},
     onOpenAccount:()->Unit={},
     onDismissReportError:()->Unit={},
+    onPrepareEndTime:()->Unit={},
 ){
     val ui=LocalNativeUi.current;val timer=s.timer?:return
     val view=LocalView.current
@@ -346,6 +347,10 @@ private val TIME_QUOTES = listOf(
             val currentGoalRem by rememberUpdatedState(remainingGoal)
             val currentFocusMin by rememberUpdatedState(s.preferences.focusMinutes)
             val currentBreakMin by rememberUpdatedState(s.preferences.breakMinutes)
+            val updateEndAt by rememberUpdatedState<(Long?)->Unit>{deadline->
+                if(deadline!=null&&deadline!=draftEndAt)onPrepareEndTime()
+                draftEndAt=deadline
+            }
             val clockGesture=Modifier
                 .pointerInput(canEditDraft,project.id){
                     if(!canEditDraft)return@pointerInput
@@ -429,7 +434,7 @@ private val TIME_QUOTES = listOf(
                                 }
                                 if(next!=selectedEnd){
                                     selectedEnd=next
-                                    draftEndAt=next
+                                    updateEndAt(next)
                                 }
                             }
                         }
@@ -439,12 +444,12 @@ private val TIME_QUOTES = listOf(
                     if(!canEditDraft||event.type!=KeyEventType.KeyDown)false else when(event.key){
                         Key.DirectionUp->{
                             if(draftMode==PlanMode.ROUNDS)draftRounds=(draftRounds+1).coerceAtMost(24)
-                            else draftEndAt=ClockSelection.shift(draftEndAt,1,System.currentTimeMillis())
+                            else updateEndAt(ClockSelection.shift(draftEndAt,1,System.currentTimeMillis()))
                             true
                         }
                         Key.DirectionDown->{
                             if(draftMode==PlanMode.ROUNDS)draftRounds=(draftRounds-1).coerceAtLeast(1)
-                            else draftEndAt=ClockSelection.shift(draftEndAt,-1,System.currentTimeMillis())
+                            else updateEndAt(ClockSelection.shift(draftEndAt,-1,System.currentTimeMillis()))
                             true
                         }
                         else->false
@@ -719,7 +724,10 @@ private val TIME_QUOTES = listOf(
                             }
                         },timer={
                             var end by rememberSaveable{mutableStateOf<Long?>(null)}
-                             NativeClockPicker(end,now,s.preferences.focusMinutes,s.preferences.breakMinutes,doubleConfirm=true,enabled=project?.canStart==true&&!s.busy&&!start.busy,clockStyle=MaterialTheme.typography.displayLarge,goalRemaining=remainingGoal,onChange={end=it},onConfirm={deadline->
+                             NativeClockPicker(end,now,s.preferences.focusMinutes,s.preferences.breakMinutes,doubleConfirm=true,enabled=project?.canStart==true&&!s.busy&&!start.busy,clockStyle=MaterialTheme.typography.displayLarge,goalRemaining=remainingGoal,onChange={
+                                 if(it!=null&&it!=end)onPrepareEndTime()
+                                 end=it
+                             },onConfirm={deadline->
                                  project?.takeIf{it.canStart}?.let { owner ->
                                     val replacing = timer.planId.takeIf { timer.surface == TimerSurface.PREPARED }
                                     val draft = FocusDraft(owner.id,null,PlanMode.MINIMAL,DraftSchedule.EndAt(deadline),replacing)

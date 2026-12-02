@@ -14,8 +14,9 @@ class FocusActions(private val coordinator:FocusCoordinator,private val preferen
         val state=coordinator.load()
         return coordinator.confirm(requestId,draft.prepare(planId,state.domain,state.recovery,preferences.load().value,now),now)
     }
-    fun start(requestId:String,now:Long)=coordinator.start(requestId,preferences.load().value.autoContinueFocus,now)
-    fun begin(requestId:String,planId:String,draft:FocusDraft,now:Long):Operation{
+    fun start(requestId:String,now:Long,backgroundReason:String?=null)=
+        coordinator.start(requestId,preferences.load().value.autoContinueFocus,now,backgroundReason)
+    fun begin(requestId:String,planId:String,draft:FocusDraft,now:Long,backgroundReason:String?=null):Operation{
         val state=coordinator.load();val pref=preferences.load().value
         val replacing=draft.replacingUnstartedPlanId
         val recovery=if(replacing==null)state.recovery else {
@@ -25,7 +26,7 @@ class FocusActions(private val coordinator:FocusCoordinator,private val preferen
             RecoveryContext()
         }
         val spec=draft.prepare(planId,state.domain,recovery,pref,now)
-        return coordinator.begin(requestId,spec,pref.autoContinueFocus,now,replacing)
+        return coordinator.begin(requestId,spec,pref.autoContinueFocus,now,replacing,backgroundReason)
     }
     fun amend(requestId:String,expectedPlanId:String,planId:String,draft:FocusDraft,now:Long):Operation{
         val state=coordinator.load();val old=state.recovery.plan?:throw FocusFailure("PLAN_NOT_FOUND")

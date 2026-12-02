@@ -2,6 +2,7 @@ package com.blockcolc.preview.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.*
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
@@ -167,7 +168,7 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
         operation=="cancel"->"取消整个多轮计划？"
         item.resting->"结束休息"
         else->"如何结束这次专注？"
-    })},onClose,!request.busy){item->
+    })},{if(!request.busy)onClose()},!request.busy){item->
         val planId=item.planId
         val timer=item.timer
         val resting=item.resting
@@ -175,6 +176,7 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
         val deferred=item.deferred
         val habit=item.habit
         var category by rememberSaveable(planId){mutableStateOf<String?>(null)}
+        var submittedReason by rememberSaveable(planId){mutableStateOf<String?>(null)}
         var note by rememberSaveable(planId,stateSaver=TextFieldValue.Saver){mutableStateOf(TextFieldValue())}
         val enabled=!request.busy&&!s.busy
         if(extending){
@@ -183,7 +185,7 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
         }else if(operation==null){
             NativeText(if(deferred)ui.text("结束后统一分配") else timer?.taskTitle?:ui.text(if(habit)"习惯专注"else"本次专注"),NativeTextRole.BODY)
             if(!resting){
-                FormalEndChoice(ui.text("中断本轮"),ui.text("保留已有任务进度，不计完整轮次")+if(deferred||timer.totalRounds>1)ui.text("；本轮计划继续")else"","stop",enabled){operation="interrupt"}
+                FormalEndChoice(ui.text("中断本轮"),ui.text("保留已有任务进度，不计完整轮次")+if(timer.totalRounds>1)ui.text("；本轮计划继续")else"","stop",enabled){operation="interrupt"}
                 val detail=when{
                     deferred->if((timer?.completedRounds?:0)+1>=(timer?.totalRounds?:1))"记录本轮，并进入本场统一汇报"else"记录本轮，并继续本场计划"
                     habit->"推进当前习惯建筑，并结束本轮计划"
@@ -192,22 +194,34 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
                 FormalEndChoice(ui.text(if(request.busy)"正在保存…"else if(deferred||habit)"提前完成本轮"else"提前完成任务"),ui.text(detail),"check",enabled,request.busy){request.submit{runtime.decideFocus(FocusDecision.CompleteEarly,it)}}
             }else FormalGlassAction(ui.text("结束休息"),{request.submit{runtime.decideFocus(FocusDecision.EndRest,it)}},pending=request.busy,enabled=enabled,reading=true)
             if(timer.mayCancelRunning)FormalEndChoice(ui.text("取消整个计划"),ui.text("结束后续轮次，保留已完成轮次"),"close",enabled){operation="cancel"}
-        }else if(operation=="interrupt"){
-            NativeText(ui.text("选择一项便于以后复盘，也可以不记录。"),NativeTextRole.BODY)
-            for((id,label) in options+listOf(null to "不记录"))FormalGlassAction(ui.text(if(request.busy)"正在保存…"else label),{
-                val reason=FocusEndReason.entries.find{it.key==id}
-                request.submit{runtime.decideFocus(FocusDecision.Interrupt(reason),it)}
-            },pending=request.busy,enabled=enabled,reading=true)
-            FormalGlassAction(ui.text("返回"),{operation=null},enabled=enabled,reading=true)
         }else{
-            NativeText(ui.text("已完成轮次会保留。当前未完成轮次会按中断记录。"),NativeTextRole.BODY)
-            for((id,label) in options)FormalGlassAction(ui.text(label),{category=id},enabled=enabled,selected=category==id,reading=true)
-            NativeTextEntry(ui.text("补充说明（可选）"),note,{if(it.text.length<=200)note=it},enabled,singleLine=false)
-            NativeText(ui.text("{0} / 200 字",note.text.length),NativeTextRole.CAPTION)
-            FormalGlassAction(ui.text(if(request.busy)"正在保存…"else"确认取消整个计划"),{
-                if(note.composition==null&&category!=null)request.submit{runtime.decideFocus(FocusDecision.Cancel(FocusEndReason.entries.first{it.key==category},note.text),it)}
-            },pending=request.busy,enabled=enabled&&category!=null,danger=true,reading=true)
-            FormalGlassAction(ui.text("返回"),{operation=null},enabled=enabled,reading=true)
+            val interrupting=operation=="interrupt"
+            NativeText(ui.text(if(interrupting)"选择一项便于以后复盘，也可以不记录。"else"已完成轮次会保留。当前未完成轮次会按中断记录。"),NativeTextRole.BODY)
+            val reasons=if(interrupting)options+listOf(null to "不记录") else options
+            for((id,label) in reasons){
+                val submitting=request.busy&&submittedReason==id
+                FormalGlassAction(ui.text(label),{
+                    if(interrupting)request.submit{
+                        submittedReason=id
+                        runtime.decideFocus(FocusDecision.Interrupt(FocusEndReason.entries.find{it.key==id}),it)
+                    }
+                    else if(!request.busy)category=id
+                },modifier=Modifier.alpha(if(request.busy&&!submitting).45f else 1f)
+                    .semantics{if(submitting)progressBarRangeInfo=ProgressBarRangeInfo.Indeterminate},
+                    pending=submitting,enabled=enabled,selected=!interrupting&&category==id,reading=true)
+            }
+            if(!interrupting){
+                NativeTextEntry(ui.text("补充说明（可选）"),note,{if(!request.busy&&it.text.length<=200)note=it},enabled,singleLine=false)
+                NativeText(ui.text("{0} / 200 字",note.text.length),NativeTextRole.CAPTION)
+                FormalGlassAction(ui.text("确认取消整个计划"),{
+                    val reason=FocusEndReason.entries.find{it.key==category}
+                    if(note.composition==null&&reason!=null)request.submit{
+                        submittedReason=reason.key
+                        runtime.decideFocus(FocusDecision.Cancel(reason,note.text),it)
+                    }
+                },enabled=enabled&&category!=null,danger=true,reading=true)
+            }
+            FormalGlassAction(ui.text("返回"),{if(!request.busy)operation=null},enabled=enabled,reading=true)
         }
         NativeRequestError(request)
     }

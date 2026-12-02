@@ -80,6 +80,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     private var blueprintCatalog:BuiltinBlueprintCatalog?=null
     private var blueprintLibrary:Pair<String,NativeBlueprintLibrary>?=null
     private var rewardsPreparedFor:Pair<String,Long>?=null
+    private var dailyRewardBlueprints:Future<Map<String,JSONObject>>?=null
     private val receipts=java.util.ArrayDeque<UiReceipt>()
     private data class WorkspaceKey(val room:String,val sha:String,val date:String)
     private class WorkspaceJob(var key:WorkspaceKey,val preparation:WorkspacePreparation,var observe:Boolean){
@@ -125,6 +126,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         val firstUse:android.content.SharedPreferences,val setupFinished:Boolean)
     private var realPresentation:PresentationContext?=null
     private val navigation=SystemNavigation(SystemClock::elapsedRealtime)
+    @Volatile private var backgroundFocusReason:String?=null
     private var achievementReceipts=AchievementReceipts(AndroidAchievementReceiptStorage(context))
     private var achievementAttention=AchievementAttention(AndroidAchievementReceiptStorage.attention(context.filesDir))
     private val observingBirthday=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -152,6 +154,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     private fun discardImportFile(file:NativeBackupImportFile?){try{file?.discard()}catch(error:Exception){android.util.Log.w("BlockcolcStorage","Import staging cleanup deferred",error)}}
     private val uiPending=java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var recordingTest=false
+    private var testFocusReservation:((String)->FocusReservation?)?=null
     internal fun cloudIoAllowed(isolated:Boolean)=if(isolated)BuildConfig.NATIVE_DIAGNOSTICS&&recordingTest&&cloudTesting else !recordingTest
     private val testJournal=JSONArray()
     private fun record(result:Operation){if(recordingTest){
@@ -167,10 +170,13 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         check(Looper.myLooper()==Looper.getMainLooper());worldListeners.add(listener);committedWorld?.let(listener)
         return {worldListeners.remove(listener)}
     }
-    fun start() = enqueue("startup") { c ->
+    fun start() = enqueue("startup",prepareRewardsBefore=false) { c ->
         // The Activity can resume while the actor is still opening the DB.
         // Reconcile deadlines and the saved foreground observation together.
-        c.observeLifecycle(true,"app-switch",focusNow()){ "resume:${id()}" }
+        val now=focusNow()
+        val ticket=if(latest.ready&&!latest.refreshRequired)latest.ticket else c.deadline(c.load())
+        prepareDueRewards(c,ticket,now)
+        c.observeLifecycle(true,"app-switch",now){ "resume:${id()}" }
     }
     private fun observeCloudFocus(state:StoredState){
         if((recordingTest&&!cloudTesting)||!cloudGate.ownsAccountExecution())return
@@ -210,8 +216,9 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         actor.execute {
             var committed=false
             try{
-                val c=open();val before=c.load();val now=System.currentTimeMillis()
+                val c=open(prepareAssets=false);val before=c.load();val now=System.currentTimeMillis()
                 if(BirthdayObservation.due(before.domain,now)){
+                    prepareDueRewards(c,c.deadline(before),now)
                     val result=WorkspaceCommands.commit(c,id(),WorkspaceMutation.ObserveBirthday,now)
                     committed=true
                     committedEvents(result);adopt(result.state,events=result.events+result.signals);record(result)
@@ -303,21 +310,26 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     private fun prepareRewards(c:FocusCoordinator,force:Boolean=false):FocusCoordinator{
         if(rewardsPreparedFor==(c.databaseIdentity to latest.generation))return c
         val current=c.load()
-        // Creating a task, setting its first goal and starting the first
-        // round cannot award a daily decoration without any focus facts.
-        // A saved active session or history reopens the gate before commands
-        // and reconciliation, including the first deadline in a new process.
+        // A goal cannot award a daily decoration until there are focus facts.
+        // The background job only prepares the packaged data. The writer
+        // checks the actual workspace and installs missing IDs at the boundary.
         if(!force&&!current.domain.hasFocusFacts())return c
         val key=c.databaseIdentity to current.token.replacementGeneration
         if(rewardsPreparedFor!=key){
             val catalog=checkNotNull(blueprintCatalog)
             NativeStartupTrace.measure("daily-reward-registration",benchmark=true) {
+                val prepared=dailyRewardBlueprints?.takeIf{it.isDone}?.let{runCatching{it.get()}.getOrNull()}.orEmpty()
                 DailyRewardRegistration.prepare(c,catalog.entries.filter{it.category=="daily"}.map{it.id},
-                    blueprint={catalog.content(it).json()},requestId={"daily-register:${id()}"},now=System.currentTimeMillis(),onCommitted=::record)
+                    blueprint={catalog.content(it).json()},requestId={"daily-register:${id()}"},now=System.currentTimeMillis(),prepared=prepared,onCommitted=::record)
             }
             rewardsPreparedFor=key
+            dailyRewardBlueprints?.cancel(false)
+            dailyRewardBlueprints=null
         }
         return c
+    }
+    private fun prepareDueRewards(c:FocusCoordinator,ticket:DeadlineTicket?,now:Long){
+        if(ticket!=null&&now>=DomainTime.millis(ticket.end))prepareRewards(c)
     }
     private fun publish(value: PreviewSnapshot) {
         if(BuildConfig.BUILD_TYPE=="benchmark"&&value.phase=="FOCUS"&&!value.busy&&latest.phase!="FOCUS")
@@ -333,7 +345,12 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         if(id!=null){receipts.addLast(UiReceipt(id,saved,reason));while(receipts.size>256)receipts.removeFirst()}
         return receipts.toList()
     }
-    private fun enqueue(name:String,uiRequest:String?=null,lockUi:Boolean=true,prepareRewardsBefore:Boolean=true,work:(FocusCoordinator)->Operation) {
+    private data class FocusStartContext(val room:String?,val project:String?,val timer:TimerPresentation?,val focusMs:Long?)
+    private fun PreviewSnapshot.focusStartContext() =
+        FocusStartContext(roomContext,activeProject,timer?.copy(remainingMs=0,taskTitle=null,integrityNotice=null),plannedFocusMs)
+
+    private fun enqueue(name:String,uiRequest:String?=null,lockUi:Boolean=true,prepareRewardsBefore:Boolean=true,
+        focusRequest:String?=null,work:(FocusCoordinator)->Operation) {
         if(uiRequest!=null&&latest.refreshRequired&&name!="refresh-workspace"){
             actor.execute{publish(latest.copy(receipts=receipt(uiRequest,false,"VIEW_NOT_READY")))}
             return
@@ -344,38 +361,65 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
             if(uiRequest!=null)actor.execute{publish(latest.copy(receipts=receipt(uiRequest,false,"BUSY")))}
             return
         }
-        actor.execute {
-            if(lifecycle&&name!="startup"&&!initialized)return@execute
-            if(gated)publish(latest.copy(busy=true,message=null))
+        val expectedFocus=focusRequest?.let{latest.focusStartContext()}
+        fun applyCommand(reservation:FocusReservation?=null,reply:Result<Boolean> = Result.success(false)){
             val begin = SystemClock.elapsedRealtimeNanos()
+            val held=reservation?.takeIf{reply.getOrNull()==true}
             var acknowledged:Operation?=null
+            var ownsPending=gated
+            fun releaseUi(){
+                if(ownsPending){uiPending.set(false);ownsPending=false}
+            }
             try {
+                reply.getOrThrow()
                 val c = NativeStartupTrace.measure("runtime-open",benchmark=true){open(prepareAssets=prepareRewardsBefore)}
                 val result = NativeStartupTrace.measure("runtime-command",benchmark=true){
                     val viewOnly=(!recordingTest||cloudTesting)&&!cloudGate.canExecute()
                     val protected=name in setOf("confirm-plan","start-plan","begin-focus","amend-plan","start-focus","manual","focus-decision","report-draft","report")
                     if(viewOnly&&protected)throw FocusFailure("CLOUD_VIEW_ONLY")
+                    if(reservation!=null){
+                        // Sync and deadline delivery can run while the server
+                        // answers. Only the original plan can use the hold.
+                        if(!cloudGate.ownsAccountExecution()||!reservation.isCurrent())throw FocusFailure("CLOUD_VIEW_ONLY")
+                        if(latest.refreshRequired||expectedFocus!=latest.focusStartContext())throw FocusFailure("VIEW_NOT_READY")
+                    }
                     if(viewOnly&&lifecycle)Operation(c.load()) else
                     if(BuildConfig.BUILD_TYPE=="benchmark"&&(name=="begin-focus"||name=="start-plan"))
                         NativeStartupTrace.measureFocusWrite{work(c)}
                     else work(c)
                 }; acknowledged=result; initialized = true
-                if(gated)uiPending.set(false)
+                if(held!=null&&result.state.domain.activeFocusSession()==null)runCatching{held.cancel()}
+                releaseUi()
                 committedEvents(result);NativeStartupTrace.measure("presentation",benchmark=true){adopt(result.state,uiRequest,result.events+result.signals)}; record(result);trace(name, begin, result.state, result.replayed)
             } catch (error: Exception) {
                 if(acknowledged!=null||error is CommittedStateUnavailable){
                     initialized=true
-                    if(gated)uiPending.set(false)
+                    releaseUi()
                     publish(latest.copy(busy=uiPending.get(),refreshRequired=true,receipts=receipt(uiRequest,true,"DISPLAY_UNAVAILABLE"),message=null))
                     android.util.Log.e("BlockcolcP3","Committed operation $name needs display recovery",error)
-                    return@execute
+                    return
                 }
+                if(held!=null)runCatching{held.cancel()}
                 val broken = error is StorageCorruption || !initialized && !latest.ready
-                if(gated)uiPending.set(false)
+                releaseUi()
                 publish(latest.copy(ready = if (broken) false else latest.ready, refreshRequired=if(broken)false else latest.refreshRequired,error = if (broken) "本地记录需要恢复，原文件已保留。${error.message}" else latest.error, busy = uiPending.get(), message = error.message ?: error.javaClass.simpleName,
                     receipts=receipt(uiRequest,false,(error as? FocusFailure)?.reason?:error.javaClass.simpleName),uiResources=uiResources))
                 android.util.Log.e("BlockcolcP2", name, error)
-            }finally{if(gated)uiPending.set(false)}
+            }finally{releaseUi()}
+        }
+        actor.execute {
+            if(lifecycle&&name!="startup"&&!initialized)return@execute
+            if(gated)publish(latest.copy(busy=true,message=null))
+            val reservation=if(focusRequest!=null&&cloudGate.ownsAccountExecution()){
+                if(recordingTest)testFocusReservation?.invoke(focusRequest)
+                else NativeCloudController.peek()?.focusReservation(focusRequest)
+            }else null
+            if(reservation==null)applyCommand()
+            else try{
+                reservation.reserve{reply->actor.execute{applyCommand(reservation,reply)}}
+            }catch(error:Exception){
+                applyCommand(reservation,Result.failure(error))
+            }
         }
     }
     private fun projectWorkspace(s:JSONObject,now:Long,key:WorkspaceKey,focusBase:WorkspaceKey?,observe:Boolean):WorkspaceProjection{
@@ -413,6 +457,12 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
             if(!historyMayStart){
                 historyMayStart=true
                 startWorkspaceDetails()
+                val catalog=blueprintCatalog?:return@execute
+                val saved=committedWorld?.document?.registeredDailyRewardIds().orEmpty()
+                val missing=catalog.entries.filter{it.category=="daily"&&it.id !in saved}
+                if(missing.isNotEmpty())dailyRewardBlueprints=workspaceWorker.submit<Map<String,JSONObject>>{
+                    missing.associate{it.id to DailyRewardRegistration.prepareBlueprint(it.id,catalog.content(it.id).json())}
+                }
             }
         }
     }
@@ -639,8 +689,13 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
             }
         }
     }
-    override fun decideFocus(decision:FocusDecision,uiRequest:String)=enqueue("focus-decision",uiRequest){
-        WorkspaceCommands.decide(it,uiRequest,decision,focusNow())
+    override fun decideFocus(decision:FocusDecision,uiRequest:String){
+        val completesRound=decision==FocusDecision.CompleteEarly||decision==FocusDecision.FinishExtension
+        enqueue("focus-decision",uiRequest,prepareRewardsBefore=completesRound){c->
+            val now=focusNow()
+            if(!completesRound)prepareDueRewards(c,latest.ticket,now)
+            WorkspaceCommands.decide(c,uiRequest,decision,now)
+        }
     }
     override fun updatePreferences(change:(ClientPreferences)->ClientPreferences){
         savePreferences(change)
@@ -686,33 +741,27 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     /** Confirmation is its own committed step; selecting tasks or editing a
      * sheet is only a draft. In particular a marathon stays on the ordinary
      * timer page until the user explicitly starts the confirmed plan. */
-    override fun confirmPlan(draft:FocusDraft,uiRequest:String?)=enqueue("confirm-plan",uiRequest){c->
+    override fun confirmPlan(draft:FocusDraft,uiRequest:String?)=enqueue("confirm-plan",uiRequest,prepareRewardsBefore=false){c->
         FocusActions(c,clientPreferences).confirm(uiRequest?:id(),id(),draft,focusNow())
     }
     override fun startPlan(uiRequest:String?){
         NativeStartupTrace.point("focus-action-accepted")
-        enqueue("start-plan",uiRequest){c->
-            val request = uiRequest ?: id()
-            withFocusReservation(request) { FocusActions(c,clientPreferences).start(request,focusNow()) }
+        val request=uiRequest?:id()
+        enqueue("start-plan",uiRequest,prepareRewardsBefore=false,focusRequest=request){c->
+            FocusActions(c,clientPreferences).start(request,focusNow(),backgroundFocusReason)
         }
     }
     override fun beginFocus(draft:FocusDraft,uiRequest:String){
         NativeStartupTrace.point("focus-action-accepted")
-        enqueue("begin-focus",uiRequest){c->
-            withFocusReservation(uiRequest) { FocusActions(c,clientPreferences).begin(uiRequest,id(),draft,focusNow()) }
+        enqueue("begin-focus",uiRequest,prepareRewardsBefore=false,focusRequest=uiRequest){c->
+            FocusActions(c,clientPreferences).begin(uiRequest,id(),draft,focusNow(),backgroundFocusReason)
         }
     }
-    private fun withFocusReservation(request: String, start: () -> Operation): Operation {
-        val cloud = if (!recordingTest && cloudGate.ownsAccountExecution()) NativeCloudController.peek() else null
-        val reserved = cloud?.reserveNativeFocus(request) == true
-        try { return start() }
-        catch (error: Exception) {
-            if (reserved && error !is CommittedStateUnavailable) cloud?.cancelNativeReservation(request)
-            throw error
-        }
+    internal fun warmFocusConnection(){
+        if(!recordingTest&&deviceCloudGate.ownsAccountExecution())NativeCloudController.peek()?.warmFocusConnection()
     }
-    override fun amendPlan(planId:String,draft:FocusDraft,uiRequest:String)=enqueue("amend-plan",uiRequest){c->FocusActions(c,clientPreferences).amend(uiRequest,planId,id(),draft,focusNow())}
-    fun focus(mode: PlanMode, rounds: Int, focusMinutes: Int, restMinutes: Int, automatic: Boolean, selected: String?, endAt: Long? = null) = enqueue("start-focus") { c ->
+    override fun amendPlan(planId:String,draft:FocusDraft,uiRequest:String)=enqueue("amend-plan",uiRequest,prepareRewardsBefore=false){c->FocusActions(c,clientPreferences).amend(uiRequest,planId,id(),draft,focusNow())}
+    fun focus(mode: PlanMode, rounds: Int, focusMinutes: Int, restMinutes: Int, automatic: Boolean, selected: String?, endAt: Long? = null) = enqueue("start-focus",prepareRewardsBefore=false) { c ->
         val now = focusNow(); val current = c.load()
         if (current.recovery.plan == null) {
             val p = current.domain.json().getJSONArray("projects").let { a -> List(a.length()) { a.getJSONObject(it) } }.first { it.getString("id") == current.domain.json().getString("activeProjectId") }
@@ -918,12 +967,15 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     }
     fun foreground(foreground: Boolean, screenLocked: Boolean = false) {
         val reason=if(foreground){navigation.cancel();"app-switch"}else navigation.backgroundReason(screenLocked)
+        // An Activity can stop while the reservation is waiting for the server.
+        // A round created after that stop must start with the same classification.
+        backgroundFocusReason=reason.takeUnless{foreground}
         enqueue(if(foreground)"RecordFocusForegrounded"else"RecordFocusBackgrounded",lockUi=false,prepareRewardsBefore=false){c->
             val now=focusNow()
-            val deadline=latest.ticket?.let{DomainTime.millis(it.end)}
             // Visibility bookkeeping cannot award a new reward before the
             // saved phase deadline. Due reconciliation still needs the pool.
-            if(latest.refreshRequired||deadline==null||now>=deadline)prepareRewards(c)
+            val ticket=if(latest.refreshRequired)c.deadline(c.load()) else latest.ticket
+            prepareDueRewards(c,ticket,now)
             c.observeLifecycle(foreground,reason,now){id()}
         }
         actor.execute{dailyBackups.foreground(foreground);scheduleDaily()}
@@ -947,8 +999,10 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     }
     internal fun testRead():java.util.concurrent.Future<StoredState>{check(BuildConfig.NATIVE_DIAGNOSTICS);return actor.submit<StoredState>{open(prepareAssets=false).load()}}
     internal fun testReproject():Future<Unit>{check(BuildConfig.NATIVE_DIAGNOSTICS);return actor.submit<Unit>{adopt(open(prepareAssets=false).load());Unit}}
-    internal fun testCloud(begin:Boolean):Future<Unit>{check(BuildConfig.NATIVE_DIAGNOSTICS);return actor.submit<Unit>{
-        check(recordingTest);cloudTesting=begin;cloudGate=if(begin)CloudExecutionGate(context,"cloud-execution-isolated")else deviceCloudGate;Unit
+    internal fun testCloud(begin:Boolean,reservation:((String)->FocusReservation?)?=null):Future<Unit>{check(BuildConfig.NATIVE_DIAGNOSTICS);return actor.submit<Unit>{
+        check(recordingTest)
+        testFocusReservation=reservation.takeIf{begin}
+        cloudTesting=begin;cloudGate=if(begin)CloudExecutionGate(context,"cloud-execution-isolated")else deviceCloudGate;Unit
     }}
     internal fun testClientPreferences(begin:Boolean):java.util.concurrent.Future<Unit>{
         check(BuildConfig.NATIVE_DIAGNOSTICS)

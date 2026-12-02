@@ -603,7 +603,8 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
                         onSubmit={draft->if(!submit.busy&&!delivered){heldReport=pool;submit.submit{runtime.submitReport(draft,it)}}},onWorldHeight={if(!displayedImmersive)worldHeight=it},memory=worldInteraction.memory,onCloseMemory=worldInteraction::closeMemory,panelVisibility=panelAlpha.asState(),active=timerActive,onPanelTop={timerPanelTop=it},wide=wideTimer,wideWorld=wideWorld,
                         minimalFriends=if(cloudView.account?.optBoolean("friendsEnabled")==true)({shown->NativeMinimalFriends(cloudView,shown&&foreground&&!friendsOpen,cloud::refreshFriends)}) else null,
                          clockNow=runtime::focusNow,worldInteraction=worldInteraction,hasRoom=hasRoom,onSelectTask={selectedTask=it},onFocusLaunch=::recordFocusLaunch,
-                         onNextBlueprint={projectEditor=ProjectEditor(nextHabit=true,nextHabitProject=it)},onOpenAccount={accountOpen=true},onDismissReportError=submit::clearError)}}}}
+                         onNextBlueprint={projectEditor=ProjectEditor(nextHabit=true,nextHabitProject=it)},onOpenAccount={accountOpen=true},onDismissReportError=submit::clearError,
+                         onPrepareEndTime=runtime::warmFocusConnection)}}}}
                     for(preparedPage in pagesPrepared.filter{it!="timer"})key(preparedPage){
                         val activePage=projectEditor==null&&!immersive&&page==preparedPage&&startupOpen&&foreground&&!pageMoving
                         var held by remember{mutableStateOf(s)}
@@ -680,7 +681,7 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
         .padding(horizontal=20.dp).onSizeChanged{bannerHeight=it.height})
     }
     if(!startupOpen)return
-    NativePlanEditor(editor,s,runtime){editor=null}
+    NativePlanEditor(editor,s,runtime,onPrepareEndTime=runtime::warmFocusConnection){editor=null}
     NativeTitleEditor(titleEditor,s,runtime){titleEditor=null}
     NativeGoalEditor(goal,s,runtime){goal=false}
     NativeManualEditor(manual,s,runtime){manual=false}
