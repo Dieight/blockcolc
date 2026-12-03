@@ -67,6 +67,7 @@ internal fun nativeRequestErrorKey(reason:String,fallback:String="保存失败�
     "HABIT_BUILDING_SELECTION_REQUIRED"->"先选择下一栋建筑，再继续这项习惯。"
     "BUSY"->"上一项操作仍在完成，请稍后重试。"
     "VIEW_NOT_READY"->"页面尚未更新，请刷新后重试。"
+    "OUT_OF_MEMORY"->"可用内存不足，请稍后重试。"
     else->fallback
 }
 

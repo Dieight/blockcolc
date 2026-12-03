@@ -105,7 +105,6 @@ private val TIME_QUOTES = listOf(
     onOpenAccount:()->Unit={},
     onDismissReportError:()->Unit={},
     onPrepareEndTime:()->Unit={},
-    milestonePresenting:Boolean=false,
 ){
     val ui=LocalNativeUi.current;val timer=s.timer?:return
     val view=LocalView.current
@@ -728,17 +727,13 @@ private val TIME_QUOTES = listOf(
             }
           }
         }else if(pool!=null){
-            NativeGlass(s.preferences.focusGlassTransparency,panel.then(if(wide)Modifier else Modifier.heightIn(max=reportMax)).onGloballyPositioned{onPanelTop(it.positionInRoot().y.roundToInt())},goalReached=goalComplete){
+            NativeGlass(s.preferences.focusGlassTransparency,panel.then(if(wide)Modifier else Modifier.heightIn(max=reportMax)).onGloballyPositioned{onPanelTop(it.positionInRoot().y.roundToInt())}){
                 Column(Modifier.fillMaxWidth().windowInsetsPadding(focusInsets).then(panelMotion).verticalScroll(rememberScrollState()).padding(start=20.dp,end=20.dp,top=24.dp,bottom=16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                     NativeReportPanel(pool,reportPending,delivered,onSubmit)
                 }
             }
-        }else if(milestonePresenting){
-            // Yield the bottom liquid-glass stage completely to the floating
-            // in-world milestone plaque so no competing glass or idle clock shows behind it.
-            Box(panel.then(if(wide)Modifier else Modifier.height(0.dp)))
         }else{
-          NativeGlass(s.preferences.focusGlassTransparency,panel.then(if(wide)Modifier else Modifier.height(focusPanelHeight)).testTag("formal-minimal-panel").onGloballyPositioned{onPanelTop(it.positionInRoot().y.roundToInt())}.then(reveal),goalReached=goalComplete){
+          NativeGlass(s.preferences.focusGlassTransparency,panel.then(if(wide)Modifier else Modifier.height(focusPanelHeight)).testTag("formal-minimal-panel").onGloballyPositioned{onPanelTop(it.positionInRoot().y.roundToInt())}.then(reveal)){
             val darkGlass=colors.background.luminance()<.5f
             val glassLightInk=LocalNativeGlassLightInk.current?:darkGlass
             val glassGildedPhase=rememberGildedPhase(goalComplete&&active)
@@ -760,24 +755,14 @@ private val TIME_QUOTES = listOf(
                     val key=pages[index]
                     when(key){
                          "notes"->NativeQuickNotes(s,runtime,compact=true,onIssue={noteNotice=it})
-                        "statistics"->Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())){
+                        "statistics"->Box(Modifier.fillMaxSize()){
                             val timeline=s.workspace?.todayTimeline
-                            if(timeline!=null)NativeTodayFocusPanel(timeline)else NativeHistoryDetailsStatus(s,runtime)
+                            if(timeline!=null)NativeTodayFocusPanel(timeline,wide=wide)
+                            else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.Center){NativeHistoryDetailsStatus(s,runtime)}
                         }
                         "friends"->minimalFriends?.invoke(active&&pager.settledPage==index)
                         else->FormalFocusFace(stretch=true,context={
                             Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
-                                todayGoal?.takeIf{goalComplete}?.let{reachedGoal->
-                                    GildedGoalSeal(
-                                        label="${ui.text("今日已达标")} · ${reachedGoal.completed}/${reachedGoal.target}",
-                                        dark=darkGlass,
-                                        onGlass=true,
-                                        lightGlassInk=glassLightInk,
-                                        phase=glassGildedPhase.value,
-                                        animated=!ui.reduceMotion,
-                                        modifier=Modifier.testTag("minimal-goal-seal"),
-                                    )
-                                }
                                 NativeDateCountdown(countdown,now)
                                  if(waitingHabit!=null)Text(ui.text("先选择下一栋建筑，再继续这项习惯。"),
                                      textAlign=TextAlign.Center,style=MaterialTheme.typography.bodySmall,
@@ -873,7 +858,7 @@ private val TIME_QUOTES = listOf(
                   Modifier
                       .fillMaxWidth()
                       .windowInsetsPadding(sides)
-                      .padding(start=22.dp,end=18.dp,top=topInset),
+                      .padding(start=24.dp,end=18.dp,top=topInset),
                   verticalAlignment=Alignment.CenterVertically,
                   horizontalArrangement=Arrangement.SpaceBetween,
               ){

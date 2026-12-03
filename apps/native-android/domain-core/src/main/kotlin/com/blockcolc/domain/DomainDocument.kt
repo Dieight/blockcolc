@@ -100,7 +100,7 @@ class DomainDocument private constructor(private val wire:CanonicalWire, private
     /** Focus and task-selection commands can edit records and seal a habit
      * building with its project's existing blueprint. Validate updated records
      * and references while keeping the exact validated blueprint bodies. */
-    internal fun editRetainingBlueprints(edit: (JSONObject) -> Unit): DomainDocument? {
+    internal fun editRetainingBlueprints(allowNewDecorations: Boolean = false, edit: (JSONObject) -> Unit): DomainDocument? {
         if (snapshot != null || blueprintSlices.isEmpty()) return null
         val draft = projectionJson()
         fun attachments(root: JSONObject) = sequence {
@@ -121,6 +121,7 @@ class DomainDocument private constructor(private val wire:CanonicalWire, private
         val canonicalBodies = java.util.IdentityHashMap<JSONObject, String>()
         val proofs = java.util.IdentityHashMap<JSONObject, DomainValidation.BlueprintProof>()
         for ((owner, field, row) in attachments(draft)) {
+            if (allowNewDecorations && owner.first == "decorationBlueprintResources" && owner !in original) continue
             val source = when {
                 owner in original -> owner
                 owner.first == "habitBuildings" && owner !in blueprintSlices -> "projects" to row.getString("habitProjectId")

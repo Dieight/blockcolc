@@ -36,7 +36,7 @@ class StartedFocusSpliceTest {
      * then checks every shape, reference and canonical blueprint body. */
     private fun whole(state:DomainDocument,command:JSONObject,at:Long=now):DomainOutcome=try{
         val mutation=DomainMutation(state.json(),StrictJson.copy(command) as JSONObject,DomainTime.format(at))
-        check(TaskCommands.run(mutation)||FocusCommands.run(mutation));DomainOutcome(true,DomainDocument.adopt(mutation.s),mutation.events.map(StrictJson::render))
+        check(TaskCommands.run(mutation)||FocusCommands.run(mutation)||PolicyCommands.run(mutation));DomainOutcome(true,DomainDocument.adopt(mutation.s),mutation.events.map(StrictJson::render))
     }catch(error:CommandFailure){DomainOutcome(false,state,error=error.code)}
     catch(error:Exception){DomainOutcome(false,state,error="INVALID_INPUT")}
     @Test fun normalHabitAndDeferredStartsMatchWholeValidationAndKeepExactBlueprintSpans(){
@@ -148,5 +148,37 @@ class StartedFocusSpliceTest {
         assertEquals(10, current.focusControlJson().getJSONArray("focusHistory").length())
         assertEquals(habitBody, current.blueprintCanonical("habitBuildings", "habit-building:habit:1"))
         assertTrue(current.focusControlJson().getJSONArray("projects").getJSONObject(1).getJSONObject("habit").getBoolean("awaitingNextBuilding"))
+    }
+
+    @Test fun dailyGoalAndDecorationPoolRetainLargeBlueprintsAndMatchWholeExecution() {
+        val source = large(importedHabit = true)
+        val decoVoxel = JSONObject().put("x", 0).put("y", 0).put("z", 0).put("materialId", "stone").put("stage", "foundation").put("buildOrder", 0)
+        val deco = JSONObject().put("schemaVersion", 1).put("id", "deco-lantern").put("title", "Lantern")
+            .put("bounds", JSONObject().put("minX", 0).put("maxX", 0).put("minY", 0).put("maxY", 0).put("minZ", 0).put("maxZ", 0))
+            .put("voxels", JSONArray().put(decoVoxel))
+        val registered = DomainEngine.importDecorationBlueprints(source, listOf(deco), now)
+        assertTrue(registered.error, registered.ok)
+        assertEquals(source.blueprintCanonical("projects", "work"), registered.state.blueprintCanonical("projects", "work"))
+        assertEquals(source.blueprintCanonical("buildingBlueprintResources", "glaze"), registered.state.blueprintCanonical("buildingBlueprintResources", "glaze"))
+        assertTrue("deco-lantern" in registered.state.registeredDailyRewardIds())
+
+        val started = DomainEngine.execute(registered.state, command(), now)
+        assertTrue(started.error, started.ok)
+        val done = DomainEngine.execute(started.state, DomainEngine.command("CompleteFocus"), now + 60_000)
+        assertTrue(done.error, done.ok)
+
+        val date = DomainTime.localDate(DomainTime.format(now + 60_000), "UTC")
+        val setGoal = DomainEngine.command("SetDailyGoal", "date" to date, "targetPomodoros" to 1)
+        val reached = DomainEngine.execute(done.state, setGoal, now + 61_000)
+        assertTrue(reached.error, reached.ok)
+        assertEquals(whole(done.state, setGoal, now + 61_000), reached)
+        assertEquals(source.blueprintCanonical("projects", "work"), reached.state.blueprintCanonical("projects", "work"))
+        assertEquals(1, reached.state.projectionJson().getJSONArray("decorationRewards").length())
+
+        val disableGoal = DomainEngine.command("DisableDailyGoal", "date" to date)
+        val disabled = DomainEngine.execute(reached.state, disableGoal, now + 62_000)
+        assertTrue(disabled.error, disabled.ok)
+        assertEquals(whole(reached.state, disableGoal, now + 62_000), disabled)
+        assertEquals(source.blueprintCanonical("projects", "work"), disabled.state.blueprintCanonical("projects", "work"))
     }
 }

@@ -24,8 +24,13 @@ class NativeBlueprintContent(private val document:DomainDocument,private val sec
     override fun equals(other:Any?)=other is NativeBlueprintContent&&identity==other.identity&&section==other.section&&id==other.id
     override fun hashCode()=31*(31*identity.hashCode()+section.hashCode())+id.hashCode()
 }
-data class NativeBlueprintLibrary(val items:List<NativeBlueprintItem> = emptyList()) {
+data class NativeBlueprintLibrary(
+    val items:List<NativeBlueprintItem> = emptyList(),
+    val monumentPreviews:Map<String,NativeBlueprintItem> = emptyMap(),
+) {
     val buildingCount get()=items.count{it.category=="user"}
+    fun resolveForBuilding(buildingId:String,blueprintId:String?):NativeBlueprintItem? =
+        monumentPreviews[buildingId]?:blueprintId?.let{id->items.firstOrNull{it.id==id&&!it.locked}}
     companion object {
         const val MAX_BUILDINGS=com.blockcolc.domain.MAX_BUILDING_BLUEPRINTS
         /** A read-only view of committed facts. Locked rewards expose neither
@@ -50,7 +55,31 @@ data class NativeBlueprintLibrary(val items:List<NativeBlueprintItem> = emptyLis
                     complexity=if(count<1000)"simple"else if(count<4000)"moderate"else "detailed",content=committed?.let{NativeBlueprintContent(it,"buildingBlueprintResources",r.getString("id"))})}
             result+=rows("decorationBlueprintResources").map{r->val b=r.getJSONObject("blueprint");val e=catalog.find(r.getString("id"))
                 NativeBlueprintItem(r.getString("id"),e?.displayName?:b.getString("title"),e?.description?:"完成每日目标可获得","daily",e!=null,canonical=if(committed==null)b.toString()else null,voxelCount=voxelCount(b),content=committed?.let{NativeBlueprintContent(it,"decorationBlueprintResources",r.getString("id"))})}
-            return NativeBlueprintLibrary(Collections.unmodifiableList(result))
+            val previews=LinkedHashMap<String,NativeBlueprintItem>()
+            fun registerEmbedded(section:String,row:JSONObject){
+                if(row.isNull("importedBlueprint"))return
+                val ownerId=row.getString("id")
+                val b=row.getJSONObject("importedBlueprint");val box=b.getJSONObject("bounds");val count=voxelCount(b)
+                val blueprintId=row.getString("blueprintId")
+                val entry=catalog.find(blueprintId)
+                previews[ownerId]=NativeBlueprintItem(
+                    id=blueprintId,
+                    displayName=entry?.displayName?:b.optString("title",blueprintId),
+                    description=entry?.description?:"纪念建筑图纸",
+                    category=entry?.category?:"user",
+                    localized=entry!=null,
+                    canonical=if(committed==null)b.toString()else null,
+                    voxelCount=count,
+                    width=(box.getLong("maxX")-box.getLong("minX")+1).toInt(),
+                    depth=(box.getLong("maxZ")-box.getLong("minZ")+1).toInt(),
+                    height=(box.getLong("maxY")-box.getLong("minY")+1).toInt(),
+                    complexity=if(count<1000)"simple"else if(count<4000)"moderate"else "detailed",
+                    content=committed?.let{NativeBlueprintContent(it,section,ownerId)},
+                )
+            }
+            for(project in rows("projects"))if(project.getString("status")=="monument")registerEmbedded("projects",project)
+            for(habit in rows("habitBuildings"))registerEmbedded("habitBuildings",habit)
+            return NativeBlueprintLibrary(Collections.unmodifiableList(result),Collections.unmodifiableMap(previews))
         }
         fun importedSnapshot(raw:JSONObject):JSONObject {
             val voxels=raw.getJSONArray("voxels")

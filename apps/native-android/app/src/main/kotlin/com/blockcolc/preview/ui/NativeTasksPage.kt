@@ -200,12 +200,7 @@ import kotlin.math.*
                 val dark=colors.surface.luminance()<.5f
                 val goalAccent=if(goal.isComplete)NativePalette.goalText(dark)else colors.primary
                 val goalPhase=rememberGildedPhase(goal.isComplete)
-                val goalModifier=if(goal.isComplete)Modifier
-                    .background(NativePalette.goalTint(dark))
-                    .border(1.dp,NativePalette.goalBorder(dark))
-                    .padding(horizontal=12.dp)
-                else Modifier
-                FormalCard(modifier=goalModifier,padding=12.dp,divider=!goal.isComplete){
+                FormalCard(padding=12.dp){
                     val goalInteraction=remember{MutableInteractionSource()}
                     var goalKnock by remember{mutableIntStateOf(0)}
                     Row(
@@ -219,16 +214,16 @@ import kotlin.math.*
                         horizontalArrangement=Arrangement.spacedBy(10.dp),
                     ){
                         NativePixelSecretMark(NativePixelSecret.GOAL,goalKnock,Modifier.size(18.dp),if(goal.enabled)goalAccent else colors.onSurfaceVariant)
-                        NativeText(ui.text("今日目标"),NativeTextRole.BODY,Modifier.weight(1f),color=if(goal.isComplete)goalAccent else colors.onBackground)
+                        NativeText(ui.text("今日目标"),NativeTextRole.BODY,Modifier.weight(1f))
                         if(goal.enabled){
                             Row(verticalAlignment=Alignment.Bottom){
                                 NativeText("${goal.completed}",NativeTextRole.SECTION,color=goalAccent,accent=true)
-                                NativeText(ui.text(" / {0} 轮",goal.target),NativeTextRole.CAPTION,Modifier.padding(bottom=2.dp),color=if(goal.isComplete)goalAccent.copy(alpha=0.82f)else colors.onSurfaceVariant)
+                                NativeText(ui.text(" / {0} 轮",goal.target),NativeTextRole.CAPTION,Modifier.padding(bottom=2.dp),color=colors.onSurfaceVariant)
                             }
                         }else{
                             NativeText(ui.text("关闭"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
                         }
-                        PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},if(goal.isComplete)goalAccent else colors.onSurfaceVariant)
+                        PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)
                     }
                     if(goal.enabled){
                         Spacer(Modifier.height(10.dp))
@@ -545,7 +540,7 @@ import kotlin.math.*
 @Composable fun NativePageScroll(modifier:Modifier=Modifier,content:@Composable ColumnScope.()->Unit){
     val shared=LocalNativePageScroll.current
     val scroll=shared?:rememberScrollState()
-    Column(modifier.fillMaxSize().verticalScroll(scroll).padding(start=24.dp,end=24.dp,top=18.dp,bottom=40.dp),verticalArrangement=Arrangement.spacedBy(20.dp),content=content)
+    Column(modifier.fillMaxSize().verticalScroll(scroll).padding(start=24.dp,end=24.dp,top=6.dp,bottom=40.dp),verticalArrangement=Arrangement.spacedBy(20.dp),content=content)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

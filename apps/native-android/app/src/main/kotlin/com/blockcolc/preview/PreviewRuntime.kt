@@ -405,7 +405,22 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
                 publish(latest.copy(ready = if (broken) false else latest.ready, refreshRequired=if(broken)false else latest.refreshRequired,error = if (broken) "本地记录需要恢复，原文件已保留。${error.message}" else latest.error, busy = uiPending.get(), message = error.message ?: error.javaClass.simpleName,
                     receipts=receipt(uiRequest,false,(error as? FocusFailure)?.reason?:error.javaClass.simpleName),uiResources=uiResources))
                 android.util.Log.e("BlockcolcP2", name, error)
-            }finally{releaseUi()}
+            } catch (error: OutOfMemoryError) {
+                if(held!=null)runCatching{held.cancel()}
+                releaseUi()
+                publish(latest.copy(busy=uiPending.get(),refreshRequired=acknowledged!=null||latest.refreshRequired,
+                    message=if(acknowledged!=null)null else "可用内存不足，未能完成保存。",
+                    receipts=receipt(uiRequest,acknowledged!=null,if(acknowledged!=null)"DISPLAY_UNAVAILABLE" else "OUT_OF_MEMORY"),
+                    uiResources=uiResources))
+                android.util.Log.e("BlockcolcP2", "OutOfMemoryError during $name", error)
+            }finally{
+                val hadPending=ownsPending
+                releaseUi()
+                if(hadPending&&latest.busy&&!uiPending.get()){
+                    publish(latest.copy(busy=false,
+                        receipts=if(uiRequest!=null&&receipts.none{it.id==uiRequest})receipt(uiRequest,false,"SAVE_FAILED")else receipts.toList()))
+                }
+            }
         }
         actor.execute {
             if(lifecycle&&name!="startup"&&!initialized)return@execute
@@ -682,7 +697,8 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     }
     override fun dispatch(mutation:WorkspaceMutation,uiRequest:String){
         val captured=WorkspaceCommands.freeze(mutation)
-        enqueue("workspace:${captured.javaClass.simpleName}",uiRequest,lockUi=captured !is WorkspaceMutation.Note){
+        val prepareRewards=captured is WorkspaceMutation.DailyGoal && captured.rounds>0
+        enqueue("workspace:${captured.javaClass.simpleName}",uiRequest,lockUi=captured !is WorkspaceMutation.Note,prepareRewardsBefore=prepareRewards){
             WorkspaceCommands.commit(it,uiRequest,captured,System.currentTimeMillis()){id->
                 val resource=latest.blueprints.items.firstOrNull{entry->entry.id==id&&entry.selectable}?:error("Blueprint selection is no longer available")
                 when(resource.category){"native"->null;"supplemental"->NativeBlueprintLibrary.importedSnapshot(blueprintCatalog!!.content(id).json());else->JSONObject(checkNotNull(resource.previewCanonical()))}

@@ -192,7 +192,7 @@ internal fun gildedLiveGlassInk(lightGlassInk:Boolean,liveGlass:Boolean):Color=w
             }
         }
         Row(
-            Modifier.padding(horizontal=7.dp,vertical=3.dp),
+            Modifier.padding(horizontal=7.dp,vertical=2.dp),
             verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(5.dp),
         ){

@@ -128,27 +128,47 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
     val ui=LocalNativeUi.current;val request=rememberNativeRequest(s);val colors=MaterialTheme.colorScheme
     val dark=colors.background.luminance()<.5f
     NativeSheet(if(open)s.workspace?.today else null,{ui.text("今日目标")},onClose,!request.busy){date->
-        val saved=s.workspace!!.todayGoal
-        var draft by rememberSaveable(date){mutableIntStateOf(if(saved.enabled)saved.target else 0)}
-        val reached=draft>0&&saved.completed>=draft
+        val saved=s.workspace?.todayGoal?:return@NativeSheet
+        val savedTarget=if(saved.enabled)saved.target else 0
+        var draft by rememberSaveable(date){mutableIntStateOf(savedTarget)}
+        var preview by remember(date){mutableStateOf<Int?>(null)}
+        var flight by remember(date){mutableStateOf<Int?>(null)}
+        LaunchedEffect(savedTarget,request.busy){if(!request.busy)draft=savedTarget}
+        val shown=preview?:flight?:draft
+        val reached=shown>0&&saved.completed>=shown
         val goalInk=NativePalette.goalText(dark)
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-            NativeText(ui.text("目标轮次"),NativeTextRole.CAPTION,color=if(reached)goalInk else colors.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().heightIn(min=26.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+            NativeText(
+                if(preview!=null)ui.text("预计 {0}",if(shown==0)ui.text("关闭")else ui.rounds(shown))else ui.text("目标轮次"),
+                NativeTextRole.CAPTION,
+                color=if(reached)goalInk else if(preview!=null)colors.primary else colors.onSurfaceVariant,
+            )
             if(reached)GildedGoalSeal(ui.text("今日已达标"),dark)
         }
         Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            Text("$draft",style=MaterialTheme.typography.displaySmall,color=when{reached->goalInk;draft>0->colors.primary;else->colors.onSurfaceVariant},maxLines=1)
+            Text("$shown",style=MaterialTheme.typography.displaySmall,color=when{reached->goalInk;shown>0->colors.primary;else->colors.onSurfaceVariant},maxLines=1)
             NativeText(ui.text("轮"),NativeTextRole.BODY,Modifier.padding(bottom=6.dp),color=if(reached)goalInk else colors.onSurfaceVariant)
         }
-        NativePhysicalSlider(ui.text("目标轮次"),draft,0,20,1,enabled=!request.busy&&!s.busy){value->
+        NativePhysicalSlider(
+            label=ui.text("目标轮次"),
+            value=draft,
+            min=0,
+            max=20,
+            step=1,
+            enabled=!request.busy&&!s.busy,
+            onPreview={preview=it},
+            onFlightValue={flight=it},
+        ){value->
             draft=value
-            request.submit{runtime.dispatch(WorkspaceMutation.DailyGoal(date,value),it)}
+            if(value!=savedTarget){
+                request.submit{runtime.dispatch(WorkspaceMutation.DailyGoal(date,value),it)}
+            }
         }
         NativeText(
             when{
-                draft==0->ui.text("今日目标已关闭")
-                reached->ui.text("今日目标已达成")+" · "+ui.text("{0} / {1} 轮",saved.completed,draft)
-                else->ui.text("每日专注 {0} · 约 {1}",ui.rounds(draft),formatDuration(draft*s.preferences.focusMinutes*60_000L))
+                shown==0->ui.text("今日目标已关闭")
+                reached->ui.text("今日目标已达成")+" · "+ui.text("{0} / {1} 轮",saved.completed,shown)
+                else->ui.text("每日专注 {0} · 约 {1}",ui.rounds(shown),formatDuration(shown*s.preferences.focusMinutes*60_000L))
             },
             NativeTextRole.CAPTION,
             color=if(reached)goalInk else colors.onSurfaceVariant,

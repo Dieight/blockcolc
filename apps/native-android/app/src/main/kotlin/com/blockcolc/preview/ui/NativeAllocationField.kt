@@ -34,8 +34,8 @@ import kotlin.math.*
     val active=LocalNativePageActive.current
     LaunchedEffect(active,rows,ui.reduceMotion){if(active)progress.animateTo(1f,tween(if(ui.reduceMotion)0 else 1600+rows.size*140,easing=LinearEasing))}
     val palette=if(goalReached){
-        if(dark)listOf(Color(0xfff0c467),Color(0xff8aca9e),Color(0xffd7a448),Color(0xff6eae96),Color(0xffe6cf91))
-        else listOf(Color(0xffb57b1b),Color(0xff327459),Color(0xffc99330),Color(0xff5b8e78),Color(0xff9a6922))
+        if(dark)listOf(Color(0xfff4c96b),Color(0xffd99b38),Color(0xffffe29a),Color(0xffc2842a),Color(0xffe7b756))
+        else listOf(Color(0xffb57b1b),Color(0xff8e5a12),Color(0xffcf952c),Color(0xffa46d18),Color(0xff774c10))
     }else if(dark)listOf(Color(0xff8aca9e),Color(0xff6eae96),Color(0xffb4d5bf),Color(0xff84a69c),Color(0xffabcab0))
         else listOf(Color(0xff327459),Color(0xff5b8e78),Color(0xff8daf9d),Color(0xff748b80),Color(0xff9ec1ad))
     val linkColor=if(goalReached)NativePalette.goalBorder(dark).copy(alpha=0.38f)else colors.onSurface.copy(alpha=.14f)

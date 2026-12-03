@@ -13,13 +13,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -32,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.blockcolc.presentation.*
 import com.blockcolc.preview.NativeCelebrations
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 @Composable fun NativeOccasionEmblems(date:String,slot:Int,birthday:BirthdaySettings?=null){
@@ -96,15 +99,16 @@ import kotlinx.coroutines.launch
         else NativeCelebrationBurst(
             burst=burst,
             active=foreground&&(worldReady||burst.preview),
+            minimal=minimal,
             glassTransparency=glassTransparency,
             onFinished=finish,
         )
     }
 }
 
-/** Immersive in-world Liquid Glass celebration plaque: leaves the live 3D
- * Filament world fully unobstructed and interactive above while blooming
- * full-viewport voxel confetti across the sky. Zero dimmed modal sheet. */
+/** Top-only architectural celebration banner with top-to-bottom unfold entrance
+ * and automatic bottom-to-top fold exit once confetti finishes. Minimal mode
+ * renders real GPU Liquid Glass; Normal mode renders matte Gallery paper/ink. */
 @Composable private fun NativeMilestone(
     burst:CelebrationBurst,
     visible:Boolean,
@@ -118,25 +122,24 @@ import kotlinx.coroutines.launch
     val density=LocalDensity.current
     val scope=rememberCoroutineScope()
     val goal=burst.kind==CelebrationKind.GOAL
+    val completion=burst.completion
     val title=ui.text(when{
         goal->"今日目标达成"
-        burst.completion?.habit==true->"习惯建筑落成"
+        completion?.habit==true->"习惯建筑落成"
         else->"主体建筑完成"
     })
-    val subtitle=ui.text(when{
-        goal->"今日专注节律圆满达成"
-        burst.completion?.habit==true->"先选择下一栋建筑，再继续这项习惯。"
-        else->"已在聚落留下完整建筑记录"
-    })
-    val action=ui.text(when{
-        goal->"完成"
-        minimal->"留在此刻"
-        else->"回到聚落"
-    })
+    val subtitle=when{
+        goal->ui.text("今日专注节律圆满达成")
+        completion!=null->{
+            val detail=if(completion.habit)ui.text("先选择下一栋建筑，再继续这项习惯。")else ui.text("已在聚落留下完整建筑记录")
+            "${completion.title} · $detail"
+        }
+        else->ui.text("已在聚落留下完整建筑记录")
+    }
     var confettiFinished by remember{mutableStateOf(false)}
     var dismissing by remember{mutableStateOf(false)}
     var sounded by remember{mutableStateOf(false)}
-    val progress=remember{Animatable(if(ui.reduceMotion)1f else 0f)}
+    val unfold=remember{Animatable(if(ui.reduceMotion)1f else 0f)}
     val dragOffset=remember{Animatable(0f)}
 
     LaunchedEffect(visible){
@@ -145,62 +148,78 @@ import kotlinx.coroutines.launch
             sounded=true
         }
     }
+    LaunchedEffect(confettiFinished){
+        if(confettiFinished)dismissing=true
+    }
     LaunchedEffect(visible,dismissing,ui.reduceMotion){
         when{
             dismissing->{
-                if(!ui.reduceMotion)progress.animateTo(0f,tween(200,easing=FastOutSlowInEasing))
+                if(!ui.reduceMotion)unfold.animateTo(0f,tween(300,easing=FastOutSlowInEasing))
                 onClose()
             }
             visible->{
-                if(ui.reduceMotion)progress.snapTo(1f)
-                else progress.animateTo(1f,tween(340,easing=CubicBezierEasing(0.16f,1f,0.3f,1f)))
+                if(ui.reduceMotion)unfold.snapTo(1f)
+                else unfold.animateTo(1f,tween(360,easing=CubicBezierEasing(0.16f,1f,0.3f,1f)))
             }
-            else->progress.snapTo(0f)
+            else->unfold.snapTo(0f)
         }
     }
     if(!visible&&!dismissing)return
 
     BackHandler(enabled=visible&&!dismissing){dismissing=true}
 
-    val swipeThresholdPx=with(density){52.dp.toPx()}
-    val safeBottomInsets=WindowInsets.displayCutout.union(WindowInsets.waterfall).union(WindowInsets.navigationBars)
+    val swipeThresholdPx=with(density){36.dp.toPx()}
+    val safeTopInsets=WindowInsets.statusBars.union(WindowInsets.displayCutout).union(WindowInsets.waterfall)
 
     Box(Modifier.fillMaxSize()){
         // 1. Full-viewport voxel confetti blooming freely across the live 3D world
         if(!confettiFinished){
-            NativeCelebrationBurst(burst,visible&&!dismissing,banner=false,glassTransparency=glassTransparency){
+            NativeCelebrationBurst(
+                burst=burst,
+                active=visible&&!dismissing,
+                banner=false,
+                minimal=minimal,
+                glassTransparency=glassTransparency,
+            ){
                 confettiFinished=true
             }
         }
 
-        // 2. Floating in-world Liquid Glass Celebration Plaque anchored gently at bottom
+        // 2. Top-only expanding/collapsing celebration banner (mode-native material)
         Box(
             Modifier
-                .align(Alignment.BottomCenter)
-                .windowInsetsPadding(safeBottomInsets)
-                .padding(horizontal=16.dp,vertical=14.dp)
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(safeTopInsets)
+                .padding(horizontal=16.dp,vertical=10.dp)
                 .widthIn(max=420.dp)
                 .fillMaxWidth()
                 .testTag("milestone-celebration-plaque")
                 .semantics{liveRegion=LiveRegionMode.Polite}
                 .graphicsLayer{
-                    val p=progress.value
                     val drag=dragOffset.value
-                    val dragFade=(1f-drag/(swipeThresholdPx*2.6f)).coerceIn(0.35f,1f)
-                    alpha=p*dragFade
-                    translationY=(1f-p)*28.dp.toPx()+drag
-                    val s=0.97f+0.03f*p
-                    scaleX=s;scaleY=s
+                    translationY=drag
+                    alpha=unfold.value.coerceIn(0f,1f)*(1f+(-drag/(swipeThresholdPx*2.4f))).coerceIn(0.35f,1f)
+                }
+                .clipToBounds()
+                .layout{measurable,constraints->
+                    val placeable=measurable.measure(constraints)
+                    val shown=(placeable.height*unfold.value.coerceIn(0f,1f)).roundToInt().coerceAtLeast(0)
+                    layout(placeable.width,shown){
+                        placeable.place(0,shown-placeable.height)
+                    }
+                }
+                .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,enabled=!dismissing){
+                    dismissing=true
                 }
                 .pointerInput(dismissing){
                     if(dismissing)return@pointerInput
                     detectVerticalDragGestures(
                         onVerticalDrag={_,dragAmount->
-                            val next=(dragOffset.value+dragAmount).coerceAtLeast(0f)
+                            val next=(dragOffset.value+dragAmount).coerceAtMost(0f)
                             scope.launch{dragOffset.snapTo(next)}
                         },
                         onDragEnd={
-                            if(dragOffset.value>=swipeThresholdPx){
+                            if(-dragOffset.value>=swipeThresholdPx){
                                 dismissing=true
                             }else{
                                 scope.launch{dragOffset.animateTo(0f,spring(dampingRatio=0.75f,stiffness=520f))}
@@ -212,165 +231,175 @@ import kotlinx.coroutines.launch
                     )
                 },
         ){
-            NativeGlass(
-                transparency=glassTransparency,
-                modifier=Modifier.fillMaxWidth(),
-                weatherEnabled=false,
-                gpuSampling=true,
-                goalReached=goal,
+            CelebrationTopPlate(
+                minimal=minimal,
+                goal=goal,
+                title=title,
+                subtitle=subtitle,
+                glassTransparency=glassTransparency,
+                active=visible&&!dismissing,
+                target=if(goal)target else null,
+                completionBadge=burst.completion?.let{"100%"},
+            )
+        }
+    }
+}
+
+@Composable private fun CelebrationTopPlate(
+    minimal:Boolean,
+    goal:Boolean,
+    title:String,
+    subtitle:String,
+    glassTransparency:Int,
+    active:Boolean,
+    target:DailyTarget? = null,
+    completionBadge:String? = null,
+){
+    val ui=LocalNativeUi.current
+    val colors=MaterialTheme.colorScheme
+    val dark=colors.background.luminance()<.5f
+    val backdrop=LocalNativeBackdrop.current
+    val useGlass=minimal&&backdrop!=null&&!ui.reduceTransparency
+    val phase=rememberGildedPhase(goal&&active)
+
+    @Composable fun plateContent(onGlass:Boolean){
+        val lightInk=if(onGlass)(LocalNativeGlassLightInk.current?:dark)else dark
+        val liveGlass=onGlass&&LocalNativeGlassLive.current
+        val accentInk=when{
+            goal&&onGlass->gildedLiveGlassInk(lightInk,liveGlass)
+            goal->NativePalette.goalText(dark)
+            onGlass->if(lightInk)Color(0xff84e0a8)else Color(0xff256244)
+            else->colors.primary
+        }
+        val frameBorder=when{
+            goal&&onGlass->NativePalette.goalGlassBorder(lightInk||liveGlass)
+            goal->NativePalette.goalBorder(dark)
+            onGlass->if(lightInk)Color(0x52ffffff)else Color(0x44151715)
+            else->colors.outlineVariant
+        }
+        val bracketColor=when{
+            goal->if(onGlass&&(lightInk||liveGlass))NativePalette.goalGoldBright(true)else NativePalette.goalGoldDeep(dark)
+            else->accentInk
+        }
+        val badgeBg=when{
+            goal&&onGlass->NativePalette.goalGlassTint(lightInk||liveGlass)
+            goal->NativePalette.goalTint(dark)
+            onGlass->accentInk.copy(alpha=if(lightInk)0.16f else 0.10f)
+            else->colors.primary.copy(alpha=if(dark)0.16f else 0.10f)
+        }
+        val primaryInk=if(onGlass)LocalContentColor.current else colors.onBackground
+        val secondaryInk=if(onGlass)LocalContentColor.current.copy(alpha=0.78f)else colors.onSurfaceVariant
+
+        Box(Modifier.fillMaxWidth().border(1.dp,frameBorder)){
+            // Crisp 4-corner architectural brackets echoing Gallery framing
+            Canvas(Modifier.matchParentSize()){
+                val len=5.dp.toPx()
+                val t=1.5.dp.toPx()
+                val col=bracketColor.copy(alpha=0.84f)
+                drawRect(col,Offset.Zero,Size(len,t))
+                drawRect(col,Offset.Zero,Size(t,len))
+                drawRect(col,Offset(size.width-len,0f),Size(len,t))
+                drawRect(col,Offset(size.width-t,0f),Size(t,len))
+                drawRect(col,Offset(0f,size.height-t),Size(len,t))
+                drawRect(col,Offset(0f,size.height-len),Size(t,len))
+                drawRect(col,Offset(size.width-len,size.height-t),Size(len,t))
+                drawRect(col,Offset(size.width-t,size.height-len),Size(t,len))
+            }
+
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp),
+                verticalArrangement=Arrangement.spacedBy(8.dp),
             ){
-                val colors=MaterialTheme.colorScheme
-                val dark=colors.background.luminance()<.5f
-                val lightGlassInk=LocalNativeGlassLightInk.current?:dark
-                val liveGlass=LocalNativeGlassLive.current
-                val phase=rememberGildedPhase(visible&&!dismissing)
-                val accentInk=if(goal)gildedLiveGlassInk(lightGlassInk,liveGlass)else if(lightGlassInk)Color(0xff84e0a8)else Color(0xff256244)
-                val frameBorder=if(goal)NativePalette.goalGlassBorder(lightGlassInk||liveGlass)else if(lightGlassInk)Color(0x52ffffff)else Color(0x44151715)
-                val bracketColor=if(goal)(if(lightGlassInk||liveGlass)NativePalette.goalGoldBright(true)else NativePalette.goalGoldDeep(false))else accentInk
-                val badgeBg=if(goal)NativePalette.goalGlassTint(lightGlassInk||liveGlass)else accentInk.copy(alpha=if(lightGlassInk)0.16f else 0.10f)
-
-                Box(Modifier.fillMaxWidth().border(1.dp,frameBorder)){
-                    // Architectural 4-corner voxel brackets echoing Gallery framing
-                    Canvas(Modifier.matchParentSize()){
-                        val len=6.dp.toPx()
-                        val t=1.5.dp.toPx()
-                        val col=bracketColor.copy(alpha=0.82f)
-                        // Top-left
-                        drawRect(col,Offset.Zero,Size(len,t))
-                        drawRect(col,Offset.Zero,Size(t,len))
-                        // Top-right
-                        drawRect(col,Offset(size.width-len,0f),Size(len,t))
-                        drawRect(col,Offset(size.width-t,0f),Size(t,len))
-                        // Bottom-left
-                        drawRect(col,Offset(0f,size.height-t),Size(len,t))
-                        drawRect(col,Offset(0f,size.height-len),Size(t,len))
-                        // Bottom-right
-                        drawRect(col,Offset(size.width-len,size.height-t),Size(len,t))
-                        drawRect(col,Offset(size.width-t,size.height-len),Size(t,len))
-                    }
-
-                    Column(
-                        Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=14.dp),
-                        verticalArrangement=Arrangement.spacedBy(12.dp),
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(12.dp),
+                ){
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .background(badgeBg)
+                            .border(1.dp,accentInk.copy(alpha=0.52f)),
+                        contentAlignment=Alignment.Center,
                     ){
-                        // Quiet centered swipe indicator hairline
-                        Box(
-                            Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .size(width=28.dp,height=2.dp)
-                                .background(LocalContentColor.current.copy(alpha=0.26f)),
-                        )
-
-                        // Header: Pixel Emblem + Editorial Title & Subtitle + Metric Seal
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment=Alignment.CenterVertically,
-                            horizontalArrangement=Arrangement.spacedBy(12.dp),
-                        ){
-                            Box(
-                                Modifier
-                                    .size(42.dp)
-                                    .background(badgeBg)
-                                    .border(1.dp,accentInk.copy(alpha=0.55f)),
-                                contentAlignment=Alignment.Center,
-                            ){
-                                if(goal){
-                                    PixelSparkleGlyph(Modifier.size(22.dp),accentInk,phase.value,!ui.reduceMotion)
-                                }else{
-                                    PixelGlyph("cube",Modifier.size(22.dp),accentInk)
-                                }
-                            }
-                            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
-                                if(goal){
-                                    val brush=gildedTextBrush(phase.value,dark,onGlass=true,lightGlassInk=lightGlassInk,animated=!ui.reduceMotion,widthPx=440f,liveGlass=liveGlass)
-                                    Text(
-                                        title,
-                                        style=MaterialTheme.typography.titleLarge.copy(brush=brush,shadow=gildedTextShadow(true,lightGlassInk,liveGlass)),
-                                        maxLines=1,
-                                        overflow=TextOverflow.Ellipsis,
-                                    )
-                                }else{
-                                    Text(
-                                        title,
-                                        style=MaterialTheme.typography.titleLarge,
-                                        color=LocalContentColor.current,
-                                        maxLines=1,
-                                        overflow=TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Text(
-                                    subtitle,
-                                    style=MaterialTheme.typography.bodySmall,
-                                    color=LocalContentColor.current.copy(alpha=0.78f),
-                                    maxLines=2,
-                                )
-                            }
-                            if(goal&&target!=null&&target.target>0){
-                                GildedGoalSeal(
-                                    label=ui.text("{0} / {1} 轮",target.completed,target.target),
-                                    dark=dark,
-                                    onGlass=true,
-                                    lightGlassInk=lightGlassInk,
-                                    phase=phase.value,
-                                    animated=!ui.reduceMotion,
-                                )
-                            }
-                        }
-
-                        // Body: Goal gilded progress bar OR completed building nameplate
-                        if(goal&&target!=null&&target.target>0){
-                            FormalProgress(
-                                value=target.completed,
-                                max=target.target,
-                                segments=target.target.coerceIn(1,20),
-                                height=4.dp,
-                                fill=if(lightGlassInk)NativePalette.goalGold(true)else NativePalette.goalGoldDeep(false),
-                                gilded=true,
-                            )
-                        }
-                        burst.completion?.let{completed->
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .background(LocalContentColor.current.copy(alpha=if(lightGlassInk)0.08f else 0.05f))
-                                    .border(1.dp,LocalContentColor.current.copy(alpha=0.14f))
-                                    .padding(horizontal=12.dp,vertical=9.dp),
-                                verticalAlignment=Alignment.CenterVertically,
-                                horizontalArrangement=Arrangement.spacedBy(8.dp),
-                            ){
-                                PixelGlyph(if(completed.habit)"repeat"else"flag",Modifier.size(15.dp),accentInk)
-                                Text(
-                                    completed.title,
-                                    Modifier.weight(1f),
-                                    style=MaterialTheme.typography.titleMedium,
-                                    color=LocalContentColor.current,
-                                    maxLines=1,
-                                    overflow=TextOverflow.Ellipsis,
-                                )
-                                NativeText("100%",NativeTextRole.CAPTION,color=accentInk,accent=true)
-                            }
-                        }
-
-                        // Action CTA harmonized with Liquid Glass
                         if(goal){
-                            NativeAction(
-                                label=action,
-                                onClick={dismissing=true},
-                                modifier=Modifier.fillMaxWidth(),
-                                icon="check",
-                                tag="DAILY GOAL",
-                                goalReached=true,
+                            PixelSparkleGlyph(Modifier.size(18.dp),accentInk,phase.value,!ui.reduceMotion)
+                        }else{
+                            PixelGlyph("cube",Modifier.size(18.dp),accentInk)
+                        }
+                    }
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                        if(goal){
+                            val brush=gildedTextBrush(phase.value,dark,onGlass=onGlass,lightGlassInk=lightInk,animated=!ui.reduceMotion,widthPx=420f,liveGlass=liveGlass)
+                            Text(
+                                title,
+                                style=MaterialTheme.typography.titleMedium.copy(brush=brush,shadow=gildedTextShadow(onGlass,lightInk,liveGlass)),
+                                maxLines=1,
+                                overflow=TextOverflow.Ellipsis,
                             )
                         }else{
-                            FormalGlassAction(
-                                label=action,
-                                onClick={dismissing=true},
-                                modifier=Modifier.fillMaxWidth(),
+                            Text(
+                                title,
+                                style=MaterialTheme.typography.titleMedium,
+                                color=primaryInk,
+                                maxLines=1,
+                                overflow=TextOverflow.Ellipsis,
                             )
                         }
+                        Text(
+                            subtitle,
+                            style=MaterialTheme.typography.bodySmall,
+                            color=secondaryInk,
+                            maxLines=2,
+                            overflow=TextOverflow.Ellipsis,
+                        )
+                    }
+                    if(goal&&target!=null&&target.target>0){
+                        GildedGoalSeal(
+                            label=ui.text("{0} / {1} 轮",target.completed,target.target),
+                            dark=dark,
+                            onGlass=onGlass,
+                            lightGlassInk=lightInk,
+                            phase=phase.value,
+                            animated=!ui.reduceMotion,
+                        )
+                    }else if(completionBadge!=null){
+                        NativeText(completionBadge,NativeTextRole.CAPTION,color=accentInk,accent=true)
                     }
                 }
+                if(goal&&target!=null&&target.target>0){
+                    FormalProgress(
+                        value=target.completed,
+                        max=target.target,
+                        segments=target.target.coerceIn(1,20),
+                        height=3.dp,
+                        fill=if(onGlass&&lightInk)NativePalette.goalGold(true)else NativePalette.goalGoldDeep(dark),
+                        gilded=true,
+                    )
+                }
             }
+        }
+    }
+
+    if(useGlass){
+        NativeGlass(
+            transparency=glassTransparency,
+            modifier=Modifier.fillMaxWidth(),
+            weatherEnabled=false,
+            gpuSampling=true,
+            goalReached=false,
+        ){
+            plateContent(onGlass=true)
+        }
+    }else{
+        val paperSurface=if(dark)colors.surfaceContainer else colors.surface
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .shadow(elevation=6.dp)
+                .background(paperSurface),
+        ){
+            plateContent(onGlass=false)
         }
     }
 }
@@ -379,13 +408,16 @@ import kotlinx.coroutines.launch
     burst:CelebrationBurst,
     active:Boolean,
     banner:Boolean=true,
+    minimal:Boolean=false,
     glassTransparency:Int=100,
     onFinished:()->Unit,
 ){
     val ui=LocalNativeUi.current;val kind=burst.kind
     val context=LocalContext.current
     val isGoal=kind==CelebrationKind.GOAL||kind==CelebrationKind.GOAL_PREVIEW
-    val duration=if(ui.reduceMotion)1200 else CelebrationFrames.DURATION_MS
+    val confettiDuration=if(ui.reduceMotion)1200L else CelebrationFrames.DURATION_MS.toLong()
+    val exitDuration=if(banner&&kind!=CelebrationKind.ACHIEVEMENT&&!ui.reduceMotion)300L else 0L
+    val totalDuration=confettiDuration+exitDuration
     val timeline=remember{CelebrationTimeline()}
     var elapsed by remember{mutableLongStateOf(0L)}
     val finish by rememberUpdatedState(onFinished)
@@ -394,10 +426,10 @@ import kotlinx.coroutines.launch
             if(isGoal)NativeTactileAudio.goalChime(context)else NativeTactileAudio.chime(context)
         }
     }
-    LaunchedEffect(active,duration){
+    LaunchedEffect(active,totalDuration){
         if(active){
             try{
-                while(elapsed<duration)withFrameNanos{elapsed=timeline.frame(it)}
+                while(elapsed<totalDuration)withFrameNanos{elapsed=timeline.frame(it)}
                 finish()
             }finally{timeline.pause()}
         }
@@ -417,11 +449,9 @@ import kotlinx.coroutines.launch
         CelebrationKind.ACHIEVEMENT->"新陈设已自动摆放入书房"
         else->"体素庆祝效果预览"
     })
-    val colorsScheme=MaterialTheme.colorScheme
-    val backdrop=LocalNativeBackdrop.current
-    val useGlassBanner=backdrop!=null&&!ui.reduceTransparency
+    val safeTopInsets=WindowInsets.statusBars.union(WindowInsets.displayCutout).union(WindowInsets.waterfall)
     Box(Modifier.fillMaxSize().semantics{contentDescription=announcement;liveRegion=LiveRegionMode.Polite}){
-        if(!ui.reduceMotion){
+        if(!ui.reduceMotion&&elapsed<=confettiDuration){
             val confettiColors=remember(isGoal){
                 if(isGoal)listOf(0xffe9bc62L,0xffffdc85L,0xffc99330L,0xff6fce96L,0xff256244L,0xfffff4cfL).map(::Color)
                 else listOf(0xff256244L,0xff6fce96L,0xffe9bc62L,0xffd46b5cL,0xff73b2c8L,0xfff6f5f1L).map(::Color)
@@ -433,59 +463,38 @@ import kotlinx.coroutines.launch
                 }
             }
         }
-        // Floating top celebration plate (Liquid Glass over 3D world; Gallery plate fallback)
+        // Top-only celebration plate: top-to-bottom unfold on enter, bottom-to-top fold after confetti completes
         if(banner&&kind!=CelebrationKind.ACHIEVEMENT){
-            val enterFrac=(elapsed/360f).coerceIn(0f,1f)
-            val exitFrac=((duration-elapsed)/360f).coerceIn(0f,1f)
-            val toastAlpha=if(ui.reduceMotion)1f else minOf(enterFrac,exitFrac)
-            val toastHolder=Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(horizontal=20.dp,vertical=12.dp)
-                .widthIn(max=420.dp)
-                .fillMaxWidth()
-                .graphicsLayer{alpha=toastAlpha}
-            if(useGlassBanner){
-                NativeGlass(
-                    transparency=glassTransparency,
-                    modifier=toastHolder,
-                    weatherEnabled=false,
-                    gpuSampling=true,
-                    goalReached=isGoal,
-                ){
-                    val lightInk=LocalNativeGlassLightInk.current?:(colorsScheme.background.luminance()<.5f)
-                    val accent=if(isGoal)NativePalette.goalGlassInk(lightInk)else if(lightInk)Color(0xff84e0a8)else Color(0xff256244)
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .border(1.dp,if(isGoal)NativePalette.goalGlassBorder(lightInk)else LocalContentColor.current.copy(alpha=0.22f))
-                            .padding(horizontal=16.dp,vertical=12.dp),
-                        verticalAlignment=Alignment.CenterVertically,
-                        horizontalArrangement=Arrangement.spacedBy(12.dp),
-                    ){
-                        if(isGoal)PixelSparkleGlyph(Modifier.size(16.dp),accent)
-                        else Box(Modifier.size(7.dp).background(accent))
-                        Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
-                            Text(announcement,style=MaterialTheme.typography.bodyMedium,color=LocalContentColor.current)
-                            Text(subtitle,style=MaterialTheme.typography.bodySmall,color=LocalContentColor.current.copy(alpha=0.76f))
+            val revealFrac=if(ui.reduceMotion)1f else when{
+                elapsed<360L->CubicBezierEasing(0.16f,1f,0.3f,1f).transform((elapsed/360f).coerceIn(0f,1f))
+                elapsed>confettiDuration->1f-FastOutSlowInEasing.transform(((elapsed-confettiDuration)/exitDuration.toFloat()).coerceIn(0f,1f))
+                else->1f
+            }
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(safeTopInsets)
+                    .padding(horizontal=16.dp,vertical=10.dp)
+                    .widthIn(max=420.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer{alpha=revealFrac}
+                    .clipToBounds()
+                    .layout{measurable,constraints->
+                        val placeable=measurable.measure(constraints)
+                        val shown=(placeable.height*revealFrac).roundToInt().coerceAtLeast(0)
+                        layout(placeable.width,shown){
+                            placeable.place(0,shown-placeable.height)
                         }
-                    }
-                }
-            }else{
-                Row(
-                    toastHolder
-                        .background(colorsScheme.inverseSurface.copy(alpha=0.95f))
-                        .padding(horizontal=16.dp,vertical=12.dp),
-                    verticalAlignment=Alignment.CenterVertically,
-                    horizontalArrangement=Arrangement.spacedBy(12.dp),
-                ){
-                    if(isGoal)PixelSparkleGlyph(Modifier.size(14.dp),NativePalette.goalGold(true))
-                    else Box(Modifier.size(7.dp).background(colorsScheme.primary))
-                    Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
-                        Text(announcement,style=MaterialTheme.typography.bodyMedium,color=colorsScheme.inverseOnSurface)
-                        Text(subtitle,style=MaterialTheme.typography.bodySmall,color=colorsScheme.inverseOnSurface.copy(alpha=0.72f))
-                    }
-                }
+                    },
+            ){
+                CelebrationTopPlate(
+                    minimal=minimal,
+                    goal=isGoal,
+                    title=announcement,
+                    subtitle=subtitle,
+                    glassTransparency=glassTransparency,
+                    active=active,
+                )
             }
         }
     }
