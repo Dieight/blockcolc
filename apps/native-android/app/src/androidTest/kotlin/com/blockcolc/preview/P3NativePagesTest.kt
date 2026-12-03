@@ -1702,12 +1702,12 @@ class P3NativePagesTest {
         compose.waitUntilDoesNotExist(isDialog(),15000)
         compose.waitUntilAtLeastOneExists(hasText("开始 1 轮") and achieved,15000)
         compose.onNodeWithTag("normal-goal-seal").assertIsDisplayed()
-        assertFill(0xffdfaf50)
+        assertFill(0xffcbb88c)
         screen("gold-normal-dark")
 
         runtime.updatePreferences{it.copy(themeMode="light",minimalMode=true)}
         compose.waitUntil(15000){runtime.latest.preferences.themeMode=="light"&&runtime.latest.preferences.minimalMode&&!runtime.latest.preferencesSaving}
-        assertFill(0xffe9bc62)
+        assertFill(0xffdccba0)
         compose.onNodeWithTag("normal-goal-seal").assertIsDisplayed()
         screen("gold-start")
 

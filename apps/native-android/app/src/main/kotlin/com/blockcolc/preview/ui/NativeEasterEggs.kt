@@ -160,7 +160,7 @@ internal enum class NativePixelSecret(val icon:String){ GOAL("target"), STATISTI
             if(t<=.12f||t>=.9f)return@Canvas
             val unit=nativePixelCell(size.minDimension/12f)
             val progress=(t-.12f)/.78f
-            val accent=if(secret==NativePixelSecret.GOAL)Color(0xffc7812c)else color
+            val accent=if(secret==NativePixelSecret.GOAL)Color(0xffb59f68)else color
             val dots=if(secret==NativePixelSecret.GOAL)4 else 3
             repeat(dots){index->
                 val angle=(if(dots==4)PI/4 else -PI*.85)+index*PI/(if(dots==4)2 else 3)

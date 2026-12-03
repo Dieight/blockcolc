@@ -139,7 +139,7 @@ val LocalNativeGlassLive=compositionLocalOf{false}
                 else listOf(Color(0xfffaf9f6).copy(alpha=.94f),Color(0xfff6f5f1).copy(alpha=.90f))))
             else drawRect(colors.surface.copy(alpha=if(sampling&&backdrop?.ready==true)material.tintAlpha else 1f))
             if(goalReached){
-                val washTop=if(lightInk)Color(0x22ffd885)else Color(0x1ac99330)
+                val washTop=if(lightInk)Color(0x20e6d8b3)else Color(0x18b8a26e)
                 val washHeight=minOf(size.height,32.dp.toPx())
                 drawRect(
                     Brush.verticalGradient(listOf(washTop,Color.Transparent),0f,washHeight),
@@ -148,8 +148,8 @@ val LocalNativeGlassLive=compositionLocalOf{false}
             }
             if(sampling){
                 if(goalReached){
-                    val rimBase=if(lightInk)Color(0x99ffd885)else Color(0x99b88224)
-                    val rimPeak=if(lightInk)Color(0xfffff6d6)else Color(0xffe8b74e)
+                    val rimBase=if(lightInk)Color(0x8ae6d8b3)else Color(0x889c8656)
+                    val rimPeak=if(lightInk)Color(0xfff9f3e2)else Color(0xffdccba0)
                     val sweep=gildedSweepFraction(gildedPhase.value)
                     val rimStroke=1.5.dp.toPx()
                     drawLine(rimBase,Offset(0f,rimStroke/2f),Offset(size.width,rimStroke/2f),rimStroke)

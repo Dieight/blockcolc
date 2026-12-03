@@ -453,8 +453,8 @@ import kotlinx.coroutines.launch
     Box(Modifier.fillMaxSize().semantics{contentDescription=announcement;liveRegion=LiveRegionMode.Polite}){
         if(!ui.reduceMotion&&elapsed<=confettiDuration){
             val confettiColors=remember(isGoal){
-                if(isGoal)listOf(0xffe9bc62L,0xffffdc85L,0xffc99330L,0xff6fce96L,0xff256244L,0xfffff4cfL).map(::Color)
-                else listOf(0xff256244L,0xff6fce96L,0xffe9bc62L,0xffd46b5cL,0xff73b2c8L,0xfff6f5f1L).map(::Color)
+                if(isGoal)listOf(0xffdccba0L,0xffeadec0L,0xffb59f68L,0xff6fce96L,0xff256244L,0xfffaf6e8L).map(::Color)
+                else listOf(0xff256244L,0xff6fce96L,0xffdccba0L,0xffd46b5cL,0xff73b2c8L,0xfff6f5f1L).map(::Color)
             }
             Canvas(Modifier.fillMaxSize()){
                 CelebrationFrames.frame(kind,elapsed,size.width/density,size.height/density).forEach{pixel->

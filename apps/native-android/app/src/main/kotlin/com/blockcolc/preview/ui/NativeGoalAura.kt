@@ -61,28 +61,28 @@ internal fun gildedTextBrush(
     val peak:Color
     if(onGlass){
         if(lightGlassInk){
-            base=Color(0xffebc064)
-            mid=Color(0xffffde8f)
-            peak=Color(0xfffff7dc)
+            base=Color(0xffd8c79e)
+            mid=Color(0xffeadec0)
+            peak=Color(0xfffaf5e6)
         }else if(liveGlass){
             // Live daytime glass sits over mid/dark 3D terrain & dusk skies: use
-            // radiant sunlit gold paired with a dark-umber shadow for all-sky clarity.
-            base=Color(0xffe5aa32)
-            mid=Color(0xffffd873)
-            peak=Color(0xfffff6cf)
+            // luminous matte champagne gold paired with a soft shadow for all-sky clarity.
+            base=Color(0xffd4be86)
+            mid=Color(0xffebdcb1)
+            peak=Color(0xfffaf4e2)
         }else{
-            base=Color(0xff6b450b)
-            mid=Color(0xff8c5d12)
-            peak=Color(0xffc28722)
+            base=Color(0xff725f36)
+            mid=Color(0xff8c7645)
+            peak=Color(0xffbca66e)
         }
     }else if(dark){
-        base=Color(0xffe2b254)
-        mid=Color(0xfff4ca74)
-        peak=Color(0xfffff3cc)
+        base=Color(0xffccb98e)
+        mid=Color(0xffe4d6b4)
+        peak=Color(0xfff9f3e2)
     }else{
-        base=Color(0xff7c5112)
-        mid=Color(0xff9c6918)
-        peak=Color(0xffc99028)
+        base=Color(0xff79663b)
+        mid=Color(0xff947e4c)
+        peak=Color(0xffbfa972)
     }
     val sweep=if(animated)gildedSweepFraction(phase)else null
     if(sweep==null){
@@ -110,7 +110,7 @@ internal fun gildedTextShadow(onGlass:Boolean,lightGlassInk:Boolean,liveGlass:Bo
 
 internal fun gildedLiveGlassInk(lightGlassInk:Boolean,liveGlass:Boolean):Color=when{
     lightGlassInk->NativePalette.goalGlassInk(true)
-    liveGlass->Color(0xffffd878)
+    liveGlass->Color(0xffebdcb1)
     else->NativePalette.goalGlassInk(false)
 }
 
@@ -157,22 +157,22 @@ internal fun gildedLiveGlassInk(lightGlassInk:Boolean,liveGlass:Boolean):Color=w
     val liveGlass=onGlass&&LocalNativeGlassLive.current
     val frostedLight=liveGlass&&!lightGlassInk
     val ink=when{
-        frostedLight->Color(0xff6b450b)
+        frostedLight->Color(0xff725f36)
         onGlass->NativePalette.goalGlassInk(lightGlassInk)
         else->NativePalette.goalText(dark)
     }
     val border=when{
-        frostedLight->Color(0xc8c99330)
+        frostedLight->Color(0xc0a99259)
         onGlass->NativePalette.goalGlassBorder(lightGlassInk)
         else->NativePalette.goalBorder(dark)
     }
     val fill=when{
-        frostedLight->Color(0xcbf7f2e3)
+        frostedLight->Color(0xcbf6f2e7)
         onGlass->NativePalette.goalGlassTint(lightGlassInk)
         else->NativePalette.goalTint(dark)
     }
     val sweep=if(animated)gildedSweepFraction(phase)else null
-    val sheenColor=if(frostedLight)Color(0x66fff8e0)else if(onGlass&&!lightGlassInk)Color(0x38fff4cf)else NativePalette.goalGoldBright(dark).copy(alpha=0.26f)
+    val sheenColor=if(frostedLight)Color(0x66faf6e8)else if(onGlass&&!lightGlassInk)Color(0x38faf6e8)else NativePalette.goalGoldBright(dark).copy(alpha=0.26f)
     Box(
         modifier
             .border(1.dp,border)
@@ -204,8 +204,8 @@ internal fun gildedLiveGlassInk(lightGlassInk:Boolean,liveGlass:Boolean):Color=w
 
 /** Palette for the 24-hour stacked minimal Today chart when daily goal is reached. */
 internal fun gildedTodayChartColors(dark:Boolean,lightGlassInk:Boolean):List<Color> = when{
-    dark||lightGlassInk->listOf(Color(0xfff5cb70),Color(0xffdfa946),Color(0xffc98f32),Color(0xffe6bf74))
-    else->listOf(Color(0xffb57a1c),Color(0xffc99028),Color(0xff9a6514),Color(0xffd8a53d))
+    dark||lightGlassInk->listOf(Color(0xffdfd0a8),Color(0xffc7b486),Color(0xffae9b6e),Color(0xffd5c59b))
+    else->listOf(Color(0xffa99259),Color(0xffbca66e),Color(0xff8e7743),Color(0xffcbb882))
 }
 
 /** Accent tint helper blending toward warm gold when daily goal is complete. */
