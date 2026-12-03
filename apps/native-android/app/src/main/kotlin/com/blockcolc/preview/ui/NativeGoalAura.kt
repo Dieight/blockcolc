@@ -71,9 +71,9 @@ internal fun gildedTextBrush(
             mid=Color(0xffebdcb1)
             peak=Color(0xfffaf4e2)
         }else{
-            base=Color(0xff725f36)
-            mid=Color(0xff8c7645)
-            peak=Color(0xffbca66e)
+            base=Color(0xff665530)
+            mid=Color(0xff836e3f)
+            peak=Color(0xffb59f68)
         }
     }else if(dark){
         base=Color(0xffccb98e)
@@ -157,7 +157,7 @@ internal fun gildedLiveGlassInk(lightGlassInk:Boolean,liveGlass:Boolean):Color=w
     val liveGlass=onGlass&&LocalNativeGlassLive.current
     val frostedLight=liveGlass&&!lightGlassInk
     val ink=when{
-        frostedLight->Color(0xff725f36)
+        frostedLight->Color(0xff665530)
         onGlass->NativePalette.goalGlassInk(lightGlassInk)
         else->NativePalette.goalText(dark)
     }
