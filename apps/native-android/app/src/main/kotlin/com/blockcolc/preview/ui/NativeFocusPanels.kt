@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import com.blockcolc.presentation.*
@@ -361,7 +362,7 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
     }
     if(!ordinary){
         NativeSeparator()
-        val allAssigned=valid&&draft.allocated==pool.totalRounds
+        val allAssigned=valid&&draft.allocated==pool.totalRounds.toLong()
         val pipInk by animateColorAsState(
             targetValue=if(allAssigned||delivered)MaterialTheme.colorScheme.primary else LocalContentColor.current,
             animationSpec=tween(if(ui.reduceMotion)0 else 200),
@@ -633,14 +634,14 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
                 idleInk,
                 Modifier.drawWithContent{
                     val split=size.width*frac
-                    androidx.compose.ui.graphics.drawscope.clipRect(left=split){this@drawWithContent.drawContent()}
+                    clipRect(left=split){this@drawWithContent.drawContent()}
                 },
             )
             ButtonContent(
                 pineInk,
                 Modifier.clearAndSetSemantics{}.drawWithContent{
                     val split=size.width*frac
-                    androidx.compose.ui.graphics.drawscope.clipRect(right=split){this@drawWithContent.drawContent()}
+                    clipRect(right=split){this@drawWithContent.drawContent()}
                 },
             )
         }
