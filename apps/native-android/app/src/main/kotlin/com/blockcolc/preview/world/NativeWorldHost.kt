@@ -62,7 +62,6 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
     val cacheTag=LocalColdWorldCacheTag.current
     val narrative=WorldDisplayNarrative.fromWire(worldDisplayMode)
     val singleBackdrop=SingleBuildingBackdrop.fromWire(singleBuildingBackdrop)
-    val singleOwnerId=if(narrative==WorldDisplayNarrative.SINGLE)activeProjectId else null
     val owner=remember(context,interaction,cacheTag){NativeWorldHostOwner(context,interaction,cacheTag)}
     val pickedCallback by rememberUpdatedState(onBuildingPicked)
     val effectiveQuality=if(quality=="auto")remember(context){automaticQuality(context)}else quality
@@ -72,17 +71,21 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
     val worldBounds=measuredBounds
     var latestWorld by remember(runtime){mutableStateOf(runtime.committedWorld)}
     var heldWorld by remember(runtime){mutableStateOf(runtime.committedWorld)}
+    var heldActiveProjectId by remember(runtime){mutableStateOf(activeProjectId)}
     val canHold=holdConstructionUpdates&&heldWorld!=null&&
         latestWorld?.identity?.database==heldWorld?.identity?.database&&
         latestWorld?.identity?.replacementGeneration==heldWorld?.identity?.replacementGeneration
-    LaunchedEffect(latestWorld,holdConstructionUpdates){
+    LaunchedEffect(latestWorld,activeProjectId,holdConstructionUpdates){
         if(!holdConstructionUpdates||heldWorld==null||
             latestWorld?.identity?.database!=heldWorld?.identity?.database||
             latestWorld?.identity?.replacementGeneration!=heldWorld?.identity?.replacementGeneration){
             heldWorld=latestWorld
+            heldActiveProjectId=activeProjectId
         }
     }
     val input=if(canHold)heldWorld else latestWorld
+    val effectiveActiveProjectId=if(canHold)heldActiveProjectId else activeProjectId
+    val singleOwnerId=if(narrative==WorldDisplayNarrative.SINGLE)effectiveActiveProjectId else null
     val lifecycle=remember(context){generateSequence(context){(it as? android.content.ContextWrapper)?.baseContext}.filterIsInstance<androidx.lifecycle.LifecycleOwner>().firstOrNull()?.lifecycle}
     var foreground by remember{mutableStateOf(lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)?:true)}
     val captureRequested=backdrop?.requested==true
@@ -101,20 +104,20 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
         interaction.clearCameraMoved()
     }
     var lastSettlementProject by remember(owner){mutableStateOf<String?>(null)}
-    LaunchedEffect(activeProjectId,narrative,owner.hasScene,owner.opening,interaction.indoors,owner.targetIds){
+    LaunchedEffect(effectiveActiveProjectId,narrative,owner.hasScene,owner.opening,interaction.indoors,owner.targetIds){
         if(narrative!=WorldDisplayNarrative.SETTLEMENT){
             lastSettlementProject=null
             return@LaunchedEffect
         }
-        if(activeProjectId==null)return@LaunchedEffect
+        if(effectiveActiveProjectId==null)return@LaunchedEffect
         if(lastSettlementProject==null){
-            if(owner.hasScene&&!owner.opening)lastSettlementProject=activeProjectId
+            if(owner.hasScene&&!owner.opening)lastSettlementProject=effectiveActiveProjectId
             return@LaunchedEffect
         }
-        if(activeProjectId!=lastSettlementProject&&owner.hasScene&&!owner.opening&&!interaction.indoors&&activeProjectId in owner.targetIds){
-            lastSettlementProject=activeProjectId
-            if(interaction.memory==null&&interaction.selected!=activeProjectId){
-                interaction.focusWithoutMemory(activeProjectId)
+        if(effectiveActiveProjectId!=lastSettlementProject&&owner.hasScene&&!owner.opening&&!interaction.indoors&&effectiveActiveProjectId in owner.targetIds){
+            lastSettlementProject=effectiveActiveProjectId
+            if(interaction.memory==null&&interaction.selected!=effectiveActiveProjectId){
+                interaction.focusWithoutMemory(effectiveActiveProjectId)
             }
         }
     }

@@ -24,8 +24,10 @@ class MainActivity:ComponentActivity(){
   // usual cache and the authoritative database retain their own identities.
   val cacheTag=if(BuildConfig.BUILD_TYPE=="benchmark")intent.getStringExtra("p4ColdCacheTag")
    ?.takeIf{it.matches(Regex("[a-f0-9]{16}"))} else null
+  BlockcolcWidgetRouter.routeFrom(intent)
   setContent{NativeApp(runtime,loading,debug,cacheTag)};runtime.start()
  }
+ override fun onNewIntent(intent:android.content.Intent){super.onNewIntent(intent);setIntent(intent);BlockcolcWidgetRouter.routeFrom(intent)}
  override fun onResume(){super.onResume();PreviewRuntime.get(this).foreground(true)}
  override fun onStop(){PreviewRuntime.get(this).activityStopped(this);super.onStop()}
 }

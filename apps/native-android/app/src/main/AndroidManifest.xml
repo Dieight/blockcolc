@@ -16,10 +16,77 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.DATE_CHANGED"/>
                 <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
             </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".widget.SplitGlassFocusWidgetProvider"
+            android:label="@string/widget_label_split_glass_focus"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_split_glass_focus" />
+        </receiver>
+        <receiver
+            android:name=".widget.SplitPaperSmokeWidgetProvider"
+            android:label="@string/widget_label_split_paper_smoke"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_split_paper_smoke" />
+        </receiver>
+        <receiver
+            android:name=".widget.BlueprintHeatmapWidgetProvider"
+            android:label="@string/widget_label_blueprint_heatmap"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_blueprint_heatmap" />
+        </receiver>
+        <receiver
+            android:name=".widget.GalleryGoalSquareWidgetProvider"
+            android:label="@string/widget_label_gallery_goal_square"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_gallery_goal_square" />
+        </receiver>
+        <receiver
+            android:name=".widget.FrostedNotesWidgetProvider"
+            android:label="@string/widget_label_frosted_notes"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_frosted_notes" />
+        </receiver>
+        <receiver
+            android:name=".widget.CountdownSteleWidgetProvider"
+            android:label="@string/widget_label_countdown_stele"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_countdown_stele" />
         </receiver>
         <service android:name=".FocusAlarmService" android:exported="false" android:foregroundServiceType="systemExempted" />
         <service android:name=".CloudFocusSyncJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />

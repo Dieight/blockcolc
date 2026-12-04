@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prepareNativeMainWindow(window)
+        BlockcolcWidgetRouter.routeFrom(intent)
         setContent {
             var retry by remember { mutableIntStateOf(0) }
             var failed by remember { mutableStateOf(false) }
@@ -72,6 +73,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        BlockcolcWidgetRouter.routeFrom(intent)
     }
 
     override fun onResume() {

@@ -240,7 +240,12 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
             delay(10_000)
         }
     }
-    if(empty)Text(cloudText("还没有好友","No friends yet"),style=MaterialTheme.typography.bodyMedium)
+    if(empty)NativeEmptyStatePlate(
+        motif=NativeEmptyMotif.FRIENDS_BRIDGE,
+        title=cloudText("还没有好友","No friends yet"),
+        caption=cloudText("交换 18 位好友码后，可在这里看彼此的专注节奏。","Share an 18-character code to follow each other's focus pace."),
+        compact=true,
+    )
     NativeOrderedFriendList(accountId,view,{controller.saveFriendOrder(accountId,it)}){friend,modifier,dragging->
         NativeFriendCard(
             friend=friend,
@@ -325,11 +330,14 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
                 }
             }
         }
-        if(friends.isEmpty())Text(
-            if(view.friendsError!=null)cloudText("好友暂不可用","Friends are unavailable")else cloudText("还没有好友","No friends yet"),
-            style=MaterialTheme.typography.bodyMedium,
-        )
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())){
+        if(friends.isEmpty())Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center){
+            NativeEmptyStatePlate(
+                motif=NativeEmptyMotif.FRIENDS_BRIDGE,
+                title=if(view.friendsError!=null)cloudText("好友暂不可用","Friends are unavailable")else cloudText("还没有好友","No friends yet"),
+                compact=true,
+                onGlass=true,
+            )
+        }else Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())){
             for((index,friend) in friends.withIndex())key(friend.optString("id")){
                 if(index>0)HorizontalDivider(color=divider)
                 val live = rememberFriendLiveStatus(friend)

@@ -228,7 +228,7 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
             resourceSettings={NativeResourceSettings(resourceLibrary,onImport={resourceImporter.launch(arrayOf("application/zip","application/x-zip-compressed","application/java-archive","application/x-java-archive","application/octet-stream"))},
                 onRefresh=resourcePacks::refresh,onRetry=resourcePacks::retry,onOriginal=resourcePacks::original,onSelect=resourcePacks::select,onDelete=resourcePacks::remove)},
             blueprintSettings={NativeBlueprintSettings(snapshot,runtime,blueprintImport){blueprintImporter.launch(arrayOf("application/octet-stream","application/gzip","application/x-gzip","*/*"))}},
-            worldHost={visible,retainSurface,coverVisible,quality,modifier->val c=snapshot.preferences.worldColorAdjustment
+            worldHost={visible,retainSurface,coverVisible,quality,holdConstruction,modifier->val c=snapshot.preferences.worldColorAdjustment
                  val darkTheme=androidx.compose.material3.MaterialTheme.colorScheme.background.luminance()<.5f
                  val details=snapshot.workspace?.takeIf{it.details==WorkspaceDetails.READY}
                  val memories=details?.memories
@@ -244,7 +244,7 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
                      singleBuildingBackdrop=snapshot.preferences.singleBuildingBackdrop,
                      activeProjectId=snapshot.activeProject,
                      darkTheme=darkTheme,
-                     holdConstructionUpdates=snapshot.timer?.extensionStartedAt!=null,
+                     holdConstructionUpdates=holdConstruction,
                      onBuildingPicked={pickedId->
                          val current=latestSnapshot
                          val activeFlow=current.timer?.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST,TimerSurface.WAITING,TimerSurface.REPORT)||current.reportPool!=null
@@ -261,8 +261,39 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
     }
 }
 
+internal fun shouldHoldConstructionUpdates(
+    extendingFocus:Boolean,
+    reportVisible:Boolean,
+    reportSubmitting:Boolean,
+    pendingReportReveal:Boolean,
+    minimal:Boolean,
+    displayedImmersive:Boolean,
+    modeMotion:Boolean,
+    page:String,
+    pageMoving:Boolean,
+    foreground:Boolean,
+    timerSurface:TimerSurface?,
+):Boolean {
+    if(extendingFocus||reportVisible||reportSubmitting)return true
+    if(!pendingReportReveal)return false
+    if(!foreground)return true
+    if(minimal)return modeMotion||page!="timer"||pageMoving
+    if(timerSurface in setOf(TimerSurface.REST,TimerSurface.WAITING,TimerSurface.FOCUS))return modeMotion
+    return displayedImmersive||modeMotion||page!="timer"||pageMoving
+}
+
+internal object BlockcolcWidgetRouter {
+    private val allowedPages = setOf("timer","tasks","statistics")
+    var pendingPage by mutableStateOf<String?>(null)
+    fun routeFrom(intent:android.content.Intent?){
+        val requested=intent?.getStringExtra("blockcolc_widget_page")?.takeIf{it in allowedPages}?:return
+        pendingPage=requested
+        intent.removeExtra("blockcolc_widget_page")
+    }
+}
+
 @Composable private fun NativeWorkspace(s:WorkspaceUiState,runtime:PreviewRuntime,worldInteraction:NativeWorldInteractionState,updates:NativeUpdateController,updateView:UpdateView,foreground:Boolean,pageSelection:MutableState<String>,minimalSelection:MutableState<Boolean?>,onInteractive:(Boolean)->Unit,onImport:()->Unit,onExport:()->Unit,onConfirmImport:(Boolean)->Unit,
-    worldHost:@Composable (Boolean,Boolean,Boolean,String,Modifier)->Unit,audioSettings:@Composable ()->Unit,weatherSettings:@Composable ()->Unit,debugSettings:@Composable ()->Unit,resourceSettings:@Composable ()->Unit,notificationSettings:@Composable ()->Unit,blueprintSettings:@Composable ()->Unit){
+    worldHost:@Composable (Boolean,Boolean,Boolean,String,Boolean,Modifier)->Unit,audioSettings:@Composable ()->Unit,weatherSettings:@Composable ()->Unit,debugSettings:@Composable ()->Unit,resourceSettings:@Composable ()->Unit,notificationSettings:@Composable ()->Unit,blueprintSettings:@Composable ()->Unit){
     val ui=LocalNativeUi.current
     val cloudContext=LocalContext.current
     val cloud=remember(runtime){NativeCloudController.get(cloudContext,runtime)}
@@ -347,10 +378,15 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
     var tutorialReturnMinimal by rememberSaveable{mutableStateOf<Boolean?>(null)}
     var heldReport by remember(s.generation){mutableStateOf<ReportPool?>(null)}
     var delivered by remember(s.generation){mutableStateOf(false)}
+    var pendingReportReveal by remember(s.generation){mutableStateOf(false)}
     var celebrateInFocus by remember(s.generation,s.roomContext){mutableStateOf(false)}
     val submit=rememberNativeRequest(s){
         delivered=true
+        pendingReportReveal=true
         celebrateInFocus=runtime.celebrations.hasMilestone()
+    }
+    LaunchedEffect(submit.error,submit.busy,delivered){
+        if(submit.error!=null&&!submit.busy&&!delivered)pendingReportReveal=false
     }
     LaunchedEffect(s.generation){editor=null;projectEditor=null;titleEditor=null;goal=false;manual=false}
     LaunchedEffect(interruption?.sessionId){if(interruption!=null)manual=false}
@@ -364,6 +400,17 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
     }
     val pool=heldReport?:s.reportPool
     val ongoing=s.timer?.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST,TimerSurface.WAITING,TimerSurface.REPORT)||pool!=null
+    val requestedWidgetPage=BlockcolcWidgetRouter.pendingPage
+    LaunchedEffect(requestedWidgetPage,s.ready,ongoing){
+        if(requestedWidgetPage!=null&&s.ready){
+            BlockcolcWidgetRouter.pendingPage=null
+            if(!ongoing&&!s.setupRequired){
+                if(requestedWidgetPage!="timer")minimalSelection.value=false
+                pagesPrepared=pagesPrepared+requestedWidgetPage
+                page=requestedWidgetPage
+            }
+        }
+    }
     val celebratingReport=celebrateInFocus&&runtime.celebrations.hasMilestone()
     LaunchedEffect(celebratingReport){if(!celebratingReport)celebrateInFocus=false}
     val immersive=(minimal&&page=="timer")||ongoing||celebratingReport
@@ -543,68 +590,94 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
               travel.settle(target,routeScope,ui.reduceMotion,speed,routeCompletion())
           },onCancel={travel.settle(page,routeScope,ui.reduceMotion,onSettled=routeCompletion())})
         .onSizeChanged{viewportHeight=it.height;viewportWidth=it.width}){
-                 val wideWorld=wideWorldWidth(maxWidth)
-                 if(corePresented)worldHost(worldVisible&&!pageMoving,s.ready&&s.error==null&&!s.refreshRequired&&projectEditor==null&&!immersive&&(page!="timer"||pageMoving),
-                    worldVisible,s.preferences.lightingQuality,
-                    // Keep the separately composited SurfaceView stationary.
-                    // Sliding the ordinary pages over it avoids native surface
-                    // placement transactions on every navigation frame, and
-                    // keeps its touch coordinates at the real screen origin.
-                     Modifier.fillMaxHeight().width(if(wideTimer&&!displayedImmersive)wideWorld else maxWidth).clipToBounds().drawWithContent{
-                         clipRect(bottom=if(displayedImmersive)size.height else normalReferenceHeight.toFloat().coerceAtLeast(1f)){this@drawWithContent.drawContent()}
-                     })
-                 else if(worldVisible){
-                     val worldSize=when{
-                         immersive->Modifier.fillMaxHeight()
-                         normalReferenceHeight>0->Modifier.height(with(density){normalReferenceHeight.toDp()})
-                         else->Modifier.fillMaxHeight(NORMAL_WORLD_FRACTION)
-                     }
-                     val loading=ui.text("正在建造世界")
-                     NativeLoadingScene(loading,Modifier.width(if(wideTimer&&!immersive)wideWorld else maxWidth).then(worldSize).semantics{
-                         contentDescription=ui.text("聚落世界");stateDescription=loading
-                     },embedded=true,progress=PREPARING_WORLD_PROGRESS)
+                  val wideWorld=wideWorldWidth(maxWidth)
+                  val rawHoldConstruction=shouldHoldConstructionUpdates(
+                      extendingFocus=s.timer?.extensionStartedAt!=null,
+                      reportVisible=pool!=null,
+                      reportSubmitting=submit.busy||delivered,
+                      pendingReportReveal=pendingReportReveal,
+                      minimal=minimal,
+                      displayedImmersive=displayedImmersive,
+                      modeMotion=modeMotion,
+                      page=page,
+                      pageMoving=pageMoving,
+                      foreground=foreground,
+                      timerSurface=s.timer?.surface,
+                  )
+                  var delayedReportHold by remember(s.generation){mutableStateOf(false)}
+                  LaunchedEffect(rawHoldConstruction,pendingReportReveal,ui.reduceMotion){
+                      if(rawHoldConstruction){
+                          if(pendingReportReveal)delayedReportHold=true
+                      }else if(pendingReportReveal||delayedReportHold){
+                          delayedReportHold=true
+                          withFrameNanos{}
+                          if(!ui.reduceMotion)delay(110)
+                          delayedReportHold=false
+                          pendingReportReveal=false
+                      }
+                  }
+                  val holdConstruction=rawHoldConstruction||delayedReportHold
+                  if(corePresented)worldHost(worldVisible&&!pageMoving,s.ready&&s.error==null&&!s.refreshRequired&&projectEditor==null&&!immersive&&(page!="timer"||pageMoving),
+                     worldVisible,s.preferences.lightingQuality,holdConstruction,
+                     // Keep the separately composited SurfaceView stationary.
+                     // Sliding the ordinary pages over it avoids native surface
+                     // placement transactions on every navigation frame, and
+                     // keeps its touch coordinates at the real screen origin.
+                      Modifier.fillMaxHeight().width(if(wideTimer&&!displayedImmersive)wideWorld else maxWidth).clipToBounds().drawWithContent{
+                          clipRect(bottom=if(displayedImmersive)size.height else normalReferenceHeight.toFloat().coerceAtLeast(1f)){this@drawWithContent.drawContent()}
+                      })
+                  else if(worldVisible){
+                      val worldSize=when{
+                          immersive->Modifier.fillMaxHeight()
+                          normalReferenceHeight>0->Modifier.height(with(density){normalReferenceHeight.toDp()})
+                          else->Modifier.fillMaxHeight(NORMAL_WORLD_FRACTION)
+                      }
+                      val loading=ui.text("正在建造世界")
+                      NativeLoadingScene(loading,Modifier.width(if(wideTimer&&!immersive)wideWorld else maxWidth).then(worldSize).semantics{
+                          contentDescription=ui.text("聚落世界");stateDescription=loading
+                      },embedded=true,progress=PREPARING_WORLD_PROGRESS)
+                  }
+         if(modeMotion)NativeModeWorldCover(modeFrame,modeFrameAlpha.asState(),MaterialTheme.colorScheme.background,Modifier.fillMaxSize())
+         // The transition cover consumes touch. Hide covered controls from
+         // accessibility too, rather than advertising actions that cannot fire.
+         // Measure/preload the real pages while the opaque loader is visible,
+         // without painting their glass, weather and text beneath that loader.
+         // The separate SurfaceView above continues building and presenting.
+         Column(Modifier.fillMaxSize().imePadding().drawWithContent{if(startupOpen)drawContent()}.then(if(startupOpen&&!modeMotion)Modifier else Modifier.clearAndSetSemantics{})){
+             Box(Modifier.weight(1f).clipToBounds().drawWithContent{
+                 drawContent()
+                 if(pageMoving&&!displayedImmersive){
+                     val left=safeLeft.toPx()
+                     val right=safeRight.toPx()
+                     // The safe gutters stay at the display edges during the slide.
+                     val leftOpacity=if(wideTimer&&worldVisible)
+                         (-routeX("timer")/swipeWorldEdge.coerceAtLeast(1f)).coerceIn(0f,1f) else 1f
+                     if(left>0f)drawRect(pageBackground,size=androidx.compose.ui.geometry.Size(left,size.height),alpha=leftOpacity)
+                     if(right>0f)drawRect(pageBackground,topLeft=androidx.compose.ui.geometry.Offset(size.width-right,0f),size=androidx.compose.ui.geometry.Size(right,size.height))
                  }
-        if(modeMotion)NativeModeWorldCover(modeFrame,modeFrameAlpha.asState(),MaterialTheme.colorScheme.background,Modifier.fillMaxSize())
-        // The transition cover consumes touch. Hide covered controls from
-        // accessibility too, rather than advertising actions that cannot fire.
-        // Measure/preload the real pages while the opaque loader is visible,
-        // without painting their glass, weather and text beneath that loader.
-        // The separate SurfaceView above continues building and presenting.
-        Column(Modifier.fillMaxSize().imePadding().drawWithContent{if(startupOpen)drawContent()}.then(if(startupOpen&&!modeMotion)Modifier else Modifier.clearAndSetSemantics{})){
-            Box(Modifier.weight(1f).clipToBounds().drawWithContent{
-                drawContent()
-                if(pageMoving&&!displayedImmersive){
-                    val left=safeLeft.toPx()
-                    val right=safeRight.toPx()
-                    // The safe gutters stay at the display edges during the slide.
-                    val leftOpacity=if(wideTimer&&worldVisible)
-                        (-routeX("timer")/swipeWorldEdge.coerceAtLeast(1f)).coerceIn(0f,1f) else 1f
-                    if(left>0f)drawRect(pageBackground,size=androidx.compose.ui.geometry.Size(left,size.height),alpha=leftOpacity)
-                    if(right>0f)drawRect(pageBackground,topLeft=androidx.compose.ui.geometry.Offset(size.width-right,0f),size=androidx.compose.ui.geometry.Size(right,size.height))
-                }
-            }){
-                if(s.refreshRequired)NativePageScroll(Modifier.windowInsetsPadding(safeSides).statusBarsPadding()){
-                    val refresh=rememberNativeRequest(s)
-                    Text(ui.text("记录已保存，页面暂未更新。"),style=MaterialTheme.typography.titleMedium)
-                    NativeAction(ui.text("重试显示"),{refresh.submit{runtime.refreshWorkspace(it)}},pending=refresh.busy,enabled=!s.busy)
-                    NativeRequestError(refresh)
-                }else if(s.error!=null)NativePageScroll(Modifier.windowInsetsPadding(safeSides).statusBarsPadding()){
-                    NativeHeading(ui.text("本地记录需要恢复"),ui.text("原文件已保留，请选择备份恢复。"))
-                    NativeAction(ui.text("重试"),{runtime.start()},pending=s.busy,primary=false)
-                    NativeAction(ui.text("恢复备份"),onImport,pending=s.busy)
-                    s.message?.let{Text(it,color=MaterialTheme.colorScheme.error)}
-                }else if(s.ready){
-                    val timerVisible=projectEditor==null&&(immersive||onRoute("timer"))
-                    val timerActive=timerVisible&&(page=="timer"||immersive)&&startupOpen&&foreground&&!pageMoving
-                    val hasRoom=s.workspace?.takeIf{it.details==WorkspaceDetails.READY}?.achievements!=null
-                    val friendsFocusing=remember(cloudView.friends){cloudView.friends.any{it.optString("status")=="accepted"&&friendLiveStatus(it,runtime.focusNow()).focusing}}
-                    Box(Modifier.fillMaxSize().graphicsLayer{alpha=if(timerVisible)1f else 0f;translationX=routeX("timer")}.then(if(timerActive)Modifier else Modifier.clearAndSetSemantics{}).retainedPageLayout(timerVisible)){key("$pageIdentity/timer"){NativePageActivation(timerActive){NativePageState("$pageIdentity/timer",timerScroll,timerMemory){NativeTimerPage(s,runtime,displayedMinimal,displayedImmersive,pool,submit.busy,delivered,submit.error,selectedTask,
-                        onMinimal={minimalSelection.value=it},onAdjust={editor=it},onManual={manual=true},onCreate={projectEditor=ProjectEditor()},
-                        onSubmit={draft->if(!submit.busy&&!delivered){heldReport=pool;submit.submit{runtime.submitReport(draft,it)}}},onWorldHeight={if(!displayedImmersive)worldHeight=it},memory=worldInteraction.memory,onCloseMemory=worldInteraction::closeMemory,panelVisibility=panelAlpha.asState(),active=timerActive,onPanelTop={timerPanelTop=it},wide=wideTimer,wideWorld=wideWorld,
-                        minimalFriends=if(cloudView.account?.optBoolean("friendsEnabled")==true)({shown->NativeMinimalFriends(cloudView,shown&&foreground&&!friendsOpen,cloud::refreshFriends)}) else null,
-                         clockNow=runtime::focusNow,worldInteraction=worldInteraction,hasRoom=hasRoom,onSelectTask={selectedTask=it},onFocusLaunch=::recordFocusLaunch,
-                         onNextBlueprint={projectEditor=ProjectEditor(nextHabit=true,nextHabitProject=it)},onOpenAccount={accountOpen=true},onDismissReportError=submit::clearError,
-                         onPrepareEndTime=runtime::warmFocusConnection)}}}}
+             }){
+                 if(s.refreshRequired)NativePageScroll(Modifier.windowInsetsPadding(safeSides).statusBarsPadding()){
+                     val refresh=rememberNativeRequest(s)
+                     Text(ui.text("记录已保存，页面暂未更新。"),style=MaterialTheme.typography.titleMedium)
+                     NativeAction(ui.text("重试显示"),{refresh.submit{runtime.refreshWorkspace(it)}},pending=refresh.busy,enabled=!s.busy)
+                     NativeRequestError(refresh)
+                 }else if(s.error!=null)NativePageScroll(Modifier.windowInsetsPadding(safeSides).statusBarsPadding()){
+                     NativeHeading(ui.text("本地记录需要恢复"),ui.text("原文件已保留，请选择备份恢复。"))
+                     NativeAction(ui.text("重试"),{runtime.start()},pending=s.busy,primary=false)
+                     NativeAction(ui.text("恢复备份"),onImport,pending=s.busy)
+                     s.message?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+                 }else if(s.ready){
+                     val timerVisible=projectEditor==null&&(immersive||onRoute("timer"))
+                     val timerActive=timerVisible&&(page=="timer"||immersive)&&startupOpen&&foreground&&!pageMoving
+                     val hasRoom=s.workspace?.takeIf{it.details==WorkspaceDetails.READY}?.achievements!=null
+                     val friendsFocusing=remember(cloudView.friends){cloudView.friends.any{it.optString("status")=="accepted"&&friendLiveStatus(it,runtime.focusNow()).focusing}}
+                     Box(Modifier.fillMaxSize().graphicsLayer{alpha=if(timerVisible)1f else 0f;translationX=routeX("timer")}.then(if(timerActive)Modifier else Modifier.clearAndSetSemantics{}).retainedPageLayout(timerVisible)){key("$pageIdentity/timer"){NativePageActivation(timerActive){NativePageState("$pageIdentity/timer",timerScroll,timerMemory){NativeTimerPage(s,runtime,displayedMinimal,displayedImmersive,pool,submit.busy,delivered,submit.error,selectedTask,
+                         onMinimal={minimalSelection.value=it},onAdjust={editor=it},onManual={manual=true},onCreate={projectEditor=ProjectEditor()},
+                         onSubmit={draft->if(!submit.busy&&!delivered){heldReport=pool;pendingReportReveal=true;delayedReportHold=true;submit.submit{runtime.submitReport(draft,it)}}},onWorldHeight={if(!displayedImmersive)worldHeight=it},memory=worldInteraction.memory,onCloseMemory=worldInteraction::closeMemory,panelVisibility=panelAlpha.asState(),active=timerActive,onPanelTop={timerPanelTop=it},wide=wideTimer,wideWorld=wideWorld,
+                         minimalFriends=if(cloudView.account?.optBoolean("friendsEnabled")==true)({shown->NativeMinimalFriends(cloudView,shown&&foreground&&!friendsOpen,cloud::refreshFriends)}) else null,
+                          clockNow=runtime::focusNow,worldInteraction=worldInteraction,hasRoom=hasRoom,onSelectTask={selectedTask=it},onFocusLaunch=::recordFocusLaunch,
+                          onNextBlueprint={projectEditor=ProjectEditor(nextHabit=true,nextHabitProject=it)},onOpenAccount={accountOpen=true},onDismissReportError=submit::clearError,
+                          onPrepareEndTime=runtime::warmFocusConnection)}}}}
                     for(preparedPage in pagesPrepared.filter{it!="timer"})key(preparedPage){
                         val activePage=projectEditor==null&&!immersive&&page==preparedPage&&startupOpen&&foreground&&!pageMoving
                         var held by remember{mutableStateOf(s)}

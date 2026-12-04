@@ -217,5 +217,13 @@ internal object NativeCopy {
         "第 {0} 页，共 {1} 页" to "Page {0} of {1}",
         "{0} 座" to "{0} buildings",
         "M月d日" to "MMM d",
+        "施工跨度" to "Build span",
+        "当天封顶" to "Same day",
+        "共 {0} 天" to "{0} days",
+        "高峰时段" to "Peak hour",
+        "聚落暂无待建任务" to "All quiet in the settlement",
+        "所有工程已告一段落，可随时动工新建筑。" to "Every current project is settled. Start a new building whenever you are ready.",
+        "记下眼前的念头" to "Jot down a quick note",
+        "便签保留在本机，可随时勾选收起。" to "Notes stay on this device and fold away when checked off.",
     )
 }

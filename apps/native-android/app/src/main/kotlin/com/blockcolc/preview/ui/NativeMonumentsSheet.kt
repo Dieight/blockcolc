@@ -542,6 +542,30 @@ private data class MonumentEntry(
                                 )
                             }
                         }
+                        val startedDate = remember(archive.startedAt) {
+                            archive.startedAt?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                        }
+                        val spanLabel = when {
+                            startedDate != null && entry.completedDate != null -> {
+                                val days = java.time.temporal.ChronoUnit.DAYS.between(startedDate, entry.completedDate) + 1L
+                                if (days <= 1L) ui.text("当天封顶") else ui.text("共 {0} 天", days)
+                            }
+                            startedDate != null -> if (ui.language == "en") "${startedDate.monthValue}/${startedDate.dayOfMonth}/${startedDate.year}" else "${startedDate.year}/${startedDate.monthValue}/${startedDate.dayOfMonth}"
+                            else -> null
+                        }
+                        val peakLabel = archive.peakHour?.let { String.format(Locale.ROOT, "%02d:00", it) }
+                        if (spanLabel != null || peakLabel != null) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    NativeText(ui.text("施工跨度"), NativeTextRole.CAPTION, color = colors.onSurfaceVariant)
+                                    NativeText(spanLabel ?: ui.text("未知"), NativeTextRole.CAPTION, accent = spanLabel != null)
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    NativeText(ui.text("高峰时段"), NativeTextRole.CAPTION, color = colors.onSurfaceVariant)
+                                    NativeText(peakLabel ?: ui.text("未知"), NativeTextRole.CAPTION, accent = peakLabel != null)
+                                }
+                            }
+                        }
                     }
 
                     if (archive.unknownRounds > 0) {

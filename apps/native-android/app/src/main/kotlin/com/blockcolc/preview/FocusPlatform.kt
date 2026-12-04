@@ -160,9 +160,16 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
 
 class FocusDeadlineReceiver: BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if(intent.action !in setOf("com.blockcolc.preview.DEADLINE",Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_TIME_CHANGED,Intent.ACTION_TIMEZONE_CHANGED,Intent.ACTION_MY_PACKAGE_REPLACED,AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED))return
+        if(intent.action !in setOf("com.blockcolc.preview.DEADLINE",Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_TIME_CHANGED,Intent.ACTION_DATE_CHANGED,Intent.ACTION_TIMEZONE_CHANGED,Intent.ACTION_MY_PACKAGE_REPLACED,AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED))return
         val pending = goAsync()
-        PreviewRuntime.get(context).receive(intent.getStringExtra("ticket")) { pending.finish() }
+        PreviewRuntime.get(context).receive(intent.getStringExtra("ticket")) {
+            runCatching {
+                if (com.blockcolc.preview.widget.BlockcolcWidgets.hasAnyPinned(context)) {
+                    com.blockcolc.preview.widget.BlockcolcWidgets.updateAllNow(context)
+                }
+            }
+            pending.finish()
+        }
     }
 }
 class FocusAlarmService: Service() {

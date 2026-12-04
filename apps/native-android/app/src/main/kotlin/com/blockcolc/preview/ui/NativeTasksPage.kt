@@ -275,9 +275,16 @@ import kotlin.math.*
                     @Composable fun taskRow(task:TaskRow){
                         val index=current.tasks.indexOf(task);val complete=task.progress>=10000
                         val activeRow=task.id==next?.id
-                        Row(Modifier.fillMaxWidth().heightIn(min=52.dp).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                        Row(Modifier.fillMaxWidth().heightIn(min=52.dp).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                             if(complete)PixelGlyph("check",Modifier.size(18.dp),colors.primary)
                             else FormalTaskFlag(activeRow)
+                            NativeText(
+                                String.format(java.util.Locale.ROOT,"%02d",index+1),
+                                NativeTextRole.CAPTION,
+                                color=if(activeRow)colors.primary else colors.onSurfaceVariant.copy(alpha=if(complete)0.54f else 0.78f),
+                                accent=true,
+                                maxLines=1,
+                            )
                             NativeText(
                                 task.title,
                                 NativeTextRole.BODY,

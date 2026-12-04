@@ -89,6 +89,15 @@ import kotlinx.coroutines.delay
             if(decorations>0)Spacer(Modifier.width((decorations*44).dp))
         }
         Column(Modifier.fillMaxWidth().then(if(compact)Modifier.weight(1f)else Modifier.heightIn(max=320.dp)).verticalScroll(rememberScrollState())){
+            if(active.isEmpty()&&done.isEmpty()&&removed==null){
+                NativeEmptyStatePlate(
+                    motif=NativeEmptyMotif.NOTE_SHEET,
+                    title=ui.text("记下眼前的念头"),
+                    caption=if(compact)null else ui.text("便签保留在本机，可随时勾选收起。"),
+                    compact=compact,
+                    onGlass=compact,
+                )
+            }
             for(note in active)key(note.id){NativeNoteRow(note,false,s,runtime,{held[note.id]=note},{held.remove(note.id)},::startDelete,onIssue)}
             removed?.note?.let{note->
                 Row(Modifier.fillMaxWidth().heightIn(min=44.dp).semantics{liveRegion=LiveRegionMode.Polite},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){

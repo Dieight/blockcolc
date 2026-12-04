@@ -1,0 +1,229 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="2dp">
+
+    <LinearLayout
+        android:id="@+id/w_fn_root"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_bg_frosted_light"
+        android:orientation="vertical">
+
+        <ImageView
+            android:id="@+id/w_fn_top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="2.5dp"
+            android:background="#256244"
+            android:contentDescription="@null" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/w_fn_icon"
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter" />
+
+                <TextView
+                    android:id="@+id/w_fn_title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:fontFamily="monospace"
+                    android:maxLines="1"
+                    android:text="简易便签"
+                    android:textColor="#151715"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/w_fn_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="5dp"
+                    android:fontFamily="monospace"
+                    android:maxLines="1"
+                    android:text="3"
+                    android:textColor="#256244"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/w_fn_summary"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="monospace"
+                    android:gravity="end"
+                    android:maxLines="1"
+                    android:text="2时15分 · 4 / 6 轮"
+                    android:textColor="#535854"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginTop="7dp"
+                android:gravity="center_vertical"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/w_fn_empty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:text="记下眼前的念头 · 轻点打开方块钟"
+                    android:textColor="#535854"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:id="@+id/w_fn_row1"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingTop="5dp"
+                    android:paddingBottom="5dp">
+                    <TextView
+                        android:id="@+id/w_fn_row1_tag"
+                        android:layout_width="22dp"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="01"
+                        android:textColor="#256244"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/w_fn_row1_text"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="整理本周蓝图与实验记录"
+                        android:textColor="#151715"
+                        android:textSize="12sp" />
+                    <TextView
+                        android:id="@+id/w_fn_row1_meta"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:fontFamily="monospace"
+                        android:text="75%"
+                        android:textColor="#256244"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/w_fn_div1"
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="#26151715"
+                    android:contentDescription="@null" />
+
+                <LinearLayout
+                    android:id="@+id/w_fn_row2"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingTop="5dp"
+                    android:paddingBottom="5dp">
+                    <TextView
+                        android:id="@+id/w_fn_row2_tag"
+                        android:layout_width="22dp"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="02"
+                        android:textColor="#535854"
+                        android:textSize="11sp" />
+                    <TextView
+                        android:id="@+id/w_fn_row2_text"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="校准浅色模式磨砂对比度"
+                        android:textColor="#151715"
+                        android:textSize="12sp" />
+                    <TextView
+                        android:id="@+id/w_fn_row2_meta"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:fontFamily="monospace"
+                        android:text="25%"
+                        android:textColor="#535854"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/w_fn_div2"
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="#26151715"
+                    android:contentDescription="@null" />
+
+                <LinearLayout
+                    android:id="@+id/w_fn_row3"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingTop="5dp"
+                    android:paddingBottom="5dp">
+                    <TextView
+                        android:id="@+id/w_fn_row3_tag"
+                        android:layout_width="22dp"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="03"
+                        android:textColor="#535854"
+                        android:textSize="11sp" />
+                    <TextView
+                        android:id="@+id/w_fn_row3_text"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="核对夜间备份与回滚点"
+                        android:textColor="#151715"
+                        android:textSize="12sp" />
+                    <TextView
+                        android:id="@+id/w_fn_row3_meta"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:fontFamily="monospace"
+                        android:text="0%"
+                        android:textColor="#535854"
+                        android:textSize="10sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

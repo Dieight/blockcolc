@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_label_split_glass_focus">Split · Frost &amp; Obsidian</string>
+    <string name="widget_desc_split_glass_focus">Rounded translucent frost left pane paired with solid black right pane for live timer and building progress</string>
+
+    <string name="widget_label_split_paper_smoke">Split · Paper &amp; Smoke</string>
+    <string name="widget_desc_split_paper_smoke">Sharp warm Gallery paper paired with smoked translucent glass and a 24-hour pixel skyline</string>
+
+    <string name="widget_label_blueprint_heatmap">Blueprint · Heatmap</string>
+    <string name="widget_desc_blueprint_heatmap">Dark cyan-slate dot-grid blueprint with corner brackets showing a 18-week pixel focus heatmap</string>
+
+    <string name="widget_label_gallery_goal_square">Gallery · Daily Rhythm</string>
+    <string name="widget_desc_gallery_goal_square">Matte Gallery paper 2×2 square following theme, turning matte champagne gold once today\'s goal is met</string>
+
+    <string name="widget_label_frosted_notes">Mist · Notes &amp; Steps</string>
+    <string name="widget_desc_frosted_notes">Full translucent frosted glass with crisp top accent showing quick notes or current subtask steps</string>
+
+    <string name="widget_label_countdown_stele">Stele · Countdown</string>
+    <string name="widget_desc_countdown_stele">Compact charcoal stele strip with accent pillar and translucent day badge, switching to live timer during focus</string>
+</resources>

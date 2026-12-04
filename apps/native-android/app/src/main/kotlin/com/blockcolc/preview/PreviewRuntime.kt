@@ -339,6 +339,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         // may replace that projection without dismissing the candidate file.
         val current=value.copy(importSummary=pendingImport?.summary,backupImportIssue=importIssue)
         latest=current
+        if(!recordingTest)com.blockcolc.preview.widget.BlockcolcWidgets.publishFromRuntime(context,current)
         main.post{listeners.forEach{it(current)}}
     }
     private fun receipt(id:String?,saved:Boolean,reason:String?=null):List<UiReceipt>{

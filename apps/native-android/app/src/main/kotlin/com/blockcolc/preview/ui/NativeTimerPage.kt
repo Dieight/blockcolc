@@ -328,14 +328,30 @@ private val TIME_QUOTES = listOf(
               .testTag("formal-normal-workbench").onGloballyPositioned{onPanelTop(it.positionInRoot().y.roundToInt())}){
             val panelHeight=maxHeight
             if(project==null){
-                Column(Modifier.fillMaxWidth().then(panelMotion).verticalScroll(LocalNativePageScroll.current?:rememberScrollState()).heightIn(min=panelHeight).padding(horizontal=24.dp,vertical=16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                    NativeText(ui.text("其他任务"),NativeTextRole.SECTION)
-                    if(s.choices.isEmpty())NativeText(ui.text("暂无其他任务"),NativeTextRole.BODY)
-                    for(choice in s.choices){NativeText(choice.title,NativeTextRole.BODY)
-                         if(choice.habit)FormalTextAction(choice.title,"play",{launchSource=false;start.submit{runtime.beginFocus(FocusDraft(choice.id,null,PlanMode.ROUNDS,DraftSchedule.Rounds(1)),it)}},enabled=choice.canStart&&!s.busy)
-                         else for(candidate in choice.tasks)FormalTextAction(candidate.title,"play",{launchSource=false;start.submit{runtime.beginFocus(FocusDraft(choice.id,candidate.id,PlanMode.ROUNDS,DraftSchedule.Rounds(1)),it)}},enabled=!s.busy)
+                if(s.choices.isEmpty()){
+                    Column(
+                        Modifier.fillMaxWidth().then(panelMotion).verticalScroll(LocalNativePageScroll.current?:rememberScrollState()).heightIn(min=panelHeight).padding(horizontal=24.dp,vertical=20.dp),
+                        verticalArrangement=Arrangement.SpaceBetween,
+                        horizontalAlignment=Alignment.CenterHorizontally,
+                    ){
+                        Spacer(Modifier.height(4.dp))
+                        NativeEmptyStatePlate(
+                            motif=NativeEmptyMotif.CLOUD_SKY,
+                            title=ui.text("聚落暂无待建任务"),
+                            caption=ui.text("所有工程已告一段落，可随时动工新建筑。"),
+                        )
+                        NativeAction(ui.text("新增任务"),onCreate,Modifier.fillMaxWidth(),icon="plus",enabled=!s.busy)
                     }
-                    NativeAction(ui.text("新增任务"),onCreate,Modifier.fillMaxWidth(),icon="plus",enabled=!s.busy)
+                }else{
+                    Column(Modifier.fillMaxWidth().then(panelMotion).verticalScroll(LocalNativePageScroll.current?:rememberScrollState()).heightIn(min=panelHeight).padding(horizontal=24.dp,vertical=16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                        NativeText(ui.text("其他任务"),NativeTextRole.SECTION)
+                        for(choice in s.choices){NativeText(choice.title,NativeTextRole.BODY)
+                             if(choice.habit)FormalTextAction(choice.title,"play",{launchSource=false;start.submit{runtime.beginFocus(FocusDraft(choice.id,null,PlanMode.ROUNDS,DraftSchedule.Rounds(1)),it)}},enabled=choice.canStart&&!s.busy)
+                             else for(candidate in choice.tasks)FormalTextAction(candidate.title,"play",{launchSource=false;start.submit{runtime.beginFocus(FocusDraft(choice.id,candidate.id,PlanMode.ROUNDS,DraftSchedule.Rounds(1)),it)}},enabled=!s.busy)
+                        }
+                        Spacer(Modifier.weight(1f,fill=false))
+                        NativeAction(ui.text("新增任务"),onCreate,Modifier.fillMaxWidth(),icon="plus",enabled=!s.busy)
+                    }
                 }
                 return@BoxWithConstraints
             }
