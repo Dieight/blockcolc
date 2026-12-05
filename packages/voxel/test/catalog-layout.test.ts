@@ -42,15 +42,21 @@ describe("built-in blueprint catalog", () => {
       TIMBER_HOUSE_BLUEPRINT,
       VILLAGE_CHAPEL_BLUEPRINT,
     ]));
-    expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 0 || BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 43).toBe(true);
+    expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 0 || BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 49).toBe(true);
     expect(BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 0 || BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 15).toBe(true);
     expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.every((blueprint) => blueprint.id.startsWith("builtin-local-") && blueprint.title)).toBe(true);
     expect(BUILTIN_DAILY_REWARD_BLUEPRINTS.every((blueprint) => blueprint.id.startsWith("builtin-local-") && blueprint.title)).toBe(true);
-    if (BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 43) {
+    if (BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 49) {
       expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.map((blueprint) => [blueprint.id, blueprint.title])).toEqual([
         ["builtin-local-advanced-matchbox-plus", "Dieight的高级火柴盒plus"],
         ["builtin-local-advanced-matchbox-pro", "Dieight的高级火柴盒pro"],
         ["builtin-local-advanced-matchbox", "Dieight的高级火柴盒"],
+        ["builtin-local-bottle-amethyst-moon", "微缩瓶景·星穹晶洞"],
+        ["builtin-local-bottle-desert-oasis", "微缩瓶景·沙海月泉"],
+        ["builtin-local-bottle-duck-reflection", "微缩瓶景·浮鸭倒影"],
+        ["builtin-local-bottle-lighthouse-cove", "微缩瓶景·漂流灯塔"],
+        ["builtin-local-bottle-sakura-pond", "微缩瓶景·樱落庭灯"],
+        ["builtin-local-bottle-snowglobe-cabin", "微缩瓶景·雪夜松屋"],
         ["builtin-local-dieight-christmas-tree", "Dieight的圣诞树"],
         ["builtin-local-dieight-xilian-figurine", "Dieight的昔涟Q版手办_byMC烤河马"],
         ["builtin-local-gkr-mansion", "karry_steven的豪宅"],

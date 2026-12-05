@@ -241,4 +241,28 @@ export const LOCAL_BUILTIN_SOURCES: Readonly<Record<string, LocalBuiltinSource>>
     category: "daily-reward", id: "builtin-local-woodland-craft-bird-feeder",
     description: "绿瓦小檐下伸出两只落脚板，给林间小鸟留一个食槽。",
   },
+  "微缩瓶景·浮鸭倒影.litematic": {
+    category: "building", id: "builtin-local-bottle-duck-reflection",
+    description: "软木塞玻璃瓶中浮着一只青头小鸭，平静水面下映出对称倒影、枯枝新芽与随波海带。",
+  },
+  "微缩瓶景·漂流灯塔.litematic": {
+    category: "building", id: "builtin-local-bottle-lighthouse-cove",
+    description: "细长漂流瓶托起红白条纹灯塔与深石海崖，铜顶暖灯照向木栈道、小帆船与水下珊瑚。",
+  },
+  "微缩瓶景·樱落庭灯.litematic": {
+    category: "building", id: "builtin-local-bottle-sakura-pond",
+    description: "深木盖圆腹玻璃罐里探出一株斜倚樱花盆景，小拱桥与石庭灯守着游动锦鲤的青池。",
+  },
+  "微缩瓶景·雪夜松屋.litematic": {
+    category: "building", id: "builtin-local-bottle-snowglobe-cabin",
+    description: "铜牌木座雪景球罩住积雪尖顶木屋与暖橙窗火，炊烟、霜松与冰湖灯柱在细雪中静立。",
+  },
+  "微缩瓶景·星穹晶洞.litematic": {
+    category: "building", id: "builtin-local-bottle-amethyst-moon",
+    description: "铜塞药水瓶底裂开紫水晶晶洞，弯月与细链灵魂灯悬在深暗星幕之间微光流转。",
+  },
+  "微缩瓶景·沙海月泉.litematic": {
+    category: "building", id: "builtin-local-bottle-desert-oasis",
+    description: "陶塞玻璃瓶收进红金沙丘与一弯翡翠绿洲，斜生椰枣树与土坯拱门映着落日微光。",
+  },
 });

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "converter": "packages/litematic/scripts/package-local-builtins.ts",
   "metadata": "packages/voxel/src/local-blueprint-sources.ts",
-  "sourceSnapshot": "artifacts/blueprints/supplemental-sources-20261129-collections",
+  "sourceSnapshot": "artifacts/blueprints/supplemental-sources-20261205-bottles",
   "assets": [
     {
       "source": "Dieight的圣诞树.litematic",
@@ -399,6 +399,114 @@
       "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-zdrcgubjo4-iron-golem.json",
       "assetBytes": 4441,
       "assetSha256": "5abc4cfac9c4b0faf9154b56f43554d7ff9cf3fd47e5f6701f4c49d41b9c7dc3"
+    },
+    {
+      "source": "微缩瓶景·星穹晶洞.litematic",
+      "sourceBytes": 1251,
+      "sourceSha256": "7c7c0fc9e34c527f03bd9428cba5a869aa1fa52a7c5fc5ad2a108f0ea6352f5c",
+      "id": "builtin-local-bottle-amethyst-moon",
+      "category": "building",
+      "title": "微缩瓶景·星穹晶洞",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 13,
+        "height": 18,
+        "depth": 5
+      },
+      "nonAirBlocks": 459,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-bottle-amethyst-moon.json",
+      "assetBytes": 49295,
+      "assetSha256": "991d3a484db1b68fd8c3a4b1fe9d2f14441320a8d1cdd582ca2db47d8da8a531"
+    },
+    {
+      "source": "微缩瓶景·樱落庭灯.litematic",
+      "sourceBytes": 1365,
+      "sourceSha256": "a386e0b1e20ff124a091bc8bfa21608e3922d8e571f8ef0f071a33c3723910d8",
+      "id": "builtin-local-bottle-sakura-pond",
+      "category": "building",
+      "title": "微缩瓶景·樱落庭灯",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 15,
+        "height": 16,
+        "depth": 5
+      },
+      "nonAirBlocks": 440,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-bottle-sakura-pond.json",
+      "assetBytes": 49877,
+      "assetSha256": "0e262fcd45f0283e40c8965a0d938156357cfe5b42ed01a2855a45600f18e528"
+    },
+    {
+      "source": "微缩瓶景·沙海月泉.litematic",
+      "sourceBytes": 1258,
+      "sourceSha256": "a031d77d88d063ec6a3b20bb7cf6a44c83513b9a67a52fa16ded801e76769482",
+      "id": "builtin-local-bottle-desert-oasis",
+      "category": "building",
+      "title": "微缩瓶景·沙海月泉",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 13,
+        "height": 17,
+        "depth": 5
+      },
+      "nonAirBlocks": 389,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-bottle-desert-oasis.json",
+      "assetBytes": 43176,
+      "assetSha256": "19fa4b3b54ee677efc7a091df4bcc1cf6b25da7e05da50be626bf680502513a7"
+    },
+    {
+      "source": "微缩瓶景·浮鸭倒影.litematic",
+      "sourceBytes": 1441,
+      "sourceSha256": "625ba38119bb5d2192a02c061816a2b5f21c8aae55ce2b035330dd85571fe085",
+      "id": "builtin-local-bottle-duck-reflection",
+      "category": "building",
+      "title": "微缩瓶景·浮鸭倒影",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 13,
+        "height": 16,
+        "depth": 5
+      },
+      "nonAirBlocks": 434,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-bottle-duck-reflection.json",
+      "assetBytes": 49044,
+      "assetSha256": "a03e82dd272617a3f2f274a506e36e77e33a15c2ff3d740b87a18aef7eae5b50"
+    },
+    {
+      "source": "微缩瓶景·漂流灯塔.litematic",
+      "sourceBytes": 1592,
+      "sourceSha256": "46c648d9cd82b1c458a50efdca66fcb6b4d07fd49faec2ed66613d8c8fea8d03",
+      "id": "builtin-local-bottle-lighthouse-cove",
+      "category": "building",
+      "title": "微缩瓶景·漂流灯塔",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 13,
+        "height": 18,
+        "depth": 5
+      },
+      "nonAirBlocks": 465,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-bottle-lighthouse-cove.json",
+      "assetBytes": 51853,
+      "assetSha256": "4a21265078c4d4e1f775958f4dfee38b35214c0a583e8eaec61c31baa5686413"
+    },
+    {
+      "source": "微缩瓶景·雪夜松屋.litematic",
+      "sourceBytes": 1299,
+      "sourceSha256": "a9414ce30fdef4acc8ac7687074e84f5a6d8b24636e4d63696d47c05e4971656",
+      "id": "builtin-local-bottle-snowglobe-cabin",
+      "category": "building",
+      "title": "微缩瓶景·雪夜松屋",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 15,
+        "height": 17,
+        "depth": 4
+      },
+      "nonAirBlocks": 417,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-bottle-snowglobe-cabin.json",
+      "assetBytes": 47469,
+      "assetSha256": "48b58c917f07bc59a5e53898ecaf1a9ba808e9103256630453292bdb1ce3b23c"
     },
     {
       "source": "林间工艺村·叶影书台.litematic",
@@ -1050,5 +1158,5 @@
     }
   ],
   "ciAssetArchive": "apps/native-android/ci-assets/local-blueprints.zip",
-  "ciAssetArchiveSha256": "c41c0d3a5626251c1eb79cadab278f10a3df4dfdce5cb26392bec62ebfc288e9"
+  "ciAssetArchiveSha256": "7b0485bbe1474df27d9bef0b2884106c1597dcf05a5242ad19c0ae6930fe7600"
 }

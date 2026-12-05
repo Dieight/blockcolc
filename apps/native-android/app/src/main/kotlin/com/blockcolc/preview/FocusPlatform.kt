@@ -65,15 +65,38 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
         }
         return android.graphics.drawable.Icon.createWithBitmap(bmp)
     }
+    /** Segment sequence (isFocus -> weight) for Android 16 ProgressStyle.
+     * Omits break segments completely when restMs == 0 so adjacent focus rounds
+     * only have the minimal native separator seam; scales proportionally otherwise. */
+    internal fun fluidSegmentWeights(rounds:Int,focusMs:Long,restMs:Long):List<Pair<Boolean,Int>>{
+        val total=rounds.coerceIn(1,24)
+        val safeFocus=focusMs.coerceAtLeast(60_000L)
+        val safeRest=restMs.coerceAtLeast(0L)
+        val includeBreaks=safeRest>0L&&total in 2..12
+        val focusUnits=60
+        val breakUnits=if(includeBreaks)kotlin.math.round(safeRest.toDouble()/safeFocus.toDouble()*focusUnits).toInt().coerceIn(3,60) else 0
+        val result=ArrayList<Pair<Boolean,Int>>(total*2)
+        for(i in 0 until total){
+            result+=true to focusUnits
+            if(includeBreaks&&i<total-1)result+=false to breakUnits
+        }
+        return result
+    }
     /** Builds an Android 16 (API 36) Notification.ProgressStyle tuned and verified
      * on ColorOS 16 Fluid Cloud: segmented multi-round track (no Point dots, which
      * ColorOS forces to system blue), custom pixel house tracker & star end icon. */
-    private fun buildFluidProgressStyle(state:PreviewSnapshot,gold:Boolean,extended:Boolean):Notification.Style?{
+    private fun buildFluidProgressStyle(state:PreviewSnapshot,remainingMs:Long,gold:Boolean,extended:Boolean):Notification.Style?{
         if(Build.VERSION.SDK_INT<36)return null
         val total=state.rounds.coerceIn(1,24)
         val completed=state.round.coerceIn(0,total)
         val restPhase=state.phase=="REST"
         val waitingPhase=state.phase=="READY"
+        val focusMs=(state.plannedFocusMs?:(state.preferences.focusMinutes*60_000L)).coerceAtLeast(60_000L)
+        val restMs=(state.plannedRestMs?:(state.preferences.breakMinutes*60_000L)).coerceAtLeast(0L)
+        val weights=fluidSegmentWeights(total,focusMs,restMs)
+        val hasBreaks=weights.any{!it.first}
+        val focusUnits=60
+        val breakUnits=weights.firstOrNull{!it.first}?.second?:0
         return runCatching{
             val psCls=Class.forName("android.app.Notification\$ProgressStyle")
             val segCls=Class.forName("android.app.Notification\$ProgressStyle\$Segment")
@@ -85,34 +108,45 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
             val doneCol=if(gold)0xFFCBB88C.toInt() else 0xFF256244.toInt()
             val breakCol=0xFF535854.toInt()
             val todoCol=0xFF2B332E.toInt()
-            val includeBreaks=total in 2..12
-            val focusUnits=10
-            val breakUnits=2
+            var focusIdx=0
+            var breakIdx=0
             var totalUnits=0
-            for(i in 0 until total){
-                val col=when{
-                    extended||i<completed->doneCol
-                    i==completed&&!restPhase&&!waitingPhase->activeCol
-                    else->todoCol
+            for((isFocus,units) in weights){
+                val col=if(isFocus){
+                    val i=focusIdx++
+                    when{
+                        extended||i<completed->doneCol
+                        i==completed&&!restPhase&&!waitingPhase->activeCol
+                        else->todoCol
+                    }
+                }else{
+                    val i=breakIdx++
+                    when{
+                        extended||i<completed-1||(i==completed-1&&!restPhase)->doneCol
+                        i==completed-1&&restPhase->activeCol
+                        else->breakCol
+                    }
                 }
-                val seg=segCtor.newInstance(focusUnits)
+                val seg=segCtor.newInstance(units)
                 segColor.invoke(seg,col)
                 addSeg.invoke(ps,seg)
-                totalUnits+=focusUnits
-                if(includeBreaks&&i<total-1){
-                    val bSeg=segCtor.newInstance(breakUnits)
-                    val bCol=if(extended||i<completed-1||(i==completed-1&&!restPhase))doneCol else if(i==completed-1&&restPhase)activeCol else breakCol
-                    segColor.invoke(bSeg,bCol)
-                    addSeg.invoke(ps,bSeg)
-                    totalUnits+=breakUnits
-                }
+                totalUnits+=units
             }
-            val stride=focusUnits+if(includeBreaks)breakUnits else 0
+            val stride=focusUnits+breakUnits
             val progress=when{
                 extended->totalUnits
-                restPhase->(completed*focusUnits+((completed-1).coerceAtLeast(0)*if(includeBreaks)breakUnits else 0)+(if(includeBreaks)1 else 0)).coerceIn(1,totalUnits)
+                restPhase->{
+                    val doneBefore=completed*focusUnits+((completed-1).coerceAtLeast(0)*breakUnits)
+                    val frac=if(restMs>0L&&remainingMs>0L)(1.0-remainingMs.toDouble()/restMs.toDouble()).coerceIn(0.0,1.0) else 0.5
+                    val inBreak=if(hasBreaks)maxOf(1,kotlin.math.round(breakUnits*frac).toInt()) else 0
+                    (doneBefore+inBreak).coerceIn(1,totalUnits)
+                }
                 waitingPhase->(completed*stride).coerceIn(0,totalUnits)
-                else->(completed*stride+focusUnits/3).coerceIn(1,totalUnits)
+                else->{
+                    val frac=if(remainingMs>0L)(1.0-remainingMs.toDouble()/focusMs.toDouble()).coerceIn(0.0,1.0) else 0.0
+                    val inFocus=maxOf(1,kotlin.math.round(focusUnits*frac).toInt())
+                    (completed*stride+inFocus).coerceIn(1,totalUnits)
+                }
             }
             psCls.getMethod("setProgress",Int::class.javaPrimitiveType).invoke(ps,progress)
             psCls.getMethod("setStyledByProgress",Boolean::class.javaPrimitiveType).invoke(ps,true)
@@ -138,14 +172,32 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
         }
         return candidate
     }
-    private fun cancelLive(){
+    internal fun scheduleAlarm(ticket:DeadlineTicket,now:Long=focusClock()){
+        previous?.let(alarms::cancel)
+        val intent = Intent(context, FocusDeadlineReceiver::class.java).setAction("com.blockcolc.preview.DEADLINE")
+            .setData(android.net.Uri.parse("blockcolc-preview://deadline/${com.blockcolc.domain.StrictJson.sha(ticket.json().toString())}"))
+            .putExtra("ticket", ticket.json().toString())
+        val pending = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        previous = pending
+        // Add a small 120ms cushion past exact deadline so AlarmManager arrives
+        // at or after ticket.end rather than waking a few ms early in background.
+        val delay = (DomainTime.millis(ticket.end) - now).coerceAtLeast(0L) + 120L
+        val at = android.os.SystemClock.elapsedRealtime() + delay
+        val alarmType = AlarmManager.ELAPSED_REALTIME_WAKEUP
+        try {
+            if (exactAllowed()) alarms.setExactAndAllowWhileIdle(alarmType, at, pending)
+            else alarms.setAndAllowWhileIdle(alarmType, at, pending)
+        } catch (_: SecurityException) { alarms.setAndAllowWhileIdle(alarmType, at, pending) }
+    }
+    private fun cancelLive(keepTag:String?=null){
         for(item in notifications.activeNotifications){
             if(item.id!=LIVE||item.notification.extras.getString("blockcolc.focus.key")==null)continue
+            if(keepTag!=null&&item.tag==keepTag)continue
             if(item.tag!=null&&!OriginOsTimerSurface.ownsTag(item.tag,item.notification.extras.getString("blockcolc.focus.tag")?:""))continue
             OriginOsTimerSurface.end(notifications,item)
             notifications.cancel(item.tag,item.id)
         }
-        notifications.cancel(LIVE)
+        if(keepTag==null)notifications.cancel(LIVE)
     }
     fun exactAllowed() = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
     fun notificationAllowed() = (Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) && (Build.VERSION.SDK_INT < 24 || notifications.areNotificationsEnabled()) && (Build.VERSION.SDK_INT<26 || notifications.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE)
@@ -153,13 +205,19 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
     @android.annotation.SuppressLint("ObsoleteSdkInt") // Capability helpers also query app-op state; they are not SDK predicates.
     fun update(ticket: DeadlineTicket?, state: PreviewSnapshot,events:List<String> = emptyList()):String? {
         val types=events.mapNotNull{runCatching{org.json.JSONObject(it).getString("type")}.getOrNull()}
-        if(ticket!=shownTicket){previous?.let(alarms::cancel);previous=null;cancelLive();shownTicket=ticket}
+        val waiting=ticket==null&&state.phase=="READY"&&state.planId!=null&&state.round in 1 until state.rounds
+        val stableTag=if(colorOsDevice&&state.planId!=null)"blockcolc-focus:${surfaceKey(state)}" else null
+        if(ticket!=shownTicket){
+            previous?.let(alarms::cancel);previous=null
+            val keepInPlace=colorOsDevice&&stableTag!=null&&((ticket!=null)||(waiting&&promotedAllowed()&&notificationAllowed()))
+            cancelLive(if(keepInPlace)stableTag else null)
+            shownTicket=ticket
+        }
         if (ticket == null) {
-            val waiting=state.phase=="READY"&&state.planId!=null&&state.round in 1 until state.rounds
             if(waiting&&colorOsDevice&&promotedAllowed()&&notificationAllowed()){
                 context.stopService(Intent(context, FocusAlarmService::class.java))
                 notifications.cancel(REMINDER)
-                notifications.notify(LIVE,notification(state,null,waitingLive=true))
+                notifications.notify(stableTag,LIVE,notification(state,null,waitingLive=true))
                 return state.returnReminderKey
             }
             cancelLive();context.stopService(Intent(context, FocusAlarmService::class.java))
@@ -176,19 +234,10 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
             return if(state.returnReminderKey!=null&&(!state.preferences.returnToFocusReminders||adopted))state.returnReminderKey else null
         }
         notifications.cancel(REMINDER)
-        val intent = Intent(context, FocusDeadlineReceiver::class.java).setAction("com.blockcolc.preview.DEADLINE")
-            .setData(android.net.Uri.parse("blockcolc-preview://deadline/${com.blockcolc.domain.StrictJson.sha(ticket.json().toString())}"))
-            .putExtra("ticket", ticket.json().toString())
-        val pending = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        previous = pending
-        val at = android.os.SystemClock.elapsedRealtime() + (DomainTime.millis(ticket.end) - focusClock()).coerceAtLeast(0L)
-        val alarmType = AlarmManager.ELAPSED_REALTIME_WAKEUP
-        try {
-            if (exactAllowed()) alarms.setExactAndAllowWhileIdle(alarmType, at, pending)
-            else alarms.setAndAllowWhileIdle(alarmType, at, pending)
-        } catch (_: SecurityException) { alarms.setAndAllowWhileIdle(alarmType, at, pending) }
+        scheduleAlarm(ticket)
         if (notificationAllowed()) {
-            notifications.notify(liveTag(ticket),LIVE, notification(state, ticket))
+            val tag=liveTag(ticket,state)
+            notifications.notify(tag,LIVE, notification(state, ticket))
             if (exactAllowed() && state.automaticAuthorized) {
                 val service = Intent(context, FocusAlarmService::class.java).putExtra("ticket", ticket.json().toString())
                 try { if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service) else context.startService(service) }
@@ -197,38 +246,72 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
         } else context.stopService(Intent(context, FocusAlarmService::class.java))
         return null
     }
-    private fun liveTag(ticket:DeadlineTicket)="blockcolc-focus:${com.blockcolc.domain.StrictJson.sha(ticket.json().toString())}"
+    private fun liveTag(ticket:DeadlineTicket,state:PreviewSnapshot)=
+        if(colorOsDevice&&state.planId!=null)"blockcolc-focus:${surfaceKey(state)}"
+        else "blockcolc-focus:${com.blockcolc.domain.StrictJson.sha(ticket.json().toString())}"
     internal fun notification(state:PreviewSnapshot,ticket:DeadlineTicket?,waitingLive:Boolean=false,colorOs:Boolean=colorOsDevice):Notification {
         if (Build.VERSION.SDK_INT >= 26) notifications.createNotificationChannel(NotificationChannel(CHANNEL, "方块钟 · 专注与休息", NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null); enableVibration(false) })
         val intent = PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         @Suppress("DEPRECATION") val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context)
         val extended=state.extensionStartedAt?.takeIf{ticket!=null}
-        val goalReached=state.workspace?.todayGoal?.isComplete==true
+        val goalReached=state.todayGoalReached||state.workspace?.todayGoal?.isComplete==true
         val total=maxOf(1,state.rounds)
         val cur=minOf(state.round+1,total)
-        val heading=if(extended!=null)text(state,"加时专注","Extended focus")else if(english(state))when(state.phase){"FOCUS"->"Focus · $cur/$total";"REST"->"Break";"READY"->"Ready for the next round";"REPORT"->"Focus completed";else->"blockcolc"}else state.heading
+        val heading=when{
+            extended!=null->text(state,"加时专注","Extended focus")
+            english(state)->when(state.phase){
+                "FOCUS"->if(total>1)"Focus · $cur/$total" else "Focus"
+                "REST"->"Break"
+                "READY"->"Ready for the next round"
+                "REPORT"->"Focus completed"
+                else->"blockcolc"
+            }
+            else->state.heading
+        }
         val detailLabel=state.detail.takeIf{it.isNotBlank()}
+        val unifiedMode=state.planMode in setOf(com.blockcolc.storage.PlanMode.MINIMAL,com.blockcolc.storage.PlanMode.MARATHON)
+        val contextLabel=when{
+            detailLabel!=null->detailLabel
+            extended!=null->text(state,"等待手动结束","Manual finish")
+            unifiedMode&&state.phase in setOf("FOCUS","REST")->text(state,"结束后统一分配","Assign after plan")
+            else->null
+        }
         val live=ticket!=null||waitingLive
-        // ColorOS 16 Fluid Cloud replaces contentText with the live ticking chronometer,
-        // rendering subText as the 3rd line: surface the active task name instead of repeating "2/3".
+        val colorOsFluid=live&&colorOs&&Build.VERSION.SDK_INT>=36
+        // ColorOS 16 Fluid Cloud replaces contentText with the ticking chronometer
+        // and shows subText on line 3. Never repeat "cur/total" (already in heading
+        // and the segmented progress bar), and omit contentText when surfaced in subText
+        // so the standard notification shade never displays the same line twice.
         val subtext=when{
-            live&&colorOs&&Build.VERSION.SDK_INT>=36&&detailLabel!=null->
-                if(goalReached)"$detailLabel · ${text(state,"已达标","Goal met")}" else detailLabel
-            extended!=null->text(state,"等待用户结束","Waiting for manual finish")
-            else->"$cur/$total"
+            colorOsFluid->when{
+                contextLabel!=null&&goalReached->"$contextLabel · ${text(state,"已达标","Goal met")}"
+                contextLabel!=null->contextLabel
+                goalReached->text(state,"今日已达标","Goal met")
+                else->null
+            }
+            extended!=null->text(state,"等待手动结束","Manual finish")
+            goalReached&&live->text(state,"已达标","Goal met")
+            total>1&&state.phase=="REST"->"$cur/$total"
+            else->null
         }
         val accentColor=when{
             goalReached->0xFFCBB88C.toInt()
             state.phase=="REST"->0xFF557262.toInt()
             else->0xFF256244.toInt()
         }
-        b.setSmallIcon(if(colorOs)R.drawable.ic_focus_coloros else R.drawable.ic_focus).setContentTitle(heading).setContentText(state.detail).setContentIntent(intent)
+        val now=focusClock()
+        val wallNow=System.currentTimeMillis()
+        val remaining = ticket?.let { DomainTime.millis(it.end) - now } ?: 0
+        b.setSmallIcon(if(colorOs)R.drawable.ic_focus_coloros else R.drawable.ic_focus).setContentTitle(heading)
+            .setContentText(if(colorOsFluid)null else contextLabel)
+            .setContentIntent(intent)
             .setColor(accentColor)
             .setCategory(if(live)"stopwatch" else Notification.CATEGORY_REMINDER)
-            .setGroup("blockcolc-focus-audio").setSubText(subtext)
+            .setGroup("blockcolc-focus-audio")
+            .apply{if(subtext!=null)setSubText(subtext)}
             .setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(true).setOngoing(live).setShowWhen(false)
         val promoted=live&&promotedAllowed()
-        if(live&&colorOs&&Build.VERSION.SDK_INT>=36){
+        if(colorOsFluid){
             compactFocusLabel(state)?.let{label->
                 runCatching{Notification.Builder::class.java.getMethod("setShortCriticalText",String::class.java).invoke(b,label)}
             }
@@ -243,7 +326,7 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
                 else->"house"
             }
             b.setLargeIcon(fluidPixelIcon(badgeBg,badgeFg,badgeKind))
-            buildFluidProgressStyle(state,gold=goalReached,extended=extended!=null)?.let(b::setStyle)
+            buildFluidProgressStyle(state,remainingMs=remaining,gold=goalReached,extended=extended!=null)?.let(b::setStyle)
             when{
                 waitingLive->{
                     val nextIntent=PendingIntent.getBroadcast(context,21,Intent(context,FocusDeadlineReceiver::class.java).setAction(ACTION_LIVE_START_NEXT),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -258,25 +341,28 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
                 }
             }
         }
-        val now=focusClock()
-        val wallNow=System.currentTimeMillis()
-        val remaining = ticket?.let { DomainTime.millis(it.end) - now } ?: 0
-        if(extended!=null)b.setWhen(wallNow+DomainTime.millis(extended)-now).setShowWhen(true).setUsesChronometer(true)
-        else if (remaining > 0 && ticket != null&&Build.VERSION.SDK_INT>=26) {
+        if(extended!=null){
+            b.setWhen(wallNow+DomainTime.millis(extended)-now).setShowWhen(true).setUsesChronometer(true)
+            if(Build.VERSION.SDK_INT>=26)b.setChronometerCountDown(false).setTimeoutAfter(0L)
+        }else if (remaining > 0 && ticket != null&&Build.VERSION.SDK_INT>=26) {
             b.setWhen(wallNow+remaining).setShowWhen(true).setUsesChronometer(true)
             b.setChronometerCountDown(true)
-            // Even if an OEM delays/kills the receiver, the stale countdown is
-            // removed at its deadline instead of counting below zero forever.
-            b.setTimeoutAfter(remaining)
+            // Keep a sub-second grace bridge when auto-extension / automatic
+            // continuation is scheduled so the promoted capsule updates in-place
+            // across our 120ms alarm cushion without flashing away, while staying
+            // below the 1000ms overdue-countdown ceiling.
+            val handoffGrace=if(state.extendAfterPlan||state.automaticAuthorized)900L else 0L
+            b.setTimeoutAfter(remaining+handoffGrace)
         }else if(ticket!=null)b.setContentText("${text(state,"本轮结束于","Round ended at")} ${java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date(DomainTime.millis(ticket.end)))}")
         val extras=Bundle().apply {
             putString("blockcolc.focus.key",surfaceKey(state));state.returnReminderKey?.let{putString("blockcolc.return.key",it)}
-            if(ticket!=null){putString("blockcolc.focus.ticket",ticket.json().toString());putString("blockcolc.focus.tag",liveTag(ticket))}
+            if(ticket!=null){putString("blockcolc.focus.ticket",ticket.json().toString());putString("blockcolc.focus.tag",liveTag(ticket,state))}
+            else if(waitingLive&&colorOs&&state.planId!=null){putString("blockcolc.focus.tag","blockcolc-focus:${surfaceKey(state)}")}
             if(live)putBoolean("android.requestPromotedOngoing",promotedAllowed())
             putBoolean("oplus_smallicon_use_app_icon",false)
         }
         if(ticket!=null){
-            extras.putAll(OriginOsTimerSurface.extras(context,intent,heading,state.detail,subtext))
+            extras.putAll(OriginOsTimerSurface.extras(context,intent,heading,contextLabel.orEmpty(),subtext.orEmpty()))
             if(extras.containsKey("notification.superx.scene")&&notifications.activeNotifications.any{
                 it.id==LIVE&&it.notification.extras.getString("blockcolc.focus.ticket")==ticket.json().toString()&&it.notification.extras.containsKey("notification.superx.scene")
             })extras.putInt("notification.superx.operation",1)

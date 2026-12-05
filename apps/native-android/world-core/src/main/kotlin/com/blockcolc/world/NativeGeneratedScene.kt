@@ -6,7 +6,8 @@ import org.json.JSONObject
 import java.util.Collections
 
 class NativeSceneCamera(val target:BlockPoint,val position:BlockPoint,val fittedDistance:Double,val fov:Double,volume:SourceCamera,val aspect:Double=.75,val preview:Boolean=false,
-    val paper:Boolean=false) {
+    val paper:Boolean=false,val defaultPitch:Double=38*kotlin.math.PI/180,val defaultAzimuth:Double=kotlin.math.PI/4,
+    val minPitch:Double=if(preview)0.0 else 24*kotlin.math.PI/180) {
     private val canonicalVolume=JSONObject().put("schema",1).put("visibility",JSONArray(volume.visibility.map{JSONArray(it)}))
         .put("framingRadius",volume.framingRadius).put("skyBaseRadius",volume.skyBaseRadius).put("skyFarRatio",volume.skyFarRatio)
         .put("starRadiusRatio",volume.starRadiusRatio).put("starNearMargin",volume.starNearMargin).put("sourceSkyRadius",volume.sourceSkyRadius).toString()

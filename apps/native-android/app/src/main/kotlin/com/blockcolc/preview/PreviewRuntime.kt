@@ -47,7 +47,7 @@ data class PreviewSnapshot(val ready: Boolean = false, val error: String? = null
     val timer:TimerPresentation?=null,val uiResources:UiResources?=null,val workspace:WorkspaceProjection?=null,val blueprintNames:Map<String,String> = emptyMap(),
     val receipts:List<UiReceipt> = emptyList(),val setupRequired:Boolean=false,val tutorialPending:Boolean=false,val generation:Long=0,val refreshRequired:Boolean=false,val dailyBackupFailed:Boolean=false,val automaticAuthorized:Boolean=false,
     val blueprints:NativeBlueprintLibrary=NativeBlueprintLibrary(),val returnReminderKey:String?=null,val achievementAttention:Set<String> = emptySet(),val achievementAttentionFailed:Boolean=false,val roomContext:String?=null,val backupListingReady:Boolean=false,val backupImportIssue:BackupImportIssue?=null,
-    val extensionStartedAt:String?=null)
+    val extensionStartedAt:String?=null,val plannedRestMs:Long?=null,val extendAfterPlan:Boolean=false,val todayGoalReached:Boolean=false)
 
 /** One process-wide writer, including receiver/service entry. No renderer or main-thread storage. */
 class PreviewRuntime private constructor(private val context: Context):WorkspaceActions,AchievementReceiptActions {
@@ -524,12 +524,24 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     }
 
     private data class FocusSurface(val phase:String,val round:Int,val count:Int,val heading:String,val detail:String)
-    private fun focusSurface(state:StoredState,active:JSONObject?,subtaskTitle:(String)->String?):FocusSurface{
+    private fun focusSurface(state:StoredState,active:JSONObject?,subtaskTitle:(String)->String?,projectTitle:(String)->String?):FocusSurface{
         val plan=state.recovery.plan
         val phase=plan?.phase?.name?:if(active!=null)"FOCUS" else "IDLE"
         val round=plan?.completedSessionIds?.size?:0;val count=plan?.totalRounds?:0
-        val heading=when(phase){"FOCUS"->if(plan?.extensionStartedAt!=null)"加时专注"else"专注中 第 ${round+1}/${maxOf(1,count)}轮";"REST"->"休息中";"REPORT"->"汇报本次推进";"READY"->"准备下一轮";else->"把专注慢慢建成世界"}
-        val detail=active?.takeUnless{it.isNull("subtaskId")}?.getString("subtaskId")?.let(subtaskTitle)?:if(phase=="READY")"剩余专注总时间" else ""
+        val heading=when(phase){
+            "FOCUS"->when{
+                plan?.extensionStartedAt!=null->"加时专注"
+                count>1->"专注中 · 第 ${round+1}/$count 轮"
+                else->"专注中"
+            }
+            "REST"->"休息中"
+            "REPORT"->"汇报本次推进"
+            "READY"->"准备下一轮"
+            else->"把专注慢慢建成世界"
+        }
+        val subtask=active?.takeUnless{it.isNull("subtaskId")}?.getString("subtaskId")?.let(subtaskTitle)
+        val habitProject=if(subtask==null&&plan!=null&&plan.mode==PlanMode.ROUNDS&&phase in setOf("FOCUS","REST"))projectTitle(plan.projectId)else null
+        val detail=subtask?:habitProject?:if(phase=="READY")"剩余专注总时间" else ""
         return FocusSurface(phase,round,count,heading,detail)
     }
     private fun RecoveryContext.keepDeadlineService()=automatic!=null||plan?.let{it.extendAfterPlan&&it.phase in setOf(PlanPhase.FOCUS,PlanPhase.REST)}==true
@@ -538,19 +550,27 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
      * deadline. There is no screen to prepare until the first Activity load. */
     private fun adoptPlatformOnly(c:FocusCoordinator,state:StoredState,events:List<String>){
         val active=state.domain.activeFocusSession()
-        val (phase,round,count,heading,detail)=focusSurface(state,active){task->
-            val projects=state.domain.focusControlJson().getJSONArray("projects")
-            val owner=(0 until projects.length()).asSequence().map(projects::getJSONObject)
+        val controlProjects by lazy{state.domain.focusControlJson().getJSONArray("projects")}
+        val (phase,round,count,heading,detail)=focusSurface(state,active,{task->
+            val owner=(0 until controlProjects.length()).asSequence().map(controlProjects::getJSONObject)
                 .firstOrNull{it.getString("id")==active?.getString("projectId")}
             owner?.getJSONArray("subtasks")?.let{items->
                 (0 until items.length()).asSequence().map(items::getJSONObject).firstOrNull{it.getString("id")==task}?.getString("title")
             }
-        }
+        },{projectId->
+            (0 until controlProjects.length()).asSequence().map(controlProjects::getJSONObject)
+                .firstOrNull{it.getString("id")==projectId&&it.optString("kind")=="habit"}?.optString("title")?.takeIf{it.isNotBlank()}
+        })
+        val plan=state.recovery.plan
         val preferences=clientPreferences.load()
+        val goalReached=runCatching{WorkspaceProjection.prepare(state.domain.projectionJson(),focusNow()).summary.todayGoal.isComplete}
+            .getOrDefault(latest.todayGoalReached)
         val display=latest.copy(phase=phase,round=round,rounds=count,heading=heading,detail=detail,ticket=c.deadline(state),
-            revision=state.token.revision,generation=state.token.replacementGeneration,planMode=state.recovery.plan?.mode,planId=state.recovery.plan?.id,
+            revision=state.token.revision,generation=state.token.replacementGeneration,planMode=plan?.mode,planId=plan?.id,
+            plannedFocusMs=plan?.focusDurationMs,plannedRestMs=plan?.restDurationMs,extendAfterPlan=plan?.extendAfterPlan==true,
+            todayGoalReached=goalReached,
             preferences=preferences.value,preferencesReadFailed=preferences.readFailed,automaticAuthorized=state.recovery.keepDeadlineService(),
-            extensionStartedAt=state.recovery.plan?.extensionStartedAt?.takeIf{phase=="FOCUS"},
+            extensionStartedAt=plan?.extensionStartedAt?.takeIf{phase=="FOCUS"},
             returnReminderKey=state.recovery.returnReminder?.takeIf{it.database==c.databaseIdentity}?.key)
         publish(display)
         projectFocusPlatform(c,display,events){ack->adoptPlatformOnly(c,ack,emptyList())}
@@ -588,9 +608,11 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
             ProjectRow(item.getString("id"), item.getString("title"), item.getString("kind"), item.getString("status"), tasks, DomainEngine.progress(item), item.getString("blueprintId"))
         }
         val ticket=c.deadline(state)
-        val (phase,round,count,heading,detail)=focusSurface(state,s.optJSONObject("activeFocusSession")){task->
+        val (phase,round,count,heading,detail)=focusSurface(state,s.optJSONObject("activeFocusSession"),{task->
             projects.asSequence().flatMap{it.tasks.asSequence()}.firstOrNull{it.id==task}?.title
-        }
+        },{projectId->
+            projects.firstOrNull{it.id==projectId&&it.kind=="habit"}?.title?.takeIf{it.isNotBlank()}
+        })
         val history = rows("focusHistory")
         val now=System.currentTimeMillis();val date=DomainTime.localDate(DomainTime.format(now),s.getJSONObject("calendar").getString("timeZone"))
         val key=WorkspaceKey(room,state.domain.sha256,date)
@@ -619,7 +641,8 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
             choices=FocusChoices.projects(s),reportPool=ReportPool.from(s,state.recovery),planId=p?.id,plannedFocusMs=p?.focusDurationMs,
             timer=TimerPresentation.from(s,state.recovery,preferences.value,now,events),uiResources=uiResources,workspace=workspace,blueprintNames=blueprintNames.orEmpty(),
             receipts=receipt(uiRequest,true),busy=uiPending.get(),setupRequired=!setupFinishedInProcess&&uiPrefs.getBoolean("setupRequired",false)&&projects.isEmpty()&&history.isEmpty(),tutorialPending=uiPrefs.getBoolean("tutorialPending",false),generation=state.token.replacementGeneration,dailyBackupFailed=latest.dailyBackupFailed,automaticAuthorized=state.recovery.keepDeadlineService(),blueprints=library,returnReminderKey=state.recovery.returnReminder?.takeIf{it.database==c.databaseIdentity}?.key,achievementAttention=attention.getOrDefault(emptySet()),achievementAttentionFailed=attention.isFailure,roomContext=room,
-            extensionStartedAt=p?.extensionStartedAt?.takeIf{phase=="FOCUS"})
+            extensionStartedAt=p?.extensionStartedAt?.takeIf{phase=="FOCUS"},plannedRestMs=p?.restDurationMs,
+            extendAfterPlan=p?.extendAfterPlan==true,todayGoalReached=workspace.todayGoal.isComplete)
         val identity=WorldRequestIdentity(c.databaseIdentity,state.token.replacementGeneration,state.token.revision)
         // Plan-only writes and the proven session splice have no world
         // changes. Keep the render request alive, but publish the new
@@ -680,7 +703,14 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
                 if(ticket!=null){
                     val expected=NativeStartupTrace.measure("receiver-read-ticket",benchmark=true){c.deadline(c.load())}
                     if(ticket!=expected){NativeStartupTrace.point("receiver-stale-ticket");return@execute}
-                    if(now<DomainTime.millis(ticket.end)){NativeStartupTrace.point("receiver-early-ticket");return@execute}
+                    if(now<DomainTime.millis(ticket.end)){
+                        NativeStartupTrace.point("receiver-early-ticket")
+                        val remaining=(DomainTime.millis(ticket.end)-now).coerceAtLeast(100L)
+                        platform.scheduleAlarm(expected,now)
+                        future?.cancel(false)
+                        future=actor.schedule({receive(expected.json().toString()){}},remaining+120L,TimeUnit.MILLISECONDS)
+                        return@execute
+                    }
                 }
                 NativeStartupTrace.measure("receiver-reward-preparation",benchmark=true){prepareRewards(c)}
                 val begin = SystemClock.elapsedRealtimeNanos()

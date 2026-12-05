@@ -651,7 +651,7 @@ private val TIME_QUOTES = listOf(
                         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
                             NativeText(leftEyebrow,NativeTextRole.CAPTION,Modifier.weight(1f,fill=false),color=colors.onSurfaceVariant,maxLines=1)
                             if(canSwitchSubtask&&unfinishedTasks.size>1){
-                                PixelGlyph("chevron",Modifier.size(11.dp),colors.onSurfaceVariant)
+                                PixelGlyph("chevron",Modifier.size(12.dp),colors.onSurfaceVariant)
                             }
                         }
                         Spacer(Modifier.height(3.dp))
@@ -936,7 +936,7 @@ private val TIME_QUOTES = listOf(
                           maxLines=1,
                       )
                       if(orderedChoices.size>1&&s.planId==null){
-                          PixelGlyph("chevron",Modifier.size(13.dp),titleInk.copy(alpha=0.72f))
+                          PixelGlyph("chevron",Modifier.size(12.dp),titleInk.copy(alpha=0.72f))
                       }
                   }
                   // Right: Pure pixel icon rail (translucent glass over sky, hairline paper over maquette; reset hidden until camera moved)

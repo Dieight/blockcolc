@@ -1352,6 +1352,18 @@ zdrcgubjo4的小喷泉|zdrcgubjo4's Small Fountain
 林间工艺村·蜂蜜小架|Woodland Crafts · Honey Rack
 林间工艺村·叶影书台|Woodland Crafts · Trail Lectern
 林间工艺村·喂鸟台|Woodland Crafts · Bird Feeder
+微缩瓶景·浮鸭倒影|Bottle Diorama · Floating Duck Reflection
+微缩瓶景·漂流灯塔|Bottle Diorama · Driftbottle Lighthouse
+微缩瓶景·樱落庭灯|Bottle Diorama · Sakura Koi Jar
+微缩瓶景·雪夜松屋|Bottle Diorama · Winter Cabin Snowglobe
+微缩瓶景·星穹晶洞|Bottle Diorama · Amethyst Moon Flask
+微缩瓶景·沙海月泉|Bottle Diorama · Desert Oasis Amphora
+软木塞玻璃瓶中浮着一只青头小鸭，平静水面下映出对称倒影、枯枝新芽与随波海带。|A corked glass bottle frames a teal-headed duck floating above its mirror reflection, bare spring twigs and swaying kelp.
+细长漂流瓶托起红白条纹灯塔与深石海崖，铜顶暖灯照向木栈道、小帆船与水下珊瑚。|A tall drift bottle holds a red-and-white striped lighthouse on dark cliffs with a warm beacon above a tiny jetty, sailboat and reef.
+深木盖圆腹玻璃罐里探出一株斜倚樱花盆景，小拱桥与石庭灯守着游动锦鲤的青池。|A wide dark-wood-lidded jar shelters a leaning cherry bonsai over an arched bridge, stone lantern and turquoise koi pond.
+铜牌木座雪景球罩住积雪尖顶木屋与暖橙窗火，炊烟、霜松与冰湖灯柱在细雪中静立。|A brass-plated snowglobe covers a snow-laden spruce cabin glowing warmly beside chimney wisps, frosted pines and a frozen pond.
+铜塞药水瓶底裂开紫水晶晶洞，弯月与细链灵魂灯悬在深暗星幕之间微光流转。|A copper-stoppered flask opens onto an amethyst geode beneath a glowing crescent moon and chained soul lantern against a starry backdrop.
+陶塞玻璃瓶收进红金沙丘与一弯翡翠绿洲，斜生椰枣树与土坯拱门映着落日微光。|A terracotta-stoppered bottle gathers red-gold dunes, an emerald oasis pool, a leaning palm tree and an adobe arch at sunset.
 红色吊厢停在松脊站的架空索道上，检票台和山线图设在木梁下。|A red cabin hangs from the raised cable beside a timber terminal with a ticket desk and route chart.
 雪线上的石台托起铜制观测筒，塔内藏着记录云况和风向的桌案。|A copper telescope sits on a snowbound stone terrace above a desk for weather observations.
 沿宽檐进屋能看见石砌炉火，楼上朝雪坡的窗旁摆着几张暖色卧铺。|A masonry hearth warms the lodge beneath a loft of bunks facing the snow.

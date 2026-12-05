@@ -218,30 +218,35 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         // An archived habit building has a different owner. A missing live
         // owner must never make another task's building stand in for it.
         val bounds=building?.blueprint?.bounds?:BlueprintBox(-2,2,0,6,0,0)
+        val frontal=isFrontalDioramaBlueprint(building?.blueprint?.id)
         val width=(bounds.maxX-bounds.minX+1).toDouble()
         val depth=(bounds.maxZ-bounds.minZ+1).toDouble()
         val height=(bounds.maxY-bounds.minY+1).toDouble()
-        val hx=(ceil(width/2.0).toInt()+2).coerceIn(4,34)
-        val hz=(ceil(depth/2.0).toInt()+2).coerceIn(4,34)
+        val padMargin=if(frontal)1 else 2
+        val hx=(ceil(width/2.0).toInt()+padMargin).coerceIn(if(frontal)3 else 4,34)
+        val hz=(ceil(depth/2.0).toInt()+padMargin).coerceIn(if(frontal)2 else 4,34)
         val pose=singlePlacement(bounds,if(building==null)PI/4 else 0.0)
 
         val padWidth=(hx*2+1).toDouble()
         val padDepth=(hz*2+1).toDouble()
         val sceneWidth=max(padWidth,width)
         val sceneDepth=max(padDepth,depth)
-        val target=BlockPoint(0.0,max(1.2,height*0.42),0.0)
+        val target=BlockPoint(0.0,if(frontal)max(1.2,height*0.48) else max(1.2,height*0.42),0.0)
         val halfY=max(target.y+2.5,height-target.y)
-        val framing=max(5.5,sqrt((sceneWidth/2.0).pow(2)+(sceneDepth/2.0).pow(2)+halfY.pow(2)))
-        val fov=36.0
+        val framing=if(frontal)max(4.5,max(sceneWidth*0.54,(height+2.0)*0.52))
+            else max(5.5,sqrt((sceneWidth/2.0).pow(2)+(sceneDepth/2.0).pow(2)+halfY.pow(2)))
+        val fov=if(frontal)28.0 else 36.0
         val vertical=fov*PI/180
         val horizontal=2*atan(tan(vertical/2)*options.aspect)
         val fitted=framing/sin(max(.1,min(vertical,horizontal))/2)*1.04
-        val pitch=34*PI/180;val azimuth=PI/4
-        val eye=BlockPoint(fitted*cos(pitch)*sin(azimuth),target.y+fitted*sin(pitch),fitted*cos(pitch)*cos(azimuth))
+        val pitch=if(frontal)3.0*PI/180 else 34*PI/180
+        val azimuth=if(frontal)PI/2 else PI/4
+        val eye=BlockPoint(fitted*cos(pitch)*cos(azimuth),target.y+fitted*sin(pitch),fitted*cos(pitch)*sin(azimuth))
         val extent=max(sceneWidth,sceneDepth)*1.4
         val visibility=listOf(listOf(-extent,-6.0,-extent),listOf(extent,height+10.0,extent))
         val camera=NativeSceneCamera(target,eye,fitted,fov,
-            SourceCamera(framing,visibility,max(NativeSky.RADIUS,fitted+framing*2.5),.82,.91,1.5,NativeSky.RADIUS),options.aspect,preview=true,paper=paper)
+            SourceCamera(framing,visibility,max(NativeSky.RADIUS,fitted+framing*2.5),.82,.91,1.5,NativeSky.RADIUS),options.aspect,preview=true,paper=paper,
+            defaultPitch=if(frontal)3.0*PI/180 else 38*PI/180,defaultAzimuth=azimuth,minPitch=0.0)
 
         val atmo=options.atmosphere?.inputs
         val ocean=atmo?.ocean?:(world.input.spatial.environment==WorldEnvironment.OCEAN)

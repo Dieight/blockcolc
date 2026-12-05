@@ -10,9 +10,9 @@ vi.mock("three", () => { throw new Error("Parser loaded Three"); });
 describe("renderer-independent Litematic entry", () => {
   it("reads conversion identities and descriptions without loading packaged assets", () => {
     const sources = Object.entries(LOCAL_BUILTIN_SOURCES);
-    expect(sources).toHaveLength(58);
-    expect(new Set(sources.map(([, source]) => source.id)).size).toBe(58);
-    expect(sources.filter(([, source]) => source.category === "building")).toHaveLength(43);
+    expect(sources).toHaveLength(64);
+    expect(new Set(sources.map(([, source]) => source.id)).size).toBe(64);
+    expect(sources.filter(([, source]) => source.category === "building")).toHaveLength(49);
     expect(sources.filter(([, source]) => source.category === "daily-reward")).toHaveLength(15);
     for (const [file, source] of sources) {
       expect(file).toMatch(/\.litematic$/);

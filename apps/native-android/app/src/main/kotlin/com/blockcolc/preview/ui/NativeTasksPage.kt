@@ -366,7 +366,7 @@ import kotlin.math.*
             .semantics{contentDescription=title},
         contentAlignment=Alignment.Center,
     ){
-        PixelGlyph("chevron",Modifier.size(14.dp).graphicsLayer{rotationZ=rotateDeg},if(enabled)colors.onBackground else colors.onSurfaceVariant.copy(alpha=0.4f))
+        PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=rotateDeg},if(enabled)colors.onBackground else colors.onSurfaceVariant.copy(alpha=0.4f))
     }
 }
 

@@ -410,7 +410,7 @@ private data class MonumentEntry(
                     NativeText(formatDuration(archive.durationMs), NativeTextRole.BODY, color = colors.primary, accent = true, maxLines = 1)
                     PixelGlyph(
                         "chevron",
-                        Modifier.size(15.dp).graphicsLayer { rotationZ = if (expanded) 180f else 0f },
+                        Modifier.size(16.dp).graphicsLayer { rotationZ = if (expanded) 180f else 0f },
                         colors.onSurfaceVariant,
                     )
                 }

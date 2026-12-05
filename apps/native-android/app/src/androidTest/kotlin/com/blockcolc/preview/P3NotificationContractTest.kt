@@ -57,4 +57,19 @@ class P3NotificationContractTest {
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,power.action)
         assertEquals("package:${context.packageName}",power.data.toString())
     }
+    @Test fun fluidSegmentWeightsOmitZeroRestAndScaleProportionalBreaks(){
+        assertEquals(listOf(true to 60,true to 60,true to 60),platform.fluidSegmentWeights(3,3600_000L,0L))
+        assertEquals(listOf(true to 60,false to 12,true to 60),platform.fluidSegmentWeights(2,25*60_000L,5*60_000L))
+        assertEquals(listOf(true to 60,false to 5,true to 60),platform.fluidSegmentWeights(2,60*60_000L,5*60_000L))
+        assertEquals(listOf(true to 60,false to 3,true to 60),platform.fluidSegmentWeights(2,60*60_000L,60_000L))
+    }
+    @Test fun notificationSubTextDoesNotRepeatRoundCounterOrDetail(){
+        val t=ticket()
+        val minimal=platform.notification(PreviewSnapshot(phase="FOCUS",heading="专注中 · 第 2/3 轮",planId="p",round=1,rounds=3,planMode=com.blockcolc.storage.PlanMode.MINIMAL),t,colorOs=true)
+        assertNotEquals("2/3",minimal.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString())
+        val singleEn=platform.notification(PreviewSnapshot(phase="FOCUS",planId="p",round=0,rounds=1,preferences=ClientPreferences(language="en")),t,colorOs=true)
+        assertEquals("Focus",singleEn.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        val extended=platform.notification(PreviewSnapshot(phase="FOCUS",planId="p",round=1,rounds=2,extendAfterPlan=true,extensionStartedAt=DomainTime.format(System.currentTimeMillis()-5000L)),t,colorOs=true)
+        if(android.os.Build.VERSION.SDK_INT>=26)assertEquals(0L,extended.timeoutAfter)
+    }
 }
