@@ -1,166 +1,111 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="2dp">
+    android:background="@drawable/widget_bg_gallery_light"
+    android:clipToOutline="true"
+    android:orientation="vertical"
+    android:padding="15dp">
 
-    <FrameLayout
-        android:id="@+id/w_bp_root"
+    <!-- Header -->
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@drawable/widget_bg_blueprint">
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
         <ImageView
-            android:id="@+id/w_bp_grid"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:id="@+id/wh_icon"
+            android:layout_width="13dp"
+            android:layout_height="13dp"
             android:contentDescription="@null"
-            android:scaleType="fitXY" />
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:id="@+id/wh_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#151715"
+            android:textSize="12sp" />
 
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:orientation="vertical"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"
-            android:paddingTop="11dp"
-            android:paddingBottom="10dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:id="@+id/w_bp_icon"
-                    android:layout_width="13dp"
-                    android:layout_height="13dp"
-                    android:contentDescription="@null"
-                    android:scaleType="fitCenter" />
-
-                <TextView
-                    android:id="@+id/w_bp_title"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="6dp"
-                    android:ellipsize="end"
-                    android:fontFamily="monospace"
-                    android:maxLines="1"
-                    android:text="专注热力图 · 18周"
-                    android:textColor="#EFEEE9"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/w_bp_badge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
-                    android:maxLines="1"
-                    android:text="12月4日"
-                    android:textColor="#6FCE96"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+            android:id="@+id/wh_seal"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/widget_plaque_light"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="7dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="7dp"
+            android:paddingBottom="2dp">
 
             <ImageView
-                android:id="@+id/w_bp_heatmap"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:layout_marginTop="6dp"
-                android:layout_marginBottom="6dp"
+                android:id="@+id/wh_seal_icon"
+                android:layout_width="10dp"
+                android:layout_height="10dp"
+                android:layout_marginEnd="4dp"
                 android:contentDescription="@null"
-                android:scaleType="fitCenter" />
+                android:scaleType="fitCenter"
+                android:visibility="gone" />
 
-            <LinearLayout
-                android:layout_width="match_parent"
+            <TextView
+                android:id="@+id/wh_date"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:baselineAligned="false"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1.2"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
-                    <TextView
-                        android:id="@+id/w_bp_kpi1_lbl"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="今日投入"
-                        android:textColor="#8FA095"
-                        android:textSize="10sp" />
-                    <TextView
-                        android:id="@+id/w_bp_kpi1_val"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="5dp"
-                        android:fontFamily="monospace"
-                        android:maxLines="1"
-                        android:text="2时15分"
-                        android:textColor="#EFEEE9"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0.9"
-                    android:orientation="horizontal"
-                    android:gravity="center">
-                    <TextView
-                        android:id="@+id/w_bp_kpi2_lbl"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="活跃日"
-                        android:textColor="#8FA095"
-                        android:textSize="10sp" />
-                    <TextView
-                        android:id="@+id/w_bp_kpi2_val"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:fontFamily="monospace"
-                        android:maxLines="1"
-                        android:text="42 天"
-                        android:textColor="#EFEEE9"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0.9"
-                    android:orientation="horizontal"
-                    android:gravity="end|center_vertical">
-                    <TextView
-                        android:id="@+id/w_bp_kpi3_lbl"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="已落成"
-                        android:textColor="#8FA095"
-                        android:textSize="10sp" />
-                    <TextView
-                        android:id="@+id/w_bp_kpi3_val"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:fontFamily="monospace"
-                        android:maxLines="1"
-                        android:text="14 座"
-                        android:textColor="#6FCE96"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-            </LinearLayout>
+                android:maxLines="1"
+                android:textColor="#535854"
+                android:textSize="10sp" />
         </LinearLayout>
-    </FrameLayout>
-</FrameLayout>
+    </LinearLayout>
+
+    <!-- 18-Week Pixel Heatmap (0 min blank, champagne top cap + bright corner jewel on goal days) -->
+    <ImageView
+        android:id="@+id/wh_grid"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="7dp"
+        android:layout_weight="1"
+        android:contentDescription="@null"
+        android:scaleType="fitCenter" />
+
+    <!-- Hairline + Quiet Summary & Legend -->
+    <ImageView
+        android:id="@+id/wh_divider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginBottom="5dp"
+        android:background="#E0DED6"
+        android:contentDescription="@null" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/wh_summary"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#535854"
+            android:textSize="10sp" />
+
+        <ImageView
+            android:id="@+id/wh_legend"
+            android:layout_width="64dp"
+            android:layout_height="8dp"
+            android:layout_marginStart="8dp"
+            android:contentDescription="@null"
+            android:scaleType="fitEnd" />
+    </LinearLayout>
+</LinearLayout>

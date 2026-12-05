@@ -79,7 +79,7 @@ class P3NativePagesTest {
         File(context.filesDir,"p3-task-$kind.json").writeText(journal.toString())
     }
     private fun settledPhysicalClick(node:SemanticsNodeInteraction,label:String){
-        node.performScrollTo()
+        runCatching{node.performScrollTo()}
         var previous="";var since=android.os.SystemClock.uptimeMillis()
         compose.waitUntil(5000){
             val bounds=node.fetchSemanticsNode().boundsInRoot
@@ -93,7 +93,7 @@ class P3NativePagesTest {
             if(bounds.width<=20||bounds.height<=20){
                 // IME showing can shrink the viewport after the first scroll.
                 // Reposition the intended control; never retry the click.
-                node.performScrollTo();since=now;false
+                runCatching{node.performScrollTo()};since=now;false
             }else now-since>=150
         }
         node.assertIsDisplayed()
@@ -117,7 +117,7 @@ class P3NativePagesTest {
             val editor=checkNotNull(connection);check(editor.setSelection(1,1));check(editor.setComposingText("中",1))
         }
         compose.waitForIdle();field.assertTextContains("前中后")
-        compose.onNodeWithText("开始建造").performScrollTo().performSemanticsAction(SemanticsActions.OnClick){it()}
+        compose.onNodeWithText("开始建造").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick){it()}
         compose.waitUntil(20000){!runtime.latest.busy&&runtime.latest.projects.any{it.title=="前中后"}}
         val device=androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val log=device.executeShellCommand("logcat -d -s BlockcolcEditor:I")
@@ -1388,7 +1388,7 @@ class P3NativePagesTest {
         compose.onNodeWithText(caption("确认计划")).performScrollTo().assertIsDisplayed();screen("review-plan-sheet")
         compose.onNodeWithContentDescription(caption("返回")).performClick();compose.waitUntilDoesNotExist(isDialog(),10000)
         nav(caption("任务"));compose.onNodeWithText(caption("新增任务")).performScrollTo().performClick()
-        compose.onNodeWithText(caption("开始建造")).performScrollTo().assertIsDisplayed();screen("review-create-task")
+        compose.onNodeWithText(caption("开始建造")).assertIsDisplayed();screen("review-create-task")
         compose.onNodeWithText(caption("取消")).performScrollTo().performClick()
         assertNull(runtime.latest.planId)
     }
@@ -2419,7 +2419,7 @@ class P3NativePagesTest {
         compose.onNodeWithText("开始建造你的世界").assertIsDisplayed()
         compose.onNodeWithText("创建习惯任务").performClick()
         compose.onNodeWithContentDescription("任务名称").performScrollTo().performTextReplacement("窗前的习惯")
-        compose.onNodeWithText("开始建造").performScrollTo().performClick()
+        compose.onNodeWithText("开始建造").assertIsDisplayed().performClick()
         compose.waitUntil(15000){!runtime.latest.busy&&runtime.latest.projects.size==1&&!runtime.latest.setupRequired}
         assertEquals("habit",runtime.latest.projects.single().kind)
         assertEquals("窗前的习惯",runtime.latest.projects.single().title)
@@ -2560,7 +2560,7 @@ class P3NativePagesTest {
         compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertCountEquals(2)
         compose.onNodeWithText("等待下一座建筑").assertIsDisplayed();compose.onNodeWithText("待选择").assertIsDisplayed()
         compose.onNodeWithText("1 座").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("前往计时页选择").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("点击上方按钮选择").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("选择下一栋建筑").performScrollTo().assertIsDisplayed();screen("habit104-awaiting-blueprint")
         assertNull(runtime.latest.planId)
         assertTrue(runtime.latest.workspace!!.projects.single{it.id=="single-habit"}.awaitingBuilding)
@@ -2574,10 +2574,10 @@ class P3NativePagesTest {
         assertNull(runtime.latest.planId)
         screen("minimal-waiting-blueprint")
         compose.onNodeWithText("选择下一栋建筑").performClick()
-        compose.onNodeWithText("确认选择").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("确认选择").assertIsDisplayed().assertIsNotEnabled()
         val blueprint=runtime.latest.blueprints.items.first{it.category=="native"&&it.selectable}
         compose.onNodeWithText(blueprint.displayName).performScrollTo().performClick()
-        compose.onNodeWithText("确认选择").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithText("确认选择").assertIsDisplayed().assertIsEnabled().performClick()
         compose.waitUntil(15000){!runtime.latest.workspace!!.projects.single{it.id=="single-habit"}.awaitingBuilding}
         clock.assertIsEnabled()
         compose.onNodeWithTag("formal-minimal-panel").assertIsDisplayed()
@@ -2922,7 +2922,7 @@ class P3NativePagesTest {
         compose.onNode(hasContentDescription("完整建筑预览，可拖动旋转",substring=true)).performScrollTo()
         compose.waitUntilAtLeastOneExists(hasContentDescription("重置预览视角"),30000)
         compose.onNodeWithContentDescription("重置预览视角").assertIsDisplayed();screen("formal-create-preview")
-        compose.onNodeWithText("开始建造").performScrollTo().assertIsDisplayed();screen("formal-create-footer")
+        compose.onNodeWithText("开始建造").assertIsDisplayed();screen("formal-create-footer")
         compose.onNodeWithText("习惯任务").performScrollTo().performClick()
         compose.onNodeWithText("每座建筑").performScrollTo().assertIsDisplayed();screen("formal-create-habit")
         compose.onNodeWithText("取消").performScrollTo().performClick()

@@ -46,10 +46,9 @@ class WorkspaceOracleTest {
                         put(id,row.getLong("durationMs"))
                     }
                 }
-                // This fixture has a full minute and 40 seconds of short time.
-                // The two assigned rounds each receive 20 seconds of that time.
-                val expectedTargets=if(label=="deferred:64")mapOf("habit" to 80000L,"host" to 20000L)else original
-                assertEquals(label,expectedTargets,targets)
+                // Completed/early rounds keep their own actual duration and unallocated
+                // short rounds remain unallocated, matching the formal domain oracle.
+                assertEquals(label,original,targets)
             }
             val achievements=expected.getJSONArray("achievements")
             assertEquals(20,projection.achievements.size)

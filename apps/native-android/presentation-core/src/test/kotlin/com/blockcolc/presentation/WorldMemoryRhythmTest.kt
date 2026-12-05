@@ -45,7 +45,7 @@ class WorldMemoryRhythmTest {
                         .put("projectId", "p1")
                         .put("subtaskId", "t1")
                         .put("progressBasisPoints", 10000)
-                        .put("reportedAt", "2026-12-04T12:00:00Z")
+                        .put("reportedAt", "2026-12-04T12:00:00.000Z")
                         .put("focusSessionIds", JSONArray().put("s1").put("s2").put("s3")),
                 ),
             )
@@ -58,7 +58,7 @@ class WorldMemoryRhythmTest {
                             .put("id", "s1")
                             .put("projectId", "p1")
                             .put("status", "completed")
-                            .put("startedAt", "2026-12-01T01:00:00Z")
+                            .put("startedAt", "2026-12-01T01:00:00.000Z")
                             .put("completedLocalDate", "2026-12-01")
                             .put("timeZoneAtStart", "Asia/Shanghai")
                             .put("actualDurationMs", 25 * 60_000L),
@@ -69,7 +69,7 @@ class WorldMemoryRhythmTest {
                             .put("id", "s2")
                             .put("projectId", "p1")
                             .put("status", "completed")
-                            .put("startedAt", "2026-12-03T13:00:00Z")
+                            .put("startedAt", "2026-12-03T13:00:00.000Z")
                             .put("completedLocalDate", "2026-12-03")
                             .put("timeZoneAtStart", "Asia/Shanghai")
                             .put("actualDurationMs", 50 * 60_000L),
@@ -80,7 +80,7 @@ class WorldMemoryRhythmTest {
                             .put("id", "s3")
                             .put("projectId", "p1")
                             .put("status", "completed")
-                            .put("startedAt", "2026-12-04T15:45:00Z")
+                            .put("startedAt", "2026-12-04T15:45:00.000Z")
                             .put("completedLocalDate", "2026-12-04")
                             .put("timeZoneAtStart", "Asia/Kolkata")
                             .put("actualDurationMs", 30 * 60_000L),

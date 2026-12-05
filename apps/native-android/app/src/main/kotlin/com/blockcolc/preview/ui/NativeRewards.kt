@@ -79,6 +79,7 @@ import kotlinx.coroutines.launch
     minimal:Boolean=false,
     dailyTargets:List<DailyTarget> = emptyList(),
     glassTransparency:Int=100,
+    onSelectNextHabit:((String)->Unit)?=null,
 ){
     val current=queue.presenting
     val version=queue.version
@@ -94,6 +95,7 @@ import kotlinx.coroutines.launch
             minimal=minimal,
             target=dailyTargets.firstOrNull{it.date==burst.goalDate},
             glassTransparency=glassTransparency,
+            onSelectNextHabit=onSelectNextHabit,
             onClose=finish,
         )
         else NativeCelebrationBurst(
@@ -115,6 +117,7 @@ import kotlinx.coroutines.launch
     minimal:Boolean,
     target:DailyTarget?,
     glassTransparency:Int,
+    onSelectNextHabit:((String)->Unit)?=null,
     onClose:()->Unit,
 ){
     val ui=LocalNativeUi.current
@@ -239,7 +242,9 @@ import kotlinx.coroutines.launch
                 glassTransparency=glassTransparency,
                 active=visible&&!dismissing,
                 target=if(goal)target else null,
-                completionBadge=burst.completion?.let{"100%"},
+                completionBadge=burst.completion?.takeUnless{it.habit&&onSelectNextHabit!=null}?.let{"100%"},
+                actionLabel=if(!goal&&completion?.habit==true&&onSelectNextHabit!=null)ui.text("选择下一栋")else null,
+                onAction=if(!goal&&completion?.habit==true&&onSelectNextHabit!=null){{dismissing=true;onSelectNextHabit(completion.projectId)}}else null,
             )
         }
     }
@@ -254,6 +259,8 @@ import kotlinx.coroutines.launch
     active:Boolean,
     target:DailyTarget? = null,
     completionBadge:String? = null,
+    actionLabel:String? = null,
+    onAction:(()->Unit)? = null,
 ){
     val ui=LocalNativeUi.current
     val colors=MaterialTheme.colorScheme
@@ -363,6 +370,16 @@ import kotlinx.coroutines.launch
                             phase=phase.value,
                             animated=!ui.reduceMotion,
                         )
+                    }else if(actionLabel!=null&&onAction!=null){
+                        Box(
+                            Modifier
+                                .border(1.dp,accentInk.copy(alpha=0.72f))
+                                .background(badgeBg)
+                                .clickable(role=Role.Button,onClick=onAction)
+                                .padding(horizontal=10.dp,vertical=6.dp),
+                        ){
+                            NativeText(actionLabel,NativeTextRole.CAPTION,color=accentInk,accent=true,maxLines=1)
+                        }
                     }else if(completionBadge!=null){
                         NativeText(completionBadge,NativeTextRole.CAPTION,color=accentInk,accent=true)
                     }

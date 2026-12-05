@@ -40,7 +40,9 @@ class P3NotificationContractTest {
         assertFalse(OriginOsTimerSurface.ownsTag("unrelated","ours"))
     }
     @Test fun colorOsFocusRestAndWaitingKeepTheLegacyIconAndTheWaitingChipHasNoClock(){
-        for((phase,label) in listOf("FOCUS" to "专注中","REST" to "休息中","READY" to "等待中")){
+        assertEquals("专注中",platform.compactFocusLabel(PreviewSnapshot(phase="FOCUS",planId="p",round=0,rounds=1)))
+        assertEquals("加时中",platform.compactFocusLabel(PreviewSnapshot(phase="FOCUS",planId="p",round=1,rounds=2,extensionStartedAt=DomainTime.format(System.currentTimeMillis()))))
+        for((phase,label) in listOf("FOCUS" to "专注 2/2","REST" to "休息 2/2","READY" to "等待中")){
             val state=PreviewSnapshot(phase=phase,planId="p",round=1,rounds=2)
             val waiting=phase=="READY"
             val notice=platform.notification(state,ticket().takeUnless{waiting},waitingLive=waiting,colorOs=true)

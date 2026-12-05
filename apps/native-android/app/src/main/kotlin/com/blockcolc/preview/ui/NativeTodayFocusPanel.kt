@@ -41,7 +41,7 @@ import com.blockcolc.presentation.TodayFocusTimeline
     val goalReached=target!=null&&target>0&&data.completedRounds>=target
     val gildedPhase=rememberGildedPhase(goalReached)
     val goalInk=if(onGlass)gildedLiveGlassInk(lightInk,liveGlass)else NativePalette.goalText(dark)
-    fun duration(ms:Long):String {val minutes=ms/60000;return when{ms in 1..59999->ui.text("不足 1 分钟");minutes<60->ui.text("{0} 分钟",minutes);else->ui.text("{0} 小时 {1} 分钟",minutes/60,minutes%60)}}
+    fun duration(ms:Long):String {val minutes=ms/60000;return when{ms in 1..59999->ui.text("不足 1 分钟");minutes<60->ui.text("{0} 分钟",minutes);minutes%60==0L->ui.text("{0} 小时",minutes/60);else->ui.text("{0} 小时 {1} 分钟",minutes/60,minutes%60)}}
     val rows=remember(data){data.series.filter{!it.unallocated}.sortedWith(compareByDescending<com.blockcolc.presentation.TodayFocusSeries>{it.totalMs}.thenBy{it.key})+data.series.filter{it.unallocated}}
     val pixels=remember(rows){List(24){hour->(0..3).mapNotNull{quarter->rows.indices.maxByOrNull{rows[it].milliseconds[hour*4+quarter]}?.takeIf{rows[it].milliseconds[hour*4+quarter]>0}}}}
     val baseColors=if(dark)listOf(0xff9fc1ad,0xff8eab99,0xff7f9789,0xff6f8376).map(::Color)else listOf(0xff557262,0xff6d8378,0xff87978d,0xff9eaca3).map(::Color)

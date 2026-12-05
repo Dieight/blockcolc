@@ -31,6 +31,13 @@ import java.time.LocalDate
     val ui=LocalNativeUi.current;val workspace=s.workspace?:return
     val colors=MaterialTheme.colorScheme
     var first by rememberNativePageState("statistics/first"){workspace.today};var last by rememberNativePageState("statistics/last"){workspace.today}
+    var seenToday by rememberNativePageState("statistics/seenToday"){workspace.today}
+    LaunchedEffect(workspace.today){
+        if(workspace.today!=seenToday){
+            if(first==seenToday&&last==seenToday){first=workspace.today;last=workspace.today}
+            seenToday=workspace.today
+        }
+    }
     val summary=remember(workspace,first,last){workspace.range(first,last)}
     val label=if(summary.start==summary.end)if(summary.end==workspace.today)ui.text("今天")else summary.end.replace('-','.')else "${summary.start.replace('-','.')} — ${summary.end.replace('-','.')}"
     val dark=colors.background.luminance()<.5f
@@ -74,7 +81,7 @@ import java.time.LocalDate
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                     if(selectionGoalReached)PixelSparkleGlyph(Modifier.size(14.dp),goalAccent,gildedPhase.value,!ui.reduceMotion)
                     else PixelGlyph("flag",Modifier.size(14.dp),colors.primary)
-                    NativeText("${summary.completed} / ${summary.goal}",NativeTextRole.BODY,color=if(selectionGoalReached)goalAccent else colors.onBackground,accent=true)
+                    NativeText(if(summary.goal>0L)"${summary.completed} / ${summary.goal}"else "${summary.completed}",NativeTextRole.BODY,color=if(selectionGoalReached)goalAccent else colors.onBackground,accent=true)
                     NativeText(ui.text("轮"),NativeTextRole.CAPTION,color=if(selectionGoalReached)goalAccent.copy(alpha=0.82f)else colors.onSurfaceVariant)
                 }
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){

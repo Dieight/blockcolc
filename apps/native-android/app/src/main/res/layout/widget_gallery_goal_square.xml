@@ -1,128 +1,131 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="2dp">
+    android:background="@drawable/widget_bg_gallery_light"
+    android:clipToOutline="true"
+    android:orientation="vertical"
+    android:padding="15dp">
 
-    <FrameLayout
-        android:id="@+id/w_sq_root"
+    <!-- Top eyebrow: pixel glyph + project name -->
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@drawable/widget_bg_gallery_light">
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
         <ImageView
-            android:id="@+id/w_sq_brackets"
+            android:id="@+id/wg_icon"
+            android:layout_width="13dp"
+            android:layout_height="13dp"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:id="@+id/wg_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#151715"
+            android:textSize="12sp"
+            android:textStyle="normal" />
+
+        <ImageView
+            android:id="@+id/wg_sparkle"
+            android:layout_width="12dp"
+            android:layout_height="12dp"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Centerpiece: Gallery Radial Dot-Matrix Sculpture with centered Fusion Pixel % -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="6dp"
+        android:layout_weight="1">
+
+        <ImageView
+            android:id="@+id/wg_dial"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:layout_gravity="center"
             android:contentDescription="@null"
-            android:scaleType="fitXY" />
+            android:scaleType="fitCenter" />
 
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:orientation="vertical"
-            android:padding="13dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:id="@+id/w_sq_icon"
-                    android:layout_width="13dp"
-                    android:layout_height="13dp"
-                    android:contentDescription="@null"
-                    android:scaleType="fitCenter" />
-
-                <TextView
-                    android:id="@+id/w_sq_label"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="5dp"
-                    android:ellipsize="end"
-                    android:fontFamily="monospace"
-                    android:maxLines="1"
-                    android:text="今日目标"
-                    android:textColor="#256244"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:gravity="center_vertical|start"
-                android:orientation="horizontal">
-
-                <Chronometer
-                    android:id="@+id/w_sq_chrono"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
-                    android:maxLines="1"
-                    android:textColor="#256244"
-                    android:textSize="26sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
-
-                <TextView
-                    android:id="@+id/w_sq_num"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="4"
-                    android:textColor="#151715"
-                    android:textSize="36sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/w_sq_denom"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:layout_marginTop="8dp"
-                    android:fontFamily="monospace"
-                    android:maxLines="1"
-                    android:text="/ 6 轮"
-                    android:textColor="#535854"
-                    android:textSize="12sp" />
-            </LinearLayout>
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:orientation="vertical">
 
             <ImageView
-                android:id="@+id/w_sq_bar"
-                android:layout_width="match_parent"
-                android:layout_height="5dp"
-                android:layout_marginBottom="7dp"
+                android:id="@+id/wg_percent_bmp"
+                android:layout_width="76dp"
+                android:layout_height="26dp"
                 android:contentDescription="@null"
-                android:scaleType="fitXY" />
+                android:scaleType="fitCenter" />
 
-            <TextView
-                android:id="@+id/w_sq_dur"
-                android:layout_width="match_parent"
+            <Chronometer
+                android:id="@+id/wg_chrono"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
-                android:maxLines="1"
-                android:text="2时15分"
-                android:textColor="#151715"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                android:includeFontPadding="false"
+                android:textColor="#256244"
+                android:textSize="17sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
 
             <TextView
-                android:id="@+id/w_sq_proj"
-                android:layout_width="match_parent"
+                android:id="@+id/wg_sub_center"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
+                android:layout_marginTop="1dp"
                 android:maxLines="1"
-                android:text="潮汐港灯塔"
                 android:textColor="#535854"
-                android:textSize="10sp" />
+                android:textSize="9sp" />
         </LinearLayout>
     </FrameLayout>
-</FrameLayout>
+
+    <!-- Footer: segmented daily-goal progress bar + quiet numeric line -->
+    <ImageView
+        android:id="@+id/wg_bar"
+        android:layout_width="match_parent"
+        android:layout_height="5dp"
+        android:contentDescription="@null"
+        android:scaleType="fitXY" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/wg_rounds"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#256244"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/wg_duration"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:textColor="#535854"
+            android:textSize="10sp" />
+    </LinearLayout>
+</LinearLayout>

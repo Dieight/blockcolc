@@ -283,12 +283,13 @@ internal fun shouldHoldConstructionUpdates(
 }
 
 internal object BlockcolcWidgetRouter {
+    const val EXTRA_TARGET_PAGE = "blockcolc_widget_page"
     private val allowedPages = setOf("timer","tasks","statistics")
     var pendingPage by mutableStateOf<String?>(null)
     fun routeFrom(intent:android.content.Intent?){
-        val requested=intent?.getStringExtra("blockcolc_widget_page")?.takeIf{it in allowedPages}?:return
+        val requested=intent?.getStringExtra(EXTRA_TARGET_PAGE)?.takeIf{it in allowedPages}?:return
         pendingPage=requested
-        intent.removeExtra("blockcolc_widget_page")
+        intent.removeExtra(EXTRA_TARGET_PAGE)
     }
 }
 
@@ -380,6 +381,17 @@ internal object BlockcolcWidgetRouter {
     var delivered by remember(s.generation){mutableStateOf(false)}
     var pendingReportReveal by remember(s.generation){mutableStateOf(false)}
     var celebrateInFocus by remember(s.generation,s.roomContext){mutableStateOf(false)}
+    var pendingPartialHabitId by remember(s.generation){mutableStateOf<String?>(null)}
+    val partialHabitSubmit=rememberNativeRequest(s){
+        val habitId=pendingPartialHabitId
+        pendingPartialHabitId=null
+        if(habitId!=null){
+            projectEditor=ProjectEditor(nextHabit=true,nextHabitProject=habitId)
+        }
+    }
+    LaunchedEffect(partialHabitSubmit.error,partialHabitSubmit.busy){
+        if(partialHabitSubmit.error!=null&&!partialHabitSubmit.busy)pendingPartialHabitId=null
+    }
     val submit=rememberNativeRequest(s){
         delivered=true
         pendingReportReveal=true
@@ -671,12 +683,20 @@ internal object BlockcolcWidgetRouter {
                      val timerActive=timerVisible&&(page=="timer"||immersive)&&startupOpen&&foreground&&!pageMoving
                      val hasRoom=s.workspace?.takeIf{it.details==WorkspaceDetails.READY}?.achievements!=null
                      val friendsFocusing=remember(cloudView.friends){cloudView.friends.any{it.optString("status")=="accepted"&&friendLiveStatus(it,runtime.focusNow()).focusing}}
-                     Box(Modifier.fillMaxSize().graphicsLayer{alpha=if(timerVisible)1f else 0f;translationX=routeX("timer")}.then(if(timerActive)Modifier else Modifier.clearAndSetSemantics{}).retainedPageLayout(timerVisible)){key("$pageIdentity/timer"){NativePageActivation(timerActive){NativePageState("$pageIdentity/timer",timerScroll,timerMemory){NativeTimerPage(s,runtime,displayedMinimal,displayedImmersive,pool,submit.busy,delivered,submit.error,selectedTask,
+                     Box(Modifier.fillMaxSize().graphicsLayer{alpha=if(timerVisible)1f else 0f;translationX=routeX("timer")}.then(if(timerActive)Modifier else Modifier.clearAndSetSemantics{}).retainedPageLayout(timerVisible)){key("$pageIdentity/timer"){NativePageActivation(timerActive){NativePageState("$pageIdentity/timer",timerScroll,timerMemory){NativeTimerPage(s,runtime,displayedMinimal,displayedImmersive,pool,submit.busy||partialHabitSubmit.busy,delivered,submit.error?:partialHabitSubmit.error,selectedTask,
                          onMinimal={minimalSelection.value=it},onAdjust={editor=it},onManual={manual=true},onCreate={projectEditor=ProjectEditor()},
-                         onSubmit={draft->if(!submit.busy&&!delivered){heldReport=pool;pendingReportReveal=true;delayedReportHold=true;submit.submit{runtime.submitReport(draft,it)}}},onWorldHeight={if(!displayedImmersive)worldHeight=it},memory=worldInteraction.memory,onCloseMemory=worldInteraction::closeMemory,panelVisibility=panelAlpha.asState(),active=timerActive,onPanelTop={timerPanelTop=it},wide=wideTimer,wideWorld=wideWorld,
+                         onSubmit={draft->if(!submit.busy&&!partialHabitSubmit.busy&&!delivered){heldReport=pool;pendingReportReveal=true;delayedReportHold=true;submit.submit{runtime.submitReport(draft,it)}}},onWorldHeight={if(!displayedImmersive)worldHeight=it},memory=worldInteraction.memory,onCloseMemory=worldInteraction::closeMemory,panelVisibility=panelAlpha.asState(),active=timerActive,onPanelTop={timerPanelTop=it},wide=wideTimer,wideWorld=wideWorld,
                          minimalFriends=if(cloudView.account?.optBoolean("friendsEnabled")==true)({shown->NativeMinimalFriends(cloudView,shown&&foreground&&!friendsOpen,cloud::refreshFriends)}) else null,
                           clockNow=runtime::focusNow,worldInteraction=worldInteraction,hasRoom=hasRoom,onSelectTask={selectedTask=it},onFocusLaunch=::recordFocusLaunch,
-                          onNextBlueprint={projectEditor=ProjectEditor(nextHabit=true,nextHabitProject=it)},onOpenAccount={accountOpen=true},onDismissReportError=submit::clearError,
+                          onNextBlueprint={projectEditor=ProjectEditor(nextHabit=true,nextHabitProject=it)},
+                          onPartialHabit={habitId,rounds->
+                              val activePool=s.reportPool
+                              if(activePool!=null&&!submit.busy&&!partialHabitSubmit.busy&&!delivered){
+                                  pendingPartialHabitId=habitId
+                                  partialHabitSubmit.submit{runtime.submitPartialHabitReport(activePool.planId,habitId,rounds,it)}
+                              }
+                          },
+                          onOpenAccount={accountOpen=true},onDismissReportError={submit.clearError();partialHabitSubmit.clearError()},
                           onPrepareEndTime=runtime::warmFocusConnection)}}}}
                     for(preparedPage in pagesPrepared.filter{it!="timer"})key(preparedPage){
                         val activePage=projectEditor==null&&!immersive&&page==preparedPage&&startupOpen&&foreground&&!pageMoving
@@ -687,7 +707,7 @@ internal object BlockcolcWidgetRouter {
                             .background(MaterialTheme.colorScheme.background).windowInsetsPadding(safeSides).statusBarsPadding()
                             .then(if(activePage)Modifier else Modifier.clearAndSetSemantics{}).retainedPageLayout(placedPage)){
                             key("$pageIdentity/$preparedPage"){NativePageActivation(activePage){NativePageState("$pageIdentity/$preparedPage",when(preparedPage){"tasks"->tasksScroll;"statistics"->statisticsScroll;else->settingsScroll},when(preparedPage){"tasks"->tasksMemory;"statistics"->statisticsMemory;else->settingsMemory}){when(preparedPage){
-                                "tasks"->NativeTasksPage(held,runtime,{projectEditor=ProjectEditor()},{goal=true},{titleEditor=it},{_,task->selectedTask=task;page="timer"},{projectEditor=ProjectEditor(nextHabit=true)},onView={worldInteraction.pick(it);page="timer"},onFriends={friendsOpen=true},friendsEnabled=cloudView.account?.optBoolean("friendsEnabled")==true,friendsFocusing=friendsFocusing)
+                                "tasks"->NativeTasksPage(held,runtime,{projectEditor=ProjectEditor()},{goal=true},{titleEditor=it},{_,task->selectedTask=task;page="timer"},{projectEditor=ProjectEditor(nextHabit=true)},onNextHabitFor={projectEditor=ProjectEditor(nextHabit=true,nextHabitProject=it)},onView={worldInteraction.pick(it);page="timer"},onFriends={friendsOpen=true},friendsEnabled=cloudView.account?.optBoolean("friendsEnabled")==true,friendsFocusing=friendsFocusing)
                                 "statistics"->NativeStatisticsPage(held,runtime,onViewMonument={worldInteraction.pick(it);page="timer"})
                                 "settings"->NativeSettingsPage(held,runtime,{tutorial=true},{about=true},onImport,onExport,audioSettings,weatherSettings,debugSettings,resourceSettings,notificationSettings,blueprintSettings,cloudSettings={NativeCloudSettings(cloudView){accountOpen=true}},updateSettings={
                                     var feed by remember(updates){mutableStateOf(updates.selectedFeed())}
@@ -702,7 +722,7 @@ internal object BlockcolcWidgetRouter {
                         }
                     }
                     if(projectEditor!=null)Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(safeSides).statusBarsPadding()){
-                        NativeProjectEditor(projectEditor,s,runtime){projectEditor=null}
+                        NativeProjectEditor(projectEditor,s,runtime,bottomInset=displayedImmersive){projectEditor=null}
                     }
                 }
             }
@@ -754,7 +774,7 @@ internal object BlockcolcWidgetRouter {
         .padding(horizontal=20.dp).onSizeChanged{bannerHeight=it.height})
     }
     if(!startupOpen)return
-    NativePlanEditor(editor,s,runtime,onPrepareEndTime=runtime::warmFocusConnection){editor=null}
+    NativePlanEditor(editor,s,runtime,onPrepareEndTime=runtime::warmFocusConnection,onNextBlueprint={projectEditor=ProjectEditor(nextHabit=true,nextHabitProject=it)}){editor=null}
     NativeTitleEditor(titleEditor,s,runtime){titleEditor=null}
     NativeGoalEditor(goal,s,runtime){goal=false}
     NativeManualEditor(manual,s,runtime){manual=false}
@@ -765,7 +785,8 @@ internal object BlockcolcWidgetRouter {
         NativeCelebrationOverlay(runtime.celebrations,foreground,worldReady&&celebrationRoute,
             allowMilestone=celebrationRoute&&achievementSafe&&!accountOpen&&!friendsOpen&&worldInteraction.memory==null,
             minimal=minimal,dailyTargets=s.workspace?.dailyTargets.orEmpty(),
-            glassTransparency=s.preferences.focusGlassTransparency)
+            glassTransparency=s.preferences.focusGlassTransparency,
+            onSelectNextHabit={habitId->projectEditor=ProjectEditor(nextHabit=true,nextHabitProject=habitId)})
     }
     key(s.generation,runtime.committedWorld?.identity?.database){
         NativeAchievementUnlock(s.workspace?.achievements.orEmpty(),runtime,

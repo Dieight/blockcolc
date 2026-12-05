@@ -1,424 +1,429 @@
 package com.blockcolc.preview.widget
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.DashPathEffect
-import android.graphics.Paint
-import android.graphics.Path
-import kotlin.math.floor
-import kotlin.math.roundToInt
+import android.content.Context
+import android.graphics.*
+import androidx.core.content.res.ResourcesCompat
+import com.blockcolc.preview.R
+import kotlin.math.*
 
-/** Compact, integer-snapped Canvas bitmap primitives for Android RemoteViews.
- * Each bitmap stays intentionally lightweight (< 32 KB) so Binder transactions
- * remain fast and well below OEM launcher limits. */
+/** High-DPI integer-snapped Canvas renderers for Blockcolc's unified Gallery
+ * home-screen AppWidgets. Uses the app's bundled Fusion Pixel 12px typeface
+ * for display numerals so OEM launchers cannot strip our typography. */
 internal object WidgetGraphics {
+    @Volatile private var cachedPixelFont: Typeface? = null
+    @Volatile private var fontLoaded = false
 
-    private val SPARKLE_12 = listOf(
-        "000000000000",
-        "000001100000",
-        "001001100100",
-        "000001100000",
-        "000011110000",
-        "011111111110",
-        "011111111110",
-        "000011110000",
-        "000001100000",
-        "001001100100",
-        "000001100000",
-        "000000000000",
-    )
-
-    private val FALLBACK_GLYPHS = mapOf(
-        "clock" to listOf(
-            "000111111000",
-            "001000000100",
-            "010001100010",
-            "100001100001",
-            "100001100001",
-            "100001111001",
-            "100000000001",
-            "100000000001",
-            "010000000010",
-            "001000000100",
-            "000111111000",
-            "000000000000",
-        ),
-        "flag" to listOf(
-            "001000000000",
-            "001111111100",
-            "001111111000",
-            "001111110000",
-            "001111111000",
-            "001111111100",
-            "001000000000",
-            "001000000000",
-            "001000000000",
-            "001000000000",
-            "011100000000",
-            "000000000000",
-        ),
-        "cube" to listOf(
-            "000011110000",
-            "001111111100",
-            "011100001110",
-            "110011110011",
-            "101001100101",
-            "100101101001",
-            "100011110001",
-            "100001100001",
-            "011001100110",
-            "000111111000",
-            "000001100000",
-            "000000000000",
-        ),
-        "target" to listOf(
-            "000111111000",
-            "001000000100",
-            "010011110010",
-            "100100001001",
-            "101001100101",
-            "101001100101",
-            "100100001001",
-            "010011110010",
-            "001000000100",
-            "000111111000",
-            "000000000000",
-            "000000000000",
-        ),
-        "note" to listOf(
-            "011111111000",
-            "010000001100",
-            "010111101010",
-            "010000001110",
-            "010111111010",
-            "010000000010",
-            "010111110010",
-            "010000000010",
-            "010111000010",
-            "010000000010",
-            "011111111110",
-            "000000000000",
-        ),
-        "chart" to listOf(
-            "000000000000",
-            "000000001100",
-            "000000001100",
-            "000001101100",
-            "000001101100",
-            "001101101100",
-            "001101101100",
-            "001101101100",
-            "001101101100",
-            "111111111111",
-            "000000000000",
-            "000000000000",
-        ),
-        "calendar" to listOf(
-            "001000000100",
-            "011111111110",
-            "010000000010",
-            "011111111110",
-            "010110110010",
-            "010110110010",
-            "010000000010",
-            "010110110010",
-            "010110110010",
-            "010000000010",
-            "011111111110",
-            "000000000000",
-        ),
-        "sparkle" to SPARKLE_12,
-    )
-
-    fun glyph(name: String, color: Int, sizePx: Int = 36, externalRows: List<String>? = null): Bitmap {
-        val side = sizePx.coerceIn(12, 72)
-        val bmp = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val rows = externalRows ?: FALLBACK_GLYPHS[name] ?: SPARKLE_12
-        val unit = floor(side / 12f).coerceAtLeast(1f)
-        val ox = ((side - unit * 12f) / 2f).roundToInt().toFloat()
-        val oy = ((side - unit * 12f) / 2f).roundToInt().toFloat()
-        val paint = Paint().apply {
-            this.color = color
-            isAntiAlias = false
-            style = Paint.Style.FILL
+    private fun pixelTypeface(context: Context): Typeface {
+        if (!fontLoaded) {
+            cachedPixelFont = runCatching {
+                ResourcesCompat.getFont(context.applicationContext, R.font.fusion_pixel_12px_zh_hans)
+            }.getOrNull()
+            fontLoaded = true
         }
-        for (y in rows.indices.take(12)) {
-            val row = rows[y]
-            for (x in row.indices.take(12)) {
-                if (row[x] == '1') {
-                    canvas.drawRect(ox + x * unit, oy + y * unit, ox + (x + 1) * unit, oy + (y + 1) * unit, paint)
+        return cachedPixelFont ?: Typeface.MONOSPACE
+    }
+
+    /** Renders crisp Fusion Pixel display text (hero percentages, durations, days, indices). */
+    fun pixelText(
+        context: Context,
+        text: String,
+        color: Int,
+        textSizePx: Float,
+        heightPx: Int,
+        align: Paint.Align = Paint.Align.CENTER,
+        minWidthPx: Int = 1,
+        maxWidthPx: Int = 560,
+    ): Bitmap {
+        val paint = Paint().apply {
+            isAntiAlias = false
+            isSubpixelText = false
+            this.color = color
+            typeface = pixelTypeface(context)
+            textSize = textSizePx
+            textAlign = Paint.Align.LEFT
+        }
+        val measured = ceil(paint.measureText(text).toDouble()).toInt().coerceAtLeast(1)
+        val scaleDown = if (measured > maxWidthPx - 4) (maxWidthPx - 4).toFloat() / measured else 1f
+        if (scaleDown < 1f) paint.textSize = textSizePx * scaleDown
+        val finalTextW = ceil(paint.measureText(text).toDouble()).toInt().coerceAtLeast(1)
+        val w = maxOf(minWidthPx, finalTextW + 4).coerceAtMost(maxWidthPx)
+        val h = heightPx.coerceAtLeast(12)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val fm = paint.fontMetrics
+        val x = when (align) {
+            Paint.Align.LEFT -> 1f
+            Paint.Align.RIGHT -> (w - finalTextW - 1).toFloat().coerceAtLeast(0f)
+            Paint.Align.CENTER -> ((w - finalTextW) / 2f).coerceAtLeast(0f)
+        }
+        val baseline = (h - (fm.ascent + fm.descent)) / 2f
+        c.drawText(text, x, baseline, paint)
+        return bmp
+    }
+
+    /** Exact concentric radial dot-matrix sculpture echoing Tasks page GalleryRadialDotSculpture. */
+    fun radialDotRing(
+        fraction: Float,
+        accent: Int,
+        track: Int,
+        goldReached: Boolean,
+        highlight: Int,
+        sizePx: Int = 260,
+    ): Bitmap {
+        val clamped = fraction.coerceIn(0f, 1f)
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val cx = sizePx / 2f
+        val cy = sizePx / 2f
+        val maxR = sizePx * 0.455f
+        val innerR = sizePx * 0.285f
+        val rings = 4
+        val rays = 32
+        for (ray in 0 until rays) {
+            val rayFrac = ray.toFloat() / rays.toFloat()
+            val angle = -PI / 2.0 + rayFrac * 2.0 * PI
+            val cosA = cos(angle).toFloat()
+            val sinA = sin(angle).toFloat()
+            val filled = clamped > 0f && (clamped >= 0.999f || rayFrac < clamped)
+            val edgeRay = clamped in 0.001f..0.998f && abs(rayFrac - clamped) < (1.2f / rays)
+            for (ring in 0 until rings) {
+                val t = ring.toFloat() / (rings - 1).toFloat()
+                val r = innerR + (maxR - innerR) * t
+                val x = cx + cosA * r
+                val y = cy + sinA * r
+                val dotSide = sizePx * (if (filled) 0.017f + 0.006f * t else 0.011f + 0.004f * t)
+                p.color = when {
+                    edgeRay && ring == rings - 1 -> if (goldReached) highlight else accent
+                    filled -> withAlpha(accent, (150 + (105 * t)).toInt().coerceIn(0, 255))
+                    else -> withAlpha(track, (130 + (60 * t)).toInt().coerceIn(0, 255))
                 }
+                c.drawRect(x - dotSide, y - dotSide, x + dotSide, y + dotSide, p)
             }
         }
         return bmp
     }
 
+    /** Crisp segmented bar matching FormalProgress in the main app. */
     fun segmentedBar(
-        fraction: Float,
-        segments: Int,
+        completed: Int,
+        target: Int,
         fillColor: Int,
         trackColor: Int,
-        topHighlightColor: Int? = null,
-        widthPx: Int = 320,
-        heightPx: Int = 10,
-        gapPx: Int = 4,
+        highlightColor: Int,
+        gilded: Boolean,
+        widthPx: Int = 360,
+        heightPx: Int = 12,
     ): Bitmap {
-        val w = widthPx.coerceIn(48, 480)
-        val h = heightPx.coerceIn(4, 24)
-        val count = segments.coerceIn(1, 24)
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val gap = gapPx.toFloat().coerceAtMost((w / count.toFloat()) * 0.4f)
-        val segW = ((w - gap * (count - 1)) / count).coerceAtLeast(1f)
-        val filled = fraction.coerceIn(0f, 1f) * count
-        val trackPaint = Paint().apply { color = trackColor; isAntiAlias = false }
-        val fillPaint = Paint().apply { color = fillColor; isAntiAlias = false }
-        val hiPaint = topHighlightColor?.let { Paint().apply { color = it; isAntiAlias = false } }
-        val hiH = (h * 0.36f).coerceAtLeast(1f)
-        for (i in 0 until count) {
+        val segs = target.coerceIn(1, 20)
+        val maxVal = target.coerceAtLeast(1)
+        val filled = (completed.toFloat() / maxVal * segs).coerceIn(0f, segs.toFloat())
+        val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint().apply { isAntiAlias = false }
+        val gap = maxOf(3f, widthPx * 0.011f)
+        val segW = ((widthPx - gap * (segs - 1)) / segs).coerceAtLeast(2f)
+        for (i in 0 until segs) {
             val left = i * (segW + gap)
-            canvas.drawRect(left, 0f, left + segW, h.toFloat(), trackPaint)
-            val part = (filled - i).coerceIn(0f, 1f)
-            if (part > 0f) {
-                val right = left + segW * part
-                canvas.drawRect(left, 0f, right, h.toFloat(), fillPaint)
-                if (hiPaint != null) {
-                    canvas.drawRect(left, 0f, right, hiH, hiPaint)
+            p.color = trackColor
+            c.drawRect(left, 0f, left + segW, heightPx.toFloat(), p)
+            val frac = (filled - i).coerceIn(0f, 1f)
+            if (frac > 0f) {
+                val w = segW * frac
+                p.color = fillColor
+                c.drawRect(left, 0f, left + w, heightPx.toFloat(), p)
+                if (gilded) {
+                    p.color = withAlpha(highlightColor, 130)
+                    c.drawRect(left, 0f, left + w, maxOf(2f, heightPx * 0.34f), p)
                 }
             }
         }
         return bmp
     }
 
-    /** Authentic 24-hour 15-minute stacked pixel skyline chart echoing NativeTodayFocusPanel. */
-    fun miniTimeline(
-        quarters96: IntArray,
+    /** 24-hour stacked 15-min pixel skyline matching NativeTodayFocusPanel.kt. */
+    fun todaySkyline(
+        quarters: IntArray,
+        peakHour: Int?,
+        dark: Boolean,
         goalReached: Boolean,
-        palette: IntArray,
-        unallocatedColor: Int,
-        outlineColor: Int,
-        axisColor: Int,
-        starColor: Int,
-        highlightTopColor: Int?,
-        widthPx: Int = 320,
-        heightPx: Int = 92,
+        widthPx: Int = 460,
+        heightPx: Int = 164,
     ): Bitmap {
-        val w = widthPx.coerceIn(120, 420)
-        val h = heightPx.coerceIn(48, 140)
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
+        val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val sx = widthPx / 400f
+        val sy = heightPx / 128f
+        val strokeScale = minOf(sx, sy)
+        val ink = if (dark) 0xFFEFEEE9.toInt() else 0xFF151715.toInt()
+        val muted = if (dark) 0xFFA7B3AB.toInt() else 0xFF535854.toInt()
+        val goalInk = if (dark) 0xFFDFD0AA.toInt() else 0xFF7D693D.toInt()
+        val goalBright = if (dark) 0xFFF7F1DE.toInt() else 0xFFFAF6E8.toInt()
+        val palette = when {
+            goalReached && dark -> intArrayOf(0xFFDFD0A8.toInt(), 0xFFC7B486.toInt(), 0xFFAE9B6E.toInt(), 0xFFD5C59B.toInt())
+            goalReached -> intArrayOf(0xFFA99259.toInt(), 0xFFBCA66E.toInt(), 0xFF8E7743.toInt(), 0xFFCBB882.toInt())
+            dark -> intArrayOf(0xFF9FC1AD.toInt(), 0xFF8EAB99.toInt(), 0xFF7F9789.toInt(), 0xFF6F8376.toInt())
+            else -> intArrayOf(0xFF557262.toInt(), 0xFF6D8378.toInt(), 0xFF87978D.toInt(), 0xFF9EACA3.toInt())
+        }
+        val outlineInk = if (goalReached) goalInk else ink
+        val left = 8f
+        val cellW = 384f / 24f
+        val base = 98f
+        val step = 18f
 
-        val padX = 4f
-        val topPad = 14f
-        val bottomPad = 12f
-        val chartW = w - padX * 2f
-        val colW = chartW / 24f
-        val baseY = h - bottomPad
-        val stepH = (baseY - topPad) / 4f
-
-        val dashPaint = Paint().apply {
-            color = axisColor
-            alpha = 90
-            strokeWidth = 1f
+        // Dashed vertical 06 / 12 / 18 guides
+        val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = withAlpha(muted, if (dark) 82 else 68)
+            strokeWidth = 1f * strokeScale
             style = Paint.Style.STROKE
-            pathEffect = DashPathEffect(floatArrayOf(4f, 5f), 0f)
+            pathEffect = DashPathEffect(floatArrayOf(3f * strokeScale, 4f * strokeScale), 0f)
         }
-        for (hour in intArrayOf(6, 12, 18)) {
-            val x = padX + hour * colW
-            canvas.drawLine(x, topPad, x, baseY, dashPaint)
+        for (h in intArrayOf(6, 12, 18)) {
+            val x = (left + h * cellW) * sx
+            c.drawLine(x, 18f * sy, x, base * sy, dashPaint)
         }
 
-        val occupied = Array(24) { hour ->
-            val list = IntArray(4)
-            var n = 0
-            for (q in 0 until 4) {
-                val owner = quarters96.getOrElse(hour * 4 + q) { -1 }
-                if (owner >= 0) list[n++] = owner
-            }
-            list.copyOf(n)
+        val hours = Array(24) { h ->
+            (0..3).mapNotNull { q -> quarters.getOrElse(h * 4 + q) { -1 }.takeIf { it >= 0 } }
         }
         val fillPaint = Paint().apply { isAntiAlias = false; style = Paint.Style.FILL }
-        val hiPaint = highlightTopColor?.let { Paint().apply { color = it; isAntiAlias = false } }
         val strokePaint = Paint().apply {
-            color = outlineColor
-            alpha = if (goalReached) 110 else 72
-            strokeWidth = 1f
+            isAntiAlias = false
             style = Paint.Style.STROKE
+            strokeWidth = 0.6f * strokeScale
+            color = withAlpha(outlineInk, if (goalReached) 96 else 56)
         }
-        var peakHour = -1
-        var peakCount = 0
-        for (hour in 0 until 24) {
-            val owners = occupied[hour]
-            if (owners.size > peakCount) {
-                peakCount = owners.size
-                peakHour = hour
-            }
-            val left = padX + hour * colW + 1f
-            val right = padX + (hour + 1) * colW - 1f
-            for (level in owners.indices) {
-                val owner = owners[level]
-                val top = baseY - (level + 1) * stepH + 1f
-                val bottom = baseY - level * stepH - 1f
-                fillPaint.color = if (owner == 4) unallocatedColor else palette[owner % palette.size]
-                fillPaint.alpha = if (goalReached) 224 else 208
-                canvas.drawRect(left, top, right, bottom, fillPaint)
-                if (goalReached && hiPaint != null) {
-                    canvas.drawRect(left, top, right, top + ((bottom - top) * 0.28f).coerceAtLeast(1.5f), hiPaint)
+        for (h in 0 until 24) {
+            val occupied = hours[h]
+            occupied.forEachIndexed { level, owner ->
+                val x0 = (left + h * cellW + 0.6f) * sx
+                val y0 = (base - (level + 1) * step + 0.6f) * sy
+                val x1 = (left + (h + 1) * cellW - 0.6f) * sx
+                val y1 = (base - level * step - 0.6f) * sy
+                val block = if (owner >= 4) outlineInk else palette[owner % palette.size]
+                fillPaint.color = withAlpha(block, if (goalReached) 222 else 198)
+                c.drawRect(x0, y0, x1, y1, fillPaint)
+                if (goalReached) {
+                    fillPaint.color = withAlpha(goalBright, 108)
+                    c.drawRect(x0, y0, x1, y0 + minOf((y1 - y0) * 0.28f, 2.5f * sy), fillPaint)
                 }
-                canvas.drawRect(left, top, right, bottom, strokePaint)
+                c.drawRect(x0, y0, x1, y1, strokePaint)
             }
         }
 
-        // Skyline silhouette path
-        if (peakCount > 0) {
+        // Peak pixel 4-point star when daily goal reached
+        if (goalReached && peakHour != null && peakHour in 0..23 && hours[peakHour].isNotEmpty()) {
+            val count = hours[peakHour].size
+            val px = (left + (peakHour + 0.5f) * cellW) * sx
+            val py = (base - count * step - 8f) * sy
+            val u = 2f * strokeScale
+            fillPaint.color = if (dark) goalBright else goalInk
+            c.drawRect(px - u * 0.5f, py - u * 2f, px + u * 0.5f, py + u * 2f, fillPaint)
+            c.drawRect(px - u * 2f, py - u * 0.5f, px + u * 2f, py + u * 0.5f, fillPaint)
+        }
+
+        // Stepped silhouette outline
+        if (hours.any { it.isNotEmpty() }) {
             val path = Path()
-            for (hour in 0 until 24) {
-                val x = padX + hour * colW
-                val y = baseY - occupied[hour].size * stepH
-                if (hour == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                path.lineTo(x + colW, y)
+            for (h in 0 until 24) {
+                val x = (left + h * cellW) * sx
+                val y = (base - hours[h].size * step) * sy
+                if (h == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                path.lineTo(x + cellW * sx, y)
             }
             val linePaint = Paint().apply {
-                color = outlineColor
-                alpha = if (goalReached) 215 else 180
-                strokeWidth = if (goalReached) 2f else 1.5f
-                style = Paint.Style.STROKE
                 isAntiAlias = false
+                style = Paint.Style.STROKE
+                strokeWidth = (if (goalReached) 1.2f else 0.9f) * strokeScale
+                color = withAlpha(outlineInk, 180)
             }
-            canvas.drawPath(path, linePaint)
+            c.drawPath(path, linePaint)
         }
 
-        // Peak hour pixel sparkle when daily goal reached
-        if (goalReached && peakHour >= 0) {
-            val cx = padX + (peakHour + 0.5f) * colW
-            val cy = (baseY - peakCount * stepH - 6f).coerceAtLeast(4f)
-            val u = 2f
-            val starPaint = Paint().apply { color = starColor; isAntiAlias = false }
-            canvas.drawRect(cx - u * 0.5f, cy - u * 2f, cx + u * 0.5f, cy + u * 2f, starPaint)
-            canvas.drawRect(cx - u * 2f, cy - u * 0.5f, cx + u * 2f, cy + u * 0.5f, starPaint)
+        // Baseline & ticks
+        val axisPaint = Paint().apply {
+            isAntiAlias = false
+            color = withAlpha(outlineInk, 140)
+            strokeWidth = 0.9f * strokeScale
+        }
+        c.drawLine(left * sx, base * sy, (left + 384f) * sx, base * sy, axisPaint)
+        axisPaint.color = withAlpha(muted, 150)
+        for (h in 0..24) {
+            val x = (left + h * cellW) * sx
+            val tick = if (h % 6 == 0) 5.5f else 2.2f
+            c.drawLine(x, base * sy, x, (base + tick) * sy, axisPaint)
         }
 
-        // Baseline & tick marks
-        val axisPaint = Paint().apply { color = axisColor; alpha = 180; strokeWidth = 1.2f }
-        canvas.drawLine(padX, baseY, w - padX, baseY, axisPaint)
-        for (hour in 0..24) {
-            val x = padX + hour * colW
-            val tick = if (hour % 6 == 0) 6f else 3f
-            canvas.drawLine(x, baseY, x, baseY + tick, axisPaint)
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = muted
+            textSize = 13.5f * strokeScale
+            typeface = Typeface.MONOSPACE
+        }
+        for (h in intArrayOf(0, 6, 12, 18, 24)) {
+            labelPaint.textAlign = when (h) {
+                0 -> Paint.Align.LEFT
+                24 -> Paint.Align.RIGHT
+                else -> Paint.Align.CENTER
+            }
+            c.drawText(h.toString().padStart(2, '0'), (left + h * cellW) * sx, 121f * sy, labelPaint)
         }
         return bmp
     }
 
-    /** 18-week (126-day) crisp pixel focus heatmap echoing NativeStatisticsPage. */
-    fun miniHeatmap(
+    /** 18-week pixel focus heatmap strictly honoring Statistics rules:
+     * 0-minute cells stay BLANK, 4-band brand pine green, and goal-reached
+     * days display the signature top champagne bar + bright corner jewel. */
+    fun heatmap(
         levels: IntArray,
         goalMet: BooleanArray,
-        bandColors: IntArray,
-        goldDotColor: Int,
-        todayRingColor: Int,
-        widthPx: Int = 396,
-        heightPx: Int = 116,
+        dark: Boolean,
+        widthPx: Int = 720,
+        heightPx: Int = 216,
     ): Bitmap {
-        val cols = WidgetSnapshot.HEATMAP_WEEKS
+        val cols = 18
         val rows = 7
+        val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint().apply { isAntiAlias = false; style = Paint.Style.FILL }
+        val stroke = Paint().apply { isAntiAlias = false; style = Paint.Style.STROKE }
+
+        val bands = if (dark) {
+            intArrayOf(0, 0xFF3A6E52.toInt(), 0xFF4A8A62.toInt(), 0xFF5BA671.toInt(), 0xFF87D59C.toInt())
+        } else {
+            intArrayOf(0, 0xFF77A88E.toInt(), 0xFF569476.toInt(), 0xFF3C7C5E.toInt(), 0xFF256244.toInt())
+        }
+        val goalJewel = if (dark) 0xFFE8D9AC.toInt() else 0xFFC9B374.toInt()
+        val goalBright = if (dark) 0xFFF7F1DE.toInt() else 0xFFFAF6E8.toInt()
+        val todayRing = if (dark) 0xFFEFEEE9.toInt() else 0xFF151715.toInt()
+        val blankDot = if (dark) 0x24A7B3AB else 0x24535854
+
+        val pad = 6f
+        val gapRatio = 0.28f
+        val cellByW = (widthPx - pad * 2f) / (cols + (cols - 1) * gapRatio)
+        val cellByH = (heightPx - pad * 2f) / (rows + (rows - 1) * gapRatio)
+        val side = floor(minOf(cellByW, cellByH).toDouble()).toFloat().coerceAtLeast(6f)
+        val gap = floor((side * gapRatio).toDouble()).toFloat().coerceAtLeast(2f)
+        val gridW = cols * side + (cols - 1) * gap
+        val gridH = rows * side + (rows - 1) * gap
+        val startX = floor(((widthPx - gridW) / 2f).toDouble()).toFloat()
+        val startY = floor(((heightPx - gridH) / 2f).toDouble()).toFloat()
+
         val total = cols * rows
-        val w = widthPx.coerceIn(180, 480)
-        val h = heightPx.coerceIn(64, 160)
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-
-        val gap = 4f
-        val cellW = (w - gap * (cols - 1)) / cols
-        val cellH = (h - gap * (rows - 1)) / rows
-        val cell = floor(minOf(cellW, cellH)).coerceAtLeast(4f)
-        val totalW = cell * cols + gap * (cols - 1)
-        val totalH = cell * rows + gap * (rows - 1)
-        val ox = ((w - totalW) / 2f).roundToInt().toFloat()
-        val oy = ((h - totalH) / 2f).roundToInt().toFloat()
-
-        val fillPaint = Paint().apply { isAntiAlias = false; style = Paint.Style.FILL }
-        val goldPaint = Paint().apply { color = goldDotColor; isAntiAlias = false; style = Paint.Style.FILL }
-        val ringPaint = Paint().apply {
-            color = todayRingColor
-            strokeWidth = 2f
-            style = Paint.Style.STROKE
-            isAntiAlias = false
-        }
-        val dot = (cell * 0.30f).coerceAtLeast(2f).roundToInt().toFloat()
-        for (idx in 0 until total) {
-            val col = idx / rows
-            val row = idx % rows
-            val left = ox + col * (cell + gap)
-            val top = oy + row * (cell + gap)
-            val level = levels.getOrElse(idx) { 0 }.coerceIn(0, 4)
-            fillPaint.color = bandColors[level]
-            canvas.drawRect(left, top, left + cell, top + cell, fillPaint)
-            if (goalMet.getOrElse(idx) { false }) {
-                val dl = left + ((cell - dot) / 2f).roundToInt()
-                val dt = top + ((cell - dot) / 2f).roundToInt()
-                canvas.drawRect(dl, dt, dl + dot, dt + dot, goldPaint)
-            }
-            if (idx == total - 1) {
-                canvas.drawRect(left + 1f, top + 1f, left + cell - 1f, top + cell - 1f, ringPaint)
+        val srcOffset = (levels.size - total).coerceAtLeast(0)
+        for (col in 0 until cols) {
+            for (row in 0 until rows) {
+                val idx = srcOffset + col * rows + row
+                val level = levels.getOrElse(idx) { 0 }.coerceIn(0, 4)
+                val met = goalMet.getOrElse(idx) { false }
+                val x = startX + col * (side + gap)
+                val y = startY + row * (side + gap)
+                if (level > 0) {
+                    p.color = bands[level]
+                    c.drawRect(x, y, x + side, y + side, p)
+                    if (met) {
+                        val cap = maxOf(2f, floor((side * 0.24f).toDouble()).toFloat())
+                        val jewel = maxOf(3f, floor((side * 0.38f).toDouble()).toFloat())
+                        p.color = goalJewel
+                        c.drawRect(x, y, x + side, y + cap, p)
+                        p.color = goalBright
+                        c.drawRect(x + side - jewel, y, x + side, y + jewel, p)
+                    }
+                } else {
+                    // Truly blank 0-min day with only a whisper-faint 2px registration dot so grid rhythm stays readable
+                    val d = maxOf(1.5f, side * 0.09f)
+                    val cx = x + side / 2f
+                    val cy = y + side / 2f
+                    p.color = blankDot
+                    c.drawRect(cx - d / 2f, cy - d / 2f, cx + d / 2f, cy + d / 2f, p)
+                }
+                if (col == cols - 1 && row == rows - 1) {
+                    stroke.color = if (met) goalJewel else todayRing
+                    stroke.strokeWidth = maxOf(2f, side * 0.11f)
+                    val inset = stroke.strokeWidth / 2f + 1.5f
+                    c.drawRect(x - inset, y - inset, x + side + inset, y + side + inset, stroke)
+                }
             }
         }
         return bmp
     }
 
-    /** Subtle architectural dot-grid canvas with 4-corner Gallery framing brackets. */
-    fun blueprintBackdrop(
-        dotColor: Int,
-        bracketColor: Int,
-        widthPx: Int = 360,
-        heightPx: Int = 180,
-        stepPx: Int = 18,
-    ): Bitmap {
-        val w = widthPx.coerceIn(120, 420)
-        val h = heightPx.coerceIn(72, 240)
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val dotPaint = Paint().apply { color = dotColor; isAntiAlias = false }
-        val step = stepPx.coerceAtLeast(8)
-        var y = step / 2
-        while (y < h) {
-            var x = step / 2
-            while (x < w) {
-                canvas.drawRect(x.toFloat(), y.toFloat(), x + 2f, y + 2f, dotPaint)
-                x += step
-            }
-            y += step
+    /** Compact 4-band + champagne-mark legend matching Statistics page. */
+    fun heatmapLegend(dark: Boolean, widthPx: Int = 140, heightPx: Int = 18): Bitmap {
+        val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint().apply { isAntiAlias = false }
+        val bands = if (dark) {
+            intArrayOf(0xFF3A6E52.toInt(), 0xFF4A8A62.toInt(), 0xFF5BA671.toInt(), 0xFF87D59C.toInt())
+        } else {
+            intArrayOf(0xFF77A88E.toInt(), 0xFF569476.toInt(), 0xFF3C7C5E.toInt(), 0xFF256244.toInt())
         }
-        drawCornerBrackets(canvas, w.toFloat(), h.toFloat(), bracketColor, len = 12f, thick = 3f, inset = 2f)
+        val side = heightPx.toFloat() * 0.78f
+        val gap = side * 0.42f
+        val totalW = bands.size * side + (bands.size - 1) * gap
+        var x = widthPx - totalW
+        val y = (heightPx - side) / 2f
+        for (col in bands) {
+            p.color = col
+            c.drawRect(x, y, x + side, y + side, p)
+            x += side + gap
+        }
         return bmp
     }
 
-    fun cornerBrackets(bracketColor: Int, widthPx: Int = 200, heightPx: Int = 200): Bitmap {
-        val w = widthPx.coerceIn(64, 320)
-        val h = heightPx.coerceIn(64, 320)
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        drawCornerBrackets(canvas, w.toFloat(), h.toFloat(), bracketColor, len = 12f, thick = 3f, inset = 2f)
+    /** Crisp 12x12 integer-snapped pixel glyphs matching PixelGlyph & PixelSparkleGlyph. */
+    fun glyph(kind: String, color: Int, sizePx: Int = 36): Bitmap {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint().apply { isAntiAlias = false; this.color = color }
+        val u = sizePx / 12f
+        fun px(x: Int, y: Int, w: Int = 1, h: Int = 1, alpha: Int = 255) {
+            p.color = withAlpha(color, alpha)
+            c.drawRect(x * u, y * u, (x + w) * u, (y + h) * u, p)
+        }
+        when (kind) {
+            "sparkle" -> {
+                px(5, 1, 2, 10); px(1, 5, 10, 2); px(4, 4, 4, 4)
+                px(2, 2, 1, 1, 160); px(9, 2, 1, 1, 160); px(2, 9, 1, 1, 160); px(9, 9, 1, 1, 160)
+            }
+            "clock" -> {
+                px(4, 1, 4, 1); px(2, 2, 2, 1); px(8, 2, 2, 1)
+                px(1, 4, 1, 4); px(10, 4, 1, 4)
+                px(2, 9, 2, 1); px(8, 9, 2, 1); px(4, 10, 4, 1)
+                px(5, 3, 1, 4); px(6, 6, 3, 1)
+            }
+            "chart" -> {
+                px(1, 7, 2, 4); px(5, 4, 2, 7); px(9, 2, 2, 9)
+                px(1, 11, 10, 1)
+            }
+            "flag" -> {
+                px(2, 1, 1, 10); px(3, 2, 7, 1); px(3, 3, 6, 3); px(3, 6, 7, 1)
+            }
+            "note" -> {
+                px(2, 1, 7, 1); px(2, 1, 1, 10); px(9, 3, 1, 8); px(2, 10, 8, 1)
+                px(8, 2, 1, 1); px(4, 4, 4, 1); px(4, 6, 4, 1); px(4, 8, 3, 1)
+            }
+            "calendar" -> {
+                px(3, 1, 1, 2); px(8, 1, 1, 2)
+                px(1, 2, 10, 1); px(1, 4, 10, 1); px(1, 2, 1, 9); px(10, 2, 1, 9); px(1, 10, 10, 1)
+                px(3, 6, 2, 2); px(7, 6, 2, 2)
+            }
+            "checkbox" -> {
+                px(2, 2, 8, 1); px(2, 9, 8, 1); px(2, 2, 1, 8); px(9, 2, 1, 8)
+            }
+            "house" -> {
+                px(5, 1, 2, 1); px(4, 2, 4, 1); px(3, 3, 6, 1); px(2, 4, 8, 1); px(1, 5, 10, 1)
+                px(2, 6, 8, 5)
+            }
+            else -> { // cube
+                px(4, 1, 4, 1); px(2, 2, 2, 1); px(8, 2, 2, 1)
+                px(1, 3, 1, 6); px(10, 3, 1, 6)
+                px(2, 4, 2, 1); px(8, 4, 2, 1); px(4, 5, 4, 1)
+                px(5, 6, 2, 5); px(2, 9, 2, 1); px(8, 9, 2, 1); px(4, 10, 4, 1)
+            }
+        }
         return bmp
     }
 
-    private fun drawCornerBrackets(
-        canvas: Canvas,
-        w: Float,
-        h: Float,
-        color: Int,
-        len: Float,
-        thick: Float,
-        inset: Float,
-    ) {
-        val p = Paint().apply { this.color = color; isAntiAlias = false }
-        canvas.drawRect(inset, inset, inset + len, inset + thick, p)
-        canvas.drawRect(inset, inset, inset + thick, inset + len, p)
-        canvas.drawRect(w - inset - len, inset, w - inset, inset + thick, p)
-        canvas.drawRect(w - inset - thick, inset, w - inset, inset + len, p)
-        canvas.drawRect(inset, h - inset - thick, inset + len, h - inset, p)
-        canvas.drawRect(inset, h - inset - len, inset + thick, h - inset, p)
-        canvas.drawRect(w - inset - len, h - inset - thick, w - inset, h - inset, p)
-        canvas.drawRect(w - inset - thick, h - inset - len, w - inset, h - inset, p)
-    }
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        (alpha.coerceIn(0, 255) shl 24) or (color and 0x00FFFFFF)
 }

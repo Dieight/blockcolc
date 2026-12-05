@@ -4,51 +4,51 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Paint
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
+import com.blockcolc.preview.BlockcolcWidgetRouter
 import com.blockcolc.preview.MainActivity
 import com.blockcolc.preview.R
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-/** Renders the 6 distinct Blockcolc home-screen AppWidgets from one read-only WidgetSnapshot.
- * Reuses the exact Gallery palette (matte warm paper, obsidian charcoal, pine green,
- * and muted matte champagne gold for fulfilled daily goals). */
+/** Unified Gallery-family AppWidget renderer. All 5 widgets share the exact
+ * paper/ink surfaces, pine green primary, muted matte champagne gold fulfilled
+ * daily-goal state, Fusion Pixel display numerals, and ColorOS/Android 12+
+ * adaptive rounded outer corners. */
 internal object WidgetRenderer {
-    // Palette tokens synchronized with NativePalette.kt
-    private const val PAPER_LIGHT_INK = 0xFF151715.toInt()
-    private const val PAPER_LIGHT_SUB = 0xFF535854.toInt()
-    private const val PAPER_LIGHT_PINE = 0xFF256244.toInt()
-    private const val PAPER_LIGHT_TRACK = 0xFFE0DED6.toInt()
-    private const val PAPER_LIGHT_GOLD = 0xFF7D693D.toInt()
-    private const val PAPER_LIGHT_GOLD_BAR = 0xFFA99259.toInt()
-    private const val PAPER_LIGHT_GOLD_HI = 0xFFFAF6E8.toInt()
+    // Synchronized with NativePalette.kt (Direction A · Matte Champagne Gold)
+    private const val LIGHT_INK = 0xFF151715.toInt()
+    private const val LIGHT_SUB = 0xFF535854.toInt()
+    private const val LIGHT_DIV = 0xFFE0DED6.toInt()
+    private const val LIGHT_PINE = 0xFF256244.toInt()
+    private const val LIGHT_GOLD_INK = 0xFF7D693D.toInt()
+    private const val LIGHT_GOLD_BAR = 0xFFA99259.toInt()
+    private const val LIGHT_GOLD_HI = 0xFFFAF6E8.toInt()
 
     private const val DARK_INK = 0xFFEFEEE9.toInt()
     private const val DARK_SUB = 0xFFA7B3AB.toInt()
+    private const val DARK_DIV = 0xFF222824.toInt()
     private const val DARK_PINE = 0xFF6FCE96.toInt()
-    private const val DARK_TRACK = 0xFF28302B.toInt()
-    private const val DARK_GOLD = 0xFFDFD0AA.toInt()
+    private const val DARK_GOLD_INK = 0xFFDFD0AA.toInt()
     private const val DARK_GOLD_BAR = 0xFFCBB88C.toInt()
     private const val DARK_GOLD_HI = 0xFFF7F1DE.toInt()
-    private const val DARK_GOLD_DOT = 0xFFE8D9AC.toInt()
 
-    private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+    private val DATE_CN = DateTimeFormatter.ofPattern("M月d日", Locale.CHINA)
+    private val DATE_EN = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
 
     fun renderFor(context: Context, provider: Class<*>, s: WidgetSnapshot): RemoteViews = when (provider) {
-        SplitGlassFocusWidgetProvider::class.java -> renderSplitGlassFocus(context, s)
-        SplitPaperSmokeWidgetProvider::class.java -> renderSplitPaperSmoke(context, s)
-        BlueprintHeatmapWidgetProvider::class.java -> renderBlueprintHeatmap(context, s)
-        GalleryGoalSquareWidgetProvider::class.java -> renderGalleryGoalSquare(context, s)
-        FrostedNotesWidgetProvider::class.java -> renderFrostedNotes(context, s)
-        CountdownSteleWidgetProvider::class.java -> renderCountdownStele(context, s)
-        else -> renderSplitGlassFocus(context, s)
+        GalleryGoalSquareWidgetProvider::class.java -> renderProjectDial(context, s)
+        SplitPaperSmokeWidgetProvider::class.java -> renderTodayRhythm(context, s)
+        BlueprintHeatmapWidgetProvider::class.java -> renderHeatmap(context, s)
+        FrostedNotesWidgetProvider::class.java -> renderNotes(context, s)
+        CountdownSteleWidgetProvider::class.java -> renderCountdown(context, s)
+        else -> renderTodayRhythm(context, s)
     }
 
     private fun isDark(context: Context, s: WidgetSnapshot): Boolean = when (s.themeMode) {
@@ -58,608 +58,436 @@ internal object WidgetRenderer {
     }
 
     private fun isEn(s: WidgetSnapshot): Boolean = s.language == "en"
-    private fun tr(s: WidgetSnapshot, zh: String, en: String): String = if (isEn(s)) en else zh
 
-    private fun openAppIntent(context: Context, page: String, requestCode: Int): PendingIntent {
+    private fun openApp(context: Context, page: String, requestCode: Int): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
-            action = Intent.ACTION_MAIN
-            addCategory(Intent.CATEGORY_LAUNCHER)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra("blockcolc_widget_page", page)
+            action = "com.blockcolc.widget.OPEN_$page"
+            putExtra(BlockcolcWidgetRouter.EXTRA_TARGET_PAGE, page)
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return PendingIntent.getActivity(
-            context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        return PendingIntent.getActivity(context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    private fun compactDuration(ms: Long, en: Boolean): String {
-        val min = (ms / 60_000L).coerceAtLeast(0L)
-        return when {
-            ms in 1L..59_999L -> if (en) "<1m" else "<1分"
-            min < 60L -> if (en) "${min}m" else "${min}分钟"
-            min % 60L == 0L -> if (en) "${min / 60}h" else "${min / 60}小时"
-            else -> if (en) "${min / 60}h ${min % 60}m" else "${min / 60}时${min % 60}分"
+    private fun bindSurface(views: RemoteViews, dark: Boolean, gold: Boolean, frosted: Boolean = false) {
+        val bg = when {
+            frosted && dark && gold -> R.drawable.widget_bg_frosted_dark_gold
+            frosted && dark -> R.drawable.widget_bg_frosted_dark
+            frosted && gold -> R.drawable.widget_bg_frosted_light_gold
+            frosted -> R.drawable.widget_bg_frosted_light
+            dark && gold -> R.drawable.widget_bg_gallery_dark_gold
+            dark -> R.drawable.widget_bg_gallery_dark
+            gold -> R.drawable.widget_bg_gallery_light_gold
+            else -> R.drawable.widget_bg_gallery_light
         }
+        views.setInt(android.R.id.background, "setBackgroundResource", bg)
     }
 
-    private fun shortDate(s: WidgetSnapshot): String {
-        val d = s.todayDate.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
-        return if (isEn(s)) {
-            val mon = d.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH).uppercase(Locale.ROOT)
-            "$mon ${d.dayOfMonth}"
-        } else {
-            "${d.monthValue}月${d.dayOfMonth}日"
-        }
+    private fun plaqueDrawable(dark: Boolean, gold: Boolean): Int = when {
+        dark && gold -> R.drawable.widget_plaque_dark_gold
+        dark -> R.drawable.widget_plaque_dark
+        gold -> R.drawable.widget_plaque_light_gold
+        else -> R.drawable.widget_plaque_light
     }
 
-    private fun countdownInfo(s: WidgetSnapshot): Triple<String, String, Long>? {
-        val raw = s.countdownDate ?: return null
-        val target = runCatching { LocalDate.parse(raw) }.getOrNull() ?: return null
-        val today = LocalDate.now()
-        val days = ChronoUnit.DAYS.between(today, target)
-        val label = s.countdownTitle?.takeIf { it.isNotBlank() } ?: tr(s, "目标日", "Target day")
-        val badge = when {
-            days == 0L -> tr(s, "就是今天", "TODAY")
-            days > 0L -> if (isEn(s)) "${days}d" else "${days} 天"
-            else -> if (isEn(s)) "+${-days}d" else "已过 ${-days} 天"
-        }
-        return Triple(label, badge, days)
-    }
-
-    private fun bindLiveTimer(
-        rv: RemoteViews,
-        chronoId: Int,
-        staticId: Int,
-        s: WidgetSnapshot,
-        fallbackText: String,
-    ): Boolean {
+    private fun configureChronometer(views: RemoteViews, id: Int, s: WidgetSnapshot): Boolean {
         val now = System.currentTimeMillis()
-        val elapsed = SystemClock.elapsedRealtime()
-        if (s.phase == "FOCUS" && s.extensionStartedAtMs != null) {
-            val base = elapsed - (now - s.extensionStartedAtMs).coerceAtLeast(0L)
-            if (Build.VERSION.SDK_INT >= 24) rv.setChronometerCountDown(chronoId, false)
-            rv.setChronometer(chronoId, base, "+%s", true)
-            rv.setViewVisibility(chronoId, View.VISIBLE)
-            rv.setViewVisibility(staticId, View.GONE)
+        val elapsedNow = SystemClock.elapsedRealtime()
+        val ext = s.extensionStartedAtMs
+        if (ext != null && s.phase == "FOCUS") {
+            val base = elapsedNow - (now - ext).coerceAtLeast(0L)
+            if (Build.VERSION.SDK_INT >= 24) views.setBoolean(id, "setCountDown", false)
+            views.setChronometer(id, base, null, true)
             return true
         }
         val deadline = s.deadlineMs
-        if ((s.phase == "FOCUS" || s.phase == "REST") && deadline != null && deadline > now + 1000L) {
-            if (Build.VERSION.SDK_INT >= 24) {
-                val base = elapsed + (deadline - now)
-                rv.setChronometerCountDown(chronoId, true)
-                rv.setChronometer(chronoId, base, "%s", true)
-                rv.setViewVisibility(chronoId, View.VISIBLE)
-                rv.setViewVisibility(staticId, View.GONE)
-                return true
-            }
-            val endText = Instant.ofEpochMilli(deadline).atZone(ZoneId.systemDefault()).format(TIME_FMT)
-            rv.setTextViewText(staticId, endText)
-            rv.setViewVisibility(chronoId, View.GONE)
-            rv.setViewVisibility(staticId, View.VISIBLE)
+        if (deadline != null && (s.phase == "FOCUS" || s.phase == "REST") && deadline > now) {
+            val base = elapsedNow + (deadline - now)
+            if (Build.VERSION.SDK_INT >= 24) views.setBoolean(id, "setCountDown", true)
+            views.setChronometer(id, base, null, true)
             return true
         }
-        rv.setChronometer(chronoId, elapsed, "%s", false)
-        rv.setTextViewText(staticId, fallbackText)
-        rv.setViewVisibility(chronoId, View.GONE)
-        rv.setViewVisibility(staticId, View.VISIBLE)
         return false
     }
 
-    private fun phaseLabel(s: WidgetSnapshot): String = when (s.phase) {
-        "FOCUS" -> if (s.extensionStartedAtMs != null) tr(s, "加时专注", "OVERTIME") else tr(s, "专注中", "FOCUSING")
-        "REST" -> tr(s, "休息中", "BREAK")
-        "WAITING" -> tr(s, "待续轮", "READY")
-        "REPORT" -> tr(s, "待汇报", "REPORT")
-        "PREPARED" -> tr(s, "已安排", "PLANNED")
-        else -> if (s.todayGoalReached) tr(s, "今日已达标", "GOAL MET") else tr(s, "今日专注", "TODAY")
-    }
-
-    private fun projectProgressInfo(s: WidgetSnapshot): Pair<Float, String> {
-        if (s.activeProjectTitle == null) return 0f to "0%"
-        return if (s.activeProjectHabit) {
-            val target = s.habitTarget.coerceAtLeast(1)
-            val frac = (s.habitCompleted.toFloat() / target.toFloat()).coerceIn(0f, 1f)
-            frac to "${s.habitCompleted}/$target"
-        } else {
-            val pct = ((s.activeProjectProgress + 50) / 100).coerceIn(0, 100)
-            (pct / 100f) to "$pct%"
-        }
-    }
-
-    private fun roundSummary(s: WidgetSnapshot): String {
-        if (s.phase in setOf("FOCUS", "REST", "WAITING") && s.totalRounds > 0) {
-            return if (isEn(s)) "R${s.currentRound}/${s.totalRounds}" else "第 ${s.currentRound}/${s.totalRounds} 轮"
-        }
-        return if (s.todayGoalEnabled && s.todayTargetRounds > 0) {
-            if (isEn(s)) "${s.todayCompletedRounds}/${s.todayTargetRounds} R" else "${s.todayCompletedRounds} / ${s.todayTargetRounds} 轮"
-        } else {
-            if (isEn(s)) "${s.todayCompletedRounds} R" else "${s.todayCompletedRounds} 轮"
-        }
-    }
-
-    /** 1. Dual-Pane Rounded: Frosted translucent left pane + Solid obsidian black right pane. */
-    private fun renderSplitGlassFocus(context: Context, s: WidgetSnapshot): RemoteViews {
-        val rv = RemoteViews(context.packageName, R.layout.widget_split_glass_focus)
-        val dark = isDark(context, s)
-        val goal = s.todayGoalReached
-        val leftInk = if (dark) DARK_INK else PAPER_LIGHT_INK
-        val leftSub = if (dark) DARK_SUB else PAPER_LIGHT_SUB
-        val leftAccent = when {
-            goal -> if (dark) DARK_GOLD else PAPER_LIGHT_GOLD
-            dark -> DARK_PINE
-            else -> PAPER_LIGHT_PINE
-        }
-        val rightAccent = if (goal) DARK_GOLD else DARK_PINE
-
-        rv.setInt(
-            R.id.w_split_left,
-            "setBackgroundResource",
-            if (dark) R.drawable.widget_bg_glass_left_dark else R.drawable.widget_bg_glass_left_light,
-        )
-        rv.setInt(
-            R.id.w_split_right,
-            "setBackgroundResource",
-            if (goal) R.drawable.widget_bg_obsidian_right_gold else R.drawable.widget_bg_obsidian_right,
-        )
-
-        val leftIcon = if (goal && s.phase == "IDLE") "sparkle" else "clock"
-        rv.setImageViewBitmap(R.id.w_split_left_icon, WidgetGraphics.glyph(leftIcon, leftAccent, 30))
-        rv.setTextViewText(R.id.w_split_status, phaseLabel(s))
-        rv.setTextColor(R.id.w_split_status, leftAccent)
-
-        rv.setTextColor(R.id.w_split_chrono, leftInk)
-        rv.setTextColor(R.id.w_split_hero, if (goal && s.phase == "IDLE") leftAccent else leftInk)
-        bindLiveTimer(rv, R.id.w_split_chrono, R.id.w_split_hero, s, compactDuration(s.todayDurationMs, isEn(s)))
-
-        val cd = countdownInfo(s)
-        val foot = if (cd != null) {
-            if (isEn(s)) "${cd.first} · ${cd.second}" else "${cd.first} · ${cd.second}"
-        } else {
-            shortDate(s)
-        }
-        rv.setTextViewText(R.id.w_split_left_foot, foot)
-        rv.setTextColor(R.id.w_split_left_foot, leftSub)
-
-        // Right solid black pane
-        rv.setImageViewBitmap(R.id.w_split_right_icon, WidgetGraphics.glyph(if (goal) "sparkle" else "cube", rightAccent, 26))
-        rv.setTextViewText(R.id.w_split_rounds, roundSummary(s))
-        rv.setTextColor(R.id.w_split_rounds, rightAccent)
-
-        val projTitle = s.activeProjectTitle ?: tr(s, "暂无待建任务", "No active building")
-        val subTitle = when {
-            s.activeProjectTitle == null -> tr(s, "轻点打开方块钟", "Tap to start building")
-            s.activeProjectHabit -> tr(s, "习惯 · 第 ${s.habitCycle ?: 1} 座", "Habit · Building ${s.habitCycle ?: 1}")
-            !s.activeSubtaskTitle.isNullOrBlank() -> s.activeSubtaskTitle
-            else -> tr(s, "建筑施工中", "Under construction")
-        }
-        rv.setTextViewText(R.id.w_split_project, projTitle)
-        rv.setTextColor(R.id.w_split_project, DARK_INK)
-        rv.setTextViewText(R.id.w_split_subtask, subTitle)
-        rv.setTextColor(R.id.w_split_subtask, DARK_SUB)
-
-        val (frac, pctLabel) = projectProgressInfo(s)
-        rv.setImageViewBitmap(
-            R.id.w_split_bar,
-            WidgetGraphics.segmentedBar(
-                fraction = frac,
-                segments = 12,
-                fillColor = if (goal) DARK_GOLD_BAR else DARK_PINE,
-                trackColor = DARK_TRACK,
-                topHighlightColor = if (goal) DARK_GOLD_HI else null,
-                widthPx = 240,
-                heightPx = 10,
-                gapPx = 4,
-            ),
-        )
-        rv.setTextViewText(R.id.w_split_pct, pctLabel)
-        rv.setTextColor(R.id.w_split_pct, rightAccent)
-
-        rv.setOnClickPendingIntent(R.id.w_split_left, openAppIntent(context, "timer", 3101))
-        rv.setOnClickPendingIntent(R.id.w_split_right, openAppIntent(context, "tasks", 3102))
-        return rv
-    }
-
-    /** 2. Reversed Dual-Pane Sharp Gallery: Warm solid paper left + Translucent smoked glass right with 24h timeline. */
-    private fun renderSplitPaperSmoke(context: Context, s: WidgetSnapshot): RemoteViews {
-        val rv = RemoteViews(context.packageName, R.layout.widget_split_paper_smoke)
-        val dark = isDark(context, s)
-        val goal = s.todayGoalReached
-
-        val leftInk = if (dark) DARK_INK else PAPER_LIGHT_INK
-        val leftSub = if (dark) DARK_SUB else PAPER_LIGHT_SUB
-        val leftAccent = when {
-            goal -> if (dark) DARK_GOLD else PAPER_LIGHT_GOLD
-            dark -> DARK_PINE
-            else -> PAPER_LIGHT_PINE
-        }
-        val leftBarFill = if (goal) (if (dark) DARK_GOLD_BAR else PAPER_LIGHT_GOLD_BAR) else leftAccent
-        val leftTrack = if (dark) DARK_TRACK else PAPER_LIGHT_TRACK
-
-        rv.setInt(
-            R.id.w_ps_left,
-            "setBackgroundResource",
-            if (dark) R.drawable.widget_bg_paper_left_dark else R.drawable.widget_bg_paper_left_light,
-        )
-        rv.setInt(
-            R.id.w_ps_right,
-            "setBackgroundResource",
-            if (goal) R.drawable.widget_bg_smoke_right_gold else R.drawable.widget_bg_smoke_right,
-        )
-
-        val tag = when {
-            s.activeProjectTitle == null -> "IDLE"
-            s.activeProjectHabit -> String.format(Locale.ROOT, "HB.%02d", s.habitCycle ?: 1)
-            else -> String.format(Locale.ROOT, "NO.%02d", s.activeProjectOrdinal)
-        }
-        rv.setTextViewText(R.id.w_ps_tag, tag)
-        rv.setTextColor(R.id.w_ps_tag, leftAccent)
-
-        val (frac, pctLabel) = projectProgressInfo(s)
-        rv.setTextViewText(R.id.w_ps_pct, pctLabel)
-        rv.setTextColor(R.id.w_ps_pct, if (goal) leftAccent else leftInk)
-        rv.setTextViewText(R.id.w_ps_project, s.activeProjectTitle ?: tr(s, "待建新工程", "Ready to build"))
-        rv.setTextColor(R.id.w_ps_project, leftInk)
-        rv.setTextViewText(
-            R.id.w_ps_subtask,
-            s.activeSubtaskTitle ?: if (s.activeProjectHabit) tr(s, "习惯周期", "Habit cycle") else tr(s, "方块钟", "blockcolc"),
-        )
-        rv.setTextColor(R.id.w_ps_subtask, leftSub)
-        rv.setImageViewBitmap(
-            R.id.w_ps_bar,
-            WidgetGraphics.segmentedBar(
-                fraction = frac,
-                segments = 10,
-                fillColor = leftBarFill,
-                trackColor = leftTrack,
-                topHighlightColor = if (goal) (if (dark) DARK_GOLD_HI else PAPER_LIGHT_GOLD_HI) else null,
-                widthPx = 200,
-                heightPx = 8,
-                gapPx = 3,
-            ),
-        )
-
-        // Right translucent smoke pane: 24h stacked pixel skyline chart
-        val smokeAccent = if (goal) DARK_GOLD else DARK_PINE
-        rv.setTextViewText(R.id.w_ps_axis_label, "00—24")
-        rv.setTextColor(R.id.w_ps_axis_label, DARK_SUB)
-        val peak = s.peakHour()
-        rv.setTextViewText(
-            R.id.w_ps_peak,
-            peak?.let { String.format(Locale.ROOT, if (isEn(s)) "PK %02d:00" else "高峰 %02d:00", it) }
-                ?: tr(s, "今日静候", "QUIET"),
-        )
-        rv.setTextColor(R.id.w_ps_peak, if (peak != null) smokeAccent else DARK_SUB)
-
-        val palette = if (goal) {
-            intArrayOf(0xFFDFD0A8.toInt(), 0xFFC7B486.toInt(), 0xFFAE9B6E.toInt(), 0xFFD5C59B.toInt())
-        } else {
-            intArrayOf(0xFF9FC1AD.toInt(), 0xFF8EAB99.toInt(), 0xFF7F9789.toInt(), 0xFF6F8376.toInt())
-        }
-        rv.setImageViewBitmap(
-            R.id.w_ps_timeline,
-            WidgetGraphics.miniTimeline(
-                quarters96 = s.todayQuarters,
-                goalReached = goal,
-                palette = palette,
-                unallocatedColor = if (goal) DARK_GOLD else DARK_INK,
-                outlineColor = if (goal) DARK_GOLD else 0xFFD7E3DC.toInt(),
-                axisColor = DARK_SUB,
-                starColor = DARK_GOLD_HI,
-                highlightTopColor = if (goal) DARK_GOLD_HI else null,
-                widthPx = 300,
-                heightPx = 86,
-            ),
-        )
-        rv.setTextViewText(R.id.w_ps_today_dur, compactDuration(s.todayDurationMs, isEn(s)))
-        rv.setTextColor(R.id.w_ps_today_dur, if (goal) DARK_GOLD else DARK_INK)
-        rv.setTextViewText(R.id.w_ps_today_rounds, roundSummary(s))
-        rv.setTextColor(R.id.w_ps_today_rounds, smokeAccent)
-
-        rv.setOnClickPendingIntent(R.id.w_ps_left, openAppIntent(context, "timer", 3201))
-        rv.setOnClickPendingIntent(R.id.w_ps_right, openAppIntent(context, "statistics", 3202))
-        return rv
-    }
-
-    /** 3. Dark Architectural Blueprint Dot-Grid Heatmap (4x2, sharp with 4-corner Gallery brackets). */
-    private fun renderBlueprintHeatmap(context: Context, s: WidgetSnapshot): RemoteViews {
-        val rv = RemoteViews(context.packageName, R.layout.widget_blueprint_heatmap)
-        val goal = s.todayGoalReached
-        val accent = if (goal) DARK_GOLD else DARK_PINE
-        rv.setInt(
-            R.id.w_bp_root,
-            "setBackgroundResource",
-            if (goal) R.drawable.widget_bg_blueprint_gold else R.drawable.widget_bg_blueprint,
-        )
-        rv.setImageViewBitmap(
-            R.id.w_bp_grid,
-            WidgetGraphics.blueprintBackdrop(
-                dotColor = if (goal) 0x26DFD0AA else 0x246FCE96,
-                bracketColor = if (goal) 0xCCDFD0AA.toInt() else 0xC86FCE96.toInt(),
-                widthPx = 380,
-                heightPx = 180,
-                stepPx = 18,
-            ),
-        )
-        rv.setImageViewBitmap(R.id.w_bp_icon, WidgetGraphics.glyph(if (goal) "sparkle" else "chart", accent, 28))
-        rv.setTextViewText(R.id.w_bp_title, tr(s, "专注热力图 · 18周", "HEATMAP · 18W"))
-        rv.setTextColor(R.id.w_bp_title, DARK_INK)
-        rv.setTextViewText(
-            R.id.w_bp_badge,
-            if (goal) tr(s, "今日已达标", "GOAL MET") else shortDate(s),
-        )
-        rv.setTextColor(R.id.w_bp_badge, accent)
-
-        val bands = intArrayOf(
-            0xFF1A2420.toInt(),
-            0xFF3A6E52.toInt(),
-            0xFF4A8A62.toInt(),
-            0xFF5BA671.toInt(),
-            0xFF87D59C.toInt(),
-        )
-        rv.setImageViewBitmap(
-            R.id.w_bp_heatmap,
-            WidgetGraphics.miniHeatmap(
-                levels = s.heatmapLevels,
-                goalMet = s.heatmapGoalMet,
-                bandColors = bands,
-                goldDotColor = DARK_GOLD_DOT,
-                todayRingColor = if (goal) DARK_GOLD_HI else DARK_INK,
-                widthPx = 416,
-                heightPx = 122,
-            ),
-        )
-
-        rv.setTextViewText(R.id.w_bp_kpi1_val, compactDuration(s.todayDurationMs, isEn(s)))
-        rv.setTextColor(R.id.w_bp_kpi1_val, if (goal) DARK_GOLD else DARK_INK)
-        rv.setTextViewText(R.id.w_bp_kpi1_lbl, tr(s, "今日投入", "TODAY"))
-
-        rv.setTextViewText(R.id.w_bp_kpi2_val, if (isEn(s)) "${s.heatmapActiveDays}d" else "${s.heatmapActiveDays} 天")
-        rv.setTextColor(R.id.w_bp_kpi2_val, DARK_INK)
-        rv.setTextViewText(R.id.w_bp_kpi2_lbl, tr(s, "活跃日", "ACTIVE"))
-
-        rv.setTextViewText(R.id.w_bp_kpi3_val, if (isEn(s)) "${s.monumentCount}" else "${s.monumentCount} 座")
-        rv.setTextColor(R.id.w_bp_kpi3_val, accent)
-        rv.setTextViewText(R.id.w_bp_kpi3_lbl, tr(s, "已落成", "BUILT"))
-
-        rv.setOnClickPendingIntent(R.id.w_bp_root, openAppIntent(context, "statistics", 3301))
-        return rv
-    }
-
-    /** 4. Pure Matte Gallery Paper Square (2x2, follows theme, switches to champagne seal on goal reached). */
-    private fun renderGalleryGoalSquare(context: Context, s: WidgetSnapshot): RemoteViews {
-        val rv = RemoteViews(context.packageName, R.layout.widget_gallery_goal_square)
-        val dark = isDark(context, s)
-        val goal = s.todayGoalReached
-        val ink = if (dark) DARK_INK else PAPER_LIGHT_INK
-        val sub = if (dark) DARK_SUB else PAPER_LIGHT_SUB
-        val accent = when {
-            goal -> if (dark) DARK_GOLD else PAPER_LIGHT_GOLD
-            dark -> DARK_PINE
-            else -> PAPER_LIGHT_PINE
-        }
-        val bgRes = when {
-            goal && dark -> R.drawable.widget_bg_gallery_dark_gold
-            goal -> R.drawable.widget_bg_gallery_light_gold
-            dark -> R.drawable.widget_bg_gallery_dark
-            else -> R.drawable.widget_bg_gallery_light
-        }
-        rv.setInt(R.id.w_sq_root, "setBackgroundResource", bgRes)
-        rv.setImageViewBitmap(
-            R.id.w_sq_brackets,
-            WidgetGraphics.cornerBrackets(
-                bracketColor = if (goal) (if (dark) DARK_GOLD_BAR else PAPER_LIGHT_GOLD_BAR) else (if (dark) 0x886FCE96.toInt() else 0x88256244.toInt()),
-                widthPx = 200,
-                heightPx = 200,
-            ),
-        )
-        rv.setImageViewBitmap(R.id.w_sq_icon, WidgetGraphics.glyph(if (goal) "sparkle" else "target", accent, 28))
-        rv.setTextViewText(
-            R.id.w_sq_label,
+    private fun formatShortDuration(ms: Long, en: Boolean): String {
+        val min = (ms / 60_000.0 + 0.5).toLong().coerceAtLeast(0L)
+        if (ms in 1..29_999L) return if (en) "<1m" else "<1分"
+        val h = min / 60
+        val m = min % 60
+        return if (en) {
             when {
-                s.phase == "FOCUS" -> tr(s, "专注中", "FOCUS")
-                s.phase == "REST" -> tr(s, "休息中", "BREAK")
-                goal -> tr(s, "今日已达标", "GOAL MET")
-                else -> tr(s, "今日目标", "DAILY GOAL")
-            },
-        )
-        rv.setTextColor(R.id.w_sq_label, accent)
-
-        val live = bindLiveTimer(rv, R.id.w_sq_chrono, R.id.w_sq_num, s, s.todayCompletedRounds.toString())
-        rv.setTextColor(R.id.w_sq_chrono, accent)
-        rv.setTextColor(R.id.w_sq_num, if (goal) accent else ink)
-        if (live) {
-            rv.setViewVisibility(R.id.w_sq_denom, View.GONE)
+                h <= 0 -> "${m}m"
+                m == 0L -> "${h}h"
+                else -> "${h}h ${m}m"
+            }
         } else {
-            rv.setViewVisibility(R.id.w_sq_denom, View.VISIBLE)
-            rv.setTextViewText(
-                R.id.w_sq_denom,
-                if (s.todayGoalEnabled && s.todayTargetRounds > 0) {
-                    if (isEn(s)) "/ ${s.todayTargetRounds} R" else "/ ${s.todayTargetRounds} 轮"
-                } else {
-                    tr(s, "轮", "R")
-                },
-            )
-            rv.setTextColor(R.id.w_sq_denom, sub)
+            when {
+                h <= 0 -> "${m}分"
+                m == 0L -> "${h}小时"
+                else -> "${h}时${m}分"
+            }
         }
-
-        val brickTotal = if (s.todayGoalEnabled && s.todayTargetRounds > 0) s.todayTargetRounds.coerceIn(1, 20) else 8
-        val brickFrac = if (s.todayGoalEnabled && s.todayTargetRounds > 0) {
-            (s.todayCompletedRounds.toFloat() / s.todayTargetRounds.toFloat()).coerceIn(0f, 1f)
-        } else {
-            (s.todayCompletedRounds.coerceAtMost(8) / 8f)
-        }
-        rv.setImageViewBitmap(
-            R.id.w_sq_bar,
-            WidgetGraphics.segmentedBar(
-                fraction = brickFrac,
-                segments = brickTotal.coerceAtMost(12),
-                fillColor = if (goal) (if (dark) DARK_GOLD_BAR else PAPER_LIGHT_GOLD_BAR) else accent,
-                trackColor = if (dark) DARK_TRACK else PAPER_LIGHT_TRACK,
-                topHighlightColor = if (goal) (if (dark) DARK_GOLD_HI else PAPER_LIGHT_GOLD_HI) else null,
-                widthPx = 220,
-                heightPx = 10,
-                gapPx = 4,
-            ),
-        )
-        rv.setTextViewText(R.id.w_sq_dur, compactDuration(s.todayDurationMs, isEn(s)))
-        rv.setTextColor(R.id.w_sq_dur, ink)
-        rv.setTextViewText(R.id.w_sq_proj, s.activeProjectTitle ?: shortDate(s))
-        rv.setTextColor(R.id.w_sq_proj, sub)
-
-        rv.setOnClickPendingIntent(R.id.w_sq_root, openAppIntent(context, "timer", 3401))
-        return rv
     }
 
-    /** 5. Full Translucent Frosted Mist Glass: Quick Notes or Current Subtasks Ledger (4x2). */
-    private fun renderFrostedNotes(context: Context, s: WidgetSnapshot): RemoteViews {
-        val rv = RemoteViews(context.packageName, R.layout.widget_frosted_notes)
+    private fun formatClockDuration(ms: Long): String {
+        val min = (ms / 60_000L).coerceAtLeast(0L)
+        return String.format(Locale.ROOT, "%d:%02d", min / 60, min % 60)
+    }
+
+    private fun formatRounds(s: WidgetSnapshot, en: Boolean): String = when {
+        s.todayGoalEnabled && s.todayTargetRounds > 0 ->
+            if (en) "${s.todayCompletedRounds} / ${s.todayTargetRounds}" else "${s.todayCompletedRounds} / ${s.todayTargetRounds} 轮"
+        else ->
+            if (en) "${s.todayCompletedRounds} rds" else "${s.todayCompletedRounds} 轮"
+    }
+
+    private fun countdownDays(dateStr: String?): Long? {
+        if (dateStr.isNullOrBlank()) return null
+        val target = runCatching { LocalDate.parse(dateStr) }.getOrNull() ?: return null
+        return ChronoUnit.DAYS.between(LocalDate.now(), target)
+    }
+
+    /** 1. 2x2 Gallery · Project Dot-Matrix Dial */
+    private fun renderProjectDial(context: Context, s: WidgetSnapshot): RemoteViews {
         val dark = isDark(context, s)
-        val goal = s.todayGoalReached
-        val ink = if (dark) DARK_INK else PAPER_LIGHT_INK
-        val sub = if (dark) DARK_SUB else PAPER_LIGHT_SUB
-        val accent = when {
-            goal -> if (dark) DARK_GOLD else PAPER_LIGHT_GOLD
-            dark -> DARK_PINE
-            else -> PAPER_LIGHT_PINE
+        val en = isEn(s)
+        val gold = s.todayGoalEnabled && s.todayGoalReached
+        val ink = if (dark) DARK_INK else LIGHT_INK
+        val sub = if (dark) DARK_SUB else LIGHT_SUB
+        val track = if (dark) DARK_DIV else LIGHT_DIV
+        val accent = if (gold) (if (dark) DARK_GOLD_INK else LIGHT_GOLD_INK) else (if (dark) DARK_PINE else LIGHT_PINE)
+        val barFill = if (gold) (if (dark) DARK_GOLD_BAR else LIGHT_GOLD_BAR) else (if (dark) DARK_PINE else LIGHT_PINE)
+        val hi = if (dark) DARK_GOLD_HI else LIGHT_GOLD_HI
+
+        val views = RemoteViews(context.packageName, R.layout.widget_gallery_goal_square)
+        bindSurface(views, dark, gold)
+        views.setOnClickPendingIntent(android.R.id.background, openApp(context, "tasks", 201))
+
+        val pct = if (s.activeProjectHabit && s.habitTarget > 0) {
+            ((s.habitCompleted * 100f) / s.habitTarget).toInt().coerceIn(0, 100)
+        } else {
+            ((s.activeProjectProgress + 50) / 100).coerceIn(0, 100)
         }
-        rv.setInt(
-            R.id.w_fn_root,
-            "setBackgroundResource",
-            if (dark) R.drawable.widget_bg_frosted_dark else R.drawable.widget_bg_frosted_light,
+        val fraction = pct / 100f
+        val title = s.activeProjectTitle?.takeIf { it.isNotBlank() } ?: if (en) "blockcolc" else "方块钟"
+
+        views.setImageViewBitmap(R.id.wg_icon, WidgetGraphics.glyph(if (s.activeProjectHabit) "house" else "cube", accent, 32))
+        views.setTextViewText(R.id.wg_title, title)
+        views.setTextColor(R.id.wg_title, ink)
+        if (gold) {
+            views.setViewVisibility(R.id.wg_sparkle, View.VISIBLE)
+            views.setImageViewBitmap(R.id.wg_sparkle, WidgetGraphics.glyph("sparkle", accent, 28))
+        } else {
+            views.setViewVisibility(R.id.wg_sparkle, View.GONE)
+        }
+
+        views.setImageViewBitmap(R.id.wg_dial, WidgetGraphics.radialDotRing(fraction, barFill, track, gold, hi, 240))
+
+        val live = configureChronometer(views, R.id.wg_chrono, s)
+        if (live) {
+            views.setViewVisibility(R.id.wg_percent_bmp, View.GONE)
+            views.setViewVisibility(R.id.wg_chrono, View.VISIBLE)
+            views.setTextColor(R.id.wg_chrono, accent)
+            views.setTextViewText(R.id.wg_sub_center, when {
+                s.extensionStartedAtMs != null -> if (en) "EXT" else "加时"
+                s.phase == "REST" -> if (en) "BREAK" else "休息中"
+                else -> if (en) "FOCUS" else "专注中"
+            })
+        } else {
+            views.setViewVisibility(R.id.wg_chrono, View.GONE)
+            views.setViewVisibility(R.id.wg_percent_bmp, View.VISIBLE)
+            views.setImageViewBitmap(
+                R.id.wg_percent_bmp,
+                WidgetGraphics.pixelText(context, "$pct%", if (gold) accent else ink, 52f, 64, Paint.Align.CENTER, 120, 200),
+            )
+            views.setTextViewText(
+                R.id.wg_sub_center,
+                if (s.activeProjectHabit && s.habitTarget > 0) "${s.habitCompleted}/${s.habitTarget}"
+                else if (gold) (if (en) "GOAL MET" else "已达标")
+                else (if (en) "BUILT" else "施工进度"),
+            )
+        }
+        views.setTextColor(R.id.wg_sub_center, sub)
+
+        val segTarget = if (s.todayGoalEnabled && s.todayTargetRounds > 0) s.todayTargetRounds else maxOf(4, s.todayCompletedRounds)
+        views.setImageViewBitmap(R.id.wg_bar, WidgetGraphics.segmentedBar(s.todayCompletedRounds, segTarget, barFill, track, hi, gold, 280, 10))
+        views.setTextViewText(R.id.wg_rounds, formatRounds(s, en))
+        views.setTextColor(R.id.wg_rounds, accent)
+        views.setTextViewText(R.id.wg_duration, formatShortDuration(s.todayDurationMs, en))
+        views.setTextColor(R.id.wg_duration, sub)
+        return views
+    }
+
+    /** 2. 4x2 Gallery · Today Rhythm & 24h Pixel Skyline */
+    private fun renderTodayRhythm(context: Context, s: WidgetSnapshot): RemoteViews {
+        val dark = isDark(context, s)
+        val en = isEn(s)
+        val gold = s.todayGoalEnabled && s.todayGoalReached
+        val ink = if (dark) DARK_INK else LIGHT_INK
+        val sub = if (dark) DARK_SUB else LIGHT_SUB
+        val div = if (dark) DARK_DIV else LIGHT_DIV
+        val accent = if (gold) (if (dark) DARK_GOLD_INK else LIGHT_GOLD_INK) else (if (dark) DARK_PINE else LIGHT_PINE)
+        val barFill = if (gold) (if (dark) DARK_GOLD_BAR else LIGHT_GOLD_BAR) else (if (dark) DARK_PINE else LIGHT_PINE)
+        val hi = if (dark) DARK_GOLD_HI else LIGHT_GOLD_HI
+
+        val views = RemoteViews(context.packageName, R.layout.widget_split_paper_smoke)
+        bindSurface(views, dark, gold)
+        views.setOnClickPendingIntent(R.id.wr_left, openApp(context, "timer", 202))
+        views.setOnClickPendingIntent(R.id.wr_right, openApp(context, "statistics", 203))
+
+        val live = configureChronometer(views, R.id.wr_chrono, s)
+        val eyebrow = when {
+            live && s.extensionStartedAtMs != null -> if (en) "Extended" else "加时专注"
+            live && s.phase == "REST" -> if (en) "Break" else "休息中"
+            live -> if (en) "Focus ${s.currentRound}/${maxOf(1, s.totalRounds)}" else "专注 ${s.currentRound}/${maxOf(1, s.totalRounds)}"
+            s.phase == "REPORT" -> if (en) "Ready to report" else "待汇报"
+            else -> if (en) "Today" else "今日专注"
+        }
+        views.setImageViewBitmap(R.id.wr_icon, WidgetGraphics.glyph(if (live) "clock" else "chart", accent, 30))
+        views.setTextViewText(R.id.wr_eyebrow, eyebrow)
+        views.setTextColor(R.id.wr_eyebrow, if (live || gold) accent else sub)
+
+        if (live) {
+            views.setViewVisibility(R.id.wr_hero_bmp, View.GONE)
+            views.setViewVisibility(R.id.wr_chrono, View.VISIBLE)
+            views.setTextColor(R.id.wr_chrono, if (gold) accent else ink)
+        } else {
+            views.setViewVisibility(R.id.wr_chrono, View.GONE)
+            views.setViewVisibility(R.id.wr_hero_bmp, View.VISIBLE)
+            views.setImageViewBitmap(
+                R.id.wr_hero_bmp,
+                WidgetGraphics.pixelText(context, formatShortDuration(s.todayDurationMs, en), if (gold) accent else ink, 54f, 70, Paint.Align.LEFT, 160, 320),
+            )
+        }
+
+        views.setImageViewBitmap(R.id.wr_goal_glyph, WidgetGraphics.glyph(if (gold) "sparkle" else "flag", accent, 26))
+        val roundsLabel = if (gold) {
+            if (en) "${formatRounds(s, true)} · Met" else "${formatRounds(s, false)} · 已达标"
+        } else formatRounds(s, en)
+        views.setTextViewText(R.id.wr_rounds, roundsLabel)
+        views.setTextColor(R.id.wr_rounds, accent)
+
+        views.setInt(R.id.wr_h_divider, "setBackgroundColor", div)
+        views.setInt(R.id.wr_v_divider, "setBackgroundColor", div)
+
+        val proj = s.activeProjectTitle?.takeIf { it.isNotBlank() } ?: if (en) "No active project" else "暂无进行中任务"
+        val pct = if (s.activeProjectHabit && s.habitTarget > 0) "${s.habitCompleted}/${s.habitTarget}" else "${(s.activeProjectProgress + 50) / 100}%"
+        val taskLine = s.activeSubtaskTitle?.takeIf { it.isNotBlank() }?.let { "$it · $pct" } ?: pct
+        views.setTextViewText(R.id.wr_project, proj)
+        views.setTextColor(R.id.wr_project, ink)
+        views.setTextViewText(R.id.wr_subtask, taskLine)
+        views.setTextColor(R.id.wr_subtask, sub)
+
+        val peak = s.peakHour()
+        views.setTextColor(R.id.wr_axis_label, sub)
+        views.setTextViewText(
+            R.id.wr_peak,
+            peak?.let { String.format(Locale.ROOT, if (en) "PEAK %02d:00" else "高峰 %02d:00", it) } ?: "",
         )
-        rv.setInt(
-            R.id.w_fn_top_bar,
-            "setBackgroundColor",
-            if (goal) (if (dark) DARK_GOLD_BAR else PAPER_LIGHT_GOLD_BAR) else accent,
-        )
+        views.setTextColor(R.id.wr_peak, accent)
+
+        views.setImageViewBitmap(R.id.wr_skyline, WidgetGraphics.todaySkyline(s.todayQuarters, peak, dark, gold, 440, 158))
+        val segTarget = if (s.todayGoalEnabled && s.todayTargetRounds > 0) s.todayTargetRounds else maxOf(6, s.todayCompletedRounds)
+        views.setImageViewBitmap(R.id.wr_bar, WidgetGraphics.segmentedBar(s.todayCompletedRounds, segTarget, barFill, div, hi, gold, 360, 8))
+        return views
+    }
+
+    /** 3. 4x2 Gallery · 18-Week Pixel Focus Heatmap */
+    private fun renderHeatmap(context: Context, s: WidgetSnapshot): RemoteViews {
+        val dark = isDark(context, s)
+        val en = isEn(s)
+        val gold = s.todayGoalEnabled && s.todayGoalReached
+        val ink = if (dark) DARK_INK else LIGHT_INK
+        val sub = if (dark) DARK_SUB else LIGHT_SUB
+        val div = if (dark) DARK_DIV else LIGHT_DIV
+        val accent = if (gold) (if (dark) DARK_GOLD_INK else LIGHT_GOLD_INK) else (if (dark) DARK_PINE else LIGHT_PINE)
+
+        val views = RemoteViews(context.packageName, R.layout.widget_blueprint_heatmap)
+        bindSurface(views, dark, gold)
+        views.setOnClickPendingIntent(android.R.id.background, openApp(context, "statistics", 204))
+
+        views.setImageViewBitmap(R.id.wh_icon, WidgetGraphics.glyph("chart", accent, 30))
+        views.setTextViewText(R.id.wh_title, if (en) "Focus Heatmap · 18w" else "专注热力图 · 18周")
+        views.setTextColor(R.id.wh_title, ink)
+
+        val dateObj = runCatching { LocalDate.parse(s.todayDate) }.getOrDefault(LocalDate.now())
+        val dateText = dateObj.format(if (en) DATE_EN else DATE_CN)
+        views.setInt(R.id.wh_seal, "setBackgroundResource", plaqueDrawable(dark, gold))
+        if (gold) {
+            views.setViewVisibility(R.id.wh_seal_icon, View.VISIBLE)
+            views.setImageViewBitmap(R.id.wh_seal_icon, WidgetGraphics.glyph("sparkle", accent, 24))
+            views.setTextViewText(R.id.wh_date, if (en) "Goal met" else "今日已达标")
+            views.setTextColor(R.id.wh_date, accent)
+        } else {
+            views.setViewVisibility(R.id.wh_seal_icon, View.GONE)
+            views.setTextViewText(R.id.wh_date, dateText)
+            views.setTextColor(R.id.wh_date, sub)
+        }
+
+        views.setImageViewBitmap(R.id.wh_grid, WidgetGraphics.heatmap(s.heatmapLevels, s.heatmapGoalMet, dark, 680, 196))
+        views.setInt(R.id.wh_divider, "setBackgroundColor", div)
+
+        val todayStr = formatShortDuration(s.todayDurationMs, en)
+        val summary = if (en) {
+            "Today $todayStr  ·  ${s.heatmapActiveDays}d active  ·  ${s.monumentCount} built"
+        } else {
+            "今日 $todayStr  ·  活跃 ${s.heatmapActiveDays} 天  ·  落成 ${s.monumentCount} 座"
+        }
+        views.setTextViewText(R.id.wh_summary, summary)
+        views.setTextColor(R.id.wh_summary, sub)
+        views.setImageViewBitmap(R.id.wh_legend, WidgetGraphics.heatmapLegend(dark, 128, 16))
+        return views
+    }
+
+    /** 4. 4x2 Gallery · Notes & Build Checklist */
+    private fun renderNotes(context: Context, s: WidgetSnapshot): RemoteViews {
+        val dark = isDark(context, s)
+        val en = isEn(s)
+        val gold = s.todayGoalEnabled && s.todayGoalReached
+        val ink = if (dark) DARK_INK else LIGHT_INK
+        val sub = if (dark) DARK_SUB else LIGHT_SUB
+        val div = if (dark) DARK_DIV else LIGHT_DIV
+        val accent = if (gold) (if (dark) DARK_GOLD_INK else LIGHT_GOLD_INK) else (if (dark) DARK_PINE else LIGHT_PINE)
+
+        val views = RemoteViews(context.packageName, R.layout.widget_frosted_notes)
+        bindSurface(views, dark, gold, frosted = true)
+        views.setOnClickPendingIntent(android.R.id.background, openApp(context, "tasks", 205))
 
         val showNotes = s.notesEnabled && s.activeNotes.isNotEmpty()
-        rv.setImageViewBitmap(R.id.w_fn_icon, WidgetGraphics.glyph(if (showNotes) "note" else "flag", accent, 28))
-        rv.setTextViewText(
-            R.id.w_fn_title,
-            if (showNotes) tr(s, "简易便签", "QUICK NOTES") else tr(s, "施工清单", "CHECKLIST"),
+        views.setImageViewBitmap(R.id.wn_icon, WidgetGraphics.glyph(if (showNotes) "note" else "flag", accent, 30))
+        views.setTextViewText(
+            R.id.wn_title,
+            when {
+                showNotes -> if (en) "Quick Notes" else "简易便签"
+                s.activeProjectTitle != null -> s.activeProjectTitle
+                else -> if (en) "Checklist" else "施工清单"
+            },
         )
-        rv.setTextColor(R.id.w_fn_title, ink)
-        rv.setTextViewText(
-            R.id.w_fn_count,
-            if (showNotes) "${s.activeNotesTotal}" else "${s.topSubtasks.size}",
-        )
-        rv.setTextColor(R.id.w_fn_count, accent)
-        rv.setTextViewText(
-            R.id.w_fn_summary,
-            "${compactDuration(s.todayDurationMs, isEn(s))} · ${roundSummary(s)}",
-        )
-        rv.setTextColor(R.id.w_fn_summary, if (goal) accent else sub)
+        views.setTextColor(R.id.wn_title, ink)
+        val totalCount = if (showNotes) s.activeNotesTotal else s.topSubtasks.size
+        views.setTextViewText(R.id.wn_count, if (totalCount > 0) "$totalCount" else "")
+        views.setTextColor(R.id.wn_count, accent)
+        views.setTextViewText(R.id.wn_meta, "${formatShortDuration(s.todayDurationMs, en)} · ${formatRounds(s, en)}")
+        views.setTextColor(R.id.wn_meta, if (gold) accent else sub)
 
-        val rowIds = intArrayOf(R.id.w_fn_row1, R.id.w_fn_row2, R.id.w_fn_row3)
-        val tagIds = intArrayOf(R.id.w_fn_row1_tag, R.id.w_fn_row2_tag, R.id.w_fn_row3_tag)
-        val textIds = intArrayOf(R.id.w_fn_row1_text, R.id.w_fn_row2_text, R.id.w_fn_row3_text)
-        val metaIds = intArrayOf(R.id.w_fn_row1_meta, R.id.w_fn_row2_meta, R.id.w_fn_row3_meta)
-        val divIds = intArrayOf(R.id.w_fn_div1, R.id.w_fn_div2)
-        val divColor = if (dark) 0x2EECEBE6 else 0x26151715
-        for (d in divIds) rv.setInt(d, "setBackgroundColor", divColor)
+        views.setInt(R.id.wn_div_top, "setBackgroundColor", div)
+        views.setInt(R.id.wn_div_1, "setBackgroundColor", div)
+        views.setInt(R.id.wn_div_2, "setBackgroundColor", div)
 
-        val items: List<Triple<String, String, String>> = when {
-            showNotes -> s.activeNotes.take(3).map { note -> Triple("□", note, "") }
-            s.topSubtasks.isNotEmpty() -> s.topSubtasks.take(3).map { item ->
-                Triple(String.format(Locale.ROOT, "%02d", item.ordinal), item.title, "${item.progressPercent}%")
-            }
-            else -> emptyList()
+        val rowIds = intArrayOf(R.id.wn_row_0, R.id.wn_row_1, R.id.wn_row_2)
+        val markIds = intArrayOf(R.id.wn_mark_0, R.id.wn_mark_1, R.id.wn_mark_2)
+        val textIds = intArrayOf(R.id.wn_text_0, R.id.wn_text_1, R.id.wn_text_2)
+        val pctIds = intArrayOf(R.id.wn_pct_0, R.id.wn_pct_1, R.id.wn_pct_2)
+        val divIds = intArrayOf(R.id.wn_div_1, R.id.wn_div_2)
+
+        val items: List<Pair<String, String?>> = if (showNotes) {
+            s.activeNotes.take(3).map { it to null }
+        } else {
+            s.topSubtasks.take(3).map { it.title to "${it.progressPercent}%" }
         }
 
         if (items.isEmpty()) {
-            for (id in rowIds) rv.setViewVisibility(id, View.GONE)
-            for (id in divIds) rv.setViewVisibility(id, View.GONE)
-            rv.setViewVisibility(R.id.w_fn_empty, View.VISIBLE)
-            rv.setTextViewText(
-                R.id.w_fn_empty,
-                if (s.notesEnabled) tr(s, "记下眼前的念头 · 轻点打开方块钟", "Jot down a note · Tap to open blockcolc")
-                else tr(s, "暂无待办小任务 · 轻点查看工程", "No pending subtasks · Tap to open tasks"),
-            )
-            rv.setTextColor(R.id.w_fn_empty, sub)
+            views.setViewVisibility(R.id.wn_list, View.GONE)
+            views.setViewVisibility(R.id.wn_empty, View.VISIBLE)
+            views.setTextViewText(R.id.wn_empty, if (en) "All clear — tap to add" else "暂无待办，轻点记录")
+            views.setTextColor(R.id.wn_empty, sub)
         } else {
-            rv.setViewVisibility(R.id.w_fn_empty, View.GONE)
+            views.setViewVisibility(R.id.wn_empty, View.GONE)
+            views.setViewVisibility(R.id.wn_list, View.VISIBLE)
             for (i in 0 until 3) {
-                if (i < items.size) {
-                    val (badge, line, meta) = items[i]
-                    rv.setViewVisibility(rowIds[i], View.VISIBLE)
-                    rv.setTextViewText(tagIds[i], badge)
-                    rv.setTextColor(tagIds[i], if (i == 0) accent else sub)
-                    rv.setTextViewText(textIds[i], line)
-                    rv.setTextColor(textIds[i], ink)
-                    rv.setTextViewText(metaIds[i], meta)
-                    rv.setTextColor(metaIds[i], if (i == 0) accent else sub)
-                    rv.setViewVisibility(metaIds[i], if (meta.isEmpty()) View.GONE else View.VISIBLE)
-                    if (i > 0) rv.setViewVisibility(divIds[i - 1], View.VISIBLE)
+                val entry = items.getOrNull(i)
+                if (entry == null) {
+                    views.setViewVisibility(rowIds[i], View.GONE)
+                    if (i > 0) views.setViewVisibility(divIds[i - 1], View.GONE)
                 } else {
-                    rv.setViewVisibility(rowIds[i], View.GONE)
-                    if (i > 0) rv.setViewVisibility(divIds[i - 1], View.GONE)
+                    views.setViewVisibility(rowIds[i], View.VISIBLE)
+                    if (i > 0) views.setViewVisibility(divIds[i - 1], View.VISIBLE)
+                    val markBmp = if (showNotes) {
+                        WidgetGraphics.glyph("checkbox", if (i == 0) accent else sub, 28)
+                    } else {
+                        val ord = s.topSubtasks.getOrNull(i)?.ordinal ?: (i + 1)
+                        WidgetGraphics.pixelText(context, String.format(Locale.ROOT, "%02d", ord), if (i == 0) accent else sub, 24f, 30, Paint.Align.LEFT, 36, 44)
+                    }
+                    views.setImageViewBitmap(markIds[i], markBmp)
+                    views.setTextViewText(textIds[i], entry.first)
+                    views.setTextColor(textIds[i], ink)
+                    if (entry.second != null) {
+                        views.setViewVisibility(pctIds[i], View.VISIBLE)
+                        views.setTextViewText(pctIds[i], entry.second)
+                        views.setTextColor(pctIds[i], if (i == 0) accent else sub)
+                    } else {
+                        views.setViewVisibility(pctIds[i], View.GONE)
+                    }
                 }
             }
         }
-
-        rv.setOnClickPendingIntent(R.id.w_fn_root, openAppIntent(context, "tasks", 3501))
-        return rv
+        return views
     }
 
-    /** 6. Compact Charcoal Stele Plaque + Left Accent Pillar + Right Translucent Metric Badge (4x1). */
-    private fun renderCountdownStele(context: Context, s: WidgetSnapshot): RemoteViews {
-        val rv = RemoteViews(context.packageName, R.layout.widget_countdown_stele)
-        val goal = s.todayGoalReached
-        val livePhase = s.phase == "FOCUS" || s.phase == "REST"
-        val accent = if (goal) DARK_GOLD else DARK_PINE
-        rv.setInt(
-            R.id.w_cs_pillar,
-            "setBackgroundColor",
-            if (goal) DARK_GOLD_BAR else DARK_PINE,
-        )
-        rv.setInt(
-            R.id.w_cs_badge_box,
-            "setBackgroundResource",
-            if (goal) R.drawable.widget_bg_stele_badge_gold else R.drawable.widget_bg_stele_badge,
-        )
+    /** 5. 4x1 Gallery · Countdown & Live Focus Nameplate */
+    private fun renderCountdown(context: Context, s: WidgetSnapshot): RemoteViews {
+        val dark = isDark(context, s)
+        val en = isEn(s)
+        val gold = s.todayGoalEnabled && s.todayGoalReached
+        val ink = if (dark) DARK_INK else LIGHT_INK
+        val sub = if (dark) DARK_SUB else LIGHT_SUB
+        val accent = if (gold) (if (dark) DARK_GOLD_INK else LIGHT_GOLD_INK) else (if (dark) DARK_PINE else LIGHT_PINE)
 
-        val cd = countdownInfo(s)
-        when {
-            livePhase -> {
-                rv.setImageViewBitmap(R.id.w_cs_icon, WidgetGraphics.glyph("clock", accent, 28))
-                rv.setTextViewText(R.id.w_cs_title, s.activeSubtaskTitle ?: s.activeProjectTitle ?: phaseLabel(s))
-                rv.setTextViewText(R.id.w_cs_sub, "${phaseLabel(s)} · ${roundSummary(s)}")
-                rv.setTextColor(R.id.w_cs_badge_chrono, accent)
-                rv.setTextColor(R.id.w_cs_badge_text, accent)
-                bindLiveTimer(rv, R.id.w_cs_badge_chrono, R.id.w_cs_badge_text, s, phaseLabel(s))
+        val views = RemoteViews(context.packageName, R.layout.widget_countdown_stele)
+        bindSurface(views, dark, gold)
+        views.setOnClickPendingIntent(android.R.id.background, openApp(context, "timer", 206))
+        views.setInt(R.id.wc_plaque, "setBackgroundResource", plaqueDrawable(dark, gold))
+
+        val live = configureChronometer(views, R.id.wc_chrono, s)
+        if (live) {
+            views.setImageViewBitmap(R.id.wc_icon, WidgetGraphics.glyph("clock", accent, 38))
+            views.setTextViewText(R.id.wc_title, s.activeProjectTitle ?: if (en) "Focusing" else "专注中")
+            val phaseLabel = when {
+                s.extensionStartedAtMs != null -> if (en) "Extended focus" else "加时专注"
+                s.phase == "REST" -> if (en) "Break" else "休息中"
+                else -> if (en) "Round ${s.currentRound}/${maxOf(1, s.totalRounds)}" else "第 ${s.currentRound}/${maxOf(1, s.totalRounds)} 轮"
             }
-            cd != null -> {
-                rv.setImageViewBitmap(R.id.w_cs_icon, WidgetGraphics.glyph(if (goal) "sparkle" else "calendar", accent, 28))
-                rv.setTextViewText(R.id.w_cs_title, cd.first)
-                val targetDate = s.countdownDate.orEmpty().replace("-", " / ")
-                rv.setTextViewText(R.id.w_cs_sub, "$targetDate · ${compactDuration(s.todayDurationMs, isEn(s))}")
-                rv.setViewVisibility(R.id.w_cs_badge_chrono, View.GONE)
-                rv.setViewVisibility(R.id.w_cs_badge_text, View.VISIBLE)
-                rv.setTextViewText(R.id.w_cs_badge_text, cd.second)
-                rv.setTextColor(R.id.w_cs_badge_text, if (cd.third == 0L || goal) DARK_GOLD else DARK_INK)
-            }
-            else -> {
-                rv.setImageViewBitmap(R.id.w_cs_icon, WidgetGraphics.glyph(if (goal) "sparkle" else "cube", accent, 28))
-                rv.setTextViewText(R.id.w_cs_title, s.activeProjectTitle ?: tr(s, "方块钟", "blockcolc"))
-                rv.setTextViewText(
-                    R.id.w_cs_sub,
-                    "${shortDate(s)} · ${roundSummary(s)}",
+            views.setTextViewText(R.id.wc_sub, s.activeSubtaskTitle?.let { "$phaseLabel · $it" } ?: phaseLabel)
+            views.setViewVisibility(R.id.wc_value_bmp, View.GONE)
+            views.setViewVisibility(R.id.wc_unit, View.GONE)
+            views.setViewVisibility(R.id.wc_chrono, View.VISIBLE)
+            views.setTextColor(R.id.wc_chrono, accent)
+        } else {
+            views.setViewVisibility(R.id.wc_chrono, View.GONE)
+            views.setViewVisibility(R.id.wc_value_bmp, View.VISIBLE)
+            val days = countdownDays(s.countdownDate)
+            val todayPart = formatShortDuration(s.todayDurationMs, en)
+            if (days != null && s.countdownDate != null) {
+                views.setImageViewBitmap(R.id.wc_icon, WidgetGraphics.glyph(if (gold) "sparkle" else "calendar", accent, 38))
+                val label = s.countdownTitle?.takeIf { it.isNotBlank() } ?: if (en) "Countdown" else "日期倒计时"
+                views.setTextViewText(R.id.wc_title, label)
+                views.setTextViewText(R.id.wc_sub, "${s.countdownDate.replace('-', '.')}  ·  $todayPart")
+                val numText = when {
+                    days > 0L -> "$days"
+                    days == 0L -> if (en) "TODAY" else "今天"
+                    else -> "+${-days}"
+                }
+                val unitText = if (days == 0L) "" else if (en) "d" else "天"
+                views.setImageViewBitmap(
+                    R.id.wc_value_bmp,
+                    WidgetGraphics.pixelText(context, numText, if (gold) accent else ink, 38f, 48, Paint.Align.CENTER, 32, 160),
                 )
-                rv.setViewVisibility(R.id.w_cs_badge_chrono, View.GONE)
-                rv.setViewVisibility(R.id.w_cs_badge_text, View.VISIBLE)
-                rv.setTextViewText(R.id.w_cs_badge_text, compactDuration(s.todayDurationMs, isEn(s)))
-                rv.setTextColor(R.id.w_cs_badge_text, accent)
+                views.setViewVisibility(R.id.wc_unit, if (unitText.isEmpty()) View.GONE else View.VISIBLE)
+                views.setTextViewText(R.id.wc_unit, unitText)
+            } else {
+                views.setImageViewBitmap(R.id.wc_icon, WidgetGraphics.glyph(if (gold) "sparkle" else "house", accent, 38))
+                views.setTextViewText(R.id.wc_title, s.activeProjectTitle ?: if (en) "blockcolc" else "方块钟")
+                views.setTextViewText(R.id.wc_sub, "${formatRounds(s, en)}  ·  " + if (gold) (if (en) "Goal reached" else "今日已达标") else (if (en) "Tap to focus" else "轻点开始专注"))
+                views.setImageViewBitmap(
+                    R.id.wc_value_bmp,
+                    WidgetGraphics.pixelText(context, formatClockDuration(s.todayDurationMs), accent, 36f, 48, Paint.Align.CENTER, 64, 160),
+                )
+                views.setViewVisibility(R.id.wc_unit, View.GONE)
             }
+            views.setTextColor(R.id.wc_unit, sub)
         }
-        rv.setTextColor(R.id.w_cs_title, DARK_INK)
-        rv.setTextColor(R.id.w_cs_sub, DARK_SUB)
-
-        rv.setOnClickPendingIntent(R.id.w_cs_root, openAppIntent(context, "timer", 3601))
-        return rv
+        views.setTextColor(R.id.wc_title, ink)
+        views.setTextColor(R.id.wc_sub, sub)
+        return views
     }
 }

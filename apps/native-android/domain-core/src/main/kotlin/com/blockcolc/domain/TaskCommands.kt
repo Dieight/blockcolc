@@ -48,7 +48,10 @@ internal object TaskCommands {
                 if (isHabit) event("HabitBuildingSelected", "projectId" to id, "cycleNumber" to 1, "targetRounds" to target)
             }
             "SelectNextHabitBuilding" -> {
-                val p = active(); val h = habit(p); require(h.getBoolean("awaitingNextBuilding"))
+                val p = if (c.has("projectId") && !c.isNull("projectId")) {
+                    project(text("projectId"))?.takeIf { it.getString("status") != "deleted" } ?: fail("PROJECT_NOT_FOUND")
+                } else active()
+                val h = habit(p); require(h.getBoolean("awaitingNextBuilding"))
                 if (focus() != null) fail("FOCUS_ALREADY_ACTIVE")
                 val bpId = text("blueprintId"); val target = number("targetRounds", 10, 30)
                 val bp = if (!c.has("importedBlueprint") || c.isNull("importedBlueprint")) JSONObject.NULL else blueprint(c.get("importedBlueprint"))

@@ -185,10 +185,22 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
             require(reporting?.phase==PlanPhase.REPORT&&reporting.extensionStartedAt!=null&&
                 prepared.getString("partialExtensionSessionId")==reporting.extensionSessionId(reporting.extensionRounds+1))
         }
+        var partialMarathonReport=false
         if(type=="ReportMarathonFocus") {
             if(reporting?.phase!=PlanPhase.REPORT)throw FocusFailure("PLAN_NOT_REPORTING")
             val ids=command.getJSONArray("focusSessionIds")
-            require((0 until ids.length()).map{ids.getString(it)}.toSet()==m.unsettled(reporting).toSet()){"Report must settle this plan, not unrelated history"}
+            val submitted=List(ids.length()){ids.getString(it)}
+            val unsettled=m.unsettled(reporting).toSet()
+            require(submitted.isNotEmpty()&&submitted.size==submitted.distinct().size&&submitted.all{it in unsettled}){"Report must settle this plan, not unrelated history"}
+            partialMarathonReport=submitted.size<unsettled.size
+            if(partialMarathonReport){
+                require(!prepared.has("partialExtensionSessionId")){"Partial report cannot settle the extension tail yet"}
+                val hArr=command.optJSONArray("habitAllocations")
+                val eArr=command.optJSONArray("entries")
+                val hSum=if(hArr==null)0 else (0 until hArr.length()).sumOf{hArr.getJSONObject(it).getInt("rounds")}
+                val eSum=if(eArr==null)0 else (0 until eArr.length()).sumOf{eArr.getJSONObject(it).optInt("rounds",0)}
+                require(hSum+eSum==submitted.size){"Partial report must allocate every submitted round"}
+            }
         }
         if(type=="ReportSubtaskProgress"&&reporting?.phase==PlanPhase.REPORT){
             val ids=command.getJSONArray("focusSessionIds")
@@ -201,7 +213,7 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
         val p = m.context.plan
         if (previous != null && m.active() == null) m.afterObservedEnd(previous, now)
         if (type == "ReportMarathonFocus") {
-            m.context = RecoveryContext()
+            if(!partialMarathonReport)m.context = RecoveryContext()
         } else if (type == "ReportSubtaskProgress" && p?.phase == PlanPhase.REPORT) {
             m.afterReport(p, now)
         }

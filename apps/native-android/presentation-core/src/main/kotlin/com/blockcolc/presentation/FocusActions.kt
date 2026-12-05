@@ -38,4 +38,8 @@ class FocusActions(private val coordinator:FocusCoordinator,private val preferen
         val state=coordinator.load();val pool=ReportPool.from(state.domain,state.recovery)?:throw FocusFailure("PLAN_NOT_REPORTING")
         return coordinator.command(requestId,draft.command(pool,newId),now)
     }
+    fun reportPartialHabit(requestId:String,planId:String,habitProjectId:String,rounds:Int,now:Long):Operation{
+        val state=coordinator.load();val pool=ReportPool.from(state.domain,state.recovery)?:throw FocusFailure("PLAN_NOT_REPORTING")
+        return coordinator.command(requestId,ReportDraft(planId).partialHabitCommand(pool,habitProjectId,rounds),now)
+    }
 }

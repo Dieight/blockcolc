@@ -99,10 +99,16 @@ object FocusProjection {
             val recipients=sessions.filter{item->
                 item.getString("status")!="interrupted"&&byId.getValue(item.getString("id")).getString("kind")!="unallocated"
             }.sortedWith(compareBy<JSONObject>{DomainTime.millis(it.getString("completedAt"))}.thenBy{it.getString("id")})
-            val durations=FocusReportTime.distribute(sessions.map{
-                ReportedFocusTime(it.getString("id"),it.getLong("actualDurationMs"),it.getLong("plannedDurationMs"))
+            val result=FocusReportTime.distributeDetailed(sessions.map{
+                ReportedFocusTime(
+                    id=it.getString("id"),
+                    elapsedMs=it.getLong("actualDurationMs"),
+                    plannedMs=it.getLong("plannedDurationMs"),
+                    interrupted=it.getString("status")=="interrupted",
+                )
             },recipients.map{it.getString("id")})
-            for((id,ms) in durations)byId.getValue(id).put("reportedDurationMs",ms)
+            for((id,ms) in result.durations)byId.getValue(id).put("reportedDurationMs",ms)
+            for((tailId,targetSessionId) in result.foldedInto)byId.getValue(tailId).put("reportedIntoSessionId",targetSessionId)
         }
     }
 

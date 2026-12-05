@@ -25,7 +25,7 @@ data class TitleEditor(val token:String=UUID.randomUUID().toString(),val project
 private data class SubtaskDraft(val id:String,val value:TextFieldValue)
 
 /** The original creation form is a page above the navigation, not a sheet. */
-@Composable fun NativeProjectEditor(model:ProjectEditor?,s:WorkspaceUiState,runtime:WorkspaceActions,onClose:()->Unit){
+@Composable fun NativeProjectEditor(model:ProjectEditor?,s:WorkspaceUiState,runtime:WorkspaceActions,bottomInset:Boolean=true,onClose:()->Unit){
     val entry=model?:return;val ui=LocalNativeUi.current;val colors=MaterialTheme.colorScheme
     val focus=androidx.compose.ui.platform.LocalFocusManager.current
     val request=rememberNativeRequest(s,onClose)
@@ -41,7 +41,9 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
           mutableStateOf(listOf("确定目标","完成核心工作","检查并收尾").map{SubtaskDraft(UUID.randomUUID().toString(),TextFieldValue(ui.text(it)))})
       }
       androidx.activity.compose.BackHandler(enabled=!request.busy,onBack=onClose)
-      NativePageScroll{
+      val valid=s.blueprints.items.any{it.id==blueprint&&it.selectable}&&(entry.nextHabit||title.text.isNotBlank())&&(habit||tasks.isNotEmpty()&&tasks.all{it.value.text.isNotBlank()})
+      Column(Modifier.fillMaxSize().background(colors.background).imePadding()){
+        NativePageScroll(Modifier.weight(1f)){
         Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
             PixelGlyph("cube",Modifier.size(24.dp),colors.primary)
             NativeText(ui.text(if(entry.nextHabit)"选择下一栋建筑"else"新增任务"),NativeTextRole.TITLE)
@@ -76,21 +78,32 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
             NativeText(ui.text("选择建筑蓝图"),NativeTextRole.BODY)
             NativeBlueprintPicker(s.blueprints,blueprint,!request.busy){blueprint=it}
         }
-        NativeRequestError(request)
-        val valid=s.blueprints.items.any{it.id==blueprint&&it.selectable}&&(entry.nextHabit||title.text.isNotBlank())&&(habit||tasks.isNotEmpty()&&tasks.all{it.value.text.isNotBlank()})
-        Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            FormalTextAction(ui.text("取消"),"",onClose,Modifier.widthIn(min=64.dp),!request.busy)
-            NativeAction(ui.text(if(request.busy)"正在创建…"else if(entry.nextHabit)"确认选择"else"开始建造"),{
-                if(BuildConfig.NATIVE_DIAGNOSTICS)android.util.Log.i("BlockcolcEditor","explicit-create habit=$habit")
-                val cmd=if(entry.nextHabit)WorkspaceMutation.NextHabitBuilding(entry.nextHabitProject?:s.activeProject?:return@NativeAction,blueprint,target)
-                    else if(habit)WorkspaceMutation.CreateHabit(UUID.randomUUID().toString(),title.text,blueprint,target)
-                    else WorkspaceMutation.CreateProject(UUID.randomUUID().toString(),title.text,blueprint,tasks.map{WorkspaceMutation.NewSubtask(it.id,it.value.text)})
-                // An explicit save commits the visible composing text. IME
-                // candidate Enter is still not a submission action.
-                if(BuildConfig.NATIVE_DIAGNOSTICS&&(title.composition!=null||tasks.any{it.value.composition!=null}))android.util.Log.i("BlockcolcEditor","explicit-create-composition")
-                title=title.copy(composition=null);tasks=tasks.map{it.copy(value=it.value.copy(composition=null))};focus.clearFocus()
-                request.submit{runtime.dispatch(cmd,it)}
-            },Modifier.weight(1f),pending=request.busy,enabled=valid&&!s.busy,icon="hammer")
+        }
+        // Sticky bottom action bar: confirm immediately after picking any blueprint without scrolling past the full catalog
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(colors.surface)
+                .drawBehind{drawLine(colors.outlineVariant,androidx.compose.ui.geometry.Offset.Zero,androidx.compose.ui.geometry.Offset(size.width,0f),1.dp.toPx())}
+                .then(if(bottomInset)Modifier.navigationBarsPadding()else Modifier)
+                .padding(horizontal=24.dp,vertical=12.dp),
+            verticalArrangement=Arrangement.spacedBy(8.dp),
+        ){
+            NativeRequestError(request)
+            Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                FormalTextAction(ui.text("取消"),"",onClose,Modifier.widthIn(min=64.dp),!request.busy)
+                NativeAction(ui.text(if(request.busy)"正在创建…"else if(entry.nextHabit)"确认选择"else"开始建造"),{
+                    if(BuildConfig.NATIVE_DIAGNOSTICS)android.util.Log.i("BlockcolcEditor","explicit-create habit=$habit")
+                    val cmd=if(entry.nextHabit)WorkspaceMutation.NextHabitBuilding(entry.nextHabitProject?:s.activeProject?:return@NativeAction,blueprint,target)
+                        else if(habit)WorkspaceMutation.CreateHabit(UUID.randomUUID().toString(),title.text,blueprint,target)
+                        else WorkspaceMutation.CreateProject(UUID.randomUUID().toString(),title.text,blueprint,tasks.map{WorkspaceMutation.NewSubtask(it.id,it.value.text)})
+                    // An explicit save commits the visible composing text. IME
+                    // candidate Enter is still not a submission action.
+                    if(BuildConfig.NATIVE_DIAGNOSTICS&&(title.composition!=null||tasks.any{it.value.composition!=null}))android.util.Log.i("BlockcolcEditor","explicit-create-composition")
+                    title=title.copy(composition=null);tasks=tasks.map{it.copy(value=it.value.copy(composition=null))};focus.clearFocus()
+                    request.submit{runtime.dispatch(cmd,it)}
+                },Modifier.weight(1f),pending=request.busy,enabled=valid&&!s.busy,icon="hammer")
+            }
         }
       }
     }

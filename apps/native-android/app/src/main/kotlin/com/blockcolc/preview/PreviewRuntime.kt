@@ -195,8 +195,18 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         }
         val target=celebrations
         if(!result.replayed&&result.events.isNotEmpty()){
-            val completion=ProjectCompletion.from(result.state.domain,result.events)
-            main.post{target.accept(result.events,false,completion)}
+            val completions=ProjectCompletion.all(result.state.domain,result.events)
+            val completionEvents=result.events.filter{raw->
+                val ev=runCatching{JSONObject(raw)}.getOrNull()
+                ev!=null&&(ev.optString("type")=="ProjectSealedAsMonument"||ev.optString("type")=="HabitBuildingCompleted"&&ev.optString("buildingId").isNotBlank())
+            }
+            main.post{
+                target.accept(result.events,false,completions.firstOrNull())
+                for(i in 1 until completions.size){
+                    val single=completionEvents.getOrNull(i)?:continue
+                    target.accept(listOf(single),false,completions[i])
+                }
+            }
         }
     }
     /** Called on visible startup, resume, settings change and at a bounded
@@ -794,6 +804,11 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
             FocusActions(c,clientPreferences).report(uiRequest?:id(),draft,focusNow(),::id).also {
                 NativeStartupTrace.point("report-saved")
             }
+        }
+    }
+    override fun submitPartialHabitReport(planId:String,habitProjectId:String,rounds:Int,uiRequest:String?){
+        enqueue("report-partial-habit",uiRequest){c->
+            FocusActions(c,clientPreferences).reportPartialHabit(uiRequest?:id(),planId,habitProjectId,rounds,focusNow())
         }
     }
     override fun finishTutorial(){val target=uiPrefs;actor.execute{

@@ -26,11 +26,101 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
     private fun english(state:PreviewSnapshot)=state.preferences.language=="en"
     private fun text(state:PreviewSnapshot,zh:String,en:String)=if(english(state))en else zh
     private fun surfaceKey(state:PreviewSnapshot)="${state.generation}:${state.planId}"
-    internal fun compactFocusLabel(state:PreviewSnapshot):String?=when(state.phase){
-        "FOCUS"->text(state,"专注中","Focus")
-        "REST"->text(state,"休息中","Break")
-        "READY"->text(state,"等待中","Waiting")
-        else->null
+    internal fun compactFocusLabel(state:PreviewSnapshot):String?{
+        val total=maxOf(1,state.rounds)
+        val cur=minOf(state.round+1,total)
+        val extended=state.extensionStartedAt!=null&&state.phase=="FOCUS"
+        return when(state.phase){
+            "FOCUS"->when{
+                extended->text(state,"加时中","Extended")
+                total>1->text(state,"专注 $cur/$total","Focus $cur/$total")
+                else->text(state,"专注中","Focus")
+            }
+            "REST"->if(total>1)text(state,"休息 $cur/$total","Break $cur/$total")else text(state,"休息中","Break")
+            "READY"->text(state,"等待中","Waiting")
+            else->null
+        }
+    }
+    private fun fluidPixelIcon(bg:Int,fg:Int,kind:String,size:Int=72):android.graphics.drawable.Icon{
+        val bmp=android.graphics.Bitmap.createBitmap(size,size,android.graphics.Bitmap.Config.ARGB_8888)
+        val c=android.graphics.Canvas(bmp)
+        val p=android.graphics.Paint().apply{isAntiAlias=false}
+        if(bg!=0){p.color=bg;c.drawRect(0f,0f,size.toFloat(),size.toFloat(),p)}
+        p.color=fg
+        val u=size/12f
+        fun px(x:Int,y:Int,w:Int=1,h:Int=1)=c.drawRect(x*u,y*u,(x+w)*u,(y+h)*u,p)
+        when(kind){
+            "house"->{
+                px(5,2,2,1);px(4,3,4,1);px(3,4,6,1);px(2,5,8,1);px(3,6,6,4)
+                p.color=if(bg!=0)bg else 0xFF0B0D0C.toInt()
+                px(5,8,2,2)
+            }
+            "clock"->{
+                px(4,2,4,1);px(2,3,2,1);px(8,3,2,1);px(2,4,1,4);px(9,4,1,4)
+                px(2,8,2,1);px(8,8,2,1);px(4,9,4,1);px(5,4,1,3);px(6,6,2,1)
+            }
+            else->{ // 4-point pixel sparkle
+                px(5,1,2,10);px(1,5,10,2);px(4,4,4,4)
+            }
+        }
+        return android.graphics.drawable.Icon.createWithBitmap(bmp)
+    }
+    /** Builds an Android 16 (API 36) Notification.ProgressStyle tuned and verified
+     * on ColorOS 16 Fluid Cloud: segmented multi-round track (no Point dots, which
+     * ColorOS forces to system blue), custom pixel house tracker & star end icon. */
+    private fun buildFluidProgressStyle(state:PreviewSnapshot,gold:Boolean,extended:Boolean):Notification.Style?{
+        if(Build.VERSION.SDK_INT<36)return null
+        val total=state.rounds.coerceIn(1,24)
+        val completed=state.round.coerceIn(0,total)
+        val restPhase=state.phase=="REST"
+        val waitingPhase=state.phase=="READY"
+        return runCatching{
+            val psCls=Class.forName("android.app.Notification\$ProgressStyle")
+            val segCls=Class.forName("android.app.Notification\$ProgressStyle\$Segment")
+            val ps=psCls.getConstructor().newInstance()
+            val addSeg=psCls.getMethod("addProgressSegment",segCls)
+            val segCtor=segCls.getConstructor(Int::class.javaPrimitiveType)
+            val segColor=segCls.getMethod("setColor",Int::class.javaPrimitiveType)
+            val activeCol=if(gold)0xFFDFD0AA.toInt() else if(restPhase)0xFF8EAB99.toInt() else 0xFF6FCE96.toInt()
+            val doneCol=if(gold)0xFFCBB88C.toInt() else 0xFF256244.toInt()
+            val breakCol=0xFF535854.toInt()
+            val todoCol=0xFF2B332E.toInt()
+            val includeBreaks=total in 2..12
+            val focusUnits=10
+            val breakUnits=2
+            var totalUnits=0
+            for(i in 0 until total){
+                val col=when{
+                    extended||i<completed->doneCol
+                    i==completed&&!restPhase&&!waitingPhase->activeCol
+                    else->todoCol
+                }
+                val seg=segCtor.newInstance(focusUnits)
+                segColor.invoke(seg,col)
+                addSeg.invoke(ps,seg)
+                totalUnits+=focusUnits
+                if(includeBreaks&&i<total-1){
+                    val bSeg=segCtor.newInstance(breakUnits)
+                    val bCol=if(extended||i<completed-1||(i==completed-1&&!restPhase))doneCol else if(i==completed-1&&restPhase)activeCol else breakCol
+                    segColor.invoke(bSeg,bCol)
+                    addSeg.invoke(ps,bSeg)
+                    totalUnits+=breakUnits
+                }
+            }
+            val stride=focusUnits+if(includeBreaks)breakUnits else 0
+            val progress=when{
+                extended->totalUnits
+                restPhase->(completed*focusUnits+((completed-1).coerceAtLeast(0)*if(includeBreaks)breakUnits else 0)+(if(includeBreaks)1 else 0)).coerceIn(1,totalUnits)
+                waitingPhase->(completed*stride).coerceIn(0,totalUnits)
+                else->(completed*stride+focusUnits/3).coerceIn(1,totalUnits)
+            }
+            psCls.getMethod("setProgress",Int::class.javaPrimitiveType).invoke(ps,progress)
+            psCls.getMethod("setStyledByProgress",Boolean::class.javaPrimitiveType).invoke(ps,true)
+            val trackerKind=if(restPhase)"clock" else "house"
+            psCls.getMethod("setProgressTrackerIcon",android.graphics.drawable.Icon::class.java).invoke(ps,fluidPixelIcon(0,activeCol,trackerKind))
+            psCls.getMethod("setProgressEndIcon",android.graphics.drawable.Icon::class.java).invoke(ps,fluidPixelIcon(0,if(gold)0xFFEADEC0.toInt() else 0xFF6FCE96.toInt(),"sparkle"))
+            ps as Notification.Style
+        }.getOrNull()
     }
     fun promotedAllowed():Boolean = Build.VERSION.SDK_INT>=36 && runCatching {
         notifications.javaClass.getMethod("canPostPromotedNotifications").invoke(notifications)==true
@@ -113,15 +203,60 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
         val intent = PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         @Suppress("DEPRECATION") val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context)
         val extended=state.extensionStartedAt?.takeIf{ticket!=null}
-        val heading=if(extended!=null)text(state,"加时专注","Extended focus")else if(english(state))when(state.phase){"FOCUS"->"Focus · ${state.round+1}/${state.rounds}";"REST"->"Break";"READY"->"Ready for the next round";"REPORT"->"Focus completed";else->"blockcolc"}else state.heading
-        val subtext=if(extended!=null)text(state,"等待用户结束","Waiting for manual finish")else "${minOf(state.round+1,maxOf(1,state.rounds))}/${maxOf(1,state.rounds)}"
+        val goalReached=state.workspace?.todayGoal?.isComplete==true
+        val total=maxOf(1,state.rounds)
+        val cur=minOf(state.round+1,total)
+        val heading=if(extended!=null)text(state,"加时专注","Extended focus")else if(english(state))when(state.phase){"FOCUS"->"Focus · $cur/$total";"REST"->"Break";"READY"->"Ready for the next round";"REPORT"->"Focus completed";else->"blockcolc"}else state.heading
+        val detailLabel=state.detail.takeIf{it.isNotBlank()}
         val live=ticket!=null||waitingLive
+        // ColorOS 16 Fluid Cloud replaces contentText with the live ticking chronometer,
+        // rendering subText as the 3rd line: surface the active task name instead of repeating "2/3".
+        val subtext=when{
+            live&&colorOs&&Build.VERSION.SDK_INT>=36&&detailLabel!=null->
+                if(goalReached)"$detailLabel · ${text(state,"已达标","Goal met")}" else detailLabel
+            extended!=null->text(state,"等待用户结束","Waiting for manual finish")
+            else->"$cur/$total"
+        }
+        val accentColor=when{
+            goalReached->0xFFCBB88C.toInt()
+            state.phase=="REST"->0xFF557262.toInt()
+            else->0xFF256244.toInt()
+        }
         b.setSmallIcon(if(colorOs)R.drawable.ic_focus_coloros else R.drawable.ic_focus).setContentTitle(heading).setContentText(state.detail).setContentIntent(intent)
+            .setColor(accentColor)
             .setCategory(if(live)"stopwatch" else Notification.CATEGORY_REMINDER)
             .setGroup("blockcolc-focus-audio").setSubText(subtext)
             .setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(true).setOngoing(live).setShowWhen(false)
-        if(live&&colorOs&&Build.VERSION.SDK_INT>=36)compactFocusLabel(state)?.let{label->
-            runCatching{Notification.Builder::class.java.getMethod("setShortCriticalText",String::class.java).invoke(b,label)}
+        val promoted=live&&promotedAllowed()
+        if(live&&colorOs&&Build.VERSION.SDK_INT>=36){
+            compactFocusLabel(state)?.let{label->
+                runCatching{Notification.Builder::class.java.getMethod("setShortCriticalText",String::class.java).invoke(b,label)}
+            }
+            if(promoted){
+                runCatching{Notification.Builder::class.java.getMethod("setRequestPromotedOngoing",Boolean::class.javaPrimitiveType).invoke(b,true)}
+            }
+            val badgeBg=if(goalReached)0xFF221D13.toInt() else 0xFF141E19.toInt()
+            val badgeFg=if(goalReached)0xFFDFD0AA.toInt() else if(state.phase=="REST")0xFF9FC1AD.toInt() else 0xFF6FCE96.toInt()
+            val badgeKind=when{
+                state.phase=="REST"->"clock"
+                goalReached&&waitingLive->"sparkle"
+                else->"house"
+            }
+            b.setLargeIcon(fluidPixelIcon(badgeBg,badgeFg,badgeKind))
+            buildFluidProgressStyle(state,gold=goalReached,extended=extended!=null)?.let(b::setStyle)
+            when{
+                waitingLive->{
+                    val nextIntent=PendingIntent.getBroadcast(context,21,Intent(context,FocusDeadlineReceiver::class.java).setAction(ACTION_LIVE_START_NEXT),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                    b.addAction(Notification.Action.Builder(null,text(state,"开始下一轮","Start next"),nextIntent).build())
+                }
+                state.phase=="REST"&&ticket!=null->{
+                    val skipIntent=PendingIntent.getBroadcast(context,22,Intent(context,FocusDeadlineReceiver::class.java).setAction(ACTION_LIVE_SKIP_REST),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                    b.addAction(Notification.Action.Builder(null,text(state,"跳过休息","Skip break"),skipIntent).build())
+                }
+                state.phase=="FOCUS"&&ticket!=null->{
+                    b.addAction(Notification.Action.Builder(null,text(state,"打开计时","Open timer"),intent).build())
+                }
+            }
         }
         val now=focusClock()
         val wallNow=System.currentTimeMillis()
@@ -155,11 +290,30 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
         val intent=PendingIntent.getActivity(context,1,Intent(context,MainActivity::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return b.setSmallIcon(R.drawable.ic_focus).setContentTitle(text(state,"方块钟 · 计划提醒","blockcolc · Plan reminders")).setContentText(text(state,"按保存的绝对时间交接，不依赖页面计时","Handoff follows saved absolute deadlines")).setContentIntent(intent).setShowWhen(false).setUsesChronometer(false).setOnlyAlertOnce(true).setOngoing(true).build()
     }
-    companion object { const val SERVICE=2700;const val LIVE = 2701; const val REMINDER = 2702; const val CHANNEL = "p2-focus";const val SERVICE_CHANNEL="p2-timer-service" }
+    companion object {
+        const val SERVICE=2700;const val LIVE = 2701; const val REMINDER = 2702
+        const val CHANNEL = "p2-focus";const val SERVICE_CHANNEL="p2-timer-service"
+        const val ACTION_LIVE_START_NEXT="com.blockcolc.preview.LIVE_START_NEXT"
+        const val ACTION_LIVE_SKIP_REST="com.blockcolc.preview.LIVE_SKIP_REST"
+    }
 }
 
 class FocusDeadlineReceiver: BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if(intent.action==FocusPlatform.ACTION_LIVE_START_NEXT){
+            val runtime=PreviewRuntime.get(context)
+            if(runtime.latest.phase=="READY"&&runtime.latest.planId!=null&&!runtime.latest.busy){
+                runtime.startPlan()
+            }
+            return
+        }
+        if(intent.action==FocusPlatform.ACTION_LIVE_SKIP_REST){
+            val runtime=PreviewRuntime.get(context)
+            if(runtime.latest.phase=="REST"&&runtime.latest.planId!=null&&!runtime.latest.busy){
+                runtime.decideFocus(com.blockcolc.presentation.FocusDecision.EndRest,java.util.UUID.randomUUID().toString())
+            }
+            return
+        }
         if(intent.action !in setOf("com.blockcolc.preview.DEADLINE",Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_TIME_CHANGED,Intent.ACTION_DATE_CHANGED,Intent.ACTION_TIMEZONE_CHANGED,Intent.ACTION_MY_PACKAGE_REPLACED,AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED))return
         val pending = goAsync()
         PreviewRuntime.get(context).receive(intent.getStringExtra("ticket")) {

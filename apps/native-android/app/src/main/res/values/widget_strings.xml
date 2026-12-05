@@ -1,20 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_label_split_glass_focus">双拼 · 冰雾与纯黑</string>
-    <string name="widget_desc_split_glass_focus">微圆角半透冰雾左栏与纯黑实底右栏，展示实时倒计时、今日投入与当前建筑进度</string>
+    <string name="widget_label_gallery_goal_square">施工点阵环</string>
+    <string name="widget_desc_gallery_goal_square">画廊纸墨 2×2 方卡，复用放射点阵进度环、像素百分比与今日目标进度条</string>
 
-    <string name="widget_label_split_paper_smoke">双拼 · 暖纸与烟熏</string>
-    <string name="widget_desc_split_paper_smoke">锐角暖白画廊纸与半透深烟熏双拼，结合建筑进度与 24 小时像素柱图</string>
+    <string name="widget_label_split_paper_smoke">今日节律</string>
+    <string name="widget_desc_split_paper_smoke">统一纸墨 4×2 宽卡，左侧显示像素大时长、实时倒计时与当前任务，右侧呈现 24 小时像素柱图</string>
 
-    <string name="widget_label_blueprint_heatmap">图纸 · 专注热力图</string>
-    <string name="widget_desc_blueprint_heatmap">深青石蓝图点阵与四角画廊取景框，展示近 18 周专注热力图与达标金点</string>
+    <string name="widget_label_blueprint_heatmap">专注热力图</string>
+    <string name="widget_desc_blueprint_heatmap">与统计页一致的 18 周像素热力图，0 分钟留白、达标日点亮顶边香槟金标</string>
 
-    <string name="widget_label_gallery_goal_square">画廊 · 今日节律</string>
-    <string name="widget_desc_gallery_goal_square">纯哑光画廊纸墨 2×2 方卡，跟随深浅色，达成每日目标自动切换香槟金框</string>
+    <string name="widget_label_frosted_notes">便签与清单</string>
+    <string name="widget_desc_frosted_notes">柔雾纸墨无框细线清单，优先展示简易便签，空时自动显示当前施工小任务</string>
 
-    <string name="widget_label_frosted_notes">透窗 · 便签与清单</string>
-    <string name="widget_desc_frosted_notes">全幅半透微雾玻璃与顶部高光细带，优先显示简易便签，空时回落到施工清单</string>
-
-    <string name="widget_label_countdown_stele">铭牌 · 倒计时条</string>
-    <string name="widget_desc_countdown_stele">深炭实底配左侧竖标与右侧半透徽章，专注中自动切换为实时倒计时</string>
+    <string name="widget_label_countdown_stele">倒计时铭牌</string>
+    <string name="widget_desc_countdown_stele">轻盈画廊 4×1 横条，展示日期倒计时与像素天数牌，专注中切换为实时倒计时</string>
 </resources>

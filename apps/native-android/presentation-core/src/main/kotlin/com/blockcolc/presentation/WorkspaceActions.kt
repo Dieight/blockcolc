@@ -57,6 +57,7 @@ interface WorkspaceActions {
     fun amendPlan(planId:String,draft:FocusDraft,uiRequest:String)
     fun decideFocus(decision:FocusDecision,uiRequest:String)
     fun submitReport(draft:ReportDraft,uiRequest:String?=null)
+    fun submitPartialHabitReport(planId:String,habitProjectId:String,rounds:Int,uiRequest:String?=null){}
     fun restore(root:String,uiRequest:String?=null)
     fun refreshBackups(uiRequest:String)
     fun refreshWorkspace(uiRequest:String)

@@ -38,6 +38,7 @@ import kotlin.math.*
     onEdit:(TitleEditor)->Unit,
     onSelect:(String,String?)->Unit,
     onNextHabit:()->Unit,
+    onNextHabitFor:(String)->Unit={onNextHabit()},
     onView:(String)->Unit={},
     onFriends:()->Unit={},
     friendsEnabled:Boolean=false,
@@ -190,7 +191,24 @@ import kotlin.math.*
                     )
                 }
                 if(current.kind=="habit"&&details?.awaitingBuilding==true){
-                    NativeAction(ui.text("选择下一栋建筑"),onNextHabit,Modifier.fillMaxWidth(),enabled=!s.busy)
+                    NativeAction(ui.text("选择下一栋建筑"),{onNextHabitFor(current.id)},Modifier.fillMaxWidth(),enabled=!s.busy)
+                }
+                val otherAwaitingHabits=s.choices.filter{it.habit&&!it.canStart&&it.id!=current.id}
+                for(awaiting in otherAwaitingHabits){
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .border(1.dp,colors.outlineVariant)
+                            .background(colors.surfaceContainer)
+                            .clickable(enabled=!s.busy,role=Role.Button){onNextHabitFor(awaiting.id)}
+                            .padding(horizontal=12.dp,vertical=9.dp),
+                        verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(8.dp),
+                    ){
+                        PixelGlyph("cube",Modifier.size(15.dp),colors.primary)
+                        NativeText(ui.text("习惯「{0}」已落成，选择下一栋",awaiting.title),NativeTextRole.CAPTION,Modifier.weight(1f),color=colors.onSurface,maxLines=1)
+                        NativeText(ui.text("选择蓝图"),NativeTextRole.CAPTION,color=colors.primary,accent=true)
+                    }
                 }
             }
 
@@ -267,7 +285,7 @@ import kotlin.math.*
                     NativeSeparator()
                     Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
                         NativeText(ui.text("当前蓝图"),NativeTextRole.BODY,Modifier.weight(1f))
-                        NativeText(if(details?.awaitingBuilding==true)ui.text("前往计时页选择")else s.blueprintNames[current.blueprint]?:current.blueprint,NativeTextRole.BODY,color=colors.onSurfaceVariant)
+                        NativeText(if(details?.awaitingBuilding==true)ui.text("点击上方按钮选择")else s.blueprintNames[current.blueprint]?:current.blueprint,NativeTextRole.BODY,color=colors.onSurfaceVariant)
                     }
                 }else{
                     if(details?.structureLocked==true&&managing)NativeText(ui.text("已有进度后不能增删，可继续改名和排序。"),NativeTextRole.CAPTION,Modifier.padding(vertical=6.dp),color=colors.onSurfaceVariant)

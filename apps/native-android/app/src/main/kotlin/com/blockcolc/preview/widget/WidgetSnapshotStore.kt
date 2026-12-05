@@ -24,10 +24,9 @@ internal object BlockcolcWidgets {
     @Volatile private var lastFingerprint: String? = null
 
     private val providerClasses: List<Class<*>> = listOf(
-        SplitGlassFocusWidgetProvider::class.java,
+        GalleryGoalSquareWidgetProvider::class.java,
         SplitPaperSmokeWidgetProvider::class.java,
         BlueprintHeatmapWidgetProvider::class.java,
-        GalleryGoalSquareWidgetProvider::class.java,
         FrostedNotesWidgetProvider::class.java,
         CountdownSteleWidgetProvider::class.java,
     )

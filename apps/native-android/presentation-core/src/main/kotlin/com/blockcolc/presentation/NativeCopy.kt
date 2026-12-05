@@ -225,5 +225,15 @@ internal object NativeCopy {
         "所有工程已告一段落，可随时动工新建筑。" to "Every current project is settled. Start a new building whenever you are ready.",
         "记下眼前的念头" to "Jot down a quick note",
         "便签保留在本机，可随时勾选收起。" to "Notes stay on this device and fold away when checked off.",
+        "每轮只计入一个目标。前面轮次按整轮计时，不足一轮的剩余时长仅在最后一轮分配；保持进度也可计入轮次。" to "Each round belongs to one target. Earlier rounds carry full round length, and any sub-round remainder is assigned only on the final round; keeping progress can still credit rounds.",
+        "落成并选下一栋，继续分配剩余 {0} 轮" to "Finish building & pick next ({0} left)",
+        "请先为这项习惯选择下一栋建筑" to "Choose the next building for this habit first",
+        "选择下一栋" to "Pick next",
+        "选择蓝图" to "Blueprint",
+        "习惯「{0}」已落成，选择下一栋" to "Habit \"{0}\" finished — pick next building",
+        "为「{0}」选下一栋" to "Pick next for \"{0}\"",
+        "点击上方按钮选择" to "Tap the button above to choose",
+        "当前建筑已落成" to "Building finished",
+        "先选择下一栋建筑" to "Choose the next building first",
     )
 }

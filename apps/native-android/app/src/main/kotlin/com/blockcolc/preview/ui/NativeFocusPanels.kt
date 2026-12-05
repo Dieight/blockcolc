@@ -16,6 +16,7 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.geometry.Offset
@@ -116,7 +117,7 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
     }
 }
 
-@Composable fun NativePlanEditor(model:PlanEditorModel?,s:WorkspaceUiState,runtime:WorkspaceActions,onPrepareEndTime:()->Unit={},onClose:()->Unit){
+@Composable fun NativePlanEditor(model:PlanEditorModel?,s:WorkspaceUiState,runtime:WorkspaceActions,onPrepareEndTime:()->Unit={},onNextBlueprint:(String)->Unit={},onClose:()->Unit){
     val ui=LocalNativeUi.current;var pending by remember(model?.token){mutableStateOf<String?>(null)};var error by remember(model?.token){mutableStateOf<String?>(null)}
     var choosingTask by rememberSaveable(model?.token){mutableStateOf(false)}
     LaunchedEffect(s.receipts,pending){pending?.let{id->s.receipts.find{it.id==id}?.let{result->
@@ -137,7 +138,10 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
             androidx.activity.compose.BackHandler{choosingTask=false}
             for((index,p) in s.choices.withIndex()){key(p.id){
                 if(index>0)NativeSeparator()
-                if(p.habit)FormalFocusChoice(p.title,if(p.canStart)null else ui.text("等待下一座建筑"),project==p.id,pending==null&&p.canStart,habit=true){project=p.id;task=null;choosingTask=false}
+                if(p.habit)FormalFocusChoice(p.title,if(p.canStart)null else ui.text("等待下一座建筑"),project==p.id,pending==null,habit=true){
+                    if(p.canStart){project=p.id;task=null;choosingTask=false}
+                    else{onClose();onNextBlueprint(p.id)}
+                }
                 else {
                     var expanded by rememberSaveable(entry.token,p.id){mutableStateOf(p.id==project)}
                     NativeDisclosure(p.title,null,expanded,{expanded=it},rowHeight=NativeSettingsRowHeight,contentSpacing=0.dp){
@@ -181,6 +185,9 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
             NativeText(ui.text("共 {0} · 预计 {1} 结束",formatDuration(totalMs),formalEndLabel(reference+totalMs,reference)),NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.primary)
         }
         NativeRequestError(error?:if(owner?.habit==true&&!owner.canStart)"HABIT_BUILDING_SELECTION_REQUIRED"else null)
+        if(owner?.habit==true&&!owner.canStart){
+            FormalTextAction(ui.text("选择下一栋建筑"),"cube",{onClose();onNextBlueprint(owner.id)},Modifier.fillMaxWidth(),enabled=pending==null&&!s.busy)
+        }
         val valid=owner!=null&&owner.canStart&&(owner.habit||type!=PlanMode.ROUNDS||owner.tasks.any{it.id==task})&&(type==PlanMode.ROUNDS||end?.let{it>System.currentTimeMillis()}==true)
         NativeAction(ui.text(if(pending==null)"确认计划" else "保存中…"),{
             val target=project?:return@NativeAction
@@ -245,7 +252,14 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun NativeReportPanel(pool:ReportPool,pending:Boolean,delivered:Boolean,onSubmit:(ReportDraft)->Unit){
+@Composable fun NativeReportPanel(
+    pool:ReportPool,
+    pending:Boolean,
+    delivered:Boolean,
+    onSubmit:(ReportDraft)->Unit,
+    onPartialHabit:(String,Int)->Unit={_,_->},
+    onNextBlueprint:(String)->Unit={},
+){
     val ui=LocalNativeUi.current
     val feedbackDraw = if (BuildConfig.BUILD_TYPE == "benchmark" && (pending || delivered)) {
         remember(pool.planId, pending, delivered) {
@@ -260,6 +274,28 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
         }
     } else Modifier
     var draft by rememberNativePageState("report/${pool.planId}/draft",stateSaver=reportDraftSaver()){ReportDraft(pool.planId)}
+    val poolSignature=remember(pool.planId,pool.sessions){pool.sessions.joinToString(","){it.id}}
+    LaunchedEffect(poolSignature){
+        // After a mid-report partial habit commit shrinks pool.sessions, prune any stale or over-allocated entries cleanly
+        if(draft.planId!=pool.planId||runCatching{draft.validate(pool)}.isFailure){
+            val maxTotal=pool.totalRounds
+            var used=0
+            val keptHabits=draft.habits.mapNotNull{h->
+                val target=pool.targets.find{it.projectId==h.projectId&&it.taskId==null&&!it.awaitingBuilding}?:return@mapNotNull null
+                val r=minOf(h.rounds,target.maxRounds,(maxTotal-used).coerceAtLeast(0))
+                if(r>0){used+=r;h.copy(rounds=r)}else null
+            }
+            val keptTasks=draft.tasks.mapNotNull{t->
+                val target=pool.targets.find{it.projectId==t.projectId&&it.taskId==t.taskId}?:return@mapNotNull null
+                val r=minOf(t.rounds,target.maxRounds,(maxTotal-used).coerceAtLeast(0))
+                used+=r
+                val prog=if(r==0)target.progress else t.progress.coerceIn(target.progress,10000)
+                if(r>0||prog==target.progress)t.copy(rounds=r,progress=prog)else null
+            }
+            val cleaned=ReportDraft(pool.planId,keptTasks,keptHabits,draft.allocationOrder)
+            draft=cleaned.copy(allocationOrder=cleaned.resolvedOrder())
+        }
+    }
     val ordinary=pool.mode==PlanMode.ROUNDS
     val valid=runCatching{draft.validate(pool)}.isSuccess
     val assigned=runCatching{draft.assignedDurations(pool)}.getOrDefault(emptyMap())
@@ -311,27 +347,62 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
     }
     Row(Modifier.fillMaxWidth().heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically){
         NativeText(ui.text("轮次如何记录"),NativeTextRole.CAPTION,Modifier.weight(1f))
-        NativeInfoAction(ui.text("轮次如何记录"),ui.text("每轮只计入一个目标。不足一轮的时长均分到已分配轮次；保持进度也可计入轮次。"))
+        NativeInfoAction(ui.text("轮次如何记录"),ui.text("每轮只计入一个目标。前面轮次按整轮计时，不足一轮的剩余时长仅在最后一轮分配；保持进度也可计入轮次。"))
     }
     fun progress(target:ReportTarget,value:Int){
         val existing=draft.tasks.find{it.taskId==target.taskId}
         if(ordinary){onSubmit(ReportDraft(pool.planId,listOf(TaskAllocation(target.projectId,target.taskId!!,value,1))));return}
         val remaining=draft.tasks.filterNot{it.taskId==target.taskId}
-        draft=draft.copy(tasks=if(existing?.progress==value)remaining else remaining+TaskAllocation(target.projectId,target.taskId!!,value,existing?.rounds?:0))
+        val togglingOff=existing?.progress==value
+        val nextTasks=if(togglingOff)remaining else remaining+TaskAllocation(target.projectId,target.taskId!!,value,existing?.rounds?:0)
+        val nextOrder=if(togglingOff)draft.withOrderAdjusted("task:${target.taskId}",0)else draft.allocationOrder
+        draft=draft.copy(tasks=nextTasks,allocationOrder=nextOrder)
     }
     for((project,targets) in pool.targets.groupBy{it.projectId}.entries.sortedBy{if(it.value.first().taskId==null)0 else 1}){
         key(project){
             var expanded by rememberNativePageState("report/${pool.planId}/project/$project"){ordinary}
             val head=targets.first();val habit=head.taskId==null
-            val description=if(habit)ui.text("习惯 · 第")+" ${head.habitCycle?:1} "+ui.text("座建筑 ·")+" ${head.habitCompleted?:0} / ${head.habitTarget?:head.maxRounds} "+ui.text("轮")else "${(head.projectProgress+50)/100}"+ui.text("% 总进度")
+            val description=when{
+                habit&&head.awaitingBuilding->ui.text("习惯 · 第")+" ${head.habitCycle?:1} "+ui.text("座建筑 ·")+" "+ui.text("等待下一座建筑")
+                habit->ui.text("习惯 · 第")+" ${head.habitCycle?:1} "+ui.text("座建筑 ·")+" ${head.habitCompleted?:0} / ${head.habitTarget?:head.maxRounds} "+ui.text("轮")
+                else->"${(head.projectProgress+50)/100}"+ui.text("% 总进度")
+            }
             NativeSeparator()
-            NativeDisclosure(head.projectTitle,description,expanded,{expanded=it},titleStyle=MaterialTheme.typography.bodyLarge,indicator={NativeText(ui.text(if(expanded)"收起"else if(habit)"计入轮数"else"展开"),NativeTextRole.CAPTION,Modifier.padding(start=8.dp))}){
+            NativeDisclosure(head.projectTitle,description,expanded,{expanded=it},titleStyle=MaterialTheme.typography.bodyLarge,indicator={NativeText(ui.text(if(expanded)"收起"else if(habit&&head.awaitingBuilding)"选择蓝图"else if(habit)"计入轮数"else"展开"),NativeTextRole.CAPTION,Modifier.padding(start=8.dp))}){
                 for(target in targets){key(target.taskId?:target.projectId){
                     if(target.taskId==null){
-                        val current=draft.habits.find{it.projectId==project}?.rounds?:0
-                        val maximum=minOf(target.maxRounds,pool.totalRounds-(draft.allocated-current).toInt()).coerceAtLeast(0)
-                        FormalRoundStepper(ui.text("计入轮数"),current,0,maximum,!pending&&!delivered){next->draft=draft.copy(habits=draft.habits.filterNot{it.projectId==project}+if(next==0)emptyList()else listOf(HabitAllocation(project,next)))}
-                        NativeText((if(current>0)ui.text("预计实际投入 {0}",assignedTime("habit:$project"))else ui.text("默认 0 轮；展开不会自动分配"))+" · "+if(draft.allocated>=pool.totalRounds)ui.text("全部轮次已分配")else ui.text("还剩 {0} 轮",pool.totalRounds-draft.allocated),NativeTextRole.CAPTION)
+                        if(target.awaitingBuilding){
+                            NativeText(ui.text("请先为这项习惯选择下一栋建筑"),NativeTextRole.CAPTION)
+                            FormalTextAction(ui.text("选择下一栋建筑"),"cube",{onNextBlueprint(project)},Modifier.fillMaxWidth(),enabled=!pending&&!delivered)
+                        }else{
+                            val current=draft.habits.find{it.projectId==project}?.rounds?:0
+                            val maximum=minOf(target.maxRounds,pool.totalRounds-(draft.allocated-current).toInt()).coerceAtLeast(0)
+                            val buildingCap=(target.habitTarget?:0)-(target.habitCompleted?:0)
+                            val reachedBuildingCap=current>0&&buildingCap>0&&current>=buildingCap
+                            val remainingPoolAfterHabit=pool.totalRounds-current
+                            FormalRoundStepper(ui.text("计入轮数"),current,0,maximum,!pending&&!delivered){next->
+                                draft=draft.copy(
+                                    habits=draft.habits.filterNot{it.projectId==project}+if(next==0)emptyList()else listOf(HabitAllocation(project,next)),
+                                    allocationOrder=draft.withOrderAdjusted("habit:$project",next),
+                                )
+                            }
+                            NativeText((if(current>0)ui.text("预计实际投入 {0}",assignedTime("habit:$project"))else ui.text("默认 0 轮；展开不会自动分配"))+" · "+if(draft.allocated>=pool.totalRounds)ui.text("全部轮次已分配")else ui.text("还剩 {0} 轮",pool.totalRounds-draft.allocated),NativeTextRole.CAPTION)
+                            if(reachedBuildingCap&&draft.allocated<pool.totalRounds&&remainingPoolAfterHabit>0){
+                                FormalTextAction(
+                                    ui.text("落成并选下一栋，继续分配剩余 {0} 轮",remainingPoolAfterHabit),
+                                    "cube",
+                                    {
+                                        draft=draft.copy(
+                                            habits=draft.habits.filterNot{it.projectId==project},
+                                            allocationOrder=draft.withOrderAdjusted("habit:$project",0),
+                                        )
+                                        onPartialHabit(project,current)
+                                    },
+                                    Modifier.fillMaxWidth().testTag("report-habit-continue-$project"),
+                                    enabled=!pending&&!delivered,
+                                )
+                            }
+                        }
                     }else{
                         if(!ordinary){NativeSeparator();NativeText(target.title,NativeTextRole.BODY);NativeText(ui.text("当前")+" ${target.progress/100}%（"+ui.text(if(target.progress==0)"尚未推进"else"已有建筑进度")+"）",NativeTextRole.CAPTION)}
                         val allocation=draft.tasks.find{it.taskId==target.taskId}
@@ -352,7 +423,12 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
                             }
                         }
                         if(!ordinary&&allocation!=null){
-                            FormalRoundStepper(ui.text("计入轮数"),allocation.rounds,0,(pool.totalRounds-draft.allocated+allocation.rounds).toInt().coerceAtLeast(0),!pending&&!delivered){next->draft=draft.copy(tasks=draft.tasks.map{if(it.taskId==target.taskId)it.copy(rounds=next)else it})}
+                            FormalRoundStepper(ui.text("计入轮数"),allocation.rounds,0,(pool.totalRounds-draft.allocated+allocation.rounds).toInt().coerceAtLeast(0),!pending&&!delivered){next->
+                                draft=draft.copy(
+                                    tasks=draft.tasks.map{if(it.taskId==target.taskId)it.copy(rounds=next)else it},
+                                    allocationOrder=draft.withOrderAdjusted("task:${target.taskId}",next),
+                                )
+                            }
                             if(allocation.rounds>0)NativeText(ui.text("预计实际投入 {0}",assignedTime("task:${target.taskId}")),NativeTextRole.CAPTION)
                         }
                     }
@@ -660,10 +736,12 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
 private fun reportDraftSaver()=androidx.compose.runtime.saveable.mapSaver(
     save={d:ReportDraft->mapOf("plan" to d.planId,
         "tasks" to ArrayList(d.tasks.flatMap{listOf<Any>(it.projectId,it.taskId,it.progress,it.rounds)}),
-        "habits" to ArrayList(d.habits.flatMap{listOf<Any>(it.projectId,it.rounds)}))},
+        "habits" to ArrayList(d.habits.flatMap{listOf<Any>(it.projectId,it.rounds)}),
+        "order" to ArrayList(d.allocationOrder))},
     restore={raw->runCatching{ReportDraft(raw.getValue("plan") as String,
         (raw.getValue("tasks") as List<*>).chunked(4).map{TaskAllocation(it[0] as String,it[1] as String,it[2] as Int,it[3] as Int)},
-        (raw.getValue("habits") as List<*>).chunked(2).map{HabitAllocation(it[0] as String,it[1] as Int)})}.getOrNull()})
+        (raw.getValue("habits") as List<*>).chunked(2).map{HabitAllocation(it[0] as String,it[1] as Int)},
+        (raw["order"] as? List<*>)?.filterIsInstance<String>().orEmpty())}.getOrNull()})
 
 @Composable fun formatDuration(ms:Long):String {
     val ui=LocalNativeUi.current;val minutes=(ms/60000.0+.5).toLong()

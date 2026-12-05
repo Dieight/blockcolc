@@ -23,15 +23,15 @@
             </intent-filter>
         </receiver>
         <receiver
-            android:name=".widget.SplitGlassFocusWidgetProvider"
-            android:label="@string/widget_label_split_glass_focus"
+            android:name=".widget.GalleryGoalSquareWidgetProvider"
+            android:label="@string/widget_label_gallery_goal_square"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_split_glass_focus" />
+                android:resource="@xml/widget_info_gallery_goal_square" />
         </receiver>
         <receiver
             android:name=".widget.SplitPaperSmokeWidgetProvider"
@@ -54,17 +54,6 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_info_blueprint_heatmap" />
-        </receiver>
-        <receiver
-            android:name=".widget.GalleryGoalSquareWidgetProvider"
-            android:label="@string/widget_label_gallery_goal_square"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_gallery_goal_square" />
         </receiver>
         <receiver
             android:name=".widget.FrostedNotesWidgetProvider"
