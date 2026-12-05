@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -21,6 +22,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.RectangleShape
@@ -267,24 +270,55 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     // a 2779px child at y=140, below the physical display. Material's sheet
     // owns a MATCH_PARENT window and derives IME/safe-area bounds there; never
     // compensate for a misplaced window with per-page or device px offsets.
+    var sheetCoversStatusBar by remember{mutableStateOf(false)}
     ModalBottomSheet(onDismissRequest={close()},sheetState=sheetState,
         sheetMaxWidth=Dp.Unspecified,shape=RectangleShape,dragHandle=null,
         containerColor=androidx.compose.ui.graphics.Color.Transparent,contentColor=colors.onSurface,
         // The window drawable uses the sheet's physical travel for both
         // shade and blur, including a drag or a nested dialog's dismissal.
         scrimColor=androidx.compose.ui.graphics.Color.Transparent,
-        contentWindowInsets={WindowInsets.safeDrawing},
+        contentWindowInsets={WindowInsets(0)},
         properties=ModalBottomSheetProperties(shouldDismissOnBackPress=dismissible)){
-        NativeWindowAppearance()
-        drafts.SaveableStateProvider(draftKey){NativeFixedSheetGlass(Modifier.fillMaxWidth(),blurBackground){Column(Modifier.fillMaxWidth()){
-            HorizontalDivider(color=colors.outlineVariant)
-            Column(Modifier.fillMaxWidth().padding(start=22.dp,end=22.dp,top=18.dp,bottom=22.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){if(heading==null)Text(title(held),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,color=colors.onBackground)else heading(held)
-                    NativeIconAction(ui.text("返回"),"close",::close,enabled=dismissible&&!closing)}
-                HorizontalDivider(color=colors.outlineVariant.copy(alpha=0.75f))
-                Column(Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(contentScroll?:rememberScrollState()),verticalArrangement=Arrangement.spacedBy(contentSpacing)){content(held)}
+        NativeWindowAppearance(sheetCoversStatusBar=sheetCoversStatusBar)
+        val density=LocalDensity.current
+        val topInsetPx=WindowInsets.statusBars.union(WindowInsets.displayCutout).union(WindowInsets.waterfall).getTop(density)
+        val bottomAndSides=WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom+WindowInsetsSides.Horizontal)
+        val placedTopOffset=remember{intArrayOf(0)}
+        val topBorderColor=colors.outlineVariant
+        drafts.SaveableStateProvider(draftKey){NativeFixedSheetGlass(Modifier.fillMaxWidth(),blurBackground,onStatusBarCoverageChanged={sheetCoversStatusBar=it}){
+            Layout(
+                modifier=Modifier.fillMaxWidth().drawWithContent{
+                    drawContent()
+                    if(placedTopOffset[0]==0){
+                        val stroke=1.dp.toPx()
+                        drawLine(topBorderColor,Offset(0f,stroke/2f),Offset(size.width,stroke/2f),stroke)
+                    }
+                },
+                content={
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .windowInsetsPadding(bottomAndSides)
+                            .padding(start=22.dp,end=22.dp,top=18.dp,bottom=22.dp),
+                        verticalArrangement=Arrangement.spacedBy(12.dp),
+                    ){
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){if(heading==null)Text(title(held),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,color=colors.onBackground)else heading(held)
+                            NativeIconAction(ui.text("返回"),"close",::close,enabled=dismissible&&!closing)}
+                        HorizontalDivider(color=colors.outlineVariant.copy(alpha=0.75f))
+                        Column(Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(contentScroll?:rememberScrollState()),verticalArrangement=Arrangement.spacedBy(contentSpacing)){content(held)}
+                    }
+                },
+            ){measurables,constraints->
+                val bounded=constraints.hasBoundedHeight
+                val maxInner=if(bounded)(constraints.maxHeight-topInsetPx).coerceAtLeast(0)else constraints.maxHeight
+                val placeable=measurables.single().measure(constraints.copy(minHeight=0,maxHeight=maxInner))
+                val fillTop=bounded&&topInsetPx>0&&placeable.height>=maxInner
+                val offsetY=if(fillTop)topInsetPx else 0
+                placedTopOffset[0]=offsetY
+                layout(placeable.width,if(fillTop)constraints.maxHeight else placeable.height){
+                    placeable.placeRelative(0,offsetY)
+                }
             }
-        }}}
+        }}
     }
 }
 
