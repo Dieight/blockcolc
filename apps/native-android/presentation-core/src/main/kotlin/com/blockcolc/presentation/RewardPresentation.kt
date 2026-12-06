@@ -24,9 +24,9 @@ object BirthdayObservation {
     }
 }
 
-enum class CelebrationKind { BIRTHDAY, BUILDING, GOAL, ACHIEVEMENT, BUILDING_PREVIEW, GOAL_PREVIEW }
+enum class CelebrationKind { BIRTHDAY, BUILDING, GOAL, ACHIEVEMENT, BUILDING_PREVIEW, GOAL_PREVIEW, ACHIEVEMENT_PREVIEW }
 data class CelebrationBurst(val serial:Long,val kind:CelebrationKind,val completion:ProjectCompletion?=null,val goalDate:String?=null) {
-    val preview:Boolean get()=kind==CelebrationKind.BUILDING_PREVIEW||kind==CelebrationKind.GOAL_PREVIEW
+    val preview:Boolean get()=kind==CelebrationKind.BUILDING_PREVIEW||kind==CelebrationKind.GOAL_PREVIEW||kind==CelebrationKind.ACHIEVEMENT_PREVIEW
     val milestone:Boolean get()=kind==CelebrationKind.BUILDING||kind==CelebrationKind.GOAL
 }
 
@@ -48,6 +48,7 @@ class CelebrationQueue {
         }
     }
     fun preview(goal:Boolean){if(pending.none{it.preview})add(if(goal)CelebrationKind.GOAL_PREVIEW else CelebrationKind.BUILDING_PREVIEW)}
+    fun previewAchievement(){if(pending.none{it.preview})add(CelebrationKind.ACHIEVEMENT_PREVIEW)}
     fun peek(worldReady:Boolean=true):CelebrationBurst?=if(worldReady)pending.peek()else pending.firstOrNull{it.preview}
     fun take(worldReady:Boolean=true):CelebrationBurst?=peek(worldReady)?.also{pending.remove(it)}
     fun hasMilestone():Boolean=pending.any{it.milestone}

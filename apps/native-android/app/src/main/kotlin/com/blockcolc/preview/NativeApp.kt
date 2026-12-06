@@ -71,7 +71,13 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
 
 /** The default native application. P1/P2 diagnostic routes remain explicit
  * Activity extras; no synthetic 25-building fixture is loaded into a workspace. */
-@Composable fun NativeApp(runtime:PreviewRuntime,loadingOverride:NativeLoadingChoice?=null,initialWorldDebug:NativeWorldDebug?=null,coldCacheTag:String?=null){
+@Composable fun NativeApp(
+    runtime:PreviewRuntime,
+    loadingOverride:NativeLoadingChoice?=null,
+    initialWorldDebug:NativeWorldDebug?=null,
+    coldCacheTag:String?=null,
+    onStartupStageComposed:((Int)->Unit)?=null,
+){
     var interactive by remember(runtime){mutableStateOf(false)}
     // This is the usable core workspace milestone. The world has its own
     // scene/GPU receipt and must never impersonate this milestone, or block it.
@@ -82,9 +88,17 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
         loadingOverride?:NativeLoadingChoice(tomato=kotlin.random.Random.nextBoolean())
     }
     val resources=snapshot.uiResources
+    val startupStage=when{
+        resources==null->0
+        snapshot.ready||snapshot.error!=null||snapshot.refreshRequired->2
+        else->1
+    }
+    SideEffect{onStartupStageComposed?.invoke(startupStage)}
     if(resources==null){
-        MaterialTheme{Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),contentAlignment=Alignment.Center){
-            Column(horizontalAlignment=Alignment.CenterHorizontally){Text("blockcolc");snapshot.error?.let{Text(it)}}
+        val dark=when(snapshot.preferences.themeMode){"dark"->true;"light"->false;else->isSystemInDarkTheme()}
+        val scheme=if(dark)NativePalette.dark else NativePalette.light
+        MaterialTheme(colorScheme=scheme){Box(Modifier.fillMaxSize().background(scheme.background),contentAlignment=Alignment.Center){
+            snapshot.error?.let{Text(it,color=scheme.onBackground,modifier=Modifier.padding(24.dp))}
         }}
         return
     }
@@ -224,7 +238,7 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
                     weatherPermission.launch(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION))
                     else realWeather.retry()})},
             notificationSettings={if(LocalNativePageActive.current)NativeNotificationSettings(snapshot.preferences.language,runtime::openSystemSettings)},
-            debugSettings={NativeWorldDebugSettings(worldDebug,{worldDebug=it},runtime.celebrations::preview)},
+            debugSettings={NativeWorldDebugSettings(worldDebug,{worldDebug=it},runtime.celebrations::preview,runtime.celebrations::previewAchievement)},
             resourceSettings={NativeResourceSettings(resourceLibrary,onImport={resourceImporter.launch(arrayOf("application/zip","application/x-zip-compressed","application/java-archive","application/x-java-archive","application/octet-stream"))},
                 onRefresh=resourcePacks::refresh,onRetry=resourcePacks::retry,onOriginal=resourcePacks::original,onSelect=resourcePacks::select,onDelete=resourcePacks::remove)},
             blueprintSettings={NativeBlueprintSettings(snapshot,runtime,blueprintImport){blueprintImporter.launch(arrayOf("application/octet-stream","application/gzip","application/x-gzip","*/*"))}},
@@ -575,9 +589,17 @@ internal object BlockcolcWidgetRouter {
             finally{modeMotion=false;modeFrame=null}
         }
     }
-    SideEffect{backdrop?.clipBottom=if(displayedImmersive)null else normalReferenceHeight.coerceAtLeast(1);backdrop?.immersive=displayedImmersive
-        backdrop?.projectionHeight=if(displayedImmersive)viewportHeight else normalReferenceHeight
-        backdrop?.projectionTop=0
+    SideEffect{
+        backdrop?.immersive=displayedImmersive
+        if(displayedImmersive&&viewportHeight>0){
+            backdrop?.clipBottom=null
+            backdrop?.projectionHeight=viewportHeight
+            backdrop?.projectionTop=0
+        }else if(!displayedImmersive&&normalReferenceHeight>0){
+            backdrop?.clipBottom=normalReferenceHeight
+            backdrop?.projectionHeight=normalReferenceHeight
+            backdrop?.projectionTop=0
+        }
     }
     BackHandler(enabled=immersive&&!ongoing){minimalSelection.value=false}
     BackHandler(enabled=!immersive&&page=="timer"&&worldInteraction.memory!=null){worldInteraction.closeMemory()}
@@ -602,6 +624,21 @@ internal object BlockcolcWidgetRouter {
               travel.settle(target,routeScope,ui.reduceMotion,speed,routeCompletion())
           },onCancel={travel.settle(page,routeScope,ui.reduceMotion,onSettled=routeCompletion())})
         .onSizeChanged{viewportHeight=it.height;viewportWidth=it.width}){
+                  val estimatedNavHeight=with(density){68.dp.roundToPx()}+WindowInsets.navigationBars.getBottom(density)
+                  val frameViewportW=if(viewportWidth>0)viewportWidth else constraints.maxWidth
+                  val frameViewportH=if(viewportHeight>0)viewportHeight else constraints.maxHeight
+                  val frameWide=frameViewportW>frameViewportH||with(density){frameViewportW.toDp()}>=720.dp
+                  val frameNavHeight=if(navigationHeight>0)navigationHeight else estimatedNavHeight
+                  val frameNormalHeight=if(normalReferenceHeight>0)normalReferenceHeight
+                      else if(frameViewportH>0)((frameViewportH-frameNavHeight).coerceAtLeast(1)*(if(frameWide)1f else NORMAL_WORLD_FRACTION)).toInt().coerceAtLeast(1)
+                      else 0
+                  SideEffect{
+                      if(frameNormalHeight>0||frameViewportH>0){
+                          backdrop?.clipBottom=if(displayedImmersive)null else frameNormalHeight.coerceAtLeast(1)
+                          backdrop?.projectionHeight=if(displayedImmersive)frameViewportH else frameNormalHeight
+                          backdrop?.projectionTop=0
+                      }
+                  }
                   val wideWorld=wideWorldWidth(maxWidth)
                   val rawHoldConstruction=shouldHoldConstructionUpdates(
                       extendingFocus=s.timer?.extensionStartedAt!=null,
@@ -635,17 +672,17 @@ internal object BlockcolcWidgetRouter {
                      // Sliding the ordinary pages over it avoids native surface
                      // placement transactions on every navigation frame, and
                      // keeps its touch coordinates at the real screen origin.
-                      Modifier.fillMaxHeight().width(if(wideTimer&&!displayedImmersive)wideWorld else maxWidth).clipToBounds().drawWithContent{
-                          clipRect(bottom=if(displayedImmersive)size.height else normalReferenceHeight.toFloat().coerceAtLeast(1f)){this@drawWithContent.drawContent()}
+                      Modifier.fillMaxHeight().width(if(frameWide&&!displayedImmersive)wideWorld else maxWidth).clipToBounds().drawWithContent{
+                          clipRect(bottom=if(displayedImmersive)size.height else frameNormalHeight.toFloat().coerceAtLeast(1f)){this@drawWithContent.drawContent()}
                       })
                   else if(worldVisible){
                       val worldSize=when{
-                          immersive->Modifier.fillMaxHeight()
-                          normalReferenceHeight>0->Modifier.height(with(density){normalReferenceHeight.toDp()})
+                          displayedImmersive->Modifier.fillMaxHeight()
+                          frameNormalHeight>0->Modifier.height(with(density){frameNormalHeight.toDp()})
                           else->Modifier.fillMaxHeight(NORMAL_WORLD_FRACTION)
                       }
                       val loading=ui.text("正在建造世界")
-                      NativeLoadingScene(loading,Modifier.width(if(wideTimer&&!immersive)wideWorld else maxWidth).then(worldSize).semantics{
+                      NativeLoadingScene(loading,Modifier.width(if(frameWide&&!displayedImmersive)wideWorld else maxWidth).then(worldSize).semantics{
                           contentDescription=ui.text("聚落世界");stateDescription=loading
                       },embedded=true,progress=PREPARING_WORLD_PROGRESS)
                   }
@@ -789,8 +826,15 @@ internal object BlockcolcWidgetRouter {
             onSelectNextHabit={habitId->projectEditor=ProjectEditor(nextHabit=true,nextHabitProject=habitId)})
     }
     key(s.generation,runtime.committedWorld?.identity?.database){
-        NativeAchievementUnlock(s.workspace?.achievements.orEmpty(),runtime,
-            achievementSafe&&(page!="timer"||!runtime.celebrations.hasMilestone()),page=="statistics",s.achievementAttention)
+        NativeAchievementUnlock(
+            entries=s.workspace?.achievements.orEmpty(),
+            runtime=runtime,
+            canPresent=achievementSafe&&(page!="timer"||!runtime.celebrations.hasMilestone()),
+            includeHistorical=page=="statistics",
+            eligible=s.achievementAttention,
+            minimal=minimal&&page=="timer",
+            glassTransparency=s.preferences.focusGlassTransparency,
+        )
     }
     val tutorialVisible=(tutorial||s.tutorialPending)&&startupOpen&&!ongoing&&!s.setupRequired&&
         editor==null&&projectEditor==null&&s.importSummary==null&&s.backupImportIssue==null&&!accountOpen

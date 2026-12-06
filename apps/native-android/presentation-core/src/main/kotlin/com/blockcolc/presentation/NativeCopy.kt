@@ -235,5 +235,9 @@ internal object NativeCopy {
         "点击上方按钮选择" to "Tap the button above to choose",
         "当前建筑已落成" to "Building finished",
         "先选择下一栋建筑" to "Choose the next building first",
+        "播放成就礼花" to "Play achievement fireworks",
+        "成就解锁 · 星印烟花预览" to "Achievement starburst preview",
+        "{0} 项成就" to "{0} achievements",
+        "另有 {0} 项已同步解锁" to "+{0} more unlocked",
     )
 }

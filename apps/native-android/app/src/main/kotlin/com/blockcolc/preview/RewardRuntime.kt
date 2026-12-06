@@ -21,6 +21,7 @@ class NativeCelebrations {
         version++
     }
     fun preview(goal:Boolean){queue.preview(goal);version++}
+    fun previewAchievement(){queue.previewAchievement();version++}
     fun hasMilestone():Boolean { version;return presenting?.milestone==true||queue.hasMilestone() }
     fun present(worldReady:Boolean,allowMilestone:Boolean){
         if(presenting!=null)return

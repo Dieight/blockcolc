@@ -217,7 +217,8 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
             Box(Modifier.fillMaxWidth().padding(top=with(density){projectionTop.toDp()}).height(with(density){projectionHeight.coerceAtLeast(1).toDp()}).background(MaterialTheme.colorScheme.background.copy(alpha=singleVeilAlpha)))
         }
         if(coverVisible&&foreground){
-            val bounds=Modifier.fillMaxWidth().padding(top=with(density){projectionTop.toDp()}).height(with(density){projectionHeight.coerceAtLeast(1).toDp()})
+            val bounds=if(projectionHeight>0)Modifier.fillMaxWidth().padding(top=with(density){projectionTop.toDp()}).height(with(density){projectionHeight.toDp()})
+                else Modifier.fillMaxSize()
             if(owner.error||owner.roomError){
                 Box(bounds.background(MaterialTheme.colorScheme.background.copy(alpha=if(owner.hasScene&&appearanceReady).88f else 1f)),contentAlignment=Alignment.Center){
                     Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){

@@ -1363,7 +1363,7 @@ class P3NativePagesTest {
         compose.onNodeWithContentDescription(caption("返回")).performClick();compose.waitUntilDoesNotExist(isDialog(),10000)
         nav(caption("统计"))
         compose.waitUntilAtLeastOneExists(hasText(caption("全部关闭")),10000)
-        compose.onNodeWithText(caption("全部关闭")).performScrollTo().performClick();compose.waitUntilDoesNotExist(isDialog(),10000)
+        compose.onNodeWithText(caption("全部关闭")).performClick();compose.waitUntilDoesNotExist(hasTestTag("achievement-celebration-plaque"),10000)
         compose.onNodeWithContentDescription(caption("专注日历")).performScrollTo().assertIsDisplayed();screen("review-statistics-calendar")
         compose.onNodeWithText(caption("时间花在了哪里")).performScrollTo().assertIsDisplayed();screen("review-statistics-clusters")
         compose.onNodeWithContentDescription(caption("{0}说明",caption("时间花在了哪里"))).performClick()
@@ -1651,8 +1651,9 @@ class P3NativePagesTest {
         compose.onNodeWithText("材料已送达！").assertDoesNotExist()
         compose.onNodeWithText("解锁摆设：床").assertExists()
         screen("achievement-after-report")
-        compose.onNodeWithText("全部关闭").performScrollTo().performClick()
-        compose.waitUntilDoesNotExist(isDialog(),15000)
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithTag("achievement-celebration-plaque").performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("achievement-celebration-plaque"),15000)
         val saved=AtomicReference<Set<String>?>();val read=CountDownLatch(1)
         runtime.readAchievementReceipts{value,failed->saved.set(if(failed)null else value);read.countDown()}
         assertTrue(read.await(10,TimeUnit.SECONDS));assertTrue(saved.get()?.contains("focus-first")==true)
@@ -1698,8 +1699,9 @@ class P3NativePagesTest {
             compose.mainClock.autoAdvance=true
         }
         compose.waitUntilAtLeastOneExists(hasText("新的成就"),15000)
-        compose.onNodeWithText("全部关闭").performScrollTo().performClick()
-        compose.waitUntilDoesNotExist(isDialog(),15000)
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithTag("achievement-celebration-plaque").performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("achievement-celebration-plaque"),15000)
         compose.waitUntilAtLeastOneExists(hasText("开始 1 轮") and achieved,15000)
         compose.onNodeWithTag("normal-goal-seal").assertIsDisplayed()
         assertFill(0xffcbb88c)
@@ -1819,8 +1821,9 @@ class P3NativePagesTest {
             compose.mainClock.autoAdvance=true
         }
         compose.waitUntilAtLeastOneExists(hasText("新的成就"),15000)
-        compose.onNodeWithText("全部关闭").performScrollTo().performClick()
-        compose.waitUntilDoesNotExist(isDialog(),15000)
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithTag("achievement-celebration-plaque").performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("achievement-celebration-plaque"),15000)
         if(minimal){
             compose.onNodeWithTag("formal-minimal-panel").performTouchInput{
                 doubleClick(Offset(center.x,height*.08f))
@@ -1848,8 +1851,9 @@ class P3NativePagesTest {
         compose.waitUntil(30000){runtime.latest.planId==null&&!runtime.latest.busy}
         // Top banners auto-collapse cleanly after confetti; proceed once achievements appear
         compose.waitUntilAtLeastOneExists(hasText("新的成就"),30000)
-        compose.onNodeWithText("全部关闭").performScrollTo().performClick()
-        compose.waitUntilDoesNotExist(isDialog(),15000)
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithTag("achievement-celebration-plaque").performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("achievement-celebration-plaque"),15000)
         // Select habit so Timer has an active project title for alignment comparison
         compose.onNode(hasText("Daily habit") and hasClickAction()).performScrollTo()
         screen("align-timer-dark")
@@ -1917,8 +1921,10 @@ class P3NativePagesTest {
                 compose.onNodeWithText("保持 0%").performScrollTo().performClick()
                 compose.waitUntil(30000){runtime.latest.planId==null&&!runtime.latest.busy}
                 compose.waitUntilAtLeastOneExists(hasText("新的成就"),30000)
-                compose.onNodeWithText("全部关闭").performScrollTo().performClick()
-                compose.waitUntilDoesNotExist(isDialog(),15000)
+                compose.onAllNodesWithTag("achievement-celebration-plaque").fetchSemanticsNodes().takeIf{it.isNotEmpty()}?.let{
+                    compose.onNodeWithTag("achievement-celebration-plaque").performClick()
+                }
+                compose.waitUntilDoesNotExist(hasTestTag("achievement-celebration-plaque"),15000)
             }
             compose.waitUntilAtLeastOneExists(hasTestTag("minimal-info-pager"),15000)
             compose.onNodeWithTag("minimal-info-pager").performTouchInput{swipeLeft()}
@@ -2905,8 +2911,8 @@ class P3NativePagesTest {
     @Test fun formalCollectionsAndCreationUseTheOriginalPageLayouts()=run(formalCollectionInitial(),configure={it.copy(themeMode="light",fontStyle="pixel",focusMinutes=25,quickNotesEnabled=false)}){
         nav("统计")
         compose.waitUntilAtLeastOneExists(hasText("全部关闭"),10000)
-        compose.onNodeWithText("全部关闭").performScrollTo().performClick()
-        compose.waitUntilDoesNotExist(isDialog(),10000)
+        compose.onNodeWithText("全部关闭").performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("achievement-celebration-plaque"),10000)
         compose.onNodeWithText("纪念建筑").performScrollTo().performClick()
         compose.onNode(hasText("写作工程") and hasClickAction()).performScrollTo().performClick()
         compose.onNodeWithText("旗下小任务投入").performScrollTo().assertIsDisplayed();screen("formal-monument-details")

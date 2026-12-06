@@ -52,6 +52,13 @@ internal object NativeTactileAudio {
         worker.execute { playPcm(appCtx, synthGoalChime()) }
     }
 
+    /** Crisp 5-note celesta harmonic flourish (D major 9th) for achievement unlocks. */
+    fun achievementChime(context: Context) {
+        if (!allowed(context)) return
+        val appCtx = context.applicationContext
+        worker.execute { playPcm(appCtx, synthAchievementChime()) }
+    }
+
     private fun synthSweep(startHz: Float, endHz: Float, durationMs: Int, gain: Float, triangle: Boolean): ShortArray {
         val count = (SAMPLE_RATE * durationMs / 1000).coerceAtLeast(64)
         val out = ShortArray(count)
@@ -107,6 +114,31 @@ internal object NativeTactileAudio {
                 val body = sin(2.0 * PI * hz * sec)
                 val shimmer = 0.22 * sin(2.0 * PI * hz * 2.0 * sec) * exp(-5.0 * sec)
                 mix[i] += (body + shimmer) * attack * decay * noteGain
+            }
+        }
+        return ShortArray(count) { i ->
+            (mix[i] * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+    }
+
+    private fun synthAchievementChime(): ShortArray {
+        // D5 -> F#5 -> A5 -> D6 -> E6 sparkling celesta flourish with glassy 3rd harmonic.
+        val notes = floatArrayOf(587.33f, 739.99f, 880.00f, 1174.66f, 1318.51f)
+        val offsetsMs = intArrayOf(0, 56, 112, 184, 244)
+        val totalMs = 1280
+        val count = SAMPLE_RATE * totalMs / 1000
+        val mix = DoubleArray(count)
+        notes.forEachIndexed { idx, hz ->
+            val start = SAMPLE_RATE * offsetsMs[idx] / 1000
+            val noteGain = if (idx >= 3) 0.085 else 0.115 / (1.0 + idx * 0.22)
+            for (i in start until count) {
+                val sec = (i - start).toDouble() / SAMPLE_RATE
+                val attack = (sec / 0.009).coerceAtMost(1.0)
+                val decay = exp(-(2.7 + idx * 0.18) * sec)
+                val fundamental = sin(2.0 * PI * hz * sec)
+                val glassOvertone = 0.24 * sin(2.0 * PI * hz * 3.0 * sec) * exp(-7.5 * sec)
+                val warmOctave = 0.14 * sin(2.0 * PI * hz * 2.0 * sec) * exp(-4.8 * sec)
+                mix[i] += (fundamental + warmOctave + glassOvertone) * attack * decay * noteGain
             }
         }
         return ShortArray(count) { i ->

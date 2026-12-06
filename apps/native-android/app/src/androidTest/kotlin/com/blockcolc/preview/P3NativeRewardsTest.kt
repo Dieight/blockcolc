@@ -53,18 +53,47 @@ class P3NativeRewardsTest {
     @Test fun historicalBatchWaitsForReceiptRetryThenOnlyNewAchievementsShow(){
         val port=Receipts();var entries by mutableStateOf(achievements("goals-seven"));var visit by mutableIntStateOf(0)
         theme{key(visit){NativeAchievementUnlock(entries,port)}}
-        compose.onNodeWithText("全部关闭").performScrollTo().performClick()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithTag("achievement-celebration-plaque").assertIsDisplayed()
+        compose.onNodeWithText("全部关闭").performClick()
         compose.runOnIdle{assertEquals(19,port.requested.size);assertTrue(port.saved.isEmpty());port.finish(true)}
-        compose.onNodeWithText("展示回执未保存，请重试。").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("展示回执未保存，请重试。").assertIsDisplayed()
         compose.onNodeWithText("重试").performClick()
         compose.runOnIdle{port.finish(false)}
         compose.onNodeWithText("新的成就").assertDoesNotExist()
         compose.runOnIdle{visit++};compose.onNodeWithText("新的成就").assertDoesNotExist()
         compose.runOnIdle{assertEquals(19,port.saved.size);entries=achievements()}
+        compose.onNode(isDialog()).assertDoesNotExist()
         compose.onNodeWithText("七次如约").assertIsDisplayed()
-        compose.onNodeWithText("全部关闭").performScrollTo().performClick()
+        compose.onNodeWithText("全部关闭").performClick()
         compose.runOnIdle{assertEquals(listOf("goals-seven"),port.requested);port.finish(false)}
         compose.onNodeWithText("新的成就").assertDoesNotExist()
+    }
+
+    @Test fun freshAchievementPlaysFireworksTopBannerLeavesTouchesUnobstructedAndAutoAcknowledges(){
+        val port=Receipts()
+        val entry=AchievementProjection.definitions.first{it.id=="goals-seven"}.let{AchievementProgress(it,it.target,true,"2026-12-06T08:00:00.000Z")}
+        var worldTaps by mutableIntStateOf(0)
+        compose.mainClock.autoAdvance=false
+        theme{Box(Modifier.fillMaxSize()){
+            Text("World $worldTaps",Modifier.align(Alignment.BottomCenter).size(120.dp).clickable{worldTaps++})
+            NativeAchievementUnlock(listOf(entry),port,canPresent=true,includeHistorical=false,eligible=setOf("goals-seven"))
+        }}
+        compose.mainClock.advanceTimeBy(420)
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithTag("achievement-celebration-plaque").assertIsDisplayed()
+        compose.onNodeWithTag("achievement-fireworks-canvas").assertExists()
+        compose.onNodeWithText("新的成就").assertIsDisplayed()
+        compose.onNodeWithText("七次如约").assertIsDisplayed()
+        // Touches on the world below the top banner stay completely unobstructed
+        compose.onNodeWithText("World 0").performClick()
+        compose.mainClock.advanceTimeBy(40)
+        compose.runOnIdle{assertEquals(1,worldTaps)}
+        // Once the 3800ms starburst fireworks complete, durable acknowledgement runs automatically
+        compose.mainClock.advanceTimeBy(3600)
+        compose.runOnIdle{assertEquals(listOf("goals-seven"),port.requested);port.finish(false)}
+        compose.mainClock.advanceTimeBy(400)
+        compose.onNodeWithTag("achievement-celebration-plaque").assertDoesNotExist()
     }
     @Test fun celebrationWaitsForVisibleWorldPausesAndDoesNotInterceptThePage(){
         val queue=NativeCelebrations();var ready by mutableStateOf(false);var foreground by mutableStateOf(true);var taps by mutableIntStateOf(0)

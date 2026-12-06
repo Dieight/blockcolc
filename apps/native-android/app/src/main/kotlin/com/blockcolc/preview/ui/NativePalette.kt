@@ -20,6 +20,17 @@ internal object NativePalette {
     fun goalGlassTint(lightInk:Boolean)=if(lightInk)Color(0x20e6d8b3)else Color(0x18b8a26e)
     fun goalHeatmapJewel(dark:Boolean)=if(dark)Color(0xffe8d9ac)else Color(0xffc9b374)
 
+    // Porcelain slate-indigo tokens for Achievement unlock celebrations (distinct
+    // from Pine Green building completion and Matte Champagne Gold daily goals).
+    fun achievementInk(dark:Boolean)=if(dark)Color(0xff84bee0)else Color(0xff2b5978)
+    fun achievementDeep(dark:Boolean)=if(dark)Color(0xff5b99bf)else Color(0xff20455e)
+    fun achievementBright(dark:Boolean)=if(dark)Color(0xffedf6fc)else Color(0xffd9ecf7)
+    fun achievementTint(dark:Boolean)=if(dark)Color(0x2484bee0)else Color(0x162b5978)
+    fun achievementBorder(dark:Boolean)=if(dark)Color(0x6b84bee0)else Color(0x662b5978)
+    fun achievementGlassInk(lightInk:Boolean)=if(lightInk)Color(0xffaad6f0)else Color(0xff214863)
+    fun achievementGlassBorder(lightInk:Boolean)=if(lightInk)Color(0x90a3d1ec)else Color(0x7c2b5978)
+    fun achievementGlassTint(lightInk:Boolean)=if(lightInk)Color(0x2484bee0)else Color(0x182b5978)
+
     val dark=darkColorScheme(
         primary=Color(0xff6fce96),onPrimary=Color(0xff0b0d0c),primaryContainer=Color(0xff181d1a),onPrimaryContainer=Color(0xffefeee9),inversePrimary=Color(0xff256244),
         secondary=Color(0xff6fce96),onSecondary=Color(0xff0b0d0c),secondaryContainer=Color(0xff181d1a),onSecondaryContainer=Color(0xffefeee9),

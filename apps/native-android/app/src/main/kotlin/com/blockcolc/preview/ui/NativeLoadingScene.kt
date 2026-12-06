@@ -16,6 +16,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.testTag
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /** One artwork choice and monotonic progress across the startup handoffs. */
@@ -26,6 +27,8 @@ class NativeLoadingChoice(val tomato:Boolean=false,val house:Int=0,val animate:B
         private set
     internal var bootProgress by mutableFloatStateOf(0f)
         private set
+    internal var bootDisplayedProgress:Float = -1f
+        private set
     private val leases=linkedSetOf<Any>()
     private var elapsedNs=0L
     private var startedNs=0L
@@ -34,6 +37,23 @@ class NativeLoadingChoice(val tomato:Boolean=false,val house:Int=0,val animate:B
     internal fun reportBootProgress(value:Float) {
         val clamped=value.coerceIn(0f,1f)
         if(clamped>bootProgress)bootProgress=clamped
+    }
+
+    internal fun recordBootDisplayedProgress(value:Float) {
+        val clamped=value.coerceIn(0f,1f)
+        if(clamped>bootDisplayedProgress)bootDisplayedProgress=clamped
+    }
+
+    internal fun initialDisplayedProgress(reported:Float?,embedded:Boolean,still:Boolean):Float {
+        if(reported==null)return 1f
+        val clamped=reported.coerceIn(0f,1f)
+        val inBoot=!embedded||bootProgress<0.99f
+        if(!inBoot)return clamped
+        if(still)return maxOf(clamped,bootProgress).also(::recordBootDisplayedProgress)
+        if(bootDisplayedProgress>=0f)return bootDisplayedProgress
+        val groundedStart=minOf(clamped,0.08f)
+        recordBootDisplayedProgress(groundedStart)
+        return groundedStart
     }
 
     internal fun attach(lease:Any,nowNs:Long) {
@@ -190,37 +210,47 @@ private val FRUIT_LAND=CubicBezierEasing(.45f,0f,1f,1f)
         }
     }
 
-    // Both artworks advance with the same smoothed loading progress.
+    // Both artworks advance with the same continuous smoothed loading progress.
+    // During cold boot, each newly mounted stage resumes from the exact last
+    // painted value (instead of jumping forward to target or snapping back from
+    // micro-creep), and never snaps prematurely while lifecycle is still CREATED.
+    val stillMode=ui.reduceMotion||!choice.animate
     val initialProgress=remember(choice,embedded){
-        val reported=progress?.coerceIn(0f,1f)
-        when{
-            reported==null->1f
-            !embedded||choice.bootProgress<0.99f->maxOf(reported,choice.bootProgress)
-            else->reported
-        }
+        choice.initialDisplayedProgress(progress,embedded,stillMode)
     }
     val displayedProgress=remember{Animatable(initialProgress)}
-    LaunchedEffect(progress,animate,embedded){
+    LaunchedEffect(progress,animate,stillMode,embedded){
         val target=progress?.coerceIn(0f,1f)?:return@LaunchedEffect
-        val effective=if(!embedded||choice.bootProgress<0.99f){
+        val inBoot=!embedded||choice.bootProgress<0.99f
+        val effective=if(inBoot){
             choice.reportBootProgress(target)
             maxOf(target,choice.bootProgress)
         }else target
-        if(!animate){
+        if(stillMode){
             displayedProgress.snapTo(effective)
+            if(inBoot)choice.recordBootDisplayedProgress(effective)
             return@LaunchedEffect
         }
+        if(!animate)return@LaunchedEffect
         // Reset smoothly if a brand-new rebuild cycle starts after completion.
-        if(effective<displayedProgress.value-0.30f){
+        if(!inBoot&&effective<displayedProgress.value-0.30f){
             displayedProgress.snapTo(effective)
         }else if(effective>displayedProgress.value){
-            displayedProgress.animateTo(effective,tween(260,easing=FastOutSlowInEasing))
+            val delta=effective-displayedProgress.value
+            val durationMs=if(effective>=0.99f)140 else (delta/0.26f*300f).roundToInt().coerceIn(140,420)
+            displayedProgress.animateTo(effective,tween(durationMs,easing=FastOutSlowInEasing)){
+                if(inBoot)choice.recordBootDisplayedProgress(value)
+            }
         }
         // Gentle bounded micro-creep inside active stages so bricklaying stays
         // alive without ever running far ahead of actual loading work.
         val creepCap=(effective+0.07f).coerceAtMost(0.95f)
         if(effective<0.95f&&displayedProgress.value<creepCap){
-            displayedProgress.animateTo(creepCap,tween(1100,easing=LinearEasing))
+            val remaining=creepCap-displayedProgress.value
+            val creepMs=(remaining/0.07f*1100f).roundToInt().coerceIn(180,1100)
+            displayedProgress.animateTo(creepCap,tween(creepMs,easing=LinearEasing)){
+                if(inBoot)choice.recordBootDisplayedProgress(value)
+            }
         }
     }
 
