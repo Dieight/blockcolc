@@ -28,7 +28,7 @@ npm ci
 .\apps\android\android\gradlew.bat -p apps/native-android :app:assembleDebug '-PmatcPath=C:\dev\filament\bin\matc.exe'
 ```
 
-原生模块、环境配置与离线验证见[原生工程说明](apps/native-android/README.md)。旧 Web 和 Android 工程保留作迁移对照及回退依据，当前 Android APK 由原生工程构建。
+原生模块、环境配置与离线验证见[原生工程说明](apps/native-android/README.md)。当前 Android APK 由 `apps/native-android` 构建，但仍直接复用 `apps/android/android/` 中的 Gradle Wrapper、启动图标／启动屏 XML 以及 `platform-audio`／`platform-weather` 的部分共享 Java/XML 源码；`apps/web` 与 `packages/*` 保留用于云服务共享领域校验、资产生成工具、离线对照 Oracle 及回退依据。
 
 ## 数据与版权
 
@@ -66,8 +66,14 @@ SunCalc 的版权声明和完整许可随应用保留，可在关于页单独查
 
 ## 工程入口
 
+- [工作约定](AGENTS.md)
 - [当前产品规则](BLOCKCOLC.md)
+- [架构约定](ARCHITECTURE.md)
+- [视觉与交互](DESIGN.md)
+- [资源包兼容说明](MINECRAFT-VISUAL-COMPATIBILITY.md)
 - [当前工作范围](docs/TODO.md)
 - [验证与交付](docs/TESTING.md)
+- [工具入口索引](tools/README.md)
 - [工作区维护](docs/WORKSPACE-MAINTENANCE.md)
 - [版本记录](docs/versions/README.md)
+- [安全说明](SECURITY.md)

@@ -65,8 +65,15 @@ if (mode === '--check') {
   const product = await readFile(resolve(root, 'BLOCKCOLC.md'), 'utf8');
   const todo = await readFile(resolve(root, 'docs/TODO.md'), 'utf8');
   const releaseCode = todo.match(/^正式版本：\[v[\d.]+\s*\/\s*(\d+)\]/m)?.[1];
-  const delivery = releaseCode ? await readFile(resolve(root, `docs/versions/V${releaseCode}.md`), 'utf8') : '';
-  problems.push(...currentDocumentProblems({ product, todo, delivery }));
+  let delivery = '';
+  if (releaseCode) {
+    try {
+      delivery = await readFile(resolve(root, `docs/versions/V${releaseCode}.md`), 'utf8');
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+    }
+  }
+  problems.push(...currentDocumentProblems({ version, product, todo, delivery }));
 }
 
 if (problems.length) {

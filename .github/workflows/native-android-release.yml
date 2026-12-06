@@ -1,11 +1,6 @@
 name: Native Android signed candidate
 
 on:
-  push:
-    branches:
-      - codex/native-actions
-    paths-ignore:
-      - '**/*.md'
   workflow_dispatch:
     inputs:
       source_branch:
@@ -107,9 +102,7 @@ jobs:
 
   plan:
     name: Select the source commit and release channel
-    if: >-
-      github.event_name == 'push' ||
-      (github.ref == 'refs/heads/main' && github.ref_protected && !inputs.verify_credentials)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected && !inputs.verify_credentials
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -126,6 +119,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -157,9 +153,11 @@ jobs:
         with:
           working_directory: release-source
           cache_dependencies: 'false'
-      - name: Run checkpoint tests
+      - name: Run checkpoint and cloud tests
         working-directory: release-source
-        run: npm run test:fast
+        run: |
+          npm run test:fast
+          npm --prefix services/cloud test
       - name: Build and test the candidate
         working-directory: release-source
         env:
@@ -189,7 +187,12 @@ jobs:
           else
             args+=("-PnativeReleaseVersionCode=$VERSION_CODE")
           fi
-          checks=(:focus-core:test :platform-updates:testReleaseUnitTest :app:testReleaseUnitTest)
+          checks=(
+            :domain-core:test :state-store:test :focus-core:test :presentation-core:test :export-core:test
+            :platform-audio:testReleaseUnitTest :platform-weather:testReleaseUnitTest
+            :platform-updates:testReleaseUnitTest :platform-cloud:testReleaseUnitTest
+            :world-filament:testReleaseUnitTest :app:testReleaseUnitTest
+          )
           if [[ -z "$BETA_NUMBER" ]]; then
             checks=(:nativeReleaseHostChecks)
             if [[ "$STOP_ON_TEST_FAILURE" != true && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
@@ -275,10 +278,15 @@ jobs:
           REHEARSAL_SIGNER: ${{ vars.BLOCKCOLC_REHEARSAL_SIGNER_SHA256 }}
         run: |
           receipt="$RUNNER_TEMP/unsigned/candidate.json"
+          # Read source-branch catalog and version metadata to stay consistent with plan.
+          # blockcolc-cloud-ca.pem stays pinned against protected main as the TLS root trust anchor.
           if [[ "$SOURCE_SHA" != "$GITHUB_SHA" ]]; then
             export BLOCKCOLC_BLUEPRINT_MANIFEST="$RUNNER_TEMP/source-blueprints.json"
             gh api "repos/$GITHUB_REPOSITORY/contents/docs/assets/local-blueprints-manifest.json?ref=$SOURCE_SHA" --jq .content \
               | base64 --decode > "$BLOCKCOLC_BLUEPRINT_MANIFEST"
+            export BLOCKCOLC_VERSION_FILE="$RUNNER_TEMP/source-version.json"
+            gh api "repos/$GITHUB_REPOSITORY/contents/version.json?ref=$SOURCE_SHA" --jq .content \
+              | base64 --decode > "$BLOCKCOLC_VERSION_FILE"
           fi
           args=(--upgrade-candidate)
           if [[ -n "$BETA_NUMBER" ]]; then
@@ -318,6 +326,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: native-signed-candidate

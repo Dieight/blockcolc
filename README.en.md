@@ -28,7 +28,7 @@ npm ci
 .\apps\android\android\gradlew.bat -p apps/native-android :app:assembleDebug '-PmatcPath=C:\dev\filament\bin\matc.exe'
 ```
 
-See the [native Android project](apps/native-android/README.md) for module details, configuration and verification. The repository keeps the earlier Web and Android projects for migration comparisons and recovery.
+See the [native Android project](apps/native-android/README.md) for module details, configuration and verification. Current Android APKs are built from `apps/native-android`, which still directly reuses the Gradle wrapper, launcher/splash XML resources, and shared Java/XML sources for `platform-audio` and `platform-weather` from `apps/android/android/`. `apps/web` and `packages/*` remain as shared TypeScript domain logic (including `services/cloud`), asset tools, reference oracles and rollback history.
 
 Change the app language in **Settings → App language**. The two choices always read **简体中文 / English**.
 Language and font changes apply immediately; your project names, imported blueprint names and notes are not translated.
@@ -69,8 +69,14 @@ SunCalc's copyright notice and full license ship with the app and have their own
 
 ## Project documents
 
+- [Workflow conventions](AGENTS.md)
 - [Product behavior](BLOCKCOLC.md)
+- [Architecture](ARCHITECTURE.md)
+- [Design & interaction](DESIGN.md)
+- [Resource pack compatibility](MINECRAFT-VISUAL-COMPATIBILITY.md)
 - [Current work](docs/TODO.md)
 - [Verification and delivery](docs/TESTING.md)
+- [Tools index](tools/README.md)
 - [Workspace maintenance](docs/WORKSPACE-MAINTENANCE.md)
 - [Version records](docs/versions/README.md)
+- [Security policy](SECURITY.md)
