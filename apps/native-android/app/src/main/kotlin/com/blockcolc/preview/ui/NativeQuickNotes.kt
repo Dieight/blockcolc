@@ -110,7 +110,7 @@ import kotlinx.coroutines.delay
                     onGlass=compact,
                 )
             }
-            for(note in active)key(note.id){NativeNoteRow(note,false,s,runtime,{held[note.id]=note},{held.remove(note.id)},::startDelete,onIssue)}
+            for(note in active)key(note.id){NativeNoteRow(note,false,s,runtime,{held[note.id]=note},{held.remove(note.id)},{ startDelete(it) },onIssue)}
             removed?.note?.let{note->
                 Row(Modifier.fillMaxWidth().heightIn(min=44.dp).semantics{liveRegion=LiveRegionMode.Polite},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     NativeText(ui.text("待删除“{0}”",note.text),NativeTextRole.CAPTION,Modifier.weight(1f),maxLines=1)
@@ -119,15 +119,15 @@ import kotlinx.coroutines.delay
             }
             if(done.isNotEmpty())NativeDisclosure(ui.text("已完成便签")+" "+done.size,expanded=expanded,onExpandedChange={expanded=it},rowHeight=44.dp,rowPadding=0.dp,
                 titleStyle=MaterialTheme.typography.bodySmall,indicatorSize=16.dp,contentSpacing=0.dp){
-                for(note in done)key(note.id){NativeNoteRow(note,true,s,runtime,{},{},::startDelete,onIssue)}
+                for(note in done)key(note.id){NativeNoteRow(note,true,s,runtime,{},{},{ startDelete(it) },onIssue)}
             }
         }
         Row(Modifier.fillMaxWidth().padding(top=6.dp).then(if(compact)Modifier else Modifier.background(colors.surfaceVariant.copy(alpha=.3f))).drawBehind{
             if(compact)drawLine(ink.copy(alpha=.22f),Offset.Zero,Offset(size.width,0f),1.dp.toPx())
             else drawRect(colors.outlineVariant,style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(),4.dp.toPx()))))
         }.padding(horizontal=if(compact)0.dp else 6.dp,vertical=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            NativeNoteInput(ui.text("写一条便签"),input,{input=it;validation=null},Modifier.weight(1f),enabled=!create.busy&&s.notes.size<100,placeholder=ui.text(if(s.notes.size>=100)"便签已满（100 条）"else"写一条便签"),compact=compact,onDone=::add)
-            NativeNoteAction(ui.text("添加便签"),"plus",::add,enabled=input.text.isNotBlank()&&!create.busy&&s.notes.size<100,pending=create.busy)
+            NativeNoteInput(ui.text("写一条便签"),input,{input=it;validation=null},Modifier.weight(1f),enabled=!create.busy&&s.notes.size<100,placeholder=ui.text(if(s.notes.size>=100)"便签已满（100 条）"else"写一条便签"),compact=compact,onDone={ add() })
+            NativeNoteAction(ui.text("添加便签"),"plus",{ add() },enabled=input.text.isNotBlank()&&!create.busy&&s.notes.size<100,pending=create.busy)
         }
         if(onIssue==null){
             validation?.let{NativeText(ui.text(it),NativeTextRole.CAPTION,color=colors.error)}
@@ -169,8 +169,8 @@ private data class PendingNoteRemoval(val note:NoteRow,val workspace:String)
     fun save(){if(input.composition==null&&input.text.isNotBlank()&&input.text.trim().length<=200)request.submit{runtime.dispatch(WorkspaceMutation.RenameNote(note.id,input.text),it)}}
     Row(Modifier.fillMaxWidth().heightIn(min=44.dp).drawBehind{drawLine(ink.copy(alpha=.18f),Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())},verticalAlignment=Alignment.CenterVertically){
         if(editing){
-            NativeNoteInput(ui.text("修改便签"),input,{input=it},Modifier.weight(1f),enabled=!request.busy,onDone=::save)
-            NativeNoteAction(ui.text("保存便签"),"check",::save,!request.busy&&input.text.isNotBlank()&&input.text.trim().length<=200,request.busy)
+            NativeNoteInput(ui.text("修改便签"),input,{input=it},Modifier.weight(1f),enabled=!request.busy,onDone={ save() })
+            NativeNoteAction(ui.text("保存便签"),"check",{ save() },!request.busy&&input.text.isNotBlank()&&input.text.trim().length<=200,request.busy)
             NativeNoteAction(ui.text("取消修改"),"close",{editing=false},!request.busy)
         }else{
             val checked=completedView||completing

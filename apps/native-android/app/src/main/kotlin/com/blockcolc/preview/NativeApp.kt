@@ -886,7 +886,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                                                 worldInteraction = worldInteraction,
                                                 hasRoom = hasRoom,
                                                 onSelectTask = { selectedTask = it },
-                                                onFocusLaunch = ::recordFocusLaunch,
+                                                onFocusLaunch = { recordFocusLaunch(it) },
                                                 onNextBlueprint = { projectEditor = ProjectEditor(nextHabit = true, nextHabitProject = it) },
                                                 onPartialHabit = { habitId, rounds ->
                                                     val activePool = s.reportPool

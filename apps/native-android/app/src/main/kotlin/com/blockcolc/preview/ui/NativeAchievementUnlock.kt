@@ -212,7 +212,7 @@ import java.util.concurrent.atomic.AtomicBoolean
                     dragOffset = dragOffset,
                     dragEnabled = !saving && !foldingOut,
                     clickEnabled = !saving && !foldingOut && !error,
-                    onClick = ::acknowledge,
+                    onClick = { acknowledge() },
                     onSwipeDismiss = { if (error) deferBatch() else acknowledge() },
                 ),
         ) {
@@ -232,7 +232,7 @@ import java.util.concurrent.atomic.AtomicBoolean
                     else -> null
                 },
                 actionPending = saving,
-                onAction = if (error || !autoAckAllowed || saving) ::acknowledge else null,
+                onAction = if (error || !autoAckAllowed || saving) ({ acknowledge() }) else null,
                 errorMessage = if (error) ui.text("展示回执未保存，请重试。") else null,
                 secondaryActionLabel = if (error) ui.text("稍后再试") else null,
                 onSecondaryAction = if (error) deferBatch else null,

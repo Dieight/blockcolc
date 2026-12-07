@@ -40,6 +40,11 @@ internal enum class CelebrationPlateStyle { BUILDING, GOAL, ACHIEVEMENT }
 
 internal const val ACHIEVEMENT_CELEBRATION_DURATION_MS = 3800L
 
+internal fun plaqueDragAlpha(unfold: Float, dragPx: Float, swipeThresholdPx: Float): Float {
+    val dragFactor = if (swipeThresholdPx > 0f) (1f + (dragPx / (swipeThresholdPx * 2.4f))).coerceIn(0.35f, 1f) else 1f
+    return unfold.coerceIn(0f, 1f) * dragFactor
+}
+
 @Composable internal fun Modifier.dismissibleTopPlaque(
     unfold: Animatable<Float, AnimationVector1D>,
     dragOffset: Animatable<Float, AnimationVector1D>,
@@ -57,7 +62,7 @@ internal const val ACHIEVEMENT_CELEBRATION_DURATION_MS = 3800L
         .graphicsLayer {
             val drag = dragOffset.value
             translationY = drag
-            alpha = unfold.value.coerceIn(0f, 1f) * (1f + (-drag / (swipeThresholdPx * 2.4f))).coerceIn(0.35f, 1f)
+            alpha = plaqueDragAlpha(unfold.value, drag, swipeThresholdPx)
         }
         .clipToBounds()
         .layout { measurable, constraints ->

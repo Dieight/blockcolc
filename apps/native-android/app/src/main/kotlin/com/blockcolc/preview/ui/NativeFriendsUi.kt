@@ -300,14 +300,14 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
             focus.clearFocus()
             keyboard?.hide()
         }
-        FriendCodeField(cloudText("添加好友码","Add friend code"),invite,normalized.length,{if(it.length<=64){invite=it;pasteFailed=false}},::send){
+        FriendCodeField(cloudText("添加好友码","Add friend code"),invite,normalized.length,{if(it.length<=64){invite=it;pasteFailed=false}},{ send() }){
             val code=clipboard.getText()?.text?.let(::pastedFriendCode)
             pasteFailed=code==null
             if(code!=null)invite=code
         }
         if(pasteFailed)Text(cloudText("请复制一个完整的好友码。","Copy one complete friend code."),
             style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
-        NativeAction(cloudText("发送邀请","Send invite"),::send,Modifier.fillMaxWidth(),enabled=canSend,primary=false,icon="plus")
+        NativeAction(cloudText("发送邀请","Send invite"),{ send() },Modifier.fillMaxWidth(),enabled=canSend,primary=false,icon="plus")
     }
 }
 

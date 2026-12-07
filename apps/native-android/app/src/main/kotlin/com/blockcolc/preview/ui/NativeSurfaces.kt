@@ -317,7 +317,7 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
                         verticalArrangement=Arrangement.spacedBy(12.dp),
                     ){
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){if(heading==null)Text(title(held),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,color=colors.onBackground)else heading(held)
-                            NativeIconAction(ui.text("返回"),"close",::close,enabled=dismissible&&!closing)}
+                            NativeIconAction(ui.text("返回"),"close",{ close() },enabled=dismissible&&!closing)}
                         HorizontalDivider(color=colors.outlineVariant.copy(alpha=0.75f))
                         Column(Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(contentScroll?:rememberScrollState()),verticalArrangement=Arrangement.spacedBy(contentSpacing)){content(held)}
                     }

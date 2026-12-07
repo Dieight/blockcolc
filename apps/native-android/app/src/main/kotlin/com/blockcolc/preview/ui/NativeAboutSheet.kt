@@ -35,10 +35,10 @@ import kotlinx.coroutines.withContext
     NativeSheet(
         if(open)true else null,
         {legal?.let{ui.text(it.title)}?:ui.text("关于")},
-        ::dismissSheet,
+        { dismissSheet() },
         heading=if(legal!=null){{
             Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                NativeIconAction(ui.text("返回关于"),"back",::backToAbout)
+                NativeIconAction(ui.text("返回关于"),"back",{ backToAbout() })
                 Text(legal?.let{ui.text(it.title)}?:ui.text("关于"),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,color=colors.onBackground)
             }
         }}else null,
@@ -56,7 +56,7 @@ import kotlinx.coroutines.withContext
                 else SelectionContainer{Text(legalText!!,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)}
             }
             Spacer(Modifier.height(14.dp))
-            NativeAction(ui.text("返回关于"),::backToAbout,Modifier.fillMaxWidth(),primary=false,icon="back")
+            NativeAction(ui.text("返回关于"),{ backToAbout() },Modifier.fillMaxWidth(),primary=false,icon="back")
         }else{
             // Editorial Monograph Brand Header
             Row(

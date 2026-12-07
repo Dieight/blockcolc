@@ -465,16 +465,39 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
         lockUi: Boolean = true,
         prepareRewardsBefore: Boolean = true,
         focusRequest: String? = null,
+        onFinished: (() -> Unit)? = null,
         work: (FocusCoordinator) -> Operation,
     ) {
+        val finished = AtomicBoolean(false)
+        fun notifyFinished() {
+            if (onFinished != null && finished.compareAndSet(false, true)) {
+                runCatching { onFinished() }
+            }
+        }
         if (uiRequest != null && latest.refreshRequired && name != "refresh-workspace") {
-            actor.execute { publish(latest.copy(receipts = receipt(uiRequest, false, "VIEW_NOT_READY"))) }
+            actor.execute {
+                try {
+                    publish(latest.copy(receipts = receipt(uiRequest, false, "VIEW_NOT_READY")))
+                } finally {
+                    notifyFinished()
+                }
+            }
             return
         }
         val lifecycle = name in setOf("startup", "RecordFocusBackgrounded", "RecordFocusForegrounded")
         val gated = !lifecycle && lockUi
         if (gated && !uiPending.compareAndSet(false, true)) {
-            if (uiRequest != null) actor.execute { publish(latest.copy(receipts = receipt(uiRequest, false, "BUSY"))) }
+            if (uiRequest != null) {
+                actor.execute {
+                    try {
+                        publish(latest.copy(receipts = receipt(uiRequest, false, "BUSY")))
+                    } finally {
+                        notifyFinished()
+                    }
+                }
+            } else {
+                notifyFinished()
+            }
             return
         }
         val expectedFocus = focusRequest?.let { latest.focusStartContext() }
@@ -566,20 +589,33 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
                         ),
                     )
                 }
+                notifyFinished()
             }
         }
         actor.execute {
-            if (lifecycle && name != "startup" && !initialized) return@execute
-            if (gated) publish(latest.copy(busy = true, message = null))
-            val reservation = if (focusRequest != null && cloudGate.ownsAccountExecution()) {
-                if (recordingTest) testHarness.reservationFor(focusRequest)
-                else NativeCloudController.peek()?.focusReservation(focusRequest)
-            } else null
-            if (reservation == null) applyCommand()
-            else try {
-                reservation.reserve { reply -> actor.execute { applyCommand(reservation, reply) } }
-            } catch (error: Exception) {
-                applyCommand(reservation, Result.failure(error))
+            var dispatchedToApply = false
+            try {
+                if (lifecycle && name != "startup" && !initialized) return@execute
+                if (gated) publish(latest.copy(busy = true, message = null))
+                val reservation = if (focusRequest != null && cloudGate.ownsAccountExecution()) {
+                    if (recordingTest) testHarness.reservationFor(focusRequest)
+                    else NativeCloudController.peek()?.focusReservation(focusRequest)
+                } else null
+                if (reservation == null) {
+                    dispatchedToApply = true
+                    applyCommand()
+                } else try {
+                    reservation.reserve { reply -> actor.execute { applyCommand(reservation, reply) } }
+                    dispatchedToApply = true
+                } catch (error: Exception) {
+                    dispatchedToApply = true
+                    applyCommand(reservation, Result.failure(error))
+                }
+            } finally {
+                if (!dispatchedToApply) {
+                    if (gated && !finished.get()) uiPending.set(false)
+                    notifyFinished()
+                }
             }
         }
     }
@@ -771,9 +807,12 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
         }
     }
 
-    override fun decideFocus(decision: FocusDecision, uiRequest: String) {
+    override fun decideFocus(decision: FocusDecision, uiRequest: String) =
+        decideFocus(decision, uiRequest, onFinished = null)
+
+    internal fun decideFocus(decision: FocusDecision, uiRequest: String, onFinished: (() -> Unit)?) {
         val completesRound = decision == FocusDecision.CompleteEarly || decision == FocusDecision.FinishExtension
-        enqueue("focus-decision", uiRequest, prepareRewardsBefore = completesRound) { c ->
+        enqueue("focus-decision", uiRequest, prepareRewardsBefore = completesRound, onFinished = onFinished) { c ->
             val now = focusNow()
             if (!completesRound) prepareDueRewards(c, latest.ticket, now)
             WorkspaceCommands.decide(c, uiRequest, decision, now)
@@ -852,10 +891,12 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
         FocusActions(c, clientPreferences).confirm(uiRequest ?: id(), id(), draft, focusNow())
     }
 
-    override fun startPlan(uiRequest: String?) {
+    override fun startPlan(uiRequest: String?) = startPlan(uiRequest, onFinished = null)
+
+    internal fun startPlan(uiRequest: String?, onFinished: (() -> Unit)?) {
         NativeStartupTrace.point("focus-action-accepted")
         val request = uiRequest ?: id()
-        enqueue("start-plan", uiRequest, prepareRewardsBefore = false, focusRequest = request) { c ->
+        enqueue("start-plan", uiRequest, prepareRewardsBefore = false, focusRequest = request, onFinished = onFinished) { c ->
             FocusActions(c, clientPreferences).start(request, focusNow(), backgroundFocusReason)
         }
     }

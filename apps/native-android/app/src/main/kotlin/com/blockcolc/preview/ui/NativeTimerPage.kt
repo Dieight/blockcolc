@@ -344,7 +344,7 @@ import kotlin.math.roundToInt
                             startTag = startTag,
                             startBusy = start.busy,
                             enteringFocus = enteringFocus,
-                            onToggleDraftMode = ::toggleDraftMode,
+                            onToggleDraftMode = { toggleDraftMode() },
                             onDraftRoundsChange = { draftRounds = it },
                             onDraftEndAtChange = { draftEndAt = it },
                             onEndDetentRoundChange = { endDetentRound = it },
@@ -352,7 +352,7 @@ import kotlin.math.roundToInt
                             onCancelPlan = { launchSource = null; start.submit { runtime.decideFocus(FocusDecision.Cancel(), it) } },
                             onOpenSubtaskSheet = { subtaskSheetOpen = true },
                             onNextBlueprint = onNextBlueprint,
-                            onBegin = ::begin,
+                            onBegin = { begin() },
                         )
                     }
                 }
@@ -399,7 +399,7 @@ import kotlin.math.roundToInt
                         onStartMinimal = { draft -> launchSource = true; start.submit { runtime.beginFocus(draft, it) } },
                         onNextBlueprint = onNextBlueprint,
                         onMinimal = onMinimal,
-                        onBegin = ::begin,
+                        onBegin = { begin() },
                         onManual = onManual,
                     )
                 }

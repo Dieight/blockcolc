@@ -389,16 +389,33 @@ class FocusDeadlineReceiver: BroadcastReceiver() {
         val action=intent.action
         if(action==FocusPlatform.ACTION_LIVE_START_NEXT||action==FocusPlatform.ACTION_LIVE_SKIP_REST){
             val pending=goAsync()
-            val runtime=PreviewRuntime.get(context)
+            val appContext=context.applicationContext
+            val runtime=PreviewRuntime.get(appContext)
+            val finished=java.util.concurrent.atomic.AtomicBoolean(false)
+            fun finishWithWidgets(){
+                if(!finished.compareAndSet(false,true))return
+                try{
+                    runCatching{
+                        if(com.blockcolc.preview.widget.BlockcolcWidgets.hasAnyPinned(appContext)){
+                            com.blockcolc.preview.widget.BlockcolcWidgets.updateAllNow(appContext)
+                        }
+                    }
+                }finally{pending.finish()}
+            }
             runtime.receive(null){
+                var delegated=false
                 try{
                     val state=runtime.latest
                     if(action==FocusPlatform.ACTION_LIVE_START_NEXT&&state.phase=="READY"&&state.planId!=null&&!state.busy){
-                        runtime.startPlan()
+                        runtime.startPlan(null){ finishWithWidgets() }
+                        delegated=true
                     }else if(action==FocusPlatform.ACTION_LIVE_SKIP_REST&&state.phase=="REST"&&state.planId!=null&&!state.busy){
-                        runtime.decideFocus(com.blockcolc.presentation.FocusDecision.EndRest,java.util.UUID.randomUUID().toString())
+                        runtime.decideFocus(com.blockcolc.presentation.FocusDecision.EndRest,java.util.UUID.randomUUID().toString()){ finishWithWidgets() }
+                        delegated=true
                     }
-                }finally{pending.finish()}
+                }finally{
+                    if(!delegated)finishWithWidgets()
+                }
             }
             return
         }

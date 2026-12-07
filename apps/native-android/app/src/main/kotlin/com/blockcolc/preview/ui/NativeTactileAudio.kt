@@ -31,9 +31,16 @@ internal object NativeTactileAudio {
         Settings.System.getInt(context.contentResolver, Settings.System.SOUND_EFFECTS_ENABLED, 1) != 0
     }.getOrDefault(false)
 
-    private fun enqueueLatestCue(task: () -> Unit) {
+    internal fun enqueueLatestCueForDrain(task: () -> Unit) {
         pendingCue.set(task)
-        if (cueScheduled.compareAndSet(false, true)) {
+        scheduleCueDrain()
+    }
+
+    private fun enqueueLatestCue(task: () -> Unit) = enqueueLatestCueForDrain(task)
+
+    private fun scheduleCueDrain() {
+        if (!cueScheduled.compareAndSet(false, true)) return
+        try {
             tickWorker.execute {
                 try {
                     while (true) {
@@ -42,20 +49,12 @@ internal object NativeTactileAudio {
                     }
                 } finally {
                     cueScheduled.set(false)
-                    if (pendingCue.get() != null && cueScheduled.compareAndSet(false, true)) {
-                        tickWorker.execute {
-                            try {
-                                while (true) {
-                                    val next = pendingCue.getAndSet(null) ?: break
-                                    next()
-                                }
-                            } finally {
-                                cueScheduled.set(false)
-                            }
-                        }
-                    }
+                    if (pendingCue.get() != null) scheduleCueDrain()
                 }
             }
+        } catch (error: Throwable) {
+            cueScheduled.set(false)
+            throw error
         }
     }
 
