@@ -1,6 +1,6 @@
 # 工具入口索引
 
-## 根目录 `tools/`（14 个活跃文件）
+## 根目录 `tools/`
 
 | 用途 | 文件 | 说明 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | Web E2E 编排 | `run-web-e2e.mjs`、`full-run-policy.mjs`、`web-release-report.mjs` | 由 `@blockcolc/web` 测试脚本调用 |
 | 工具单测 | `*.test.mjs`（5 个） | 纳入 `npm run test:tools` |
 
-## 原生工程 `apps/native-android/tools/`（109 个活跃文件）
+## 原生工程 `apps/native-android/tools/`
 
 - **CI 与签名发布**：`restore-ci-blueprints.mjs`、`plan-native-release.mjs`、`check-user-preview-package.mjs`、`verify-native-release-draft.mjs`、`native-apk-identity.mjs`、`preview-apk-pair.mjs`
 - **构建与字节码门禁**：`check-android-json-abi.mjs`、`compile-materials.mjs`、`prepare-native-audio.mjs`、`prepare-native-weather.mjs`、`prepare-native-font.py`
@@ -21,4 +21,4 @@
 
 ## 已归档脚本
 
-已停用的旧 Capacitor 双通道发布脚本与一次性 P1/P2 迁移实验脚本（共 76 个）归档在 [`docs/archive/v3-retired-tools/`](../docs/archive/v3-retired-tools/README.md)。
+已停用的旧 Capacitor 双通道发布脚本与一次性 P1/P2 迁移实验脚本（共 76 个）已从当前工作树移除并封存于 Git 标签 `archive/docs-2026-12`（原路径 `docs/archive/v3-retired-tools/`），需要查证时可用 `git show archive/docs-2026-12:docs/archive/v3-retired-tools/README.md` 浏览。

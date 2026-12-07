@@ -2,7 +2,7 @@
 
 `apps/native-android` 是方块钟自 v3.0.0 起的正式 Android 客户端，基于 Kotlin 2.0.21、Jetpack Compose、SQLite 与 Filament 1.56.0 构建；可选账户与云同步连接 [账户服务](../../services/cloud/README.md)。
 
-> 历史 P0–P2 迁移阶段的长篇实验命令已从本 README 精简，如需查阅可执行 `git show v3.1.0:apps/native-android/README.md`；已停用的 P1/P2 工具脚本归档于 [`docs/archive/v3-retired-tools/`](../../docs/archive/v3-retired-tools/README.md)。
+> 历史 P0–P2 迁移阶段的长篇实验命令已从本 README 精简，如需查阅可执行 `git show v3.1.0:apps/native-android/README.md`；已停用的 P1/P2 工具脚本封存于 Git 标签 `archive/docs-2026-12`（原路径 `docs/archive/v3-retired-tools/`）。
 
 ## 模块结构（13 个常驻模块）
 
@@ -35,16 +35,16 @@
 
 ```powershell
 # 开发 Debug 包
-.\apps\android\android\gradlew.bat -p apps/native-android :app:assembleDebug "-PmatcPath=C:\dev\filament\bin\matc.exe"
+.\apps\android\android\gradlew.bat -p apps/native-android :app:assembleDebug "-PmatcPath=<path-to-matc>"
 
 # 优化的隔离用户预览包（com.blockcolc.preview，启用 R8 与包校验）
-.\apps\android\android\gradlew.bat -p apps/native-android :app:recordUserPreview "-PmatcPath=C:\dev\filament\bin\matc.exe"
+.\apps\android\android\gradlew.bat -p apps/native-android :app:recordUserPreview "-PmatcPath=<path-to-matc>"
 
 # 核心与平台单元测试（勿传 -PnativeDiagnostics=true）
-.\apps\android\android\gradlew.bat -p apps/native-android :domain-core:test :state-store:test :focus-core:test :presentation-core:test :export-core:test :app:testReleaseUnitTest "-PmatcPath=C:\dev\filament\bin\matc.exe"
+.\apps\android\android\gradlew.bat -p apps/native-android :domain-core:test :state-store:test :focus-core:test :presentation-core:test :export-core:test :app:testReleaseUnitTest "-PmatcPath=<path-to-matc>"
 
 # 完整电脑端发布门禁（全部 13 模块单测 + lintRelease + checkAndroidJsonAbi）
-.\apps\android\android\gradlew.bat -p apps/native-android :nativeReleaseHostChecks "-PmatcPath=C:\dev\filament\bin\matc.exe"
+.\apps\android\android\gradlew.bat -p apps/native-android :nativeReleaseHostChecks "-PmatcPath=<path-to-matc>"
 ```
 
 仪器测试包需显式传 `-PnativeDiagnostics=true` 与 `-PworldInputs=<冻结目录>` 执行 `:app:assembleP3DebugPair`。设备与资源包专项命令见 [专项测试参考](../../docs/TESTING-REFERENCE.md)，现役脚本索引见 [`tools/README.md`](../../tools/README.md)。
@@ -61,7 +61,7 @@
   -PnativeBetaNumber=<N> `
   -PnativeBetaVersionCode=<CODE> `
   "-PnativeBetaTargetVersion=<X.Y.Z>" `
-  "-PmatcPath=C:\dev\filament\bin\matc.exe"
+  "-PmatcPath=<path-to-matc>"
 ```
 
 正式版以 `-PnativeReleaseVersionCode=<CODE>` 替换 Beta 参数。构建任务会自动核对包名 `com.blockcolc.app`、正式证书指纹、版本、禁用诊断符号、内嵌 CA 与 16 KiB 对齐。手动安装 Beta 后默认跟随 Beta 更新渠道，已有渠道偏好保持不变。

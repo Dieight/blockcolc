@@ -23,9 +23,10 @@ Download the Android APK from [GitHub Releases](https://github.com/Dieight/block
 
 Local builds use Node.js 24, JDK 21, Android SDK 35 and Filament 1.56.0's `matc`.
 
-```powershell
+```bash
 npm ci
-.\apps\android\android\gradlew.bat -p apps/native-android :app:assembleDebug '-PmatcPath=C:\dev\filament\bin\matc.exe'
+node apps/native-android/tools/restore-ci-blueprints.mjs
+./apps/android/android/gradlew -p apps/native-android :app:assembleDebug -PmatcPath=<path-to-matc>
 ```
 
 See the [native Android project](apps/native-android/README.md) for module details, configuration and verification. Current Android APKs are built from `apps/native-android`, which still directly reuses the Gradle wrapper, launcher/splash XML resources, and shared Java/XML sources for `platform-audio` and `platform-weather` from `apps/android/android/`. `apps/web` and `packages/*` remain as shared TypeScript domain logic (including `services/cloud`), asset tools, reference oracles and rollback history.
@@ -77,6 +78,5 @@ SunCalc's copyright notice and full license ship with the app and have their own
 - [Current work](docs/TODO.md)
 - [Verification and delivery](docs/TESTING.md)
 - [Tools index](tools/README.md)
-- [Workspace maintenance](docs/WORKSPACE-MAINTENANCE.md)
 - [Version records](docs/versions/README.md)
 - [Security policy](SECURITY.md)

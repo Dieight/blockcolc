@@ -4,11 +4,11 @@
 
 ## 模块和状态归属
 
-- `apps/native-android` 是当前 Android 客户端（13 个常驻 Gradle 模块 + 可选 `:performance-checks`）：
-  - 核心 JVM 模块：`domain-core`（领域校验与命令）、`focus-core`（计时流程）、`state-store`（逐项 SQL、CAS、内容备份与恢复控制）、`presentation-core`（只读页面投影、表单草稿、奖励帧与偏好）、`export-core`（专注快照与日汇总导出）、`world-core`（引擎无关世界数据、地形、动物与资源包解析）。上述 6 个模块均受 `checkAndroidJsonAbi` 字节码门禁约束，确保 `org.json` 调用存在于目标 Android SDK。
-  - Android 平台模块：`state-store-android`（SQLite 适配）、`world-filament`（渲染线程与 Filament GPU 生命周期）、`platform-weather`、`platform-audio`、`platform-cloud`、`platform-updates`（含正式版 / Beta / Iris Rendering 更新渠道校验）及 `app`（Compose 宿主、小组件与流体云通知）。
+- `apps/native-android` 是当前 Android 客户端（13 个常驻 Gradle 模块 + 可选 `:performance-checks`，完整模块表与共享依赖见 [原生工程说明](apps/native-android/README.md)）：
+  - 6 个核心 JVM 模块（`domain-core`、`focus-core`、`state-store`、`presentation-core`、`export-core`、`world-core`）均受 `checkAndroidJsonAbi` 字节码门禁约束，确保 `org.json` 调用存在于目标 Android SDK。
+  - 7 个 Android 平台与宿主模块（`state-store-android`、`world-filament`、`platform-weather`、`platform-audio`、`platform-cloud`、`platform-updates`、`app`）承载 SQLite 适配、Filament 渲染线程、平台能力与 Compose 界面。
 - 原生页面通过 `WorkspaceActions` 提交意图。Activity、计时、系统服务与恢复共用单一 IO 写入入口；保存成功后才发布新事实，随后更新页面、通知、小组件派生快照与世界。通知、小组件快照与界面草稿各有独立状态，未添加桌面小组件时零刷新开销。
-- 原生构建仍直接复用 `apps/android/android/` 中的 Gradle Wrapper、启动图标／启动屏 XML 以及 `platform-audio`、`platform-weather` 的部分共享 Java/XML 源码。共享 TS 模块（`packages/*`）继续用于 `services/cloud` 领域校验、资产工具与 Kotlin 离线对照 Oracle。
+- 共享 TS 模块（`packages/*`）继续用于 `services/cloud` 领域校验、资产工具与 Kotlin 离线对照 Oracle。
 
 ## 专注、存储和恢复
 

@@ -14,10 +14,10 @@
 | 原生正式发布全量 | `apps/native-android` 下 `:nativeReleaseHostChecks`（全 13 模块单测 + `lintRelease` + `checkAndroidJsonAbi`） |
 | Web 对照回归（按需） | `npm run test:web:smoke` 或 `npm run test:e2e -w @blockcolc/web -- <spec>` |
 
-本地原生命令示例（需 Node 24、JDK 21、Android SDK 35 与 Filament 1.56.0 的 `matc`）：
+本地原生命令示例（需 Node 24、JDK 21、Android SDK 35 与 Filament 1.56.0 的 `matc`；Windows 用 `.\apps\android\android\gradlew.bat`）：
 
-```powershell
-.\apps\android\android\gradlew.bat -p apps/native-android :presentation-core:test :app:testReleaseUnitTest "-PmatcPath=C:\dev\filament\bin\matc.exe" --no-daemon
+```bash
+./apps/android/android/gradlew -p apps/native-android :presentation-core:test :app:testReleaseUnitTest -PmatcPath=<path-to-matc> --no-daemon
 ```
 
 > **提示**：执行 `:app:testReleaseUnitTest` 时不要传 `-PnativeDiagnostics=true`；仅仪器测试（`:app:assembleP3DebugPair`）才开启诊断开关。
@@ -92,7 +92,7 @@ npm run package:local-builtins -w @blockcolc/litematic -- <输入目录>
 
 ### 首次正式原生升级与回退
 
-变更数据库结构、备份格式或验证跨版本覆盖安装时，按 [专项测试参考 · 旧版升级与回退](TESTING-REFERENCE.md#旧版升级与回退) 执行同包名同签名隔离演练。已退役的旧 Capacitor 双通道配对发布脚本（`Prepare-Release.ps1`、`Build-Verification-Apk.ps1`、`Publish-PairedRelease.ps1` 等）已归档至 [`docs/archive/v3-retired-tools/`](archive/v3-retired-tools/README.md)。
+变更数据库结构、备份格式或验证跨版本覆盖安装时，按 [专项测试参考 · 旧版升级与回退](TESTING-REFERENCE.md#旧版升级与回退) 执行同包名同签名隔离演练。已退役的旧 Capacitor 双通道配对发布脚本已封存于 Git 标签 `archive/docs-2026-12`（原路径 `docs/archive/v3-retired-tools/`）。
 
 ## 原生用户预览与诊断构筑
 

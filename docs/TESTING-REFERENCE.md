@@ -61,4 +61,4 @@
 
 - 真机后台恢复与通知检查矩阵见 [ANDROID-RECOVERY-MATRIX.md](ANDROID-RECOVERY-MATRIX.md)。
 - Web 扩展与 E2E 命令：`npm run test:extended`、`npm run test:web:smoke`、`npm run test:web:diagnostics`、`npm run test:web:release -- --collect-all-failures`。
-- 已归档的旧 Capacitor 发布脚本与 P1/P2 实验工具见 [`docs/archive/v3-retired-tools/README.md`](archive/v3-retired-tools/README.md)。
+- 已归档的旧 Capacitor 发布脚本与 P1/P2 实验工具封存于 Git 标签 `archive/docs-2026-12`（原路径 `docs/archive/v3-retired-tools/`）。

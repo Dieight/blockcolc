@@ -23,9 +23,10 @@ Blockcolc 是本地优先的 Android 专注计时应用。普通任务按汇报�
 
 本地构建使用 Node.js 24、JDK 21、Android SDK 35 和 Filament 1.56.0 的 `matc`。
 
-```powershell
+```bash
 npm ci
-.\apps\android\android\gradlew.bat -p apps/native-android :app:assembleDebug '-PmatcPath=C:\dev\filament\bin\matc.exe'
+node apps/native-android/tools/restore-ci-blueprints.mjs
+./apps/android/android/gradlew -p apps/native-android :app:assembleDebug -PmatcPath=<path-to-matc>
 ```
 
 原生模块、环境配置与离线验证见[原生工程说明](apps/native-android/README.md)。当前 Android APK 由 `apps/native-android` 构建，但仍直接复用 `apps/android/android/` 中的 Gradle Wrapper、启动图标／启动屏 XML 以及 `platform-audio`／`platform-weather` 的部分共享 Java/XML 源码；`apps/web` 与 `packages/*` 保留用于云服务共享领域校验、资产生成工具、离线对照 Oracle 及回退依据。
@@ -74,6 +75,5 @@ SunCalc 的版权声明和完整许可随应用保留，可在关于页单独查
 - [当前工作范围](docs/TODO.md)
 - [验证与交付](docs/TESTING.md)
 - [工具入口索引](tools/README.md)
-- [工作区维护](docs/WORKSPACE-MAINTENANCE.md)
 - [版本记录](docs/versions/README.md)
 - [安全说明](SECURITY.md)

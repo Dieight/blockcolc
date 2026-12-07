@@ -26,6 +26,6 @@ python spikes/world-closeup/prepare-audio-candidates.py <新输出目录> --orig
 
 工具读取不可变输入并核对完整时长、前后摘要；保留立体声，重采样到 48kHz。1／2 取原件 20—98 秒，4 取 8—101 秒，做 3 秒等功率交叠，成品分别 75／75／90 秒。只在峰值需要时衰减，不为放大底噪做激进响度提升。输出同一 PCM 母带的 FLAC 参考和 Opus 96／128 kbps 试听，另输出不裁切的完整 96 kbps 文件。
 
-最终[报告](../../artifacts/experiments/v2.9.0/audio-originals-final/report.json)包含逐源 SHA-256、准确字节、时长、取段、增益、接点和输出摘要；[早期浏览器检查](../../artifacts/verification/v2.9.0/audio-originals-browser-final/report.json)验证 9 份实验解码、双声道、循环时长和互斥播放，不代替新增完整资产的 App 验证。主观音质与手机原生播放仍由测试包体验确认。
+最终本地报告（`audio-originals-final/report.json`）包含逐源 SHA-256、准确字节、时长、取段、增益、接点和输出摘要；早期浏览器检查报告（`audio-originals-browser-final/report.json`）验证 9 份实验解码、双声道、循环时长和互斥播放，不代替新增完整资产的 App 验证。主观音质与手机原生播放仍由测试包体验确认。
 
 此前从公开 HQ MP3 预览生成的 `audio-candidates-first/`、`audio-candidates-final/` 都保留，不能当最终无损输入。第一轮预览处理遇到下载仍在写入，摘要检查抓到变化；最终稿统一使用完整原件。早期现有雨声的格式对照在 `audio-codecs-first/`，不冒充这三份候选。

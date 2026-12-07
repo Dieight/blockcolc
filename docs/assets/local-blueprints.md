@@ -30,7 +30,7 @@
 新增时先登记元数据，再从仓库根目录运行转换命令。
 
 ```powershell
-npm run package:local-builtins -w @blockcolc/litematic -- ".\artifacts\blueprints\supplemental-sources-20261129-collections"
+npm run package:local-builtins -w @blockcolc/litematic -- <快照目录>
 ```
 
 转换器在任何文件、ID、分类或尺寸检查失败时不写资产；成功报告包含原件与 JSON 摘要。按报告更新资源清单，核对旧资产摘要，并检查新增目录、预览和奖励注册。原件与 JSON 留在本机资产目录，两种构筑使用同一份输入；不把 MC 客户端 JAR 作为 App 内置素材。

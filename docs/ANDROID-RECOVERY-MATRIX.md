@@ -1,6 +1,6 @@
 # Android 恢复与实时活动验证矩阵
 
-> 适用版本：v3.0.0+ 原生 Android 客户端（Kotlin + Jetpack Compose + SQLite）；历史 v2.x Capacitor 恢复排查见 [`docs/research/2.5.6-background-recovery.md`](research/2.5.6-background-recovery.md)。
+> 适用版本：v3.0.0+ 原生 Android 客户端（Kotlin + Jetpack Compose + SQLite）；历史 v2.x Capacitor 恢复排查已封存于 `archive/docs-2026-12:docs/research/2.5.6-background-recovery.md`。
 > 真相来源：SQLite 持久化的绝对 `endsAt` 与会话/计划记录；通知与流体云只是系统呈现，不是计时真相。
 
 本矩阵把自动化单测、ADB 可观察证据和真机（如 OnePlus / ColorOS 16）人工视觉确认分开。自动化通过不等于 OEM 流体云视觉通过；系统强制停止后通知被移除也不得记为应用缺陷或伪造成成功。
@@ -35,12 +35,11 @@
 
 ## ADB 取证命令
 
-```powershell
-$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-& $adb -s <serial> shell dumpsys notification --noredact | Select-String 'com\.blockcolc\.app|ProgressStyle|chronometer|isPromotedOngoing'
-& $adb -s <serial> shell dumpsys alarm | Select-String 'com\.blockcolc\.app'
-& $adb -s <serial> shell dumpsys activity processes com.blockcolc.app
+```bash
+adb -s <serial> shell dumpsys notification --noredact | grep -E 'com\.blockcolc\.app|ProgressStyle|chronometer|isPromotedOngoing'
+adb -s <serial> shell dumpsys alarm | grep -E 'com\.blockcolc\.app'
+adb -s <serial> shell dumpsys activity processes com.blockcolc.app
 ```
 
 - 禁止使用 `pm clear` 或卸载应用模拟进程回收；这会清除真实用户数据，验证的是全新安装而非恢复。
-- 浏览器测试、编译与 lint 均不能替代上述真机通知与 OEM 恢复检查。旧 Capacitor 时代的 `tools/Measure-AndroidStartup.ps1` 已归档至 [`docs/archive/v3-retired-tools/`](archive/v3-retired-tools/README.md)；原生启动/帧率测量使用 `:app:recordBenchmarkPreview`（见 [TESTING-REFERENCE](TESTING-REFERENCE.md)）。
+- 浏览器测试、编译与 lint 均不能替代上述真机通知与 OEM 恢复检查。旧 Capacitor 时代的 `tools/Measure-AndroidStartup.ps1` 已封存于 `archive/docs-2026-12`；原生启动/帧率测量使用 `:app:recordBenchmarkPreview`（见 [TESTING-REFERENCE](TESTING-REFERENCE.md)）。
