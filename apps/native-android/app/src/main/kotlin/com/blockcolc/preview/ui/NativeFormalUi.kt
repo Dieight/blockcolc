@@ -38,8 +38,9 @@ internal enum class NativeTextRole { CAPTION, BODY, SECTION, TITLE, NUMBER, CLOC
     }
     if(role==NativeTextRole.CLOCK||role==NativeTextRole.IMMERSIVE_CLOCK){
         val measure=androidx.compose.ui.text.rememberTextMeasurer();val density=androidx.compose.ui.platform.LocalDensity.current
+        val measured=remember(measure,text,style){measure.measure(text,style,softWrap=false,maxLines=1).size.width}
         BoxWithConstraints(modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
-            val width=with(density){maxWidth.toPx()};val measured=measure.measure(text,style,softWrap=false,maxLines=1).size.width
+            val width=with(density){maxWidth.toPx()}
             val ratio=if(measured>0)(width/measured).coerceAtMost(1f)else 1f
             val sizedStyle=style.copy(fontSize=style.fontSize*ratio,lineHeight=style.lineHeight*ratio)
             if(gilded){

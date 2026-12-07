@@ -123,8 +123,10 @@ internal class NativeCloudController private constructor(private val context:Con
         if (started || !runtime.cloudIoAllowed(isolatedTransport)) return
         started = true
         worker.execute {
+            var loaded = false
             try {
                 session = storage.read()
+                loaded = true
                 if(session!=null)loadServerClock()
                 if (session == null) runtime.cloudPermission(owned = true, bound = false).get()
                 publish { current ->
@@ -134,6 +136,7 @@ internal class NativeCloudController private constructor(private val context:Con
                 }
                 if (session != null && syncOnOpen) perform(synchronizing = true) { sync() }
             } catch (error: Exception) {
+                if (!loaded) synchronized(this@NativeCloudController) { started = false }
                 failure(error, synchronizing = true)
             }
         }
@@ -144,6 +147,7 @@ internal class NativeCloudController private constructor(private val context:Con
         localChanges.incrementAndGet()
         delayed?.cancel(false)
         delayed = worker.schedule({
+            if (session == null) return@schedule
             val newFocusTransition = synchronized(focusUploadGate) { focusUpload != attemptedFocusUpload }
             if (localChanges.get() != acknowledgedChanges && (value.syncRetry.failures == 0 || newFocusTransition))
                 perform(false, synchronizing = true) { sync(header = remoteHead, profile = false) }
@@ -309,7 +313,7 @@ internal class NativeCloudController private constructor(private val context:Con
         val cloud=generateSequence(error){it.cause}.filterIsInstance<CloudFailure>().firstOrNull()
         android.util.Log.w("BlockcolcCloud","Request failed: "+error.javaClass.simpleName)
         val revoked=code=="UNAUTHORIZED"
-        if(revoked)runCatching{runtime.cloudPermission(false).get()}
+        if(revoked&&session!=null)runCatching{runtime.cloudPermission(false).get()}
         val keys=cloud?.details?.optJSONArray("keys")?.let{a->List(a.length()){a.optString(it)}.filter(String::isNotEmpty)}.orEmpty()
         val choice=action in setOf(CloudAction.REPLACE_CLOUD,CloudAction.RESTORE)&&code in setOf("EXECUTION_CHANGED","SYNC_CONFLICT","WORKSPACE_REPLACED")
         publish{current->
@@ -377,6 +381,7 @@ internal class NativeCloudController private constructor(private val context:Con
         runtime.cloudPermission(owned=true,bound=false).get();publish{CloudView(ready=true)}
     }}
     private fun resetSyncState(){execution=0;remoteHead=null;serverClock=null;acknowledgedChanges=-1L;remotePlanHint=null;focusEditable=false
+        synchronized(this){delayed?.cancel(false);delayed=null}
         scheduledPoll?.cancel(false);scheduledPoll=null
         synchronized(focusUploadGate) {
             attemptedFocusUpload = focusUpload
@@ -407,6 +412,7 @@ internal class NativeCloudController private constructor(private val context:Con
     fun takeover()=runAction(CloudAction.TAKEOVER){
         val head=fetchHead();adoptHead(head)
         val claim=api("execution/claim","POST",JSONObject().put("generation",execution).put("takeover",true));execution=claim.getLong("generation")
+        remoteHead=null;focusEditable=true
         runtime.cloudPermission(true).get();publish{it.copy(owned=true,owner=device,choiceRequired=false,conflicts=emptyList())}
         sync("cloud",takeover=true)
     }
@@ -530,18 +536,24 @@ internal class NativeCloudController private constructor(private val context:Con
         if (incoming != encoded.entries || takeover) {
             val document = CloudWorkspace.join(incoming, ::downloadAsset)
             var recovery = CloudWorkspace.recovery(incoming, document)
+            val replaced = previous != null && previous.epoch != baseline.epoch
+            val targetGeneration = if (replaced) Math.addExact(local.token.replacementGeneration, 1) else local.token.replacementGeneration
             if (value.owned) {
-                val old = local.recovery.automatic?.takeIf { local.recovery.plan == recovery.plan }
+                val old = local.recovery.automatic?.takeIf { !replaced && local.recovery.plan == recovery.plan }
+                val plan = recovery.plan
                 val grant = old ?: if (takeover && local.preferences.autoContinueFocus &&
-                    JSONObject(incoming["@plan"] ?: "{}").optBoolean("automaticEnabled") && recovery.plan != null)
-                    ContinuationGrant(UUID.randomUUID().toString(), local.token.replacementGeneration, recovery.plan!!.completedSessionIds.lastOrNull())
+                    JSONObject(incoming["@plan"] ?: "{}").optBoolean("automaticEnabled") && plan != null &&
+                    plan.extensionStartedAt == null && !plan.cancelled)
+                    ContinuationGrant(UUID.randomUUID().toString(), targetGeneration, plan.completedSessionIds.lastOrNull())
                 else null
-                recovery = recovery.copy(automatic = grant, returnReminder = local.recovery.returnReminder.takeIf { recovery.plan == local.recovery.plan })
+                recovery = recovery.copy(
+                    automatic = grant,
+                    returnReminder = local.recovery.returnReminder.takeIf { !replaced && plan == local.recovery.plan },
+                )
             }
             val synced = incoming["@preferences"]?.let(ClientPreferences::parseText) ?: local.preferences
             val preferences = if (local.preferences.lightingQuality == "paper" && synced.lightingQuality == "performance")
                 synced.copy(lightingQuality = "paper") else synced
-            val replaced = previous != null && previous.epoch != baseline.epoch
             runtime.cloudApply(local, document, recovery, preferences, baseline, replacement = replaced,
                 preserveRollback = preserveLocal || replaced).get()
             incoming["@preferences"]?.let(::JSONObject)?.optJSONObject("resourceSelection")?.let { selection ->

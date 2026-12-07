@@ -38,7 +38,7 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
                               val weather:SourceWeatherContext?,val groundImages:Map<Int,GroundHeights>,val animalInput:AnimalHabitatInput?,val animalInitial:AnimalInitialState?,val animalScale:Double,
                               val atlasTimelines:List<AtlasTimeline>,val nativePixels:Map<Int,NativePixelTexture> = emptyMap(),
                               val nativeBindings:List<NativeMaterialBinding?> = emptyList(),val nativeSurfaceState:NativeSurfaceState?=null,
-                              val nativeCloudColor:LinearRgb?=null,val nativeLayer:NativePacketLayer?=null,val nativeGround:NativeGroundTexture?=null,val nativeSkyState:NativeSkyState?=null,val nativeDirect:Boolean=false,val nativeOwner:String?=null) {
+                              val nativeCloudColor:LinearRgb?=null,val nativeLayer:NativePacketLayer?=null,val nativeGround:NativeGroundTexture?=null,val nativeSkyState:NativeSkyState?=null,val nativeDirect:Boolean=false,val nativeOwner:String?=null,val nativePaper:Boolean=false,val nativeThunderstorm:Boolean=false) {
         val animatedShadowGeometry by lazy(LazyThreadSafetyMode.NONE) { mutableMapOf<Pair<Int, Int>, Boolean>() }
         val shadowMasks by lazy(LazyThreadSafetyMode.NONE) { atlasTimelines.associate { it.texture to ShadowAtlasMask(it) } }
     }
@@ -366,14 +366,15 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
         val animal=animals?.takeIf{input.layer==NativePacketLayer.ANIMALS}
         return Source(metadata,world,input.geometryKeys,input.surfaces,environment.lighting,input.footprint,input.precipitation?.context,
             if(ground==null)emptyMap()else mapOf(0 to ground.heights),animal?.prepared?.habitat,animal?.initial,animal?.activityScale?:1.0,input.atlasSchedules.map{it.timeline()},input.textures.mapIndexed{i,t->i to t}.toMap(),
-            input.bindings,environment.surfaceState,environment.cloudColor,input.layer,ground,environment.sky,environment.directColor,input.owner)
+            input.bindings,environment.surfaceState,environment.cloudColor,input.layer,ground,environment.sky,environment.directColor,input.owner,
+            nativePaper=camera.paper,nativeThunderstorm=environment.storm?.thunderstorm==true)
     }
     private fun adopt(sources:List<Source>,ownerNames:Set<String>,inputFootprint:GpuFootprint) {
         val source=sources.first();metadata=source.metadata;coverage=sources.flatMap{it.surfaceCoverage};footprint=inputFootprint
         val weather=sources.mapNotNull{it.weather};require(weather.size<=1)
         weatherContext=weather.singleOrNull();weatherState=weatherContext?.let{WeatherFieldState(it)}
         val animalSource=sources.filter{it.animalInitial!=null};require(animalSource.size<=1)
-        animalSource.singleOrNull()?.let{a->animalRuntime=NativeAnimalRuntime(requireNotNull(a.animalInput),checkNotNull(a.animalInitial),a.animalScale,nativeEnvironment?.camera?.paper==true)}
+        animalSource.singleOrNull()?.let{a->animalRuntime=NativeAnimalRuntime(requireNotNull(a.animalInput),checkNotNull(a.animalInitial),a.animalScale,a.nativePaper)}
         val eye=metadata.getJSONObject("camera").getJSONArray("position");for(i in 0..2)sourceEye[i]=eye.getDouble(i)
         sourceSkyRadius=SourceCamera.read(metadata.getJSONObject("cameraVolume")).sourceSkyRadius
         val staged=mutableListOf<PacketGpu>()
@@ -644,6 +645,9 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
                 weatherContext=sources.single{it.owner==PacketOwners.PRECIPITATION}.precipitation?.context
                 weatherState=weatherContext?.let{WeatherFieldState(it)};weatherFrame=null
             }
+            if(sources.any{it.owner==PacketOwners.LIGHTNING}){
+                stormPose= -1L;stormScale=Double.NaN;stormOpacity=Float.NaN;stormVisible=false
+            }
             nativeInventory=inventory;footprint=inventory.footprint;payloadBytes=inventory.payloadBytes.toInt()
         }else for(a in preparedAtlas)a.close()
         return result
@@ -697,11 +701,16 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
                 for(draw in previous)attach(draw,false)
                 if(colliders!=null)animalRuntime?.replaceOwner(owner,colliders)
             }catch(error:Throwable){
-                for(draw in staged)attach(draw,false)
-                for((i,draw) in previous.withIndex())attach(draw,visible[i])
+                for(draw in staged)try{attach(draw,false)}catch(rollback:Throwable){error.addSuppressed(rollback)}
+                for((i,draw) in previous.withIndex())try{attach(draw,visible[i])}catch(rollback:Throwable){error.addSuppressed(rollback)}
                 throw error
             }
-        }).also{result->if(result.accepted){val old=atlasGpu;atlasGpu=preparedAtlas;adopted=true;for(a in old)a.close()}}}
+        }).also{result->if(result.accepted){
+            val replaced=atlasGpu.filter{it.owner==owner}
+            atlasGpu=atlasGpu.filter{it.owner!=owner}+preparedAtlas
+            adopted=true
+            for(a in replaced)a.close()
+        }}}
         finally{if(!adopted)for(a in preparedAtlas)a.close()}
     }
     fun diagnostics():JSONObject{
@@ -790,7 +799,10 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
             }
             ib.setBuffer(engine,source.world.section(g.index))
             return GeometryGpu(vb,ib)
-        }catch(error:Throwable){engine.destroyVertexBuffer(vb);ib?.let{engine.destroyIndexBuffer(it)};throw error}
+        }catch(error:Throwable){
+            try{engine.destroyVertexBuffer(vb)}finally{ib?.let{engine.destroyIndexBuffer(it)}}
+            throw error
+        }
     }
     private fun textureKey(source:Source,id:Int?):String=if(id==null)"white" else source.nativePixels[id]?.identity?:source.nativeGround?.takeIf{id==0}?.identity?:
         source.metadata.getJSONArray("textures").getJSONObject(id).let{it.optString("encoding","png")+":"+it.getString("image")+":"+it.getString("colorSpace")+":"+it.optString("animationIdentity")+":"+it.optString("animationRole")}
@@ -899,10 +911,10 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
         val m=JSONObject(source.world.materials[packet.material])
         if (source.world.geometries[packet.geometry].paper) return createPaperPacket(source, packet, key, m)
         val textureId=if(m.isNull("texture"))null else m.getInt("texture");val textureKey=textureKey(source,textureId)
-        val g=geometry.acquire(key){createGeometry(source,source.world.geometries[packet.geometry])}
         val weather=source.surfaceCoverage[packet.material].optics.precipitation
         val groundKey=weather?.let{textureKey(source,it.groundTexture)}
         val animalKind=if(packet.auxChannels==listOf("animalSlot"))source.world.section(packet.aux!!).getFloat(4).toInt()else null
+        val g=geometry.acquire(key){createGeometry(source,source.world.geometries[packet.geometry])}
         var acquiredTexture=false;var acquiredGround=false;var material:MaterialInstance?=null;var data:Texture?=null;var entity=0
         val atlasKeys=mutableListOf<String>()
         try{
@@ -1024,7 +1036,7 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
             val program = program(if(material.getBoolean("transparent"))"paper-fade" else "paper-opaque").createInstance()
             instance = program
             program.setParameter("opacity",material.getDouble("opacity").toFloat())
-            paperUniforms(program,source.lighting,source.nativeSurfaceState,nativeEnvironment?.uniforms?.storm?.thunderstorm == true)
+            paperUniforms(program,source.lighting,source.nativeSurfaceState,source.nativeThunderstorm)
             entity = EntityManager.get().create()
             engine.transformManager.create(entity)
             val b = packet.bounds
@@ -1066,33 +1078,54 @@ class PacketRenderer(private val engine: Engine, private val scene: Scene, priva
         material.setParameter("fogRange",visible?.near?.toFloat()?:1e6f,visible?.far?.toFloat()?:1e6f+1)
     }
     private fun destroyPacket(draw:PacketGpu){
-        attach(draw,false);engine.destroyEntity(draw.entity);EntityManager.get().destroy(draw.entity)
-        animalUploads.remove(draw.entity)?.close();animalSlots.remove(draw.entity);stormUploads.remove(draw.entity)?.close()
-        directionalShadows?.removeReceiver(draw.material)
-        engine.destroyMaterialInstance(draw.material);draw.data?.let(engine::destroyTexture)
-        geometry.release(draw.geometryKey);draw.textureKey?.let(textures::release)
-        draw.groundKey?.let{textures.release(it)}
-        for(k in draw.atlasKeys)textures.release(k)
+        var failure:Throwable?=null
+        fun step(work:()->Unit){try{work()}catch(error:Throwable){if(failure==null)failure=error else failure!!.addSuppressed(error)}}
+        step{attach(draw,false)}
+        step{engine.destroyEntity(draw.entity)}
+        step{EntityManager.get().destroy(draw.entity)}
+        step{animalUploads.remove(draw.entity)?.close()}
+        animalSlots.remove(draw.entity)
+        step{stormUploads.remove(draw.entity)?.close()}
+        step{directionalShadows?.removeReceiver(draw.material)}
+        step{engine.destroyMaterialInstance(draw.material)}
+        draw.data?.let{tex->step{engine.destroyTexture(tex)}}
+        step{geometry.release(draw.geometryKey)}
+        draw.textureKey?.let{k->step{textures.release(k)}}
+        draw.groundKey?.let{k->step{textures.release(k)}}
+        for(k in draw.atlasKeys)step{textures.release(k)}
+        failure?.let{throw it}
     }
     fun close(){
-        clearConstruction()
         if(closed)return;closed=true
-        val errors=owners?.close()?:0;owners=null
+        var failure:Throwable?=null
+        fun step(work:()->Unit){try{work()}catch(error:Throwable){if(failure==null)failure=error else failure!!.addSuppressed(error)}}
+        step{clearConstruction()}
+        var errors=0
+        step{errors=owners?.close()?:0};owners=null
         skyPackets=emptyList()
         lodPackets=emptyMap();lodSelector=null
-        runtimeData?.let{engine.destroyTexture(it)};runtimeData=null
+        runtimeData?.let{tex->step{engine.destroyTexture(tex)}};runtimeData=null
         hasAnimation=false
-        for(a in atlasGpu)a.close();atlasGpu=emptyList()
+        for(a in atlasGpu)step{a.close()};atlasGpu=emptyList()
         footprint=null
         nativeEnvironment=null
         nativeInventory=null
         weatherPackets=emptyList();weatherContext=null;weatherState=null;weatherFrame=null
         paperPackets=emptyList()
-        animalRuntime?.close();animalRuntime=null;nativeAnimalPrepared=null;nativeAnimalPicking=null;animalPackets=emptyList();animalSlots.clear();for(upload in animalUploads.values)upload.close();animalUploads.clear()
-        stormRuntime?.close();stormRuntime=null;stormWeather=null;stormPackets=emptyList();for(upload in stormUploads.values)upload.close();stormUploads.clear();stormVisible=false
-        if(stormLight!=0){scene.removeEntity(stormLight);engine.destroyEntity(stormLight);EntityManager.get().destroy(stormLight);stormLight=0};stormFlash=NativeStormFlash.NONE;cloudPackets=emptyList()
-        for(material in programs.values)engine.destroyMaterial(material)
+        step{animalRuntime?.close()};animalRuntime=null;nativeAnimalPrepared=null;nativeAnimalPicking=null;animalPackets=emptyList();animalSlots.clear()
+        for(upload in animalUploads.values)step{upload.close()};animalUploads.clear()
+        step{stormRuntime?.close()};stormRuntime=null;stormWeather=null;stormPackets=emptyList()
+        for(upload in stormUploads.values)step{upload.close()};stormUploads.clear();stormVisible=false
+        if(stormLight!=0){
+            val entity=stormLight;stormLight=0
+            step{scene.removeEntity(entity)}
+            step{engine.destroyEntity(entity)}
+            step{EntityManager.get().destroy(entity)}
+        }
+        stormFlash=NativeStormFlash.NONE;cloudPackets=emptyList()
+        for(material in programs.values)step{engine.destroyMaterial(material)}
         programs.clear()
+        if(failure!=null)throw failure!!
         check(errors==0&&geometry.snapshot().isEmpty()&&textures.snapshot().isEmpty()){"Native world retirement incomplete: $errors"}
     }
 }

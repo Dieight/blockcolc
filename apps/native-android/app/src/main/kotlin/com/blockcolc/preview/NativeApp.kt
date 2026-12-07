@@ -130,6 +130,8 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
     var accountOpen by remember{mutableStateOf(false)}
     DisposableEffect(cloud){val remove=cloud.subscribe{cloudView=it};onDispose{remove()}}
     LaunchedEffect(cloud){cloud.start()}
+    val pendingWidgetPage=BlockcolcWidgetRouter.pendingPage
+    LaunchedEffect(pendingWidgetPage){if(pendingWidgetPage!=null)BlockcolcWidgetRouter.pendingPage=null}
     var editor by remember{mutableStateOf<ProjectEditor?>(null)}
     NativeSystemBars(false)
     SideEffect{onInteractive()}
@@ -163,6 +165,7 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
     val realWeather=remember(context.applicationContext){NativeRealWeatherController.get(context)}
     val resourcePacks=remember(context.applicationContext){NativeResourceController.get(context)}
     val updates=remember(context.applicationContext){NativeUpdateController.get(context)}
+    val cloud=remember(runtime){NativeCloudController.get(context,runtime)}
     var updateView by remember(updates){mutableStateOf(updates.snapshot())}
     DisposableEffect(updates){val unsubscribe=updates.subscribe{updateView=it};onDispose{unsubscribe();updates.closeAbout()}}
     val blueprintImport=remember(context.applicationContext){NativeBlueprintImport.get(context)}
@@ -193,8 +196,8 @@ private const val PREPARING_WORLD_PROGRESS=0.34f
     }
     val lifecycle=remember(context){generateSequence(context){(it as? android.content.ContextWrapper)?.baseContext}.filterIsInstance<androidx.lifecycle.LifecycleOwner>().firstOrNull()?.lifecycle}
     var foreground by remember(lifecycle){mutableStateOf(lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)?:true)}
-    DisposableEffect(audio,lifecycle,environment,realWeather,updates){
-        fun setForeground(value:Boolean){foreground=value;audio.foreground(value);environment.foreground(environmentLease,value);realWeather.foreground(weatherLease,value)
+    DisposableEffect(audio,lifecycle,environment,realWeather,updates,cloud){
+        fun setForeground(value:Boolean){foreground=value;audio.foreground(value);environment.foreground(environmentLease,value);realWeather.foreground(weatherLease,value);cloud.foreground(value)
             if(backdrop.corePresented)updates.foreground(value)}
         setForeground(lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)?:true)
         val observer=androidx.lifecycle.LifecycleEventObserver{_,event->if(event==androidx.lifecycle.Lifecycle.Event.ON_START)setForeground(true)else if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP)setForeground(false)}
@@ -317,7 +320,6 @@ internal object BlockcolcWidgetRouter {
     var friendsOpen by rememberSaveable{mutableStateOf(false)}
     DisposableEffect(cloud){val remove=cloud.subscribe{cloudView=it};onDispose{remove()}}
     LaunchedEffect(s.ready){if(s.ready)cloud.start()}
-    LaunchedEffect(cloud,foreground){cloud.foreground(foreground)}
     NativeCloudPanels(cloud,cloudView,accountOpen,friendsOpen,{accountOpen=false},{friendsOpen=false})
     val backdrop=LocalNativeBackdrop.current
     var everReady by remember{mutableStateOf(false)}
@@ -391,11 +393,12 @@ internal object BlockcolcWidgetRouter {
     var tutorial by rememberSaveable{mutableStateOf(false)};var about by rememberSaveable{mutableStateOf(false)}
     var tutorialReturnPage by rememberSaveable{mutableStateOf<String?>(null)}
     var tutorialReturnMinimal by rememberSaveable{mutableStateOf<Boolean?>(null)}
-    var heldReport by remember(s.generation){mutableStateOf<ReportPool?>(null)}
-    var delivered by remember(s.generation){mutableStateOf(false)}
-    var pendingReportReveal by remember(s.generation){mutableStateOf(false)}
+    var heldReport by remember(s.generation,s.roomContext){mutableStateOf<ReportPool?>(null)}
+    var delivered by remember(s.generation,s.roomContext){mutableStateOf(false)}
+    var pendingReportReveal by remember(s.generation,s.roomContext){mutableStateOf(false)}
+    var delayedReportHold by remember(s.generation,s.roomContext){mutableStateOf(false)}
     var celebrateInFocus by remember(s.generation,s.roomContext){mutableStateOf(false)}
-    var pendingPartialHabitId by remember(s.generation){mutableStateOf<String?>(null)}
+    var pendingPartialHabitId by remember(s.generation,s.roomContext){mutableStateOf<String?>(null)}
     val partialHabitSubmit=rememberNativeRequest(s){
         val habitId=pendingPartialHabitId
         pendingPartialHabitId=null
@@ -412,9 +415,13 @@ internal object BlockcolcWidgetRouter {
         celebrateInFocus=runtime.celebrations.hasMilestone()
     }
     LaunchedEffect(submit.error,submit.busy,delivered){
-        if(submit.error!=null&&!submit.busy&&!delivered)pendingReportReveal=false
+        if(submit.error!=null&&!submit.busy&&!delivered){
+            pendingReportReveal=false
+            heldReport=null
+            delayedReportHold=false
+        }
     }
-    LaunchedEffect(s.generation){editor=null;projectEditor=null;titleEditor=null;goal=false;manual=false}
+    LaunchedEffect(s.generation,s.roomContext){editor=null;projectEditor=null;titleEditor=null;goal=false;manual=false}
     LaunchedEffect(interruption?.sessionId){if(interruption!=null)manual=false}
     LaunchedEffect(delivered){if(delivered){delay(2000);heldReport=null;delivered=false}}
     val context=LocalContext.current
@@ -427,10 +434,10 @@ internal object BlockcolcWidgetRouter {
     val pool=heldReport?:s.reportPool
     val ongoing=s.timer?.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST,TimerSurface.WAITING,TimerSurface.REPORT)||pool!=null
     val requestedWidgetPage=BlockcolcWidgetRouter.pendingPage
-    LaunchedEffect(requestedWidgetPage,s.ready,ongoing){
+    LaunchedEffect(requestedWidgetPage,s.ready,ongoing,projectEditor){
         if(requestedWidgetPage!=null&&s.ready){
             BlockcolcWidgetRouter.pendingPage=null
-            if(!ongoing&&!s.setupRequired){
+            if(!ongoing&&!s.setupRequired&&projectEditor==null){
                 if(requestedWidgetPage!="timer")minimalSelection.value=false
                 pagesPrepared=pagesPrepared+requestedWidgetPage
                 page=requestedWidgetPage
@@ -653,7 +660,6 @@ internal object BlockcolcWidgetRouter {
                       foreground=foreground,
                       timerSurface=s.timer?.surface,
                   )
-                  var delayedReportHold by remember(s.generation){mutableStateOf(false)}
                   LaunchedEffect(rawHoldConstruction,pendingReportReveal,ui.reduceMotion){
                       if(rawHoldConstruction){
                           if(pendingReportReveal)delayedReportHold=true
@@ -720,7 +726,7 @@ internal object BlockcolcWidgetRouter {
                      val timerActive=timerVisible&&(page=="timer"||immersive)&&startupOpen&&foreground&&!pageMoving
                      val hasRoom=s.workspace?.takeIf{it.details==WorkspaceDetails.READY}?.achievements!=null
                      val friendsFocusing=remember(cloudView.friends){cloudView.friends.any{it.optString("status")=="accepted"&&friendLiveStatus(it,runtime.focusNow()).focusing}}
-                     Box(Modifier.fillMaxSize().graphicsLayer{alpha=if(timerVisible)1f else 0f;translationX=routeX("timer")}.then(if(timerActive)Modifier else Modifier.clearAndSetSemantics{}).retainedPageLayout(timerVisible)){key("$pageIdentity/timer"){NativePageActivation(timerActive){NativePageState("$pageIdentity/timer",timerScroll,timerMemory){NativeTimerPage(s,runtime,displayedMinimal,displayedImmersive,pool,submit.busy||partialHabitSubmit.busy,delivered,submit.error?:partialHabitSubmit.error,selectedTask,
+                     Box(Modifier.fillMaxSize().graphicsLayer{alpha=if(timerVisible)1f else 0f;translationX=routeX("timer")}.then(if(timerActive)Modifier else Modifier.clearAndSetSemantics{}).retainedPageLayout(timerVisible)){key("$pageIdentity/timer"){NativePageActivation(timerActive){NativePageState("$pageIdentity/timer",timerScroll,timerMemory){NativeTimerPage(s,runtime,displayedMinimal,displayedImmersive,pool,submit.busy,delivered,submit.error?:partialHabitSubmit.error,selectedTask,
                          onMinimal={minimalSelection.value=it},onAdjust={editor=it},onManual={manual=true},onCreate={projectEditor=ProjectEditor()},
                          onSubmit={draft->if(!submit.busy&&!partialHabitSubmit.busy&&!delivered){heldReport=pool;pendingReportReveal=true;delayedReportHold=true;submit.submit{runtime.submitReport(draft,it)}}},onWorldHeight={if(!displayedImmersive)worldHeight=it},memory=worldInteraction.memory,onCloseMemory=worldInteraction::closeMemory,panelVisibility=panelAlpha.asState(),active=timerActive,onPanelTop={timerPanelTop=it},wide=wideTimer,wideWorld=wideWorld,
                          minimalFriends=if(cloudView.account?.optBoolean("friendsEnabled")==true)({shown->NativeMinimalFriends(cloudView,shown&&foreground&&!friendsOpen,cloud::refreshFriends)}) else null,
@@ -733,13 +739,14 @@ internal object BlockcolcWidgetRouter {
                                   partialHabitSubmit.submit{runtime.submitPartialHabitReport(activePool.planId,habitId,rounds,it)}
                               }
                           },
+                          partialHabitPending=partialHabitSubmit.busy,
                           onOpenAccount={accountOpen=true},onDismissReportError={submit.clearError();partialHabitSubmit.clearError()},
                           onPrepareEndTime=runtime::warmFocusConnection)}}}}
                     for(preparedPage in pagesPrepared.filter{it!="timer"})key(preparedPage){
                         val activePage=projectEditor==null&&!immersive&&page==preparedPage&&startupOpen&&foreground&&!pageMoving
-                        var held by remember{mutableStateOf(s)}
-                        if(activePage&&held!==s)held=s
                         val placedPage=projectEditor==null&&!immersive&&onRoute(preparedPage)
+                        var held by remember(pageIdentity){mutableStateOf(s)}
+                        if((activePage||placedPage)&&held!==s)held=s
                         Box(Modifier.fillMaxSize().graphicsLayer{alpha=if(placedPage)1f else 0f;translationX=routeX(preparedPage);clip=true}
                             .background(MaterialTheme.colorScheme.background).windowInsetsPadding(safeSides).statusBarsPadding()
                             .then(if(activePage)Modifier else Modifier.clearAndSetSemantics{}).retainedPageLayout(placedPage)){
@@ -811,7 +818,7 @@ internal object BlockcolcWidgetRouter {
         .padding(horizontal=20.dp).onSizeChanged{bannerHeight=it.height})
     }
     if(!startupOpen)return
-    NativePlanEditor(editor,s,runtime,onPrepareEndTime=runtime::warmFocusConnection,onNextBlueprint={projectEditor=ProjectEditor(nextHabit=true,nextHabitProject=it)}){editor=null}
+    NativePlanEditor(editor,s,runtime,clockNow=runtime::focusNow,onPrepareEndTime=runtime::warmFocusConnection,onNextBlueprint={projectEditor=ProjectEditor(nextHabit=true,nextHabitProject=it)}){editor=null}
     NativeTitleEditor(titleEditor,s,runtime){titleEditor=null}
     NativeGoalEditor(goal,s,runtime){goal=false}
     NativeManualEditor(manual,s,runtime){manual=false}

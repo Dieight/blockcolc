@@ -202,14 +202,17 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private var openingPlaying=false
     private var openingFinished:(()->Unit)?=null
     fun prepareOpening(id:String?){render.post{if(!closed&&!failed){navigation?.prepareOpening(id,!platformMotionAllowed());project();cameraDirty=true}}}
-    fun playOpening(id:String?,onFinished:()->Unit){render.post{
-        if(!closed&&!failed){
-            // Core actions remain available while the world loads. Use the
-            // current mode/owner, rather than the one captured at preparation.
-            navigation?.prepareOpening(id,!platformMotionAllowed())
-            openingFinished=onFinished;openingPlaying=true;cameraDirty=true;requestFrame()
-        }else main.post(onFinished)
-    }}
+    fun playOpening(id:String?,onFinished:()->Unit){
+        val posted=render.post{
+            if(!closed&&!failed){
+                // Core actions remain available while the world loads. Use the
+                // current mode/owner, rather than the one captured at preparation.
+                navigation?.prepareOpening(id,!platformMotionAllowed())
+                openingFinished=onFinished;openingPlaying=true;cameraDirty=true;requestFrame()
+            }else main.post(onFinished)
+        }
+        if(!posted)main.post(onFinished)
+    }
     private var orthographicEyeOffset=0.0
     private fun project(width:Int=viewportWidth,height:Int=viewportHeight) {
         val window=NativeViewportWindow.clamped(height,presentationTop,if(presentationHeight>0)presentationHeight else height)
@@ -234,8 +237,14 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     }
     private fun report(value:String) {main.post {status(value)}}
     init {
-        require(!fixedGeneratedCamera||BuildConfig.NATIVE_DIAGNOSTICS){"A fixed oracle camera is instrumentation-only"}
-        Filament.init()
+        try {
+            require(!fixedGeneratedCamera||BuildConfig.NATIVE_DIAGNOSTICS){"A fixed oracle camera is instrumentation-only"}
+            Filament.init()
+        } catch (error: Throwable) {
+            pickWorker.shutdownNow()
+            thread.quit()
+            throw error
+        }
         addView(surface, LayoutParams(-1,-1))
         render.post {
             if(closed)return@post
@@ -246,10 +255,12 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             override fun onNativeWindowChanged(window:Surface) {
                 nativeWindowChanges++;val ticket=surfaceLease.begin()
                 render.post {
-                    val e=engine?:return@post;if(closed||!window.isValid)return@post
+                    val e=engine?:return@post;if(closed||failed||!window.isValid)return@post
                     try{
                         if(surfaceLease.acquire(ticket){
-                            cancelPresentationFence();cancelProjectionFence(false);swap?.let{e.destroySwapChain(it)};swap=null
+                            cancelPresentationFence();cancelProjectionFence(false);cancelInteriorFence(false)
+                            if(interiorReadySequence<interiorSequence)pendingInteriorFrame=true
+                            swap?.let{e.destroySwapChain(it)};swap=null
                             swap=e.createSwapChain(window)
                             if(generatedMode&&generatedPresentation>0)pendingGeneratedFrame=Triple(generatedGeneration,generatedRevision,generatedPresentation)
                         })requestFrame()
@@ -260,17 +271,20 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             override fun onResized(width:Int,height:Int) {
                 nativeWindowResizes++;val ticket=surfaceLease.currentTicket()?:return
                 render.post {
-                    if(closed||!surfaceLease.isCurrent(ticket))return@post
+                    if(closed||failed||!surfaceLease.isCurrent(ticket))return@post
+                    if(width<=0||height<=0)return@post
+                    val safeWidth=width.coerceIn(1,4096)
+                    val safeHeight=height.coerceIn(1,4096)
                     try{
-                        if(width!=viewportWidth||height!=viewportHeight)cancelProjectionFence(false)
-                        invalidatePicks();physicalViewportReady=true;viewportWidth=width;viewportHeight=height
+                        if(safeWidth!=viewportWidth||safeHeight!=viewportHeight)cancelProjectionFence(false)
                         // The pipeline owns its offscreen world viewport. A
                         // same-size Surface recreation reuses those targets;
                         // overwriting its viewport with display pixels crops
                         // both outdoor and indoor cameras until engine restart.
                         val pipeline=colorPipeline
-                        if(pipeline==null)view?.viewport=Viewport(0,0,width,height) else pipeline.resize(width,height)
-                        syncRasterSize();project(width,height);cameraDirty=true;requestFrame()
+                        if(pipeline==null)view?.viewport=Viewport(0,0,safeWidth,safeHeight) else pipeline.resize(safeWidth,safeHeight)
+                        invalidatePicks();physicalViewportReady=true;viewportWidth=safeWidth;viewportHeight=safeHeight
+                        syncRasterSize();project(safeWidth,safeHeight);cameraDirty=true;requestFrame()
                     }catch(error:Throwable){failed=true;android.util.Log.e("BlockcolcP3","Surface resize failed",error);report("NATIVE_UPDATE_ERROR")}
                 }
             }
@@ -290,7 +304,8 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             val retire=Runnable{
                 try{surfaceLease.retire{
                     frameRequested=false;Choreographer.getInstance().removeFrameCallback(this)
-                    cancelPresentationFence();cancelProjectionFence(false)
+                    cancelPresentationFence();cancelProjectionFence(false);cancelInteriorFence(false)
+                    if(interiorReadySequence<interiorSequence)pendingInteriorFrame=true
                     gestureChangedCamera=false
                     engine?.let{e->swap?.let{e.destroySwapChain(it)};swap=null;e.flushAndWait()}
                     frameQueue?.clear()
@@ -435,6 +450,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         if(BuildConfig.NATIVE_DIAGNOSTICS)generatedAdoptionStartedNs=System.nanoTime()
         var preparedPost:PreparedColorConfiguration?=null
         var stagedShadows: DirectionalShadowCache? = null
+        var committedScene = false
         try {
             val pipeline=checkNotNull(colorPipeline)
             if(input.post!=pipeline.configuration){preparedPost=pipeline.prepareConfiguration(input.post);preparedPost.commit()}
@@ -462,11 +478,12 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                     throw error
                 }
                 packets=next
+                committedScene=true
                 directionalShadows=nextShadows
                 stagedShadows=null
                 try{old.close()}catch(error:Throwable){android.util.Log.w("BlockcolcP3","Retired generated resources need cleanup",error)}
                 if (previousShadows !== nextShadows) {
-                    previousShadows?.close()
+                    try{previousShadows?.close()}catch(error:Throwable){android.util.Log.w("BlockcolcP3","Retired shadow cache needs cleanup",error)}
                     if (nextShadows != null && frameQueue == null) frameQueue = WorldFrameQueue(e)
                 }
                 colorPipeline?.exposure(input.lighting.exposure)
@@ -497,8 +514,14 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             pendingGeneratedFrame=Triple(input.generation,input.revision,input.presentationIdentity);cameraDirty=true;requestFrame()
         }catch(error:Throwable){
             try{stagedShadows?.close()}catch(cleanup:Throwable){error.addSuppressed(cleanup)}
-            try{preparedPost?.discard()}catch(rollback:Throwable){error.addSuppressed(rollback)}
-            syncRasterSize()
+            if(committedScene){
+                failed=true
+                try{preparedPost?.finish()}catch(cleanup:Throwable){error.addSuppressed(cleanup)}
+                openingPlaying=false;openingFinished?.let{main.post(it)};openingFinished=null
+            }else{
+                try{preparedPost?.discard()}catch(rollback:Throwable){error.addSuppressed(rollback)}
+                syncRasterSize()
+            }
             android.util.Log.e("BlockcolcP3","Generated scene adoption failed",error);report("NATIVE_UPDATE_ERROR")
         }
     }
@@ -747,10 +770,13 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             when(fence.wait(Fence.Mode.FLUSH,0)){
                 Fence.FenceStatus.CONDITION_SATISFIED->{
                     e.destroyFence(fence);interiorFence=null;val callback=interiorPresented
+                    val delivered=java.util.concurrent.atomic.AtomicBoolean(false)
                     main.post{if(!closed&&active&&interiorSequence==sequence&&surfaceLease.frameTicket()==surfaceTicket)Choreographer.getInstance().postFrameCallback{
                         if(!closed&&active&&interiorSequence==sequence&&surfaceLease.frameTicket()==surfaceTicket)Choreographer.getInstance().postFrameCallback{
-                            if(!closed&&active&&interiorSequence==sequence&&surfaceLease.frameTicket()==surfaceTicket){render.post{if(!closed&&interiorSequence==sequence){interiorReadySequence=sequence;interiorPresented=null}}
-                                callback?.invoke()}
+                            if(!closed&&active&&interiorSequence==sequence&&surfaceLease.frameTicket()==surfaceTicket&&delivered.compareAndSet(false,true)){
+                                render.post{if(!closed&&interiorSequence==sequence){interiorReadySequence=sequence;interiorPresented=null}}
+                                callback?.invoke()
+                            }
                         }
                     }}
                 }
@@ -863,7 +889,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             if(openingPlaying&&navigation?.openingActive!=true){
                 openingPlaying=false;openingFinished?.let{main.post(it)};openingFinished=null
             }
-            val animated=(runtimeEnabled&&packets?.hasAnimation==true||constructionPlayback!=null)&&!colorProbe
+            val animated=(runtimeEnabled&&stormMotionAllowed&&packets?.hasAnimation==true||constructionPlayback!=null)&&!colorProbe
             val measure=if(BuildConfig.NATIVE_DIAGNOSTICS)orbit else null
             if(measure!=null&&!measure.completed){azimuth=orbitStart-measure.angle(System.nanoTime());cameraDirty=true}
             val paper=navigation?.orthographic==true
@@ -882,15 +908,18 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 if(weatherOnly||animalOnly)0f else clock.cloudSeconds,if(animalOnly)0f else clock.weatherElapsedMs.toFloat(),
                 if(weatherOnly||animalOnly)0f else clock.cascadeSeconds,if(weatherOnly||animalOnly)0f else clock.weatherElapsedMs.toFloat(),runtimeEnabled&&stormMotionAllowed&&!weatherOnly&&!animalOnly)
             if(animalProbe!=null&&runtimeEnabled){val point=packets!!.animalCenter(animalProbe);if((0..2).any{target[it]!=point[it]}){for(i in 0..2)target[i]=point[i];cameraDirty=true}}
+            val visibleWindow=NativeViewportWindow.clamped(viewportHeight,presentationTop,if(presentationHeight>0)presentationHeight else viewportHeight)
+            val visibleAspect=viewportWidth.toDouble()/visibleWindow.height
+            val visibleLogicalHeight=if(viewportHeight>0)logicalHeight*(visibleWindow.height.toDouble()/viewportHeight) else logicalHeight
             if(cameraDirty){
                 project();val eye=doubleArrayOf(target[0]+radius*cos(pitch)*sin(azimuth),target[1]+radius*sin(pitch),target[2]+radius*cos(pitch)*cos(azimuth))
                 packets?.selectLod(eye,target,fov,logicalHeight)
-                packets?.updateWeather(eye,target,fov,viewportWidth.toDouble()/viewportHeight,frame.near,frame.far,logicalHeight)
+                packets?.updateWeather(eye,target,fov,visibleAspect,frame.near,frame.far,visibleLogicalHeight)
             }
             packets?.advanceAnimals(timestamp,doubleArrayOf(target[0]+radius*cos(pitch)*sin(azimuth),target[1]+radius*sin(pitch),target[2]+radius*cos(pitch)*cos(azimuth)),
-                target,fov,viewportWidth.toDouble()/if(paper&&presentationHeight>0)presentationHeight else viewportHeight,
+                target,fov,visibleAspect,
                 if(paper).1-orthographicEyeOffset else frame.near,frame.far,runtimeEnabled&&stormMotionAllowed&&!weatherOnly&&!colorProbe,paper)
-            packets?.updateLightning(clock.weatherElapsedMs,sceneDistance(),fov,logicalHeight,runtimeEnabled&&stormMotionAllowed&&!weatherOnly&&!animalOnly&&!colorProbe)
+            packets?.updateLightning(clock.weatherElapsedMs,sceneDistance(),fov,visibleLogicalHeight,runtimeEnabled&&stormMotionAllowed&&!weatherOnly&&!animalOnly&&!colorProbe)
             val viewRadius=radius+orthographicEyeOffset
             val horizontal=viewRadius*cos(pitch)
             c.lookAt(target[0]+horizontal*sin(azimuth),target[1]+viewRadius*sin(pitch),target[2]+horizontal*cos(azimuth),target[0],target[1],target[2],0.0,1.0,0.0)
@@ -902,7 +931,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 colorPipeline?.draw(r)?:r.render(v);r.endFrame()
                 if(BuildConfig.NATIVE_DIAGNOSTICS&&constructionPlayback!=null)constructionFrames++
                 if (cached) frameQueue?.submitted()
-                cameraDirty=false;lastDrawNs=timestamp
+                cameraDirty=false;gestureChangedCamera=false;lastDrawNs=timestamp
                 if(pendingInteriorFrame){pendingInteriorFrame=false;awaitInteriorFrame(surfaceTicket,interiorSequence)}
                 if(pendingProjectionFrame&&projectionReceipt?.let{it.surfaceWidth==0||it.surfaceWidth==viewportWidth}==true){
                     pendingProjectionFrame=false;awaitProjectionFrame(surfaceTicket)
@@ -927,6 +956,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         } catch(error:Throwable){
             android.util.Log.e("BlockcolcWorld","World frame failed",error)
             if(BuildConfig.NATIVE_DIAGNOSTICS)NativeWorldFailureEvidence.capture(error)
+            openingPlaying=false;openingFinished?.let{main.post(it)};openingFinished=null
             failed=true;report("ERROR: "+error.javaClass.simpleName+": "+error.message)
         }
     }
@@ -1017,26 +1047,43 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             invalidatePicks();pickWorker.shutdownNow()
             pickIndex=NativeWorldPickIndex.EMPTY;orbitTargets=emptyList();navigation=null
           val retirement=if(BuildConfig.NATIVE_DIAGNOSTICS)JSONObject().put("fixture",fixture).put("startedNs",System.nanoTime()).put("p1GatePassed",false)else null
+          var failure:Throwable?=null
+          fun step(work:()->Unit){try{work()}catch(error:Throwable){if(failure==null)failure=error else failure!!.addSuppressed(error)}}
           try {
-            active=false;Choreographer.getInstance().removeFrameCallback(this)
+            active=false;openingPlaying=false;openingFinished?.let{main.post(it)};openingFinished=null
+            step{Choreographer.getInstance().removeFrameCallback(this)}
             engine?.let {e->
-                cancelPresentationFence();cancelProjectionFence();cancelInteriorFence();pendingGeneratedFrame=null
+                step{cancelPresentationFence()};step{cancelProjectionFence()};step{cancelInteriorFence()};pendingGeneratedFrame=null
                 packets?.let {p->
-                    retirement?.put("before",p.diagnostics());p.close();e.flushAndWait()
-                    retirement?.put("after",p.diagnostics())
+                    step{retirement?.put("before",p.diagnostics())}
+                    step{p.close()}
+                    step{e.flushAndWait()}
+                    step{retirement?.put("after",p.diagnostics())}
                 };packets=null
-                frameQueue?.clear();frameQueue=null
-                directionalShadows?.close();directionalShadows=null
-                swap?.let{e.destroySwapChain(it)};swap=null
-                for(entity in lightEntities){e.destroyEntity(entity);EntityManager.get().destroy(entity)};lightEntities.clear()
-                retireInteriorLamp(interiorLamp);interiorLamp=0;currentInterior=null
-                indirect?.let{e.destroyIndirectLight(it)};sky?.let{e.destroySkybox(it)}
-                colorPipeline?.let{it.close();retirement?.put("colorPipelineRetired",it.closed)};colorPipeline=null
-                if(cameraEntity!=0){e.destroyCameraComponent(cameraEntity);EntityManager.get().destroy(cameraEntity)}
-                view?.let{e.destroyView(it)};scene?.let{e.destroyScene(it)};renderer?.let{e.destroyRenderer(it)};e.destroy()
-                retirement?.put("engineDestroyed",true)
+                step{frameQueue?.clear()};frameQueue=null
+                step{directionalShadows?.close()};directionalShadows=null
+                swap?.let{s->step{e.destroySwapChain(s)}};swap=null
+                for(entity in lightEntities){step{scene?.removeEntity(entity)};step{e.destroyEntity(entity)};step{EntityManager.get().destroy(entity)}};lightEntities.clear()
+                step{retireInteriorLamp(interiorLamp)};interiorLamp=0;currentInterior=null
+                step{scene?.indirectLight=null};step{scene?.skybox=null}
+                indirect?.let{i->step{e.destroyIndirectLight(i)}};indirect=null
+                sky?.let{sk->step{e.destroySkybox(sk)}};sky=null
+                colorPipeline?.let{cp->step{cp.close();retirement?.put("colorPipelineRetired",cp.closed)}};colorPipeline=null
+                step{view?.scene=null;view?.camera=null}
+                if(cameraEntity!=0){val ce=cameraEntity;cameraEntity=0;step{e.destroyCameraComponent(ce)};step{EntityManager.get().destroy(ce)}};camera=null
+                view?.let{v->step{e.destroyView(v)}};view=null
+                scene?.let{s->step{e.destroyScene(s)}};scene=null
+                renderer?.let{r->step{e.destroyRenderer(r)}};renderer=null
+                step{e.destroy();retirement?.put("engineDestroyed",true)}
             }
-          } catch(error:Throwable){retirement?.put("failure",error.javaClass.simpleName+": "+error.message)}
+            failure?.let{err->
+                android.util.Log.w("BlockcolcWorld","World retirement error",err)
+                retirement?.put("failure",err.javaClass.simpleName+": "+err.message)
+            }
+          } catch(error:Throwable){
+              android.util.Log.w("BlockcolcWorld","World retirement error",error)
+              retirement?.put("failure",error.javaClass.simpleName+": "+error.message)
+          }
           finally {
               try {if(BuildConfig.NATIVE_DIAGNOSTICS&&!generatedMode)File(context.filesDir,"p1-retire-$fixture.json").writeText(retirement?.toString().orEmpty())}
               finally {engine=null;thread.quitSafely()}

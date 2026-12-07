@@ -39,4 +39,43 @@ class CloudWorkspaceTest {
     @Test fun alteredAssetCannotBeAdopted(){val cloud=CloudWorkspace.split(state("resource"));assertTrue(cloud.assets.isNotEmpty())
         assertThrows(IllegalArgumentException::class.java){CloudWorkspace.join(cloud.entries){"{}"}}
     }
+    @Test fun cloudReplacementValidatesGrantAgainstNextGeneration(){
+        val path=temporary.root.toPath().resolve("replace-gen.db")
+        val domain=state("active")
+        val active=domain.json().getJSONObject("activeFocusSession")
+        val plan=SavedPlan(
+            id="plan-replace",
+            projectId=active.getString("projectId"),
+            subtaskId=if(active.isNull("subtaskId"))null else active.getString("subtaskId"),
+            mode=if(active.optBoolean("deferredSettlement"))PlanMode.MINIMAL else PlanMode.ROUNDS,
+            totalRounds=2,
+            completedSessionIds=emptyList(),
+            phase=PlanPhase.FOCUS,
+            focusDurationMs=active.getLong("plannedDurationMs"),
+            restDurationMs=300000L,
+            currentSessionId=active.getString("id"),
+            phaseEndsAt=active.getString("endsAt"),
+            hasStarted=true,
+        )
+        val baseline=CloudBaseline("account","epoch-2",2,CloudWorkspace.split(domain).hashes)
+        JdbcStateDatabase(path).use{db->
+            val store=NativeStateStore(db)
+            val initial=store.initialize(state("empty"))
+            val staleRecovery=RecoveryContext(plan=plan,automatic=ContinuationGrant("grant-stale",initial.token.replacementGeneration,null))
+            assertThrows(com.blockcolc.domain.StateInputException::class.java){
+                store.adoptCloud(initial.token,"cloud-replace-stale",domain,staleRecovery,baseline,replacement=true)
+            }
+            val nextGen=initial.token.replacementGeneration+1
+            val validRecovery=RecoveryContext(plan=plan,automatic=ContinuationGrant("grant-next",nextGen,null))
+            val receipt=store.adoptCloud(initial.token,"cloud-replace-ok",domain,validRecovery,baseline,replacement=true)
+            assertEquals(nextGen,receipt.token.replacementGeneration)
+        }
+        // Cold reopen must validate cleanly without StorageCorruption.
+        JdbcStateDatabase(path, create = false).use{db->
+            val reloaded=NativeStateStore(db).load()!!
+            assertEquals(1L,reloaded.token.replacementGeneration)
+            assertEquals(1L,reloaded.recovery.automatic?.replacementGeneration)
+        }
+    }
 }
+

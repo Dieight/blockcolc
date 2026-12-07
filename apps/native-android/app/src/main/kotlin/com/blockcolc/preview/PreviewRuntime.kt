@@ -350,7 +350,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         val current=value.copy(importSummary=pendingImport?.summary,backupImportIssue=importIssue)
         latest=current
         if(!recordingTest)com.blockcolc.preview.widget.BlockcolcWidgets.publishFromRuntime(context,current)
-        main.post{listeners.forEach{it(current)}}
+        main.post{if(latest===current)listeners.forEach{it(current)}}
     }
     private fun receipt(id:String?,saved:Boolean,reason:String?=null):List<UiReceipt>{
         if(id!=null){receipts.addLast(UiReceipt(id,saved,reason));while(receipts.size>256)receipts.removeFirst()}
@@ -386,7 +386,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
                 val c = NativeStartupTrace.measure("runtime-open",benchmark=true){open(prepareAssets=prepareRewardsBefore)}
                 val result = NativeStartupTrace.measure("runtime-command",benchmark=true){
                     val viewOnly=(!recordingTest||cloudTesting)&&!cloudGate.canExecute()
-                    val protected=name in setOf("confirm-plan","start-plan","begin-focus","amend-plan","start-focus","manual","focus-decision","report-draft","report")
+                    val protected=name in setOf("confirm-plan","start-plan","begin-focus","amend-plan","start-focus","manual","focus-decision","report-draft","report-partial-habit","report")
                     if(viewOnly&&protected)throw FocusFailure("CLOUD_VIEW_ONLY")
                     if(reservation!=null){
                         // Sync and deadline delivery can run while the server
@@ -594,7 +594,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         return false
     }
 
-    private fun adopt(state: StoredState,uiRequest:String?=null,events:List<String> = emptyList(),observePresentation:Boolean=true) {
+    private fun adopt(state: StoredState,uiRequest:String?=null,events:List<String> = emptyList(),observePresentation:Boolean=true,notifyCloud:Boolean=true) {
         val c = coordinator!!
         val s = NativeStartupTrace.measure("workspace-wire-projection",benchmark=true){state.domain.projectionJson()}
         val p = state.recovery.plan
@@ -656,7 +656,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         // window before a due archive starts using the same serialized writer.
         if(!latest.ready)firstBackupEligibleAt=SystemClock.elapsedRealtime()+2_000
         publish(display)
-        if(!recordingTest)NativeCloudController.peek()?.changed()
+        if(!recordingTest&&notifyCloud)NativeCloudController.peek()?.changed()
         if(workspace.details==WorkspaceDetails.PREPARING){
             NativeStartupTrace.point("workspace-summary-published")
             startWorkspaceDetails()
@@ -764,10 +764,10 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         val receipt=PreferenceSaveReceipt()
         pendingPreferences.incrementAndGet()
         actor.execute{
-            publish(latest.copy(preferencesSaving=true,message=null))
             var failure:String?=null
-            var cause:Exception?=null
+            var cause:Throwable?=null
             try{
+                publish(latest.copy(preferencesSaving=true,message=null))
                 val desired=change(clientPreferences.load().value)
                 // Revoke the durable grant before acknowledging the off preference.
                 // A preference disk failure can safely leave this plan manual.
@@ -778,20 +778,28 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
                 if(!desired.returnToFocusReminders){val c=open(prepareAssets=false);c.load().recovery.returnReminder?.let{r->
                     val cleared=c.acknowledgeReturnReminder("notice:${r.key}",r.key);adopt(cleared.state)
                 }}
-            }catch(error:Exception){cause=error;failure="设置未保存，已保留原值：${error.message}"}
+            }catch(error:Throwable){cause=error;failure="设置未保存，已保留原值：${error.message?:error.javaClass.simpleName}"}
             finally{
-                val saved=clientPreferences.load();val pending=pendingPreferences.decrementAndGet()>0
-                val timer=latest.timer?.let{view->if(view.surface==TimerSurface.IDLE){
-                    val habit=latest.projects.find{it.id==latest.activeProject}?.kind=="habit"
-                    view.copy(remainingMs=(if(habit)saved.value.habitFocusMinutes else saved.value.focusMinutes)*60000L)
-                }else view}
-                publish(latest.copy(preferences=saved.value,preferencesReadFailed=saved.readFailed,preferencesSaving=pending,message=failure,timer=timer))
-                val notice=if(recordingTest&&!cloudTesting||cloudGate.canExecute())latest else PreviewSnapshot()
-                runCatching{platform.update(notice.ticket,notice)}.onFailure{android.util.Log.w("BlockcolcP3","Saved preference; notification refresh unavailable",it)}
-                if(!recordingTest)NativeCloudController.peek()?.changed()
+                val pending=pendingPreferences.decrementAndGet()>0
+                try{
+                    val saved=clientPreferences.load()
+                    val timer=latest.timer?.let{view->if(view.surface==TimerSurface.IDLE){
+                        val habit=latest.projects.find{it.id==latest.activeProject}?.kind=="habit"
+                        view.copy(remainingMs=(if(habit)saved.value.habitFocusMinutes else saved.value.focusMinutes)*60000L)
+                    }else view}
+                    publish(latest.copy(preferences=saved.value,preferencesReadFailed=saved.readFailed,preferencesSaving=pending,message=failure,timer=timer))
+                    val notice=if(recordingTest&&!cloudTesting||cloudGate.canExecute())latest else PreviewSnapshot()
+                    runCatching{platform.update(notice.ticket,notice)}.onFailure{android.util.Log.w("BlockcolcP3","Saved preference; notification refresh unavailable",it)}
+                    if(!recordingTest)NativeCloudController.peek()?.changed()
+                }catch(error:Throwable){
+                    if(cause==null)cause=error
+                    android.util.Log.e("BlockcolcP3","Preference save completion failed",error)
+                }finally{
+                    val terminal=cause
+                    if(terminal==null)receipt.saved()else receipt.failed(terminal)
+                    onComplete?.let{callback->val ok=terminal==null;main.post{callback(ok)}}
+                }
             }
-            if(cause==null)receipt.saved()else receipt.failed(cause)
-            onComplete?.let{callback->val saved=cause==null;main.post{callback(saved)}}
         }
         return receipt
     }
@@ -900,6 +908,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
             publish(latest.copy(busy=true,message=null,backupOperation=BackupOperation.EXPORT))
             try { open();val text = store!!.exportBackup(DomainTime.format(System.currentTimeMillis())); context.contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter(Charsets.UTF_8).use { it.write(text); it.flush() }; publish(latest.copy(busy = false,backupOperation=null, message = "备份已导出")) }
             catch (error: Exception) { publish(latest.copy(busy = false,backupOperation=null, message = "未导出：${error.message}")) }
+            catch (error: OutOfMemoryError) { publish(latest.copy(busy = false,backupOperation=null, message = "未导出：设备内存不足")) }
             finally{uiPending.set(false)}
         }
     }
@@ -928,16 +937,25 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         if(!confirm){actor.execute{discardPendingImport();publish(latest.copy(importSummary=null,backupOperation=null))};return}
         if(!uiPending.compareAndSet(false,true))return
         actor.execute{
+            var ownsPending=true
+            fun releaseUi(){if(ownsPending){uiPending.set(false);ownsPending=false}}
             importIssue=null
             publish(latest.copy(busy=true,message=null,backupOperation=BackupOperation.RESTORE_IMPORT))
             var committed=false
+            fun handleImportFailure(error:Throwable,fallbackMessage:String){
+                if(error is CommittedStateUnavailable)committed=true
+                if(committed){discardPendingImport();initialized=true;finishSetup()}else rejectedImport(error)
+                releaseUi()
+                publish(latest.copy(ready=if(committed)true else latest.ready,busy=uiPending.get(),backupOperation=null,importSummary=if(committed)null else latest.importSummary,refreshRequired=committed,
+                    message=if(committed)null else fallbackMessage))
+            }
             try{
                 val candidate=pendingImport?:error("导入预览已失效");val backup=candidate.backup;val captured=candidate.original
                 val original=java.io.File(context.filesDir,"import-originals").apply{check(isDirectory||mkdirs())}
                 val file=java.io.File(original,captured.sha256+".json")
                 if(!file.exists()){
                     val atomic=android.util.AtomicFile(file);val stream=atomic.startWrite()
-                    try{captured.copyTo(stream);stream.fd.sync();atomic.finishWrite(stream)}catch(error:Exception){atomic.failWrite(stream);throw error}
+                    try{captured.copyTo(stream);stream.fd.sync();atomic.finishWrite(stream)}catch(error:Throwable){atomic.failWrite(stream);throw error}
                 }
                 check(captured.matches(file)){"导入原件留存失败，当前记录未替换"}
                 val adopted:StoredState
@@ -954,7 +972,10 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
                         check(prefs.edit().putString("database", name).commit()) { "数据库切换未保存" }
                         committed=true;val prior=db;db=fresh;this.store=store;coordinator=FocusCoordinator(store,name);initialized=true;adopted=verified
                         try{prior?.close()}catch(error:Exception){android.util.Log.w("BlockcolcP3","Recovery committed; previous connection did not close cleanly",error)}
-                    } catch (e: Exception) { if(!committed)fresh.close();throw e }
+                    } catch (e: Throwable) {
+                        if(!committed){runCatching{fresh.close()};runCatching{context.deleteDatabase(name)}}
+                        throw e
+                    }
                 } else { val c = open();adopted=c.importBackup(id(),backup,System.currentTimeMillis()).state;committed=true;initialized=true }
                 applyRestoredPreferences(checkNotNull(store))
                 discardPendingImport()
@@ -963,21 +984,20 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
                 // its confirmation window before preparing the imported view;
                 // old task actions must not remain live against replaced IDs.
                 publish(latest.copy(ready=false,importSummary=null,busy=true))
-                uiPending.set(false)
+                releaseUi()
                 adopt(adopted)
             } catch (error: Exception) {
-                if(error is CommittedStateUnavailable)committed=true
-                if(committed){discardPendingImport();initialized=true;finishSetup()}else rejectedImport(error)
-                publish(latest.copy(ready=if(committed)true else latest.ready,busy=false,backupOperation=null,importSummary=if(committed)null else latest.importSummary,refreshRequired=committed,
-                    message=if(committed)null else "未导入，原记录保留：${error.message}"))
+                handleImportFailure(error,"未导入，原记录保留：${error.message}")
+            } catch (error: OutOfMemoryError) {
+                handleImportFailure(error,"未导入，设备内存不足，原记录保留")
             }
-            finally{uiPending.set(false)}
+            finally{releaseUi()}
         }
     }
     /** A host lease is consumed by the actual stop, independently of session handoff. */
     internal fun cloudCapture(account:String):Future<CloudLocal> = actor.submit<CloudLocal>{
         check(!recordingTest||cloudTesting){"TEST_WORKSPACE"};val c=open(prepareAssets=false);val state=c.load()
-        if(latest.refreshRequired)applyRestoredPreferences(checkNotNull(store))
+        applyRestoredPreferences(checkNotNull(store))
         CloudLocal(c.databaseIdentity,state.token,state.domain,state.recovery,clientPreferences.load().value,checkNotNull(store).cloudBaseline(account))
     }
     internal fun cloudAcknowledge(expected:CloudLocal,baseline:CloudBaseline):Future<Unit> = actor.submit<Unit>{
@@ -991,24 +1011,35 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         check(current.token==expected.token&&clientPreferences.load().value==expected.preferences){"LOCAL_CHANGED"}
         val acceptedRecovery=recovery.copy(automatic=recovery.automatic.takeIf{preferences.autoContinueFocus},
             returnReminder=recovery.returnReminder.takeIf{preferences.returnToFocusReminders})
-        acceptedRecovery.validate(domain,current.token.replacementGeneration)
+        val targetGeneration=if(replacement)Math.addExact(current.token.replacementGeneration,1)else current.token.replacementGeneration
+        acceptedRecovery.validate(domain,targetGeneration)
         val storage = checkNotNull(store)
         val settings = preferences.takeIf { it != expected.preferences }?.canonical()
-        if(!preserveRollback&&domain==current.domain&&acceptedRecovery==current.recovery){
+        if(!replacement&&!preserveRollback&&domain==current.domain&&acceptedRecovery==current.recovery){
             storage.acknowledgeCloud(baseline, settings)
-            if(settings!=null){applyRestoredPreferences(storage);publish(latest.copy(preferences=preferences))}
+            try{
+                if(settings!=null){applyRestoredPreferences(storage);publish(latest.copy(preferences=preferences))}
+            }catch(error:Throwable){
+                publish(latest.copy(refreshRequired=true,message=null))
+                throw error
+            }
         }else{
             storage.adoptCloud(current.token,"cloud:${id()}",domain,acceptedRecovery,baseline,replacement,preserveRollback,settings)
-            if(settings!=null)applyRestoredPreferences(storage)
-            val state=c.load();adopt(state)
-            if(latest.setupRequired){val root=domain.projectionJson()
-                if(root.getJSONArray("projects").length()+root.getJSONArray("habitBuildings").length()>0)finishSetup()}
+            try{
+                if(settings!=null)applyRestoredPreferences(storage)
+                val state=c.load();adopt(state,notifyCloud=false)
+                if(latest.setupRequired){val root=domain.projectionJson()
+                    if(root.getJSONArray("projects").length()+root.getJSONArray("habitBuildings").length()>0)finishSetup()}
+            }catch(error:Throwable){
+                publish(latest.copy(refreshRequired=true,message=null))
+                throw error
+            }
         }
         Unit
     }
     internal fun cloudPermission(owned:Boolean,bound:Boolean=true):Future<Unit> = actor.submit<Unit>{
         val changed=cloudGate.update(bound,owned)
-        if(changed&&latest.ready){val c=open(prepareAssets=false);adopt(c.load())}
+        if(changed&&latest.ready){val c=open(prepareAssets=false);adopt(c.load(),notifyCloud=false)}
         Unit
     }
     fun openSystemSettings(intent:android.content.Intent){

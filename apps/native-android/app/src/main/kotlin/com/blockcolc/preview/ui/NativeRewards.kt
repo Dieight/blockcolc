@@ -151,6 +151,8 @@ import kotlinx.coroutines.launch
     var confettiFinished by remember{mutableStateOf(false)}
     var dismissing by remember{mutableStateOf(false)}
     var sounded by remember{mutableStateOf(false)}
+    val confettiTimeline=remember{CelebrationTimeline()}
+    val confettiElapsed=remember{mutableLongStateOf(0L)}
     val unfold=remember{Animatable(if(ui.reduceMotion)1f else 0f)}
     val dragOffset=remember{Animatable(0f)}
 
@@ -170,10 +172,14 @@ import kotlinx.coroutines.launch
                 onClose()
             }
             visible->{
+                dragOffset.snapTo(0f)
                 if(ui.reduceMotion)unfold.snapTo(1f)
                 else unfold.animateTo(1f,tween(360,easing=CubicBezierEasing(0.16f,1f,0.3f,1f)))
             }
-            else->unfold.snapTo(0f)
+            else->{
+                unfold.snapTo(0f)
+                dragOffset.snapTo(0f)
+            }
         }
     }
     if(!visible&&!dismissing)return
@@ -181,6 +187,7 @@ import kotlinx.coroutines.launch
     BackHandler(enabled=visible&&!dismissing){dismissing=true}
 
     val swipeThresholdPx=with(density){36.dp.toPx()}
+    val maxDragPx=swipeThresholdPx*2.8f
     val safeTopInsets=WindowInsets.statusBars.union(WindowInsets.displayCutout).union(WindowInsets.waterfall)
 
     Box(Modifier.fillMaxSize()){
@@ -192,6 +199,8 @@ import kotlinx.coroutines.launch
                 banner=false,
                 minimal=minimal,
                 glassTransparency=glassTransparency,
+                timeline=confettiTimeline,
+                elapsedState=confettiElapsed,
             ){
                 confettiFinished=true
             }
@@ -225,13 +234,16 @@ import kotlinx.coroutines.launch
                 }
                 .pointerInput(dismissing){
                     if(dismissing)return@pointerInput
+                    var dragY=0f
                     detectVerticalDragGestures(
+                        onDragStart={dragY=dragOffset.value},
                         onVerticalDrag={_,dragAmount->
-                            val next=(dragOffset.value+dragAmount).coerceAtMost(0f)
-                            scope.launch{dragOffset.snapTo(next)}
+                            dragY=(dragY+dragAmount).coerceIn(-maxDragPx,0f)
+                            val targetY=dragY
+                            scope.launch{dragOffset.snapTo(targetY)}
                         },
                         onDragEnd={
-                            if(-dragOffset.value>=swipeThresholdPx){
+                            if(-dragY>=swipeThresholdPx){
                                 dismissing=true
                             }else{
                                 scope.launch{dragOffset.animateTo(0f,spring(dampingRatio=0.75f,stiffness=520f))}
@@ -747,6 +759,8 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs:Long,dark:Boolean){
     banner:Boolean=true,
     minimal:Boolean=false,
     glassTransparency:Int=100,
+    timeline:CelebrationTimeline=remember(burst.serial){CelebrationTimeline()},
+    elapsedState:MutableLongState=remember(burst.serial){mutableLongStateOf(0L)},
     onFinished:()->Unit,
 ){
     val ui=LocalNativeUi.current;val kind=burst.kind
@@ -762,11 +776,11 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs:Long,dark:Boolean){
     val showTopBanner=banner&&kind!=CelebrationKind.ACHIEVEMENT
     val exitDuration=if(showTopBanner&&!ui.reduceMotion)300L else 0L
     val totalDuration=confettiDuration+exitDuration
-    val timeline=remember{CelebrationTimeline()}
-    var elapsed by remember{mutableLongStateOf(0L)}
+    var sounded by remember(burst.serial){mutableStateOf(false)}
     val finish by rememberUpdatedState(onFinished)
     LaunchedEffect(burst.serial,active){
-        if(active&&banner&&kind in setOf(CelebrationKind.BUILDING,CelebrationKind.GOAL,CelebrationKind.BIRTHDAY,CelebrationKind.ACHIEVEMENT,CelebrationKind.ACHIEVEMENT_PREVIEW)){
+        if(active&&!sounded&&banner&&kind in setOf(CelebrationKind.BUILDING,CelebrationKind.GOAL,CelebrationKind.BIRTHDAY,CelebrationKind.ACHIEVEMENT,CelebrationKind.ACHIEVEMENT_PREVIEW)){
+            sounded=true
             when{
                 isAchievement->NativeTactileAudio.achievementChime(context)
                 isGoal->NativeTactileAudio.goalChime(context)
@@ -774,12 +788,19 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs:Long,dark:Boolean){
             }
         }
     }
-    LaunchedEffect(active,totalDuration){
+    LaunchedEffect(active,totalDuration,ui.reduceMotion){
         if(active){
-            try{
-                while(elapsed<totalDuration)withFrameNanos{elapsed=timeline.frame(it)}
+            if(ui.reduceMotion){
+                val remaining=(totalDuration-elapsedState.longValue).coerceAtLeast(0L)
+                if(remaining>0L)kotlinx.coroutines.delay(remaining)
+                elapsedState.longValue=totalDuration
                 finish()
-            }finally{timeline.pause()}
+            }else{
+                try{
+                    while(elapsedState.longValue<totalDuration)withFrameNanos{elapsedState.longValue=timeline.frame(it)}
+                    finish()
+                }finally{timeline.pause()}
+            }
         }
     }
     if(!active)return
@@ -799,11 +820,21 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs:Long,dark:Boolean){
         else->"体素庆祝效果预览"
     })
     val safeTopInsets=WindowInsets.statusBars.union(WindowInsets.displayCutout).union(WindowInsets.waterfall)
+    val showParticles by remember(ui.reduceMotion,confettiDuration){derivedStateOf{!ui.reduceMotion&&elapsedState.longValue<=confettiDuration}}
+    val enterEasing=remember{CubicBezierEasing(0.16f,1f,0.3f,1f)}
+    fun currentReveal():Float=if(ui.reduceMotion)1f else{
+        val t=elapsedState.longValue
+        when{
+            t<360L->enterEasing.transform((t/360f).coerceIn(0f,1f))
+            t>confettiDuration->1f-FastOutSlowInEasing.transform(((t-confettiDuration)/exitDuration.coerceAtLeast(1L).toFloat()).coerceIn(0f,1f))
+            else->1f
+        }
+    }
     Box(Modifier.fillMaxSize().semantics{contentDescription=announcement;liveRegion=LiveRegionMode.Polite}){
-        if(!ui.reduceMotion&&elapsed<=confettiDuration){
+        if(showParticles){
             if(isAchievement){
                 Canvas(Modifier.fillMaxSize().testTag("achievement-fireworks-canvas")){
-                    drawAchievementFireworks(elapsed,dark)
+                    drawAchievementFireworks(elapsedState.longValue,dark)
                 }
             }else{
                 val confettiColors=remember(isGoal){
@@ -811,7 +842,7 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs:Long,dark:Boolean){
                     else listOf(0xff256244L,0xff6fce96L,0xffdccba0L,0xffd46b5cL,0xff73b2c8L,0xfff6f5f1L).map(::Color)
                 }
                 Canvas(Modifier.fillMaxSize()){
-                    CelebrationFrames.frame(kind,elapsed,size.width/density,size.height/density).forEach{pixel->
+                    CelebrationFrames.frame(kind,elapsedState.longValue,size.width/density,size.height/density).forEach{pixel->
                         val w=if(pixel.turn%2==0)pixel.width else pixel.height;val h=if(pixel.turn%2==0)pixel.height else pixel.width
                         drawRect(confettiColors[pixel.color],Offset(pixel.x*density,pixel.y*density),Size(w*density,h*density))
                     }
@@ -820,11 +851,6 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs:Long,dark:Boolean){
         }
         // Top-only celebration plate: top-to-bottom unfold on enter, bottom-to-top fold after effect completes
         if(showTopBanner){
-            val revealFrac=if(ui.reduceMotion)1f else when{
-                elapsed<360L->CubicBezierEasing(0.16f,1f,0.3f,1f).transform((elapsed/360f).coerceIn(0f,1f))
-                elapsed>confettiDuration->1f-FastOutSlowInEasing.transform(((elapsed-confettiDuration)/exitDuration.toFloat()).coerceIn(0f,1f))
-                else->1f
-            }
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
@@ -832,11 +858,11 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs:Long,dark:Boolean){
                     .padding(horizontal=16.dp,vertical=10.dp)
                     .widthIn(max=420.dp)
                     .fillMaxWidth()
-                    .graphicsLayer{alpha=revealFrac}
+                    .graphicsLayer{alpha=currentReveal()}
                     .clipToBounds()
                     .layout{measurable,constraints->
                         val placeable=measurable.measure(constraints)
-                        val shown=(placeable.height*revealFrac).roundToInt().coerceAtLeast(0)
+                        val shown=(placeable.height*currentReveal()).roundToInt().coerceAtLeast(0)
                         layout(placeable.width,shown){
                             placeable.place(0,shown-placeable.height)
                         }
@@ -877,20 +903,27 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs:Long,dark:Boolean){
     val context=LocalContext.current
     val density=LocalDensity.current
     val scope=rememberCoroutineScope()
-    var seen by remember{mutableStateOf<Set<String>?>(null)}
-    var loading by remember{mutableStateOf(false)};var saving by remember{mutableStateOf(false)}
-    var error by remember{mutableStateOf(false)}
-    var deferred by remember{mutableStateOf(false)}
-    var heldBatch by remember{mutableStateOf<List<AchievementProgress>>(emptyList())}
-    var foldingOut by remember{mutableStateOf(false)}
-    val unfold=remember{Animatable(if(ui.reduceMotion)1f else 0f)}
-    val dragOffset=remember{Animatable(0f)}
+    var seen by remember(runtime){mutableStateOf<Set<String>?>(null)}
+    var loading by remember(runtime){mutableStateOf(false)};var saving by remember(runtime){mutableStateOf(false)}
+    var error by remember(runtime){mutableStateOf(false)}
+    var deferredIds by remember(runtime){mutableStateOf<Set<String>>(emptySet())}
+    var heldBatch by remember(runtime){mutableStateOf<List<AchievementProgress>>(emptyList())}
+    var foldingOut by remember(runtime){mutableStateOf(false)}
+    val unfold=remember(runtime){Animatable(if(ui.reduceMotion)1f else 0f)}
+    val dragOffset=remember(runtime){Animatable(0f)}
     val alive=remember(runtime){java.util.concurrent.atomic.AtomicBoolean(true)}
     DisposableEffect(runtime){onDispose{alive.set(false)}}
     fun read(){if(loading)return;loading=true;error=false;runtime.readAchievementReceipts{value,failed->if(alive.get()){loading=false;seen=value;error=failed||value==null}}}
     LaunchedEffect(runtime){read()}
     val pending=seen?.let{known->entries.filter{it.unlocked&&it.definition.id !in known&&(includeHistorical||it.definition.id in eligible)}}.orEmpty()
+    val deferred=pending.isNotEmpty()&&pending.all{it.definition.id in deferredIds}
     val liveBatch=if(canPresent&&pending.isNotEmpty()&&!deferred)pending else emptyList()
+
+    LaunchedEffect(error){
+        if(error&&dragOffset.value!=0f){
+            dragOffset.animateTo(0f,spring(dampingRatio=0.75f,stiffness=520f))
+        }
+    }
 
     // Keep the outgoing batch mounted briefly during bottom-to-top fold exit
     // after a verified receipt write; snap away immediately when tab/host hides.
@@ -937,7 +970,7 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs:Long,dark:Boolean){
                     active=false,
                     actionLabel=ui.text("重试"),
                     actionPending=loading,
-                    onAction={if(seen==null)read()else deferred=false},
+                    onAction={if(seen==null)read()else deferredIds=emptySet()},
                 )
             }
         }
@@ -947,23 +980,30 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs:Long,dark:Boolean){
     val batch=heldBatch.takeIf{it.isNotEmpty()}?:return
     val batchKey=batch.joinToString("|"){it.definition.id}
     val hasFreshUnlock=batch.any{it.definition.id in eligible}
+    val autoAckAllowed=batch.all{it.definition.id in eligible}
+    val deferBatch={ deferredIds=deferredIds+batch.map{it.definition.id} }
 
     fun acknowledge(){
-        if(saving||foldingOut||pending.isEmpty())return
+        if(saving||foldingOut||batch.isEmpty())return
         saving=true;error=false
-        val ids=pending.map{it.definition.id}
+        val ids=batch.map{it.definition.id}
         runtime.acknowledgeAchievements(ids){value,failed->
             if(alive.get()){
                 saving=false
-                if(!failed&&value!=null)seen=value
+                if(!failed&&value!=null){seen=value;deferredIds=deferredIds-ids.toSet()}
                 error=failed||value==null
             }
         }
     }
 
+    val currentAcknowledge by rememberUpdatedState(::acknowledge)
+    val currentDefer by rememberUpdatedState(deferBatch)
+
     var fireworksFinished by remember(batchKey){mutableStateOf(false)}
     var autoAckRequested by remember(batchKey){mutableStateOf(false)}
     var sounded by remember(batchKey){mutableStateOf(false)}
+    val fireworksTimeline=remember(batchKey){CelebrationTimeline()}
+    val fireworksElapsed=remember(batchKey){mutableLongStateOf(0L)}
 
     LaunchedEffect(batchKey,canPresent,hasFreshUnlock){
         if(canPresent&&hasFreshUnlock&&!sounded){
@@ -971,14 +1011,16 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs:Long,dark:Boolean){
             sounded=true
         }
     }
-    LaunchedEffect(batchKey,fireworksFinished,hasFreshUnlock,canPresent,error){
-        if(canPresent&&hasFreshUnlock&&fireworksFinished&&!autoAckRequested&&!error&&!foldingOut){
+    LaunchedEffect(batchKey,fireworksFinished,autoAckAllowed,canPresent,error){
+        if(canPresent&&autoAckAllowed&&fireworksFinished&&!autoAckRequested&&!error&&!foldingOut){
             autoAckRequested=true
             acknowledge()
         }
     }
 
-    BackHandler(enabled=canPresent&&!foldingOut&&!saving){acknowledge()}
+    BackHandler(enabled=canPresent&&!foldingOut&&!saving){
+        if(error)deferBatch() else acknowledge()
+    }
 
     val first=batch.first()
     val firstTitle=ui.text(first.definition.title)
@@ -992,6 +1034,7 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs:Long,dark:Boolean){
         else furnishingLine?:ui.text(first.definition.description)
     val sealLabel=if(batch.size>1)ui.text("{0} 项成就",batch.size)else null
     val swipeThresholdPx=with(density){36.dp.toPx()}
+    val maxDragPx=swipeThresholdPx*2.8f
 
     Box(Modifier.fillMaxSize()){
         // 1. Distinct full-viewport voxel starburst fireworks for newly earned achievements
@@ -1003,6 +1046,8 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs:Long,dark:Boolean){
                     banner=false,
                     minimal=minimal,
                     glassTransparency=glassTransparency,
+                    timeline=fireworksTimeline,
+                    elapsedState=fireworksElapsed,
                 ){
                     fireworksFinished=true
                 }
@@ -1041,14 +1086,17 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs:Long,dark:Boolean){
                 }
                 .pointerInput(saving,foldingOut,error){
                     if(saving||foldingOut)return@pointerInput
+                    var dragY=0f
                     detectVerticalDragGestures(
+                        onDragStart={dragY=dragOffset.value},
                         onVerticalDrag={_,dragAmount->
-                            val next=(dragOffset.value+dragAmount).coerceAtMost(0f)
-                            scope.launch{dragOffset.snapTo(next)}
+                            dragY=(dragY+dragAmount).coerceIn(-maxDragPx,0f)
+                            val targetY=dragY
+                            scope.launch{dragOffset.snapTo(targetY)}
                         },
                         onDragEnd={
-                            if(-dragOffset.value>=swipeThresholdPx){
-                                if(error)deferred=true else acknowledge()
+                            if(-dragY>=swipeThresholdPx){
+                                if(error)currentDefer() else currentAcknowledge()
                             }else{
                                 scope.launch{dragOffset.animateTo(0f,spring(dampingRatio=0.75f,stiffness=520f))}
                             }
@@ -1068,17 +1116,17 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs:Long,dark:Boolean){
                 detailLine=detailLine,
                 sealLabel=sealLabel,
                 glassTransparency=glassTransparency,
-                active=canPresent&&!foldingOut,
+                active=canPresent&&!foldingOut&&hasFreshUnlock&&!error,
                 actionLabel=when{
                     error->ui.text("重试")
-                    !hasFreshUnlock||saving->ui.text("全部关闭")
+                    !autoAckAllowed||saving->ui.text("全部关闭")
                     else->null
                 },
                 actionPending=saving,
-                onAction=if(error||!hasFreshUnlock||saving)::acknowledge else null,
+                onAction=if(error||!autoAckAllowed||saving)::acknowledge else null,
                 errorMessage=if(error)ui.text("展示回执未保存，请重试。")else null,
                 secondaryActionLabel=if(error)ui.text("稍后再试")else null,
-                onSecondaryAction=if(error){{deferred=true}}else null,
+                onSecondaryAction=if(error)deferBatch else null,
             )
         }
     }

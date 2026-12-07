@@ -144,7 +144,8 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
         owner.clip(clipBottom)
         owner.backdrop(backdrop,visible&&foreground&&captureRequested,worldBounds)
     }
-    DisposableEffect(runtime,owner){val unsubscribe=runtime.subscribeWorld{latestWorld=it};onDispose{unsubscribe();backdrop?.retryWorld={};owner.close()}}
+    DisposableEffect(runtime){val unsubscribe=runtime.subscribeWorld{latestWorld=it};onDispose{unsubscribe()}}
+    DisposableEffect(owner){onDispose{backdrop?.retryWorld={};backdrop?.configure(null,false,Rect.Zero);owner.close()}}
     DisposableEffect(lifecycle){val observer=androidx.lifecycle.LifecycleEventObserver{_,event->
         if(event==androidx.lifecycle.Lifecycle.Event.ON_START)foreground=true else if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP)foreground=false
     };lifecycle?.addObserver(observer);onDispose{lifecycle?.removeObserver(observer)}}
@@ -423,7 +424,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
             // A callback from a retired engine must not mark its successor as
             // broken. A fatal renderer cannot be repaired by updateGenerated.
             if(!closed&&key==viewKey&&(status.startsWith("ERROR:")||status=="NATIVE_UPDATE_ERROR")){
-                stopEnvironment();opening=false;singleSwitching=false;recreateNeeded=true;residentKey=null;pendingKey=null;queued=null;loading=false;error=true
+                stopEnvironment();opening=false;roomLoading=false;singleSwitching=false;recreateNeeded=true;residentKey=null;pendingKey=null;queued=null;loading=false;error=true
             }
         },{generation,revision,presentation,id->
             val resident=residentKey?.request
@@ -432,7 +433,10 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 else{interaction.pick(id);onBuildingPicked(id)}
             }
         }, optimizeRendering = !stockShadows, onCameraMoved = { main.post { if(!closed)interaction.markCameraMoved() } }, onWorldTap = { main.post { if(!closed)interaction.recordWorldTap() } })
-        view=next;roomScene?.let{candidate->val ticket=roomEpoch;next.interior(candidate,onPresented={if(!closed&&roomEpoch==ticket&&view===next)roomLoading=false})}
+        view=next
+        val activeRoom=roomScene
+        if(activeRoom!=null){val ticket=roomEpoch;next.interior(activeRoom,onPresented={if(!closed&&roomEpoch==ticket&&view===next)roomLoading=false})}
+        else if(!indoors)roomLoading=false
         presentProjection();next.visibleRegion(clipBottom);pendingView=null;next.navigate(selected);if(!openingConsumed)next.prepareOpening(openingTarget);next.worldColor(worldColor);if(active)next.resume();return next
     }
     fun navigate(id:String?,version:Long,animate:Boolean=false){
@@ -469,8 +473,10 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         if(changedQuality)qualityChanging=true
         if(changedSettlement||changedQuality)error=false
         if(switchingSingle)singleSwitching=true
-        if(this.resourceSelection!=resourceSelection)preparedStudy=null
+        val resourcesChanged=this.resourceSelection!=resourceSelection
+        if(resourcesChanged)preparedStudy=null
         this.target=input;this.quality=quality;this.buildingCondition=buildingCondition;this.outlineVisibility=outlineVisibility;this.resourceSelection=resourceSelection;preparationAllowed=allowPreparation
+        if(resourcesChanged&&indoors&&roomCamera!=null)prepareRoom()
         this.narrative=narrative;this.singleBackdrop=singleBackdrop;this.singleOwnerId=singleOwnerId;this.darkTheme=darkSurface
         val wasActive=active
         val wasVisible=this.visible
@@ -517,7 +523,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 if(changedDatabase||narrative==WorldDisplayNarrative.SETTLEMENT&&spatial!=frame.spatialKey)loading=true
                 val animateSingleArrival=narrative==WorldDisplayNarrative.SINGLE&&priorSpatial!=null&&priorSpatial.startsWith("single:")&&priorSpatial!=frame.spatialKey
                 if(view==null||changedDatabase||recreateNeeded){
-                    viewKey=null;view?.close();view=null;hasScene=false;loading=true
+                    viewKey=null;view?.close();view=null;hasScene=false;loading=true;if(openingConsumed)opening=false
                     pendingView=frame.scene;database=prepared.identity.database;recreateNeeded=false;viewKey=++epoch
                 }else {view!!.updateGenerated(frame.scene,spatial!=frame.spatialKey,animateSingleArrival=animateSingleArrival);view!!.worldColor(worldColor)}
                 spatial=frame.spatialKey

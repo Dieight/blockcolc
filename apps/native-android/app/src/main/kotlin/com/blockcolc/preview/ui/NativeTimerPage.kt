@@ -103,6 +103,7 @@ private val TIME_QUOTES = listOf(
     onFocusLaunch:(Boolean)->Unit={},
     onNextBlueprint:(String)->Unit={},
     onPartialHabit:(String,Int)->Unit={_,_->},
+    partialHabitPending:Boolean=false,
     onOpenAccount:()->Unit={},
     onDismissReportError:()->Unit={},
     onPrepareEndTime:()->Unit={},
@@ -112,12 +113,17 @@ private val TIME_QUOTES = listOf(
     val context=LocalContext.current
     var now by remember(timer.planId,timer.surface,timer.deadline){mutableLongStateOf(clockNow())}
     val currentClock by rememberUpdatedState(clockNow)
-    LaunchedEffect(active,timer.planId,timer.surface,timer.deadline,timer.extensionStartedAt){
+    val reportShowing=pool!=null
+    LaunchedEffect(active,timer.planId,timer.surface,timer.deadline,timer.extensionStartedAt,reportShowing){
+        if(!active||timer.surface==TimerSurface.REPORT||reportShowing)return@LaunchedEffect
+        val perSecond=timer.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST)||timer.extensionStartedAt!=null
         val secondOrigin=(timer.deadline?:timer.extensionStartedAt)?.let(DomainTime::millis)?:0L
         while(active&&isActive){
             val instant=currentClock()
             now=instant
-            delay(1000L-Math.floorMod(instant-secondOrigin,1000L))
+            val step=if(perSecond)1000L-Math.floorMod(instant-secondOrigin,1000L)
+            else 60_000L-Math.floorMod(instant,60_000L)
+            delay(step.coerceAtLeast(50L))
         }
     }
     val countdown=LocalDateCountdownPreference.current?.value
@@ -139,6 +145,7 @@ private val TIME_QUOTES = listOf(
     val pendingHabit=remember(s.choices,project?.id){s.choices.firstOrNull{it.habit&&!it.canStart&&it.id!=project?.id}}
     var launchSource by rememberSaveable(s.generation,s.roomContext){mutableStateOf<Boolean?>(null)}
     val start=rememberNativeRequest(s){launchSource?.let(onFocusLaunch);launchSource=null}
+    LaunchedEffect(start.error,start.busy){if(start.error!=null&&!start.busy)launchSource=null}
     val projectSwitch=rememberNativeRequest(s)
     var noteNotice by remember{mutableStateOf<String?>(null)}
     val singleMode=s.preferences.worldDisplayMode=="single"
@@ -185,7 +192,13 @@ private val TIME_QUOTES = listOf(
     // smoothly from now with ZERO jump, matching Minimal Mode!
     val selectedEndAt=if(draftMode==PlanMode.MARATHON)draftEndAt?.takeIf{it>now} else null
     var endDetentRound by rememberSaveable(timer.planId,project?.id){mutableStateOf<Int?>(null)}
-    LaunchedEffect(selectedEndAt,draftMode){if(draftMode!=PlanMode.MARATHON||selectedEndAt==null)endDetentRound=null}
+    LaunchedEffect(selectedEndAt,draftMode,now/60_000L){
+        if(draftMode!=PlanMode.MARATHON||selectedEndAt==null){
+            endDetentRound=null
+        }else if(endDetentRound!=null&&ClockSelection.matchingDetentRound(selectedEndAt,now,s.preferences.focusMinutes,s.preferences.breakMinutes)!=endDetentRound){
+            endDetentRound=null
+        }
+    }
     val activeEndDetent=if(draftMode==PlanMode.MARATHON&&selectedEndAt!=null){
         endDetentRound?:ClockSelection.matchingDetentRound(selectedEndAt,now,s.preferences.focusMinutes,s.preferences.breakMinutes)
     }else null
@@ -222,7 +235,6 @@ private val TIME_QUOTES = listOf(
         launchSource=false
         start.submit{runtime.beginFocus(draft,it)}
     }
-    fun adjust(){onAdjust(PlanEditorModel(projectId=project?.id,taskId=task?.id,mode=timer.mode?:PlanMode.ROUNDS,rounds=timer.totalRounds,endAt=timer.deadline?.let(DomainTime::millis),replacingPlanId=s.planId))}
 
     val remaining=timer.deadline?.let{(DomainTime.millis(it)-now).coerceAtLeast(0)}?:timer.remainingMs
     val extensionElapsed=timer.extensionStartedAt?.let{(now-DomainTime.millis(it)).coerceAtLeast(0)}
@@ -238,19 +250,21 @@ private val TIME_QUOTES = listOf(
     val roundsTotalFocusMs=roundMs*draftRounds
     val roundsSpanMs=roundsTotalFocusMs+breakMs*(draftRounds-1)
     val roundsEndLabel=formalEndLabel(now+roundsSpanMs,now)
-    val marathonSchedule=selectedEndAt?.let{EndTimeSchedule.forDuration((it-now).coerceAtLeast(1L),s.preferences.focusMinutes,s.preferences.breakMinutes)}
+    val marathonSchedule=selectedEndAt?.let{EndTimeSchedule.forDuration((it-now).coerceAtLeast(1L),s.preferences.focusMinutes,s.preferences.breakMinutes,maxRounds=25)}
+    val marathonTooLong=marathonSchedule!=null&&marathonSchedule.rounds>24
     val endClockFormat=remember{DateTimeFormatter.ofPattern("HH:mm")}
     val zone=remember{ZoneId.systemDefault()}
     val marathonClockText=Instant.ofEpochMilli(selectedEndAt?:now).atZone(zone).format(endClockFormat)
     val workbenchClock=if(draftMode==PlanMode.MARATHON)marathonClockText else formalClock(roundsTotalFocusMs)
     val startLabel=when{
         draftMode==PlanMode.MARATHON&&selectedEndAt==null->ui.text("上下滑动设定结束时间")
+        draftMode==PlanMode.MARATHON&&marathonTooLong->if(ui.language=="en")"Max 24 rounds" else "最多 24 轮"
         draftMode==PlanMode.MARATHON->ui.text("开始专注至 {0}",marathonClockText)
         draftRounds==1->ui.text("开始 1 轮")
         else->ui.text("开始 {0} 轮",draftRounds)
     }
     val startTag=if(draftMode==PlanMode.MARATHON){
-        selectedEndAt?.let{"${((it-now)/60_000L).coerceAtLeast(1L)} MIN"}
+        selectedEndAt?.takeUnless{marathonTooLong}?.let{"${((it-now)/60_000L).coerceAtLeast(1L)} MIN"}
     }else{
         "${(roundsSpanMs/60_000L).coerceAtLeast(1L)} MIN"
     }
@@ -364,7 +378,7 @@ private val TIME_QUOTES = listOf(
             val dark=colors.background.luminance()<.5f
             val goalAccent=NativePalette.goalText(dark)
             val gildedPhase=rememberGildedPhase(goalComplete&&active)
-            val canStartNow=project.canStart&&!s.busy&&(if(draftMode==PlanMode.MARATHON)selectedEndAt!=null else project.habit||task!=null)
+            val canStartNow=project.canStart&&!s.busy&&(if(draftMode==PlanMode.MARATHON)selectedEndAt!=null&&!marathonTooLong else project.habit||task!=null)
 
             // Vertical-only clock drag (NEVER claims horizontal gestures -> zero page-swipe conflict!)
             val currentRounds by rememberUpdatedState(draftRounds)
@@ -376,6 +390,14 @@ private val TIME_QUOTES = listOf(
             val updateEndAt by rememberUpdatedState<(Long?)->Unit>{deadline->
                 if(deadline!=null&&deadline!=draftEndAt)onPrepareEndTime()
                 draftEndAt=deadline
+            }
+            val adjustStep:(Int)->Unit={delta->
+                if(draftMode==PlanMode.ROUNDS){
+                    draftRounds=(draftRounds+delta).coerceIn(1,24)
+                }else{
+                    endDetentRound=null
+                    updateEndAt(ClockSelection.shift(draftEndAt,delta,currentClock()))
+                }
             }
             val clockGesture=Modifier
                 .pointerInput(canEditDraft,project.id){
@@ -393,7 +415,7 @@ private val TIME_QUOTES = listOf(
                         var selectedEnd=currentEnd
                         var direction=0
                         var dwellUntil=0L
-                        val nowAnchor=Math.floorDiv(System.currentTimeMillis(),60000L)*60000L
+                        val nowAnchor=Math.floorDiv(currentClock(),60000L)*60000L
                         while(true){
                             val change=awaitPointerEvent().changes.find{it.id==down.id}?:break
                             if(!change.pressed)break
@@ -444,7 +466,7 @@ private val TIME_QUOTES = listOf(
                                     draftRounds=next
                                 }
                             }else{
-                                var next=ClockSelection.shift(baseEnd,ClockSelection.steps(dyDp.toDouble()),System.currentTimeMillis())
+                                var next=ClockSelection.shift(baseEnd,ClockSelection.steps(dyDp.toDouble()),currentClock())
                                 val detent=ClockSelection.detent(selectedEnd?:nowAnchor,next?:nowAnchor,nowAnchor,currentFocusMin,currentBreakMin,currentGoalRem)
                                 if(detent!=null){
                                     next=detent.endMs
@@ -468,22 +490,21 @@ private val TIME_QUOTES = listOf(
                 }
                 .onKeyEvent{event->
                     if(!canEditDraft||event.type!=KeyEventType.KeyDown)false else when(event.key){
-                        Key.DirectionUp->{
-                            if(draftMode==PlanMode.ROUNDS)draftRounds=(draftRounds+1).coerceAtMost(24)
-                            else updateEndAt(ClockSelection.shift(draftEndAt,1,System.currentTimeMillis()))
-                            true
-                        }
-                        Key.DirectionDown->{
-                            if(draftMode==PlanMode.ROUNDS)draftRounds=(draftRounds-1).coerceAtLeast(1)
-                            else updateEndAt(ClockSelection.shift(draftEndAt,-1,System.currentTimeMillis()))
-                            true
-                        }
+                        Key.DirectionUp->{adjustStep(1);true}
+                        Key.DirectionDown->{adjustStep(-1);true}
                         else->false
                     }
                 }
                 .semantics{
                     contentDescription=ui.text(if(draftMode==PlanMode.ROUNDS)"固定轮次，上下滑动增减轮次" else "结束时间，上下滑动设定结束时间")
+                    if(canEditDraft){
+                        customActions=listOf(
+                            CustomAccessibilityAction(ui.text("增加")){adjustStep(1);true},
+                            CustomAccessibilityAction(ui.text("减少")){adjustStep(-1);true},
+                        )
+                    }
                 }
+                .focusable(canEditDraft)
 
             // DEMO-faithful left-aligned Gallery architectural workbench!
             Column(
@@ -524,10 +545,10 @@ private val TIME_QUOTES = listOf(
                             Box(Modifier.size(width=endBarW,height=if(draftMode==PlanMode.MARATHON)2.5.dp else 2.dp).background(if(draftMode==PlanMode.MARATHON)activeBarColor else inactiveBarColor))
                         }
                         todayGoal?.takeIf{goalComplete}?.let{reachedGoal->
-                            GildedGoalSeal(
+                            GildedGoalSealLeaf(
                                 label="${ui.text("今日已达标")} · ${reachedGoal.completed}/${reachedGoal.target}",
                                 dark=dark,
-                                phase=gildedPhase.value,
+                                phaseState=gildedPhase,
                                 animated=!ui.reduceMotion,
                                 modifier=Modifier.testTag("normal-goal-seal"),
                             )
@@ -547,12 +568,13 @@ private val TIME_QUOTES = listOf(
                             scaleY=clockScale.value
                         }
                         if(goalComplete){
-                            val brush=gildedTextBrush(gildedPhase.value,dark,animated=!ui.reduceMotion,widthPx=520f)
-                            Text(
-                                workbenchClock,
+                            GildedClockTextLeaf(
+                                text=workbenchClock,
                                 modifier=clockModifier,
-                                style=heroStyle.copy(brush=brush),
-                                maxLines=1,
+                                style=heroStyle,
+                                phaseState=gildedPhase,
+                                dark=dark,
+                                animated=!ui.reduceMotion,
                             )
                         }else{
                             Text(
@@ -575,7 +597,7 @@ private val TIME_QUOTES = listOf(
                             horizontalArrangement=Arrangement.spacedBy(6.dp),
                         ){
                             if(goalComplete){
-                                PixelSparkleGlyph(Modifier.size(13.dp),goalAccent,gildedPhase.value,!ui.reduceMotion)
+                                GildedSparkleLeaf(Modifier.size(13.dp),goalAccent,gildedPhase,!ui.reduceMotion)
                                 NativeText(ui.text("{0} · 预计 {1} 结束",ui.rounds(draftRounds),roundsEndLabel),NativeTextRole.CAPTION,color=goalAccent,maxLines=1)
                             }else if(goalReachedByDraft){
                                 PixelGlyph("target",Modifier.size(14.dp),colors.primary)
@@ -586,19 +608,23 @@ private val TIME_QUOTES = listOf(
                         }
                     }else{
                         val info=if(selectedEndAt!=null&&marathonSchedule!=null){
-                            val roundLabel=if(endDetentReachesGoal)ui.text("达成今日目标")
-                                else ui.text("共 {0} 轮",activeEndDetent?:marathonSchedule.rounds)
-                            roundLabel+" · "+formatDuration((selectedEndAt-now).coerceAtLeast(60_000L))
+                            if(marathonTooLong)if(ui.language=="en")"Max 24 rounds per plan" else "单次计划最多 24 轮"
+                            else{
+                                val roundLabel=if(endDetentReachesGoal)ui.text("达成今日目标")
+                                    else ui.text("共 {0} 轮",activeEndDetent?:marathonSchedule.rounds)
+                                roundLabel+" · "+formatDuration((selectedEndAt-now).coerceAtLeast(60_000L))
+                            }
                         }else ui.text("上下滑动设定结束时间")
                         val endCaptionColor=when{
+                            marathonTooLong->colors.error
                             goalComplete->goalAccent
                             activeEndDetent!=null->colors.primary
                             else->colors.onSurfaceVariant
                         }
-                        NativeEndTimeCaption(info,endDetentReachesGoal||goalComplete,endCaptionColor,sparkle=goalComplete&&!endDetentReachesGoal)
+                        NativeEndTimeCaption(info,!marathonTooLong&&(endDetentReachesGoal||goalComplete),endCaptionColor,sparkle=!marathonTooLong&&goalComplete&&!endDetentReachesGoal)
                     }
                     if(timer.mayCancelUnstarted){
-                        FormalTextAction(ui.text("取消本次计划"),"close",{start.submit{runtime.decideFocus(FocusDecision.Cancel(),it)}},Modifier.padding(top=4.dp),!start.busy&&!s.busy)
+                        FormalTextAction(ui.text("取消本次计划"),"close",{launchSource=null;start.submit{runtime.decideFocus(FocusDecision.Cancel(),it)}},Modifier.padding(top=4.dp),!start.busy&&!s.busy)
                     }
                 }
 
@@ -768,7 +794,7 @@ private val TIME_QUOTES = listOf(
         }else if(pool!=null){
             NativeGlass(s.preferences.focusGlassTransparency,panel.then(if(wide)Modifier else Modifier.heightIn(max=reportMax)).onGloballyPositioned{onPanelTop(it.positionInRoot().y.roundToInt())}){
                 Column(Modifier.fillMaxWidth().windowInsetsPadding(focusInsets).then(panelMotion).verticalScroll(rememberScrollState()).padding(start=20.dp,end=20.dp,top=24.dp,bottom=16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-                    NativeReportPanel(pool,reportPending,delivered,onSubmit,onPartialHabit=onPartialHabit,onNextBlueprint=onNextBlueprint)
+                    NativeReportPanel(pool,reportPending,delivered,onSubmit,onPartialHabit=onPartialHabit,onNextBlueprint=onNextBlueprint,partialPending=partialHabitPending)
                 }
             }
         }else{
@@ -809,14 +835,19 @@ private val TIME_QUOTES = listOf(
                             }
                         },timer={
                             var end by rememberSaveable{mutableStateOf<Long?>(null)}
-                             NativeClockPicker(end,now,s.preferences.focusMinutes,s.preferences.breakMinutes,doubleConfirm=true,enabled=project?.canStart==true&&!s.busy&&!start.busy,clockStyle=MaterialTheme.typography.displayLarge,goalRemaining=remainingGoal,goalCompleted=goalComplete,onChange={
-                                 if(it!=null&&it!=end)onPrepareEndTime()
-                                 end=it
-                             },onConfirm={deadline->
-                                 project?.takeIf{it.canStart}?.let { owner ->
+                            val activeEnd=end?.takeIf{it>now}
+                            LaunchedEffect(activeEnd){if(activeEnd==null&&end!=null)end=null}
+                            NativeClockPicker(activeEnd,now,s.preferences.focusMinutes,s.preferences.breakMinutes,doubleConfirm=true,enabled=project?.canStart==true&&!s.busy&&!start.busy,clockStyle=MaterialTheme.typography.displayLarge,goalRemaining=remainingGoal,goalCompleted=goalComplete,onChange={
+                                if(it!=null&&it!=end)onPrepareEndTime()
+                                end=it
+                            },onConfirm={deadline->
+                                val instant=currentClock()
+                                val schedule=EndTimeSchedule.forDuration((deadline-instant).coerceAtLeast(0L),s.preferences.focusMinutes,s.preferences.breakMinutes,maxRounds=25)
+                                if(deadline<=instant||schedule==null||schedule.rounds>24)return@NativeClockPicker
+                                project?.takeIf{it.canStart}?.let { owner ->
                                     val replacing = timer.planId.takeIf { timer.surface == TimerSurface.PREPARED }
                                     val draft = FocusDraft(owner.id,null,PlanMode.MINIMAL,DraftSchedule.EndAt(deadline),replacing)
-                                     launchSource=true
+                                    launchSource=true
                                     start.submit { runtime.beginFocus(draft,it) }
                                 }
                             })
@@ -842,6 +873,7 @@ private val TIME_QUOTES = listOf(
                 s.workspace?.let{Box(Modifier.align(Alignment.TopEnd)){NativeOccasionEmblems(it.today,0,it.settings.birthday)}}
               }else{
                 // Preserved exact 3-slot running focus layout without progress bar.
+                val currentBegin by rememberUpdatedState(::begin)
                 FormalFocusFace(context={
                     val contextLabel=when(timer.surface){
                         TimerSurface.FOCUS->if(extensionElapsed!=null)ui.text("加时专注")
@@ -854,17 +886,16 @@ private val TIME_QUOTES = listOf(
                     val focusGoalInk=gildedLiveGlassInk(glassLightInk,liveGlass)
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                         if(goalComplete&&contextLabel.isNotEmpty()){
-                            PixelSparkleGlyph(Modifier.size(13.dp),focusGoalInk,glassGildedPhase.value,!ui.reduceMotion)
+                            GildedSparkleLeaf(Modifier.size(13.dp),focusGoalInk,glassGildedPhase,!ui.reduceMotion)
                         }
                         Text(contextLabel,style=MaterialTheme.typography.bodyLarge.copy(shadow=if(goalComplete)gildedTextShadow(true,glassLightInk,liveGlass)else Shadow.None),color=if(goalComplete)focusGoalInk else LocalContentColor.current,textAlign=TextAlign.Center,maxLines=2)
                     }
                 },timer={
-                    NativeText(runningClock,NativeTextRole.IMMERSIVE_CLOCK,Modifier.testTag("formal-focus-time").then(if(timer.surface in setOf(TimerSurface.PREPARED,TimerSurface.WAITING))Modifier.pointerInput(timer.planId,s.busy,start.busy){detectTapGestures(onDoubleTap={if(!s.busy&&!start.busy)begin()})}else Modifier),accent=true,gilded=goalComplete)
+                    NativeText(runningClock,NativeTextRole.IMMERSIVE_CLOCK,Modifier.testTag("formal-focus-time").then(if(timer.surface in setOf(TimerSurface.PREPARED,TimerSurface.WAITING))Modifier.pointerInput(timer.planId,s.busy,start.busy){detectTapGestures(onDoubleTap={if(!s.busy&&!start.busy)currentBegin()})}else Modifier),accent=true,gilded=goalComplete)
                 },controls={
                     when(timer.surface){
                         TimerSurface.FOCUS->NativeFocusExitControl(checkNotNull(focusExit),!s.busy,onManual)
-                        TimerSurface.REST->if(timer.mode==PlanMode.MARATHON&&revealed)FormalTextAction(ui.text("调整计划"),"edit",::adjust,enabled=!s.busy)
-                         else->Unit
+                        else->Unit
                     }
                 })
               }
@@ -1232,3 +1263,35 @@ internal fun formalClock(ms:Long,countUp:Boolean=false):String{
     val seconds=(ms.coerceAtLeast(0)+if(countUp)0 else 999)/1000
     return if(seconds>=3600)String.format(Locale.ROOT,"%d:%02d:%02d",seconds/3600,seconds/60%60,seconds%60)else String.format(Locale.ROOT,"%02d:%02d",seconds/60,seconds%60)
 }
+
+@Composable private fun GildedGoalSealLeaf(
+    label:String,
+    dark:Boolean,
+    phaseState:State<Float>,
+    animated:Boolean,
+    modifier:Modifier=Modifier,
+){
+    GildedGoalSeal(label=label,dark=dark,phase=phaseState.value,animated=animated,modifier=modifier)
+}
+
+@Composable private fun GildedClockTextLeaf(
+    text:String,
+    modifier:Modifier,
+    style:androidx.compose.ui.text.TextStyle,
+    phaseState:State<Float>,
+    dark:Boolean,
+    animated:Boolean,
+){
+    val brush=gildedTextBrush(phaseState.value,dark,animated=animated,widthPx=520f)
+    Text(text,modifier=modifier,style=style.copy(brush=brush),maxLines=1)
+}
+
+@Composable private fun GildedSparkleLeaf(
+    modifier:Modifier,
+    color:Color,
+    phaseState:State<Float>,
+    animated:Boolean,
+){
+    PixelSparkleGlyph(modifier,color,phaseState.value,animated)
+}
+

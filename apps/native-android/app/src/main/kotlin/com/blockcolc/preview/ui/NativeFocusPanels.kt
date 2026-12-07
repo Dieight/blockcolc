@@ -117,9 +117,20 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
     }
 }
 
-@Composable fun NativePlanEditor(model:PlanEditorModel?,s:WorkspaceUiState,runtime:WorkspaceActions,onPrepareEndTime:()->Unit={},onNextBlueprint:(String)->Unit={},onClose:()->Unit){
+@Composable fun NativePlanEditor(model:PlanEditorModel?,s:WorkspaceUiState,runtime:WorkspaceActions,clockNow:()->Long=System::currentTimeMillis,onPrepareEndTime:()->Unit={},onNextBlueprint:(String)->Unit={},onClose:()->Unit){
     val ui=LocalNativeUi.current;var pending by remember(model?.token){mutableStateOf<String?>(null)};var error by remember(model?.token){mutableStateOf<String?>(null)}
     var choosingTask by rememberSaveable(model?.token){mutableStateOf(false)}
+    val currentClock by rememberUpdatedState(clockNow)
+    var editorNow by remember(model?.token){mutableLongStateOf(clockNow())}
+    LaunchedEffect(model?.token){
+        if(model==null)return@LaunchedEffect
+        while(true){
+            val instant=currentClock()
+            editorNow=instant
+            val wait=(60_000L-Math.floorMod(instant,60_000L)).coerceAtLeast(50L)
+            kotlinx.coroutines.delay(wait)
+        }
+    }
     LaunchedEffect(s.receipts,pending){pending?.let{id->s.receipts.find{it.id==id}?.let{result->
         pending=null
         if(result.saved)onClose()else error=result.reason?:"SAVE_FAILED"
@@ -171,8 +182,11 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
             }
         }
         val minutes=if(owner?.habit==true&&type==PlanMode.ROUNDS)s.preferences.habitFocusMinutes else s.preferences.focusMinutes
+        val activeEnd=end?.takeIf{it>editorNow}
+        val endSchedule=activeEnd?.let{EndTimeSchedule.forDuration(it-editorNow,minutes,s.preferences.breakMinutes,maxRounds=25)}
+        val endTooLong=endSchedule!=null&&endSchedule.rounds>24
         if(type==PlanMode.ROUNDS)FormalRoundChoices(rounds,pending==null){rounds=it}
-        else NativeClockPicker(end,System.currentTimeMillis(),minutes,s.preferences.breakMinutes,enabled=pending==null,
+        else NativeClockPicker(activeEnd,editorNow,minutes,s.preferences.breakMinutes,enabled=pending==null,
             goalRemaining=s.workspace?.todayGoal?.let{ClockSelection.remainingGoalRounds(it.enabled,it.target,it.completed)},
             goalCompleted=s.workspace?.todayGoal?.isComplete==true,onChange={
                 if(it!=null&&it!=end)onPrepareEndTime()
@@ -180,18 +194,19 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
             })
         NativeText(ui.text("每轮 {0} 分钟 · 休息 {1} 分钟",minutes,s.preferences.breakMinutes),NativeTextRole.CAPTION)
         if(type==PlanMode.ROUNDS){
-            val reference=System.currentTimeMillis()
             val totalMs=minutes*60000L*rounds+s.preferences.breakMinutes*60000L*(rounds-1)
-            NativeText(ui.text("共 {0} · 预计 {1} 结束",formatDuration(totalMs),formalEndLabel(reference+totalMs,reference)),NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.primary)
+            NativeText(ui.text("共 {0} · 预计 {1} 结束",formatDuration(totalMs),formalEndLabel(editorNow+totalMs,editorNow)),NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.primary)
+        }else if(endTooLong){
+            NativeText(if(ui.language=="en")"Max 24 rounds per plan" else "单次计划最多 24 轮",NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.error)
         }
         NativeRequestError(error?:if(owner?.habit==true&&!owner.canStart)"HABIT_BUILDING_SELECTION_REQUIRED"else null)
         if(owner?.habit==true&&!owner.canStart){
             FormalTextAction(ui.text("选择下一栋建筑"),"cube",{onClose();onNextBlueprint(owner.id)},Modifier.fillMaxWidth(),enabled=pending==null&&!s.busy)
         }
-        val valid=owner!=null&&owner.canStart&&(owner.habit||type!=PlanMode.ROUNDS||owner.tasks.any{it.id==task})&&(type==PlanMode.ROUNDS||end?.let{it>System.currentTimeMillis()}==true)
+        val valid=owner!=null&&owner.canStart&&(owner.habit||type!=PlanMode.ROUNDS||owner.tasks.any{it.id==task})&&(type==PlanMode.ROUNDS||activeEnd!=null&&!endTooLong)
         NativeAction(ui.text(if(pending==null)"确认计划" else "保存中…"),{
             val target=project?:return@NativeAction
-            val draft=FocusDraft(target,if(type==PlanMode.ROUNDS)task else null,type,if(type==PlanMode.ROUNDS)DraftSchedule.Rounds(rounds)else DraftSchedule.EndAt(end?:return@NativeAction))
+            val draft=FocusDraft(target,if(type==PlanMode.ROUNDS)task else null,type,if(type==PlanMode.ROUNDS)DraftSchedule.Rounds(rounds)else DraftSchedule.EndAt(activeEnd?:return@NativeAction))
             val request=UUID.randomUUID().toString();pending=request;error=null
             if(entry.replacingPlanId==null)runtime.confirmPlan(draft,request)else runtime.amendPlan(entry.replacingPlanId,draft,request)
         },Modifier.fillMaxWidth(),pending=pending!=null,enabled=valid,icon="check")
@@ -259,8 +274,10 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
     onSubmit:(ReportDraft)->Unit,
     onPartialHabit:(String,Int)->Unit={_,_->},
     onNextBlueprint:(String)->Unit={},
+    partialPending:Boolean=false,
 ){
     val ui=LocalNativeUi.current
+    val busy=pending||partialPending
     val feedbackDraw = if (BuildConfig.BUILD_TYPE == "benchmark" && (pending || delivered)) {
         remember(pool.planId, pending, delivered) {
             var recorded = false
@@ -273,11 +290,27 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
             }
         }
     } else Modifier
-    var draft by rememberNativePageState("report/${pool.planId}/draft",stateSaver=reportDraftSaver()){ReportDraft(pool.planId)}
-    val poolSignature=remember(pool.planId,pool.sessions){pool.sessions.joinToString(","){it.id}}
+    var draft by rememberNativePageState("report/active/draft",stateSaver=reportDraftSaver()){ReportDraft(pool.planId)}
+    val poolSignature=remember(pool.planId,pool.sessions,pool.targets){
+        val sessionsKey=pool.sessions.joinToString(","){it.id}
+        val targetsKey=pool.targets.joinToString("|"){"${it.projectId}:${it.taskId.orEmpty()}:${it.progress}:${it.maxRounds}:${it.awaitingBuilding}"}
+        "${pool.planId}#$sessionsKey#$targetsKey"
+    }
     LaunchedEffect(poolSignature){
-        // After a mid-report partial habit commit shrinks pool.sessions, prune any stale or over-allocated entries cleanly
-        if(draft.planId!=pool.planId||runCatching{draft.validate(pool)}.isFailure){
+        if(draft.planId!=pool.planId){
+            draft=ReportDraft(pool.planId)
+            return@LaunchedEffect
+        }
+        val needsPrune=draft.allocated>pool.totalRounds||
+            draft.habits.any{h->
+                val t=pool.targets.find{it.projectId==h.projectId&&it.taskId==null&&!it.awaitingBuilding}
+                t==null||h.rounds<=0||h.rounds>t.maxRounds
+            }||
+            draft.tasks.any{taskAlloc->
+                val t=pool.targets.find{it.projectId==taskAlloc.projectId&&it.taskId==taskAlloc.taskId}
+                t==null||taskAlloc.rounds<0||taskAlloc.rounds>t.maxRounds||taskAlloc.progress<t.progress
+            }
+        if(needsPrune){
             val maxTotal=pool.totalRounds
             var used=0
             val keptHabits=draft.habits.mapNotNull{h->
@@ -289,8 +322,8 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
                 val target=pool.targets.find{it.projectId==t.projectId&&it.taskId==t.taskId}?:return@mapNotNull null
                 val r=minOf(t.rounds,target.maxRounds,(maxTotal-used).coerceAtLeast(0))
                 used+=r
-                val prog=if(r==0)target.progress else t.progress.coerceIn(target.progress,10000)
-                if(r>0||prog==target.progress)t.copy(rounds=r,progress=prog)else null
+                val prog=t.progress.coerceIn(target.progress,10000)
+                t.copy(rounds=r,progress=prog)
             }
             val cleaned=ReportDraft(pool.planId,keptTasks,keptHabits,draft.allocationOrder)
             draft=cleaned.copy(allocationOrder=cleaned.resolvedOrder())
@@ -298,14 +331,20 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
     }
     val ordinary=pool.mode==PlanMode.ROUNDS
     val valid=runCatching{draft.validate(pool)}.isSuccess
-    val assigned=runCatching{draft.assignedDurations(pool)}.getOrDefault(emptyMap())
+    val assigned=remember(draft,pool){
+        val roundBearing=draft.copy(tasks=draft.tasks.filter{it.rounds>0})
+        val normalized=roundBearing.copy(allocationOrder=roundBearing.resolvedOrder())
+        runCatching{normalized.assignedDurations(pool)}.getOrDefault(emptyMap())
+    }
     @Composable fun assignedTime(key:String):String{
         val ms=assigned[key]?:0L
         return if(ms%60_000L==0L)formatDuration(ms)else formalClock(ms,countUp=true)
     }
     if(ordinary){
         val target=pool.targets.singleOrNull()?:return
-        var selected by rememberNativePageState<Int?>("report/${pool.planId}/selected"){null}
+        var selectedPlan by rememberNativePageState<String?>("report/active/selectedPlan"){null}
+        var selected by rememberNativePageState<Int?>("report/active/selected"){null}
+        if(selectedPlan!=pool.planId){selectedPlan=pool.planId;selected=null}
         Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)){
             PixelGlyph("check",Modifier.size(32.dp),MaterialTheme.colorScheme.primary)
             val rounds=if(pool.totalRounds==1)ui.text("本轮已记录")else "${pool.totalRounds} ${ui.text("轮专注已结束")}"
@@ -318,7 +357,7 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
                 val rowDelivered=rowSelected&&delivered
                 val rowPending=rowSelected&&pending
                 val label=if(rowDelivered)ui.text("材料已送达！")else if(rowPending)ui.text("正在保存…")else if(value==target.progress)ui.text("保持 {0}%",value/100)else if(value==10000)ui.text("完成小任务")else ui.text("推进至 {0}%",value/100)
-                val enabled=!pending&&!delivered
+                val enabled=!busy&&!delivered
                 val dimmed=(pending||delivered)&&selected!=null&&!rowSelected
                 FormalReportSubmitButton(
                     label=label,
@@ -351,7 +390,6 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
     }
     fun progress(target:ReportTarget,value:Int){
         val existing=draft.tasks.find{it.taskId==target.taskId}
-        if(ordinary){onSubmit(ReportDraft(pool.planId,listOf(TaskAllocation(target.projectId,target.taskId!!,value,1))));return}
         val remaining=draft.tasks.filterNot{it.taskId==target.taskId}
         val togglingOff=existing?.progress==value
         val nextTasks=if(togglingOff)remaining else remaining+TaskAllocation(target.projectId,target.taskId!!,value,existing?.rounds?:0)
@@ -360,7 +398,9 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
     }
     for((project,targets) in pool.targets.groupBy{it.projectId}.entries.sortedBy{if(it.value.first().taskId==null)0 else 1}){
         key(project){
-            var expanded by rememberNativePageState("report/${pool.planId}/project/$project"){ordinary}
+            var expandedPlan by rememberNativePageState<String?>("report/active/project/$project/plan"){null}
+            var expanded by rememberNativePageState("report/active/project/$project"){false}
+            if(expandedPlan!=pool.planId){expandedPlan=pool.planId;expanded=false}
             val head=targets.first();val habit=head.taskId==null
             val description=when{
                 habit&&head.awaitingBuilding->ui.text("习惯 · 第")+" ${head.habitCycle?:1} "+ui.text("座建筑 ·")+" "+ui.text("等待下一座建筑")
@@ -373,14 +413,14 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
                     if(target.taskId==null){
                         if(target.awaitingBuilding){
                             NativeText(ui.text("请先为这项习惯选择下一栋建筑"),NativeTextRole.CAPTION)
-                            FormalTextAction(ui.text("选择下一栋建筑"),"cube",{onNextBlueprint(project)},Modifier.fillMaxWidth(),enabled=!pending&&!delivered)
+                            FormalTextAction(ui.text("选择下一栋建筑"),"cube",{onNextBlueprint(project)},Modifier.fillMaxWidth(),enabled=!busy&&!delivered)
                         }else{
                             val current=draft.habits.find{it.projectId==project}?.rounds?:0
                             val maximum=minOf(target.maxRounds,pool.totalRounds-(draft.allocated-current).toInt()).coerceAtLeast(0)
                             val buildingCap=(target.habitTarget?:0)-(target.habitCompleted?:0)
                             val reachedBuildingCap=current>0&&buildingCap>0&&current>=buildingCap
                             val remainingPoolAfterHabit=pool.totalRounds-current
-                            FormalRoundStepper(ui.text("计入轮数"),current,0,maximum,!pending&&!delivered){next->
+                            FormalRoundStepper(ui.text("计入轮数"),current,0,maximum,!busy&&!delivered){next->
                                 draft=draft.copy(
                                     habits=draft.habits.filterNot{it.projectId==project}+if(next==0)emptyList()else listOf(HabitAllocation(project,next)),
                                     allocationOrder=draft.withOrderAdjusted("habit:$project",next),
@@ -389,22 +429,16 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
                             NativeText((if(current>0)ui.text("预计实际投入 {0}",assignedTime("habit:$project"))else ui.text("默认 0 轮；展开不会自动分配"))+" · "+if(draft.allocated>=pool.totalRounds)ui.text("全部轮次已分配")else ui.text("还剩 {0} 轮",pool.totalRounds-draft.allocated),NativeTextRole.CAPTION)
                             if(reachedBuildingCap&&draft.allocated<pool.totalRounds&&remainingPoolAfterHabit>0){
                                 FormalTextAction(
-                                    ui.text("落成并选下一栋，继续分配剩余 {0} 轮",remainingPoolAfterHabit),
+                                    if(partialPending)ui.text("保存中…") else ui.text("落成并选下一栋，继续分配剩余 {0} 轮",remainingPoolAfterHabit),
                                     "cube",
-                                    {
-                                        draft=draft.copy(
-                                            habits=draft.habits.filterNot{it.projectId==project},
-                                            allocationOrder=draft.withOrderAdjusted("habit:$project",0),
-                                        )
-                                        onPartialHabit(project,current)
-                                    },
+                                    { onPartialHabit(project,current) },
                                     Modifier.fillMaxWidth().testTag("report-habit-continue-$project"),
-                                    enabled=!pending&&!delivered,
+                                    enabled=!busy&&!delivered,
                                 )
                             }
                         }
                     }else{
-                        if(!ordinary){NativeSeparator();NativeText(target.title,NativeTextRole.BODY);NativeText(ui.text("当前")+" ${target.progress/100}%（"+ui.text(if(target.progress==0)"尚未推进"else"已有建筑进度")+"）",NativeTextRole.CAPTION)}
+                        NativeSeparator();NativeText(target.title,NativeTextRole.BODY);NativeText(ui.text("当前")+" ${target.progress/100}%（"+ui.text(if(target.progress==0)"尚未推进"else"已有建筑进度")+"）",NativeTextRole.CAPTION)
                         val allocation=draft.tasks.find{it.taskId==target.taskId}
                         val chipColors=MaterialTheme.colorScheme
                         FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp),maxItemsInEachRow=3){
@@ -412,8 +446,8 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
                                 val label=if(value==target.progress)ui.text("保持 {0}%",value/100)else if(value==10000)ui.text("完成小任务")else ui.text("推进至 {0}%",value/100)
                                 val interaction=remember{MutableInteractionSource()}
                                 val chosen=allocation?.progress==value
-                                Row(Modifier.heightIn(min=44.dp).clickable(enabled=!pending&&!delivered,role=Role.Button,interactionSource=interaction,indication=null){progress(target,value)}
-                                    .nativePressMotion(interaction,!pending&&!delivered).semantics{selected=chosen}
+                                Row(Modifier.heightIn(min=44.dp).clickable(enabled=!busy&&!delivered,role=Role.Button,interactionSource=interaction,indication=null){progress(target,value)}
+                                    .nativePressMotion(interaction,!busy&&!delivered).semantics{selected=chosen}
                                     .border(1.dp,if(chosen)chipColors.primary else chipColors.outlineVariant)
                                     .background(if(chosen)chipColors.surfaceVariant else chipColors.surface.copy(alpha=.55f))
                                     .padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -422,8 +456,8 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
                                 }
                             }
                         }
-                        if(!ordinary&&allocation!=null){
-                            FormalRoundStepper(ui.text("计入轮数"),allocation.rounds,0,(pool.totalRounds-draft.allocated+allocation.rounds).toInt().coerceAtLeast(0),!pending&&!delivered){next->
+                        if(allocation!=null){
+                            FormalRoundStepper(ui.text("计入轮数"),allocation.rounds,0,(pool.totalRounds-draft.allocated+allocation.rounds).toInt().coerceAtLeast(0),!busy&&!delivered){next->
                                 draft=draft.copy(
                                     tasks=draft.tasks.map{if(it.taskId==target.taskId)it.copy(rounds=next)else it},
                                     allocationOrder=draft.withOrderAdjusted("task:${target.taskId}",next),
@@ -436,29 +470,27 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
             }
         }
     }
-    if(!ordinary){
-        NativeSeparator()
-        val allAssigned=valid&&draft.allocated==pool.totalRounds.toLong()
-        val pipInk by animateColorAsState(
-            targetValue=if(allAssigned||delivered)MaterialTheme.colorScheme.primary else LocalContentColor.current,
-            animationSpec=tween(if(ui.reduceMotion)0 else 200),
-            label="report-pip-ink",
-        )
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            FormalRoundPips(pool.totalRounds,draft.allocated.toInt(),cell=10.dp)
-            Text(ui.text("已分配 {0} / {1} 轮",draft.allocated,pool.totalRounds),style=MaterialTheme.typography.bodySmall,color=pipInk)
-        }
-        FormalReportSubmitButton(
-            label=ui.text(if(delivered)"材料已送达！" else if(pending)"正在保存…" else "一次提交本次推进"),
-            onClick={onSubmit(draft)},
-            modifier=feedbackDraw.semantics{liveRegion=LiveRegionMode.Polite},
-            pending=pending,
-            delivered=delivered,
-            enabled=valid&&!pending&&!delivered,
-            emphasized=valid,
-            primaryReady=true,
-        )
-    }else if(delivered||pending)Text(ui.text(if(delivered)"材料已送达！" else "保存中…"),style=MaterialTheme.typography.bodyLarge)
+    NativeSeparator()
+    val allAssigned=valid&&draft.allocated==pool.totalRounds.toLong()
+    val pipInk by animateColorAsState(
+        targetValue=if(allAssigned||delivered)MaterialTheme.colorScheme.primary else LocalContentColor.current,
+        animationSpec=tween(if(ui.reduceMotion)0 else 200),
+        label="report-pip-ink",
+    )
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        FormalRoundPips(pool.totalRounds,draft.allocated.toInt(),cell=10.dp)
+        Text(ui.text("已分配 {0} / {1} 轮",draft.allocated,pool.totalRounds),style=MaterialTheme.typography.bodySmall,color=pipInk)
+    }
+    FormalReportSubmitButton(
+        label=ui.text(if(delivered)"材料已送达！" else if(pending)"正在保存…" else "一次提交本次推进"),
+        onClick={onSubmit(draft)},
+        modifier=feedbackDraw.semantics{liveRegion=LiveRegionMode.Polite},
+        pending=pending,
+        delivered=delivered,
+        enabled=valid&&!busy&&!delivered,
+        emphasized=valid,
+        primaryReady=true,
+    )
 }
 
 /** Razor-sharp Gallery submit action for both ordinary progress rows and the
@@ -698,25 +730,21 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
                 drawRect(col,Offset(size.width-2.dp.toPx()-t,size.height-2.dp.toPx()-len),Size(t,len))
             }
         }
-        val frac=curtain.value.coerceIn(0f,1f)
-        if(frac<=0.001f){
-            ButtonContent(idleInk)
-        }else if(frac>=0.999f){
-            ButtonContent(pineInk)
-        }else{
-            // Split-color dual clip keeps crisp contrast on both sides of the sweeping curtain edge.
-            // Hide the duplicate overlay from semantics so accessibility/UI tests see a single label.
-            ButtonContent(
-                idleInk,
-                Modifier.drawWithContent{
-                    val split=size.width*frac
-                    clipRect(left=split){this@drawWithContent.drawContent()}
-                },
-            )
+        val isSplitting by remember{derivedStateOf{val f=curtain.value;f>0.001f&&f<0.999f}}
+        val isFilled by remember{derivedStateOf{curtain.value>=0.999f}}
+        // Keep one stable base slot identity and defer curtain.value reads to drawWithContent.
+        ButtonContent(
+            if(isFilled)pineInk else idleInk,
+            if(isSplitting)Modifier.drawWithContent{
+                val split=size.width*curtain.value.coerceIn(0f,1f)
+                clipRect(left=split){this@drawWithContent.drawContent()}
+            } else Modifier,
+        )
+        if(isSplitting){
             ButtonContent(
                 pineInk,
                 Modifier.clearAndSetSemantics{}.drawWithContent{
-                    val split=size.width*frac
+                    val split=size.width*curtain.value.coerceIn(0f,1f)
                     clipRect(right=split){this@drawWithContent.drawContent()}
                 },
             )

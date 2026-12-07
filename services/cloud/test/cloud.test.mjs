@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {CloudStore} from '../src/store.mjs';
@@ -309,3 +309,57 @@ test('single-building worldDisplayMode and singleBuildingBackdrop preferences sy
     assert.equal(canonical(store.workspace(session).entries),beforeInvalid);
   }
 });
+
+test('compact replace receipts, daily isolation, password revocation cleanup, asset refresh/sweep and expired idle presence',async t=>{
+  const {store,setNow}=fixture(t),{session:a}=await user(store,'alice'),{entries}=seed(store,a);
+  const b=await otherDevice(store,'alice');
+  // #47: compact replace receipt replays full workspace without storing entries blob
+  const req={revision:store.head(a.user).revision,entries,requestId:'compact-replace-1234'};
+  const replaced=store.replace(a,req);
+  const receiptRow=store.db.prepare('SELECT result FROM receipts WHERE user=? AND id=?').get(a.user,'compact-replace-1234');
+  assert.equal(JSON.parse(receiptRow.result).entries,undefined);
+  assert.equal(JSON.parse(receiptRow.result).compactReplace,true);
+  assert.deepEqual(store.replace(a,req),replaced);
+  // #49: replacePassword removes revoked devices, clears owner, reservations, and presence
+  const claimed=store.claim(b,{generation:store.head(a.user).execution});
+  store.integrations.nativeStart(b,{generation:claimed.generation,request:'res-1'});
+  store.presence(b,{currentName:null,startedAt:null,estimatedEndsAt:null,estimatedElapsedMs:0,todayActualFocusMs:0},claimed.generation);
+  await store.changePassword(a,{currentPassword:'correct horse battery staple',password:'new horse battery staple'});
+  assert.deepEqual(store.db.prepare('SELECT id FROM devices WHERE user=?').all(a.user).map(r=>r.id),[a.device]);
+  assert.equal(store.head(a.user).owner,null);
+  assert.equal(store.db.prepare('SELECT count(*) n FROM native_focus_reservations WHERE user=?').get(a.user).n,0);
+  assert.equal(store.db.prepare('SELECT count(*) n FROM presence WHERE user=?').get(a.user).n,0);
+  // #51: expired idle presence must not mark persistent idle sync_v2_focus stale
+  const {session:bob}=await user(store,'bob','device_c_12345678');
+  store.updateAccount(a,{friendsEnabled:true,sharing:{status:true,name:true,time:true,daily:false}});
+  store.updateAccount(bob,{friendsEnabled:true});
+  store.invite(bob,store.account(a.user).friendCode);store.relation(a,bob.user,'accept');
+  const nowClaim=store.claim(a,{generation:store.head(a.user).execution});
+  store.presence(a,{currentName:null,startedAt:null,estimatedEndsAt:null,estimatedElapsedMs:0,todayActualFocusMs:0},nowClaim.generation);
+  setNow('2026-11-15T10:05:00Z');
+  const friendView=store.friends(bob).find(f=>f.id===a.user);
+  assert.equal(friendView.stale,undefined);
+  assert.equal(friendView.focusing,false);
+  // #50: putAsset refreshes created timestamp on hit, and collect sweeps untracked disk files
+  const payload='{"asset":"refresh-me"}',digest=sha(payload);
+  store.putAsset(a,digest,Buffer.from(payload));
+  setNow('2026-11-16T09:00:00Z');
+  store.putAsset(a,digest,Buffer.from(payload));
+  const orphanSha=sha('orphan-bytes'),orphanPath=store.assetPath(a.user,orphanSha);
+  writeFileSync(orphanPath,'orphan-bytes');
+  const partPath=store.assetPath(a.user,digest)+'.leftover.part';
+  writeFileSync(partPath,'part');
+  setNow('2026-11-16T20:00:00Z');
+  store.collect();
+  assert.equal(store.asset(a.user,digest),payload);
+  assert.equal(existsSync(orphanPath),false);
+  assert.equal(existsSync(partPath),false);
+  // #48: daily isolates one corrupt account so healthy accounts still get backed up and old receipts expire
+  seed(store,bob);
+  store.db.prepare("UPDATE sync_entries SET canonical='{corrupt' WHERE user=? AND key='$/schemaVersion'").run(a.user);
+  setNow('2026-12-20T00:05:00Z');
+  store.daily();
+  assert.equal(store.backupInfo(bob).date,'2026-12-19');
+  assert.equal(store.db.prepare('SELECT count(*) n FROM receipts WHERE user=? AND id=?').get(a.user,'compact-replace-1234').n,0);
+});
+

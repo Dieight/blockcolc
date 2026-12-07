@@ -125,6 +125,17 @@ export class CloudStore {
         .run(salt,digest,user,previous.salt,previous.password);
       fail(updated.changes===1,'CURRENT_PASSWORD_INVALID',409);
       this.db.prepare('DELETE FROM sessions WHERE user=? AND token IS NOT ?').run(user,keepAppToken);
+      this.db.prepare('DELETE FROM devices WHERE user=? AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user=devices.user AND s.device=devices.id AND s.expires>?)').run(user,this.clock());
+      if(keepAppToken!=null){
+        const owner=this.db.prepare('SELECT owner FROM heads WHERE user=?').get(user)?.owner;
+        if(owner!=null&&!this.db.prepare('SELECT 1 FROM devices WHERE user=? AND id=?').get(user,owner)){
+          this.db.prepare('UPDATE heads SET owner=NULL,execution=execution+1 WHERE user=? AND owner=?').run(user,owner);
+          this.integrations.forgetNativeReservations(user);
+          if(!this.integrations.externalBusy(user))this.db.prepare('DELETE FROM presence WHERE user=?').run(user);
+        }
+      }else{
+        this.integrations.forgetNativeReservations(user);
+      }
       renewViewer(salt);
     });
   }
@@ -134,11 +145,24 @@ export class CloudStore {
   putAsset(s,key,body){this.assertSession(s);fail(hashPattern.test(key)&&Buffer.isBuffer(body));fail(body.length<=100*1024*1024,'ASSET_TOO_LARGE',413);fail(sha(body)===key,'ASSET_DIGEST');
     try{new TextDecoder('utf-8',{fatal:true}).decode(body);}catch{throw new ApiError(400,'ASSET_ENCODING');}
     const previous=this.db.prepare('SELECT bytes FROM assets WHERE user=? AND sha=?').get(s.user,key);
-    if(previous&&existsSync(this.assetPath(s.user,key))&&sha(readFileSync(this.assetPath(s.user,key)))===key)return {present:true};
+    const path=this.assetPath(s.user,key);
+    if(previous&&existsSync(path)&&sha(readFileSync(path))===key){
+      this.db.prepare('UPDATE assets SET bytes=?,created=? WHERE user=? AND sha=?').run(body.length,this.clock(),s.user,key);
+      return {present:true};
+    }
     const used=this.db.prepare('SELECT coalesce(sum(bytes),0) n FROM assets WHERE user=?').get(s.user).n;fail(used+body.length-(previous?.bytes??0)<=this.quota,'STORAGE_QUOTA',413);
-    const path=this.assetPath(s.user,key);mkdirSync(join(this.directory,'assets',s.user),{recursive:true,mode:0o700});
-    const staging=path+'.'+randomUUID()+'.part';try{writeFileSync(staging,body,{mode:0o600,flag:'wx'});renameSync(staging,path);
-      this.db.prepare('INSERT OR IGNORE INTO assets VALUES(?,?,?,?)').run(s.user,key,body.length,this.clock());}finally{if(existsSync(staging))unlinkSync(staging);}
+    mkdirSync(join(this.directory,'assets',s.user),{recursive:true,mode:0o700});
+    const staging=path+'.'+randomUUID()+'.part';
+    let moved=false;
+    try{
+      writeFileSync(staging,body,{mode:0o600,flag:'wx'});
+      renameSync(staging,path);
+      moved=true;
+      this.db.prepare('INSERT INTO assets VALUES(?,?,?,?) ON CONFLICT(user,sha) DO UPDATE SET bytes=excluded.bytes,created=excluded.created').run(s.user,key,body.length,this.clock());
+    }catch(error){
+      if(moved&&!previous&&existsSync(path)){try{unlinkSync(path);}catch{}}
+      throw error;
+    }finally{if(existsSync(staging))unlinkSync(staging);}
     return {present:true};
   }
   asset(user,key){fail(this.db.prepare('SELECT 1 FROM assets WHERE user=? AND sha=?').get(user,key),'MISSING_ASSET',409);
@@ -235,20 +259,32 @@ export class CloudStore {
     // A deliberate whole-workspace choice gets a new epoch. No stale device
     // can silently reapply changes made against the discarded history.
     return this.transaction(()=>{const replay=this.db.prepare('SELECT request_sha,result FROM receipts WHERE user=? AND id=?').get(s.user,requestId);
-      if(replay){fail(replay.request_sha===requestSha,'REQUEST_ID_REUSED',409);return JSON.parse(replay.result);}
+      if(replay){
+        fail(replay.request_sha===requestSha,'REQUEST_ID_REUSED',409);
+        const stored=JSON.parse(replay.result);
+        if(stored&&stored.compactReplace===true){
+          const sortedEntries=Object.fromEntries(Object.keys(entries).sort((a,b)=>a<b?-1:a>b?1:0).map(k=>[k,entries[k]]));
+          return {schema:stored.schema,epoch:stored.epoch,revision:stored.revision,entries:sortedEntries,execution:stored.execution,devices:stored.devices,backup:stored.backup};
+        }
+        return stored;
+      }
       this.integrations.expire(s.user,this.clock());
       fail(!this.integrations.externalBusy(s.user),'EXTERNAL_FOCUS_IN_PROGRESS',409);
       const h=this.head(s.user);fail(h.revision===revision,'SYNC_CONFLICT',409);
       if(keepExecution)fail(Number.isSafeInteger(execution)&&h.execution===execution&&h.owner===s.device,'EXECUTION_CHANGED',409);
       for(const key of ['@preferences','@plan'])if(entries[key]!=null)validateExtra(key,entries[key]);validatePlanDomain(entries,assembleDomain(entries,k=>this.asset(s.user,k)));
+      const size=Object.values(entries).reduce((sum,text)=>sum+Buffer.byteLength(text),0);fail(size<=100*1024*1024,'WORKSPACE_TOO_LARGE',413);
       const oldKeys=Object.keys(this.entries(s.user));
       this.db.prepare('DELETE FROM sync_entries WHERE user=?').run(s.user);
       for(const [key,value]of Object.entries(entries))this.db.prepare('INSERT INTO sync_entries VALUES(?,?,?,?)').run(s.user,key,value,sha(value));
       this.db.prepare('UPDATE heads SET epoch=?,revision=revision+1,owner=?,execution=execution+1,changed=? WHERE user=?').run(randomUUID(),keepExecution?s.device:null,this.clock(),s.user);
       this.integrations.forgetNativeReservations(s.user);
       this.sync.record(s.user,[...new Set([...oldKeys,...Object.keys(entries)])],{reset:true});
-      this.db.prepare('DELETE FROM presence WHERE user=?').run(s.user);const result=this.workspace(s);
-      this.db.prepare('INSERT INTO receipts VALUES(?,?,?,?,?)').run(s.user,requestId,requestSha,canonical(result),this.clock());return result;});
+      this.db.prepare('DELETE FROM presence WHERE user=?').run(s.user);
+      this.db.prepare('DELETE FROM receipts WHERE user=? AND created<?').run(s.user,this.clock()-30*DAY);
+      const result=this.workspace(s);
+      const {entries:_omitted,...meta}=result;
+      this.db.prepare('INSERT INTO receipts VALUES(?,?,?,?,?)').run(s.user,requestId,requestSha,canonical({compactReplace:true,...meta}),this.clock());return result;});
   }
   backupInfo(s){const row=this.db.prepare('SELECT date,at FROM backups WHERE user=?').get(s.user);return row?{date:row.date,createdAt:new Date(row.at).toISOString()}:null;}
   capture(user,date=undefined){const account=this.account(user),day=date??accountDate(this.clock(),account.timeZone),entries=this.entries(user);if(!Object.keys(entries).length)return null;
@@ -264,8 +300,10 @@ export class CloudStore {
       return this.backupInfo({user});});
   }
   daily(){for(const row of this.db.prepare('SELECT id,zone FROM accounts').all()){
-    const today=accountDate(this.clock(),row.zone),date=new Date(Date.parse(today+'T00:00:00Z')-DAY).toISOString().slice(0,10),last=this.db.prepare('SELECT date FROM backups WHERE user=?').get(row.id);
-    if(!last||last.date<date)this.capture(row.id,date);
+    try{
+      const today=accountDate(this.clock(),row.zone),date=new Date(Date.parse(today+'T00:00:00Z')-DAY).toISOString().slice(0,10),last=this.db.prepare('SELECT date FROM backups WHERE user=?').get(row.id);
+      if(!last||last.date<date)this.capture(row.id,date);
+    }catch(error){console.error(`[cloud] daily backup failed for account ${row.id}:`,error?.code??error?.message??error);}
   }this.collect();}
   restore(s,{revision,requestId}){const backup=this.db.prepare('SELECT manifest FROM backups WHERE user=?').get(s.user);fail(backup,'NO_BACKUP',404);
     const manifest=JSON.parse(backup.manifest),entries={};for(const [key,digest]of Object.entries(manifest.entries)){
@@ -273,12 +311,36 @@ export class CloudStore {
     // A restored active session remains a fact, but no local automatic grant
     // or execution permission is resurrected by this snapshot.
     return this.replace(s,{revision,entries,requestId});}
-  collect(){for(const account of this.db.prepare('SELECT id FROM accounts').all()){
-    const used=assetKeys(this.entries(account.id)),root=this.db.prepare('SELECT manifest FROM backups WHERE user=?').get(account.id);
-    if(root)for(const key of JSON.parse(root.manifest).assets)used.add(key);
-    for(const asset of this.db.prepare('SELECT sha,created FROM assets WHERE user=?').all(account.id))if(!used.has(asset.sha)&&asset.created<this.clock()-DAY){
-      const file=this.assetPath(account.id,asset.sha);if(existsSync(file))unlinkSync(file);this.db.prepare('DELETE FROM assets WHERE user=? AND sha=?').run(account.id,asset.sha);}
-  }this.db.prepare('DELETE FROM sessions WHERE expires<?').run(this.clock());}
+  collect(){const now=this.clock();for(const account of this.db.prepare('SELECT id FROM accounts').all()){
+    try{
+      const used=assetKeys(this.entries(account.id)),root=this.db.prepare('SELECT manifest FROM backups WHERE user=?').get(account.id);
+      if(root)for(const key of JSON.parse(root.manifest).assets)used.add(key);
+      const tracked=new Set();
+      for(const asset of this.db.prepare('SELECT sha,created FROM assets WHERE user=?').all(account.id)){
+        if(!used.has(asset.sha)&&asset.created<now-DAY){
+          const file=this.assetPath(account.id,asset.sha);if(existsSync(file))unlinkSync(file);this.db.prepare('DELETE FROM assets WHERE user=? AND sha=?').run(account.id,asset.sha);
+        }else tracked.add(asset.sha);
+      }
+      const dir=join(this.directory,'assets',account.id);
+      if(existsSync(dir)){
+        for(const entry of readdirSync(dir)){
+          if((hashPattern.test(entry)&&!tracked.has(entry))||entry.endsWith('.part')){
+            const file=join(dir,entry);if(existsSync(file))unlinkSync(file);
+          }
+        }
+      }
+      const row=this.db.prepare('SELECT value,expires FROM presence WHERE user=?').get(account.id);
+      if(row&&row.expires<=now){
+        const observed=JSON.parse(row.value),saved=this.sync.live(account.id);
+        const keepsLegacyIdle=observed.currentName==null&&!observed.externalState&&['focus','extension'].includes(saved?.phase)&&
+          Date.parse(observed.updatedAt)>Date.parse(saved.value.startedAt);
+        if((observed.currentName==null||observed.externalState)&&!keepsLegacyIdle){
+          this.db.prepare('DELETE FROM presence WHERE user=?').run(account.id);
+        }
+      }
+    }catch(error){console.error(`[cloud] collect failed for account ${account.id}:`,error?.code??error?.message??error);}
+  }this.db.prepare('DELETE FROM sessions WHERE expires<?').run(now);
+    this.db.prepare('DELETE FROM receipts WHERE created<?').run(now-30*DAY);}
   pair(a,b){return [a,b].sort();}
   invite(s,code){fail(this.account(s.user).friendsEnabled,'FRIENDS_DISABLED',409);fail(typeof code==='string'&&/^[A-F0-9]{18}$/.test(code));
     const other=this.db.prepare('SELECT id,friends_enabled FROM accounts WHERE code=?').get(code);fail(other&&other.friends_enabled&&other.id!==s.user,'FRIEND_NOT_FOUND',404);
@@ -325,7 +387,7 @@ export class CloudStore {
       Date.parse(observed.value.updatedAt)>Date.parse(saved.value.startedAt))return {...observed,persistent:true};
     // A queued legacy heartbeat may arrive after its round was settled.
     if(observed.value.currentName!=null&&Date.parse(observed.value.startedAt)<=Date.parse(saved?.value.closedThrough))return saved;
-    if((saved?.value.updatedAt??'')<=observed.value.updatedAt)return observed;
+    if((observed.value.currentName!=null||observed.expires>this.clock())&&(saved?.value.updatedAt??'')<=observed.value.updatedAt)return observed;
     return saved??observed;
   }
   dayTotals(user,zone){

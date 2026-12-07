@@ -211,7 +211,8 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
     private fun write(expected: StateToken, requestId: String, domain: DomainDocument, recovery: RecoveryContext, replacement: Boolean, intentSha: String?, rollback: RollbackRequest?,extra:(SqlSession)->Unit={}): CommitReceipt {
         require(expected.revision >= 0 && expected.replacementGeneration >= 0)
         require(requestId.isNotBlank() && requestId.length <= 128)
-        recovery.validate(domain, expected.replacementGeneration)
+        val targetGeneration = if (replacement) Math.addExact(expected.replacementGeneration, 1) else expected.replacementGeneration
+        recovery.validate(domain, targetGeneration)
         val local = recovery.canonical(); val kind = if (replacement) "replace" else "commit"
         if (intentSha != null) require(Regex("[a-f0-9]{64}").matches(intentSha))
         val digest = StrictJson.sha("$kind\n${domain.sha256}\n$local\n${rollback?.reason.orEmpty()}\n${rollback?.source.orEmpty()}")
