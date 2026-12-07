@@ -5,13 +5,12 @@ Android 原生客户端（`apps/native-android`，Kotlin + Jetpack Compose + SQL
 ## 开始工作
 
 - 按用户当前请求做事；跨会话接续先看 `docs/TODO.md` 与 Git 提交记录，历史文档只供查证。
-- 由当前代理独立完成，不调用子代理。
 - 修改前先看工作树，保留已有改动；并行任务各用独立 worktree。源码、端口、`dist` 与 Android 构建输出同一时间仅由一个执行者写入。
 - 审查、诊断和草案按各自范围进行；推送、安装、上传、部署和发布按本轮授权执行。
 - 面向用户的 v3 预发布统一称为 **Beta**，通过 GitHub Actions 工作流 **Native Android signed candidate**（运行于受保护 `main`，`source_branch` 指向 `codex/native-beta`）构建签名并发布至 GitHub Releases。步骤见 [Beta 发布](docs/TESTING.md#beta-发布)。
 - **GitHub Releases 是 Beta 发布说明的唯一真相**，不再要求为每个 Beta 在 `docs/releases/` 手工复制 `.md`；正式版（`vX.Y.Z`）仍在 `docs/releases/` 保留对应发布说明。
 - 修改前确认受影响模块、调用方和数据格式，优先复用现有实现；涉及存储、恢复或平台桥接时检查失败与恢复路径。
-- 保留用户数据、原始素材、历史 APK 和验证记录。不清应用数据，不用卸载解决升级问题；凭据与私有配置留在私有工作区。
+- 保留用户数据、原始素材、历史 APK 和验证记录。不清应用数据，不用卸载解决升级问题；凭据留在私有工作区。
 
 ## 文档归属
 
