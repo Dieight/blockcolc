@@ -13,6 +13,6 @@
 
 `apps/native-android/tools/prepare-native-audio.mjs` 从工作区复制四份已压缩的完整录音和媒体通知图标，并生成逐项来源摘要。播放器沿用当前 Android Java 的解码、音频焦点、首尾淡化、随机留白及双雨声策略；原生宿主只适配包身份、状态回执和空服务退出，不引入 Capacitor。该构建入口不读取下载目录或工作区外的音频。
 
-目前复用的播放源仍在旧 Android 目录中。正式切换时与其他平台代码一起归入共享源，更新构建引用；不在 P3 中改动现行正式 App。用户导入录音另存于本应用的私有目录，不复制进 APK、领域备份或私有同步。实际解码、系统文件入口、通知和恢复的验证记录写在 `archive/docs-2026-12:docs/versions/3.0.0-p3.md`，素材清单不代表这些流程已全部通过。
+目前部分播放源仍复用于 `apps/android/android/`，拆迁前保持原路径（见 `apps/native-android/README.md`）。用户导入录音另存于本应用的私有目录，不复制进 APK、领域备份或云同步。历史迁移验收记录封存于 `archive/docs-2026-12:docs/versions/3.0.0-p3.md`。
 
 导入验证另有六份四秒样本，均由上述贴岸小浪派生，原始完整录音不变。PCM/WAV、MP3、AAC/M4A、FLAC、Vorbis/Ogg 和 Opus/Ogg 位于 `apps/native-android/app/src/androidTest/assets/p3-audio-formats/`，只进入仪器测试 APK；同目录清单保留源摘要、编码器版本和各文件摘要。它们用于元数据、解码、流式来源和失败恢复检查，不是新增内置白噪音。格式选择参考 [Android 媒体格式表](https://developer.android.com/media/platform/supported-formats)，实际设备覆盖以 P3 记录为准，不由该表推定所有编码参数均已验过。

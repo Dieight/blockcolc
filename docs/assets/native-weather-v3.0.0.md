@@ -1,6 +1,6 @@
 # 原生天气协议与数据来源
 
-原生预览的天气平台实现位于 `apps/native-android/platform-weather`。当前交付状态与验证见 `archive/docs-2026-12:docs/versions/3.0.0-p3.md`，本文只记录来源和转换边界。
+原生客户端的天气平台实现位于 `apps/native-android/platform-weather`（历史迁移验收见 `archive/docs-2026-12:docs/versions/3.0.0-p3.md`），本文记录来源和转换边界。
 
 ## 代码复用
 
