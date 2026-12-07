@@ -93,9 +93,14 @@ class NativeAudioController private constructor(context:Context) {
         }
     }
     fun play(){checkMain();context.getSharedPreferences("blockcolc_ambient_playback",0).edit().putBoolean("paused",false).apply()
-        if(AmbientAudioHost.snapshot().active)context.startService(Intent(context,AmbientAudioService::class.java).setAction("com.blockcolc.app.AMBIENT_PLAY"))
-        else{sent=null;dispatch()}}
-    fun pause(){checkMain();if(AmbientAudioHost.snapshot().active)context.startService(Intent(context,AmbientAudioService::class.java).setAction("com.blockcolc.app.AMBIENT_PAUSE"))}
+        if(AmbientAudioHost.snapshot().active){
+            try{context.startService(Intent(context,AmbientAudioService::class.java).setAction("com.blockcolc.app.AMBIENT_PLAY"))}
+            catch(_:RuntimeException){sent=null;AmbientAudioHost.unavailable("AUDIO_START_FAILED")}
+        }else{sent=null;dispatch()}}
+    fun pause(){checkMain();if(AmbientAudioHost.snapshot().active){
+        try{context.startService(Intent(context,AmbientAudioService::class.java).setAction("com.blockcolc.app.AMBIENT_PAUSE"))}
+        catch(_:RuntimeException){sent=null}
+    }}
     fun refresh(){operate {library.list()}}
     /** Copy the originals once before the workspace is adopted. The old
      * player's files and index are available if the previous UI is restored. */
@@ -130,7 +135,7 @@ class NativeAudioController private constructor(context:Context) {
     /** Disable the selected source durably before removing its original. A
      * failed preference save leaves the imported library and content intact. */
     fun remove(id:String,beforeRemove:()->Future<Unit>){operate{
-        beforeRemove().get();library.remove(id);library.list()
+        beforeRemove().get(15,java.util.concurrent.TimeUnit.SECONDS);library.remove(id);library.list()
     }}
     private fun <T> operate(onSaved:((T)->Unit)?=null,action:()->T){checkMain();if(libraryOperation)return
         libraryOperation=true;publish(libraryState.copy(busy=true,error=null))

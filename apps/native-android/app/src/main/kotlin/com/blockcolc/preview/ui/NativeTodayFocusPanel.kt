@@ -53,6 +53,8 @@ import com.blockcolc.presentation.TodayFocusTimeline
     val chartDescription=ui.text("今日实际专注 {0}，横轴零点至二十四点，每小时最多堆叠四格，每格代表该小时内一段实际专注的十五分钟，颜色代表小任务或习惯。",duration(data.totalMs))
 
     @Composable fun TimelineCanvas(modifier:Modifier){
+        val axisTypeface=remember{android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL)}
+        val axisPaint=remember(axisTypeface){Paint(Paint.ANTI_ALIAS_FLAG).apply{typeface=axisTypeface}}
         Canvas(modifier.semantics{contentDescription=chartDescription}){
             val sx=size.width/400f
             val sy=size.height/120f
@@ -89,8 +91,9 @@ import com.blockcolc.presentation.TodayFocusTimeline
             }
             drawLine((if(goalReached)goalInk else ink).copy(alpha=.76f*.65f),point(left,base),point(388f,base),.7f*strokeScale)
             for(hour in 0..24)drawLine(ink.copy(alpha=.76f*.65f),point(left+hour*width,base),point(left+hour*width,base+if(hour%6==0)5f else 2f),.7f*strokeScale)
-            val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=ink.toArgb();textSize=(12f*strokeScale).coerceIn(10f*density,13f*density);typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL)}
-            for(hour in listOf(0,6,12,18,24)){paint.textAlign=if(hour==0)Paint.Align.LEFT else if(hour==24)Paint.Align.RIGHT else Paint.Align.CENTER;drawContext.canvas.nativeCanvas.drawText(hour.toString().padStart(2,'0'),(left+hour*width)*sx,115*sy,paint)}
+            axisPaint.color=ink.toArgb()
+            axisPaint.textSize=(12f*strokeScale).coerceIn(10f*density,13f*density)
+            for(hour in listOf(0,6,12,18,24)){axisPaint.textAlign=if(hour==0)Paint.Align.LEFT else if(hour==24)Paint.Align.RIGHT else Paint.Align.CENTER;drawContext.canvas.nativeCanvas.drawText(hour.toString().padStart(2,'0'),(left+hour*width)*sx,115*sy,axisPaint)}
         }
     }
 
@@ -116,7 +119,7 @@ import com.blockcolc.presentation.TodayFocusTimeline
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
                         NativeMinimalPanelLabel(ui.text("今日专注"),"chart")
                         if(goalReached){
-                            GildedGoalSeal(ui.text("今日已达标"),dark,onGlass,lightInk,gildedPhase.value,!ui.reduceMotion)
+                            GildedGoalSeal(ui.text("今日已达标"),dark,onGlass,lightInk,{gildedPhase.value},!ui.reduceMotion)
                         }
                     }
 
@@ -133,7 +136,7 @@ import com.blockcolc.presentation.TodayFocusTimeline
                         Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical=4.dp).background(dividerColor))
                         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
                             Row(horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.CenterVertically){
-                                if(goalReached)PixelSparkleGlyph(Modifier.size(13.dp),goalInk,gildedPhase.value,!ui.reduceMotion)
+                                if(goalReached)PixelSparkleGlyph(Modifier.size(13.dp),goalInk,{gildedPhase.value},!ui.reduceMotion)
                                 else PixelGlyph("flag",Modifier.size(13.dp),ink)
                                 NativeText(data.completedRounds.toString(),NativeTextRole.SECTION,color=if(goalReached)goalInk else ink,accent=true,gilded=goalReached,maxLines=1)
                                 NativeText(if(data.targetRounds==null)ui.text("轮")else ui.text(" / {0} 轮",data.targetRounds),NativeTextRole.CAPTION,color=if(goalReached)goalInk.copy(alpha=0.90f)else ink.copy(alpha=0.80f),maxLines=1)
@@ -221,13 +224,13 @@ import com.blockcolc.presentation.TodayFocusTimeline
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     NativeMinimalPanelLabel(ui.text("今日专注"),"chart")
                     if(goalReached){
-                        GildedGoalSeal(ui.text("今日已达标"),dark,onGlass,lightInk,gildedPhase.value,!ui.reduceMotion)
+                        GildedGoalSeal(ui.text("今日已达标"),dark,onGlass,lightInk,{gildedPhase.value},!ui.reduceMotion)
                     }
                 }
                 NativeText(duration(data.totalMs),NativeTextRole.TITLE,accent=true,gilded=goalReached)
             }
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
-                if(goalReached)PixelSparkleGlyph(Modifier.size(14.dp),goalInk,gildedPhase.value,!ui.reduceMotion)
+                if(goalReached)PixelSparkleGlyph(Modifier.size(14.dp),goalInk,{gildedPhase.value},!ui.reduceMotion)
                 else PixelGlyph("flag",Modifier.size(14.dp),ink)
                 NativeText(data.completedRounds.toString(),NativeTextRole.TITLE,color=if(goalReached)goalInk else ink,accent=true,gilded=goalReached)
                 NativeText(if(data.targetRounds==null)ui.text("轮")else ui.text(" / {0} 轮",data.targetRounds),NativeTextRole.CAPTION,color=if(goalReached)goalInk.copy(alpha=0.92f)else ink)

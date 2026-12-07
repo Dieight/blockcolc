@@ -21,6 +21,9 @@ internal object BlockcolcWidgets {
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "blockcolc-widgets").apply { isDaemon = true }
     }
+    internal fun runAsync(task: () -> Unit) {
+        worker.execute(task)
+    }
     @Volatile private var lastFingerprint: String? = null
 
     private val providerClasses: List<Class<*>> = listOf(
@@ -184,7 +187,7 @@ internal object BlockcolcWidgets {
             else -> if (state.reportPool != null) "REPORT" else "IDLE"
         }
         val activeNotesAll = state.notes.filter { !it.completed && it.text.isNotBlank() }
-        val monumentCount = if (detailsReady && workspace != null) {
+        val monumentCount = if (detailsReady) {
             workspace.memories.archives.size
         } else {
             existing?.monumentCount ?: state.projects.count { it.status == "monument" }

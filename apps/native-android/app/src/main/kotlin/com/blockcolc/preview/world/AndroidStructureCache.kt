@@ -19,9 +19,12 @@ import java.util.concurrent.TimeUnit
  * run below interactive priority and cannot retain a second complete town. */
 internal class AndroidStructureCache(context:Context,directory:File,private val maximumEntries:Int=96,
     private val maximumBytes:Long=64L*1024*1024,private val writeDelayMs:Long=2000):OriginalStructureStorage,AutoCloseable {
+    companion object {
+        private val diskGate = Any()
+    }
     private val application=context.applicationContext
     private val folder=File(directory,"original-structures").canonicalFile
-    private val gate=Any();private val diskGate=Any()
+    private val gate=Any()
     private val writer=ScheduledThreadPoolExecutor(1){task->Thread({Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);task.run()},"blockcolc-structure-cache").apply{isDaemon=true}}.apply{removeOnCancelPolicy=true}
     private data class Pending(val file:AndroidDerivedFile<OriginalStructure>,val future:ScheduledFuture<*>,val bytes:Long)
     private val pending=LinkedHashMap<String,Pending>()

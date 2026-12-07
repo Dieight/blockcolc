@@ -132,7 +132,7 @@ val LocalNativeGlassLive=compositionLocalOf{false}
     SideEffect{if(sampling)backdrop?.panel(key,panelBounds,material)else backdrop?.remove(key)}
     val lightInk=dark||sampling&&backdrop?.ready==true&&com.blockcolc.world.NativeGlassMaterial.usesLightInk(transparency,dark,night)
     val ink=if(lightInk)Color.White else Color.Black
-    val gildedPhase=rememberGildedPhase(goalReached&&(sampling||!fixedBlur))
+    val gildedPhase=rememberGildedPhase(goalReached&&sampling)
     Box(modifier.onGloballyPositioned{localBounds=it.nativeScreenBounds(nativeView)}){
         Canvas(Modifier.matchParentSize()){
             if(fixedBlur)drawRect(Brush.verticalGradient(if(dark)listOf(Color(0xff141816).copy(alpha=.90f),Color(0xff0b0d0c).copy(alpha=.86f))

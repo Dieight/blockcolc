@@ -386,48 +386,81 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
 
 class FocusDeadlineReceiver: BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if(intent.action==FocusPlatform.ACTION_LIVE_START_NEXT){
+        val action=intent.action
+        if(action==FocusPlatform.ACTION_LIVE_START_NEXT||action==FocusPlatform.ACTION_LIVE_SKIP_REST){
+            val pending=goAsync()
             val runtime=PreviewRuntime.get(context)
-            if(runtime.latest.phase=="READY"&&runtime.latest.planId!=null&&!runtime.latest.busy){
-                runtime.startPlan()
+            runtime.receive(null){
+                try{
+                    val state=runtime.latest
+                    if(action==FocusPlatform.ACTION_LIVE_START_NEXT&&state.phase=="READY"&&state.planId!=null&&!state.busy){
+                        runtime.startPlan()
+                    }else if(action==FocusPlatform.ACTION_LIVE_SKIP_REST&&state.phase=="REST"&&state.planId!=null&&!state.busy){
+                        runtime.decideFocus(com.blockcolc.presentation.FocusDecision.EndRest,java.util.UUID.randomUUID().toString())
+                    }
+                }finally{pending.finish()}
             }
             return
         }
-        if(intent.action==FocusPlatform.ACTION_LIVE_SKIP_REST){
-            val runtime=PreviewRuntime.get(context)
-            if(runtime.latest.phase=="REST"&&runtime.latest.planId!=null&&!runtime.latest.busy){
-                runtime.decideFocus(com.blockcolc.presentation.FocusDecision.EndRest,java.util.UUID.randomUUID().toString())
-            }
-            return
-        }
-        if(intent.action !in setOf("com.blockcolc.preview.DEADLINE",Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_TIME_CHANGED,Intent.ACTION_DATE_CHANGED,Intent.ACTION_TIMEZONE_CHANGED,Intent.ACTION_MY_PACKAGE_REPLACED,AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED))return
+        if(action !in setOf("com.blockcolc.preview.DEADLINE",Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_TIME_CHANGED,Intent.ACTION_DATE_CHANGED,Intent.ACTION_TIMEZONE_CHANGED,Intent.ACTION_MY_PACKAGE_REPLACED,AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED))return
         val pending = goAsync()
         PreviewRuntime.get(context).receive(intent.getStringExtra("ticket")) {
-            runCatching {
-                if (com.blockcolc.preview.widget.BlockcolcWidgets.hasAnyPinned(context)) {
-                    com.blockcolc.preview.widget.BlockcolcWidgets.updateAllNow(context)
+            try {
+                runCatching {
+                    if (com.blockcolc.preview.widget.BlockcolcWidgets.hasAnyPinned(context)) {
+                        com.blockcolc.preview.widget.BlockcolcWidgets.updateAllNow(context)
+                    }
                 }
+            } finally {
+                pending.finish()
             }
-            pending.finish()
         }
     }
 }
 class FocusAlarmService: Service() {
+    private var inForeground = false
     override fun onBind(intent: Intent?): IBinder? = null
+    override fun onDestroy() {
+        inForeground = false
+        super.onDestroy()
+    }
+    private fun enterForeground(runtime: PreviewRuntime, state: PreviewSnapshot): Boolean = try {
+        val notification = runtime.platform.serviceNotification(state)
+        if (Build.VERSION.SDK_INT >= 34) startForeground(FocusPlatform.SERVICE, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+        else startForeground(FocusPlatform.SERVICE, notification)
+        inForeground = true
+        true
+    } catch (error: RuntimeException) {
+        android.util.Log.i("BlockcolcP2", "Alarm FGS denied: ${error.javaClass.simpleName}")
+        false
+    }
+    private fun stopColdOrRetire(runtime: PreviewRuntime, state: PreviewSnapshot, startId: Int) {
+        if (!inForeground && Build.VERSION.SDK_INT >= 26) {
+            if (enterForeground(runtime, state)) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                inForeground = false
+            }
+        }
+        stopSelfResult(startId)
+    }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val runtime = PreviewRuntime.get(this)
         val ticket = runCatching { intent?.getStringExtra("ticket")?.let { DeadlineTicket.parse(org.json.JSONObject(it)) } }.getOrNull()
         val current = runtime.latest
-        if (current.ticket==null || current.error != null || !current.automaticAuthorized || !runtime.platform.exactAllowed() || !runtime.platform.notificationAllowed()) { stopSelfResult(startId); return START_NOT_STICKY }
-        if(ticket!=current.ticket)return START_NOT_STICKY // A late start must not remove a newer phase's foreground notification.
-        try {
-            // Android may refuse timeout cancellation for an FGS notification.
-            // Keep its mandatory notice static; the separate ordinary LIVE ID
-            // owns the expiring countdown, as in the audited background adapter.
-            val notification = runtime.platform.serviceNotification(current)
-            if (Build.VERSION.SDK_INT >= 34) startForeground(FocusPlatform.SERVICE, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
-            else startForeground(FocusPlatform.SERVICE, notification)
-        } catch (error: RuntimeException) { android.util.Log.i("BlockcolcP2", "Alarm FGS denied: ${error.javaClass.simpleName}"); stopSelf() }
+        if (current.ticket == null || current.error != null || !current.automaticAuthorized || !runtime.platform.exactAllowed() || !runtime.platform.notificationAllowed()) {
+            stopColdOrRetire(runtime, current, startId)
+            return START_NOT_STICKY
+        }
+        if (ticket != current.ticket) {
+            // A late start must not remove a newer phase's foreground notification;
+            // only satisfy startForeground() when cold-started before retiring.
+            if (!inForeground) stopColdOrRetire(runtime, current, startId)
+            return START_NOT_STICKY
+        }
+        // Android may refuse timeout cancellation for an FGS notification.
+        // Keep its mandatory notice static; the separate ordinary LIVE ID
+        // owns the expiring countdown, as in the audited background adapter.
+        if (!enterForeground(runtime, current)) stopSelf()
         return START_NOT_STICKY
     }
 }

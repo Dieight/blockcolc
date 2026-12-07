@@ -336,7 +336,7 @@ import java.util.concurrent.atomic.AtomicReference
         when{
             view.account==null->Text(tr("请先在设置中登录并开启好友功能。","Sign in and enable friends in Settings first."))
             !view.account.optBoolean("friendsEnabled")||view.account.optJSONObject("sharing")?.optBoolean("status")==false->NativeAction(tr("开启好友功能","Enable friends"),{
-                val sharing=JSONObject(view.account.optJSONObject("sharing")?.toString()?:"{}").put("status",true)
+                val sharing=com.blockcolc.cloud.AccountPreferenceOutbox.editable(view.account).getJSONObject("sharing").put("status",true)
                 controller.account(JSONObject().put("friendsEnabled",true).put("sharing",sharing))
             },Modifier.fillMaxWidth(),pending=view.busy)
             else->NativeFriendsPanel(controller,view,onRemove={removing=it})

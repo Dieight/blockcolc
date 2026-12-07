@@ -89,6 +89,25 @@ internal class CanonicalWire(parts:List<String>) {
         return true
     }
 
+    fun matchesSlice(from:Int,count:Int,other:CanonicalWire,otherFrom:Int):Boolean {
+        if(count==0)return true
+        if(from<0||otherFrom<0||from>length-count||otherFrom>other.length-count)return false
+        if(this===other&&from==otherFrom)return true
+        var aPart=index(from);var aAt=from
+        var bPart=other.index(otherFrom);var bAt=otherFrom
+        var remaining=count
+        while(remaining>0){
+            val aAvail=ends[aPart]-aAt;val bAvail=other.ends[bPart]-bAt
+            val step=minOf(remaining,minOf(aAvail,bAvail))
+            val aOff=aAt-start(aPart);val bOff=bAt-other.start(bPart)
+            if(!(chunks[aPart]===other.chunks[bPart]&&aOff==bOff)&&!chunks[aPart].regionMatches(aOff,other.chunks[bPart],bOff,step))return false
+            aAt+=step;bAt+=step;remaining-=step
+            if(aAt==ends[aPart])aPart++
+            if(bAt==other.ends[bPart])bPart++
+        }
+        return true
+    }
+
     fun sameAs(other:CanonicalWire):Boolean {
         if(this===other)return true
         if(length!=other.length)return false

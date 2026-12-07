@@ -15,14 +15,14 @@ data class NativeBlueprintItem(val id:String,val displayName:String,val descript
 /** Library rows keep metadata until an actual preview/selection needs geometry.
  * The source is an immutable committed document, never a borrowed JSON tree. */
 class NativeBlueprintContent(private val document:DomainDocument,private val section:String,private val id:String) {
-    private val identity=document.sha256
+    private val sliceLength=document.blueprintSliceLength(section,id)
     private val value=lazy{
         checkNotNull(document.blueprintCanonical(section,id))
     }
     val materialized get()=value.isInitialized()
     fun read():String=value.value
-    override fun equals(other:Any?)=other is NativeBlueprintContent&&identity==other.identity&&section==other.section&&id==other.id
-    override fun hashCode()=31*(31*identity.hashCode()+section.hashCode())+id.hashCode()
+    override fun equals(other:Any?)=other is NativeBlueprintContent&&section==other.section&&id==other.id&&sliceLength==other.sliceLength&&document.matchesBlueprint(section,id,other.document)
+    override fun hashCode()=31*(31*sliceLength+section.hashCode())+id.hashCode()
 }
 data class NativeBlueprintLibrary(
     val items:List<NativeBlueprintItem> = emptyList(),

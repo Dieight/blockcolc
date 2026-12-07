@@ -199,12 +199,22 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
 
 @Composable fun NativeManualEditor(open:Boolean,s:WorkspaceUiState,runtime:WorkspaceActions,onClose:()->Unit){
     val ui=LocalNativeUi.current;val request=rememberNativeRequest(s,onClose)
-    var operation by rememberSaveable(open,s.planId){mutableStateOf<String?>(null)}
-    val entry=remember(open,s.planId){
+    val liveTimer=s.timer
+    var operation by rememberSaveable(open,s.planId,liveTimer?.surface,liveTimer?.extensionStartedAt){mutableStateOf<String?>(null)}
+    val liveEntry=remember(open,s.planId,liveTimer?.surface,liveTimer?.extensionStartedAt,liveTimer?.completedRounds,liveTimer?.mayCancelRunning){
         val planId=s.planId
         val timer=s.timer
-        if(open&&planId!=null&&timer!=null)ManualFocusSheet(planId,timer,s.choices.any{it.id==timer.projectId&&it.habit})else null
+        if(open&&planId!=null&&timer!=null&&timer.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST)){
+            ManualFocusSheet(planId,timer,s.choices.any{it.id==timer.projectId&&it.habit})
+        }else null
     }
+    var frozenBusyEntry by remember{mutableStateOf<ManualFocusSheet?>(null)}
+    if(request.busy){
+        if(frozenBusyEntry==null)frozenBusyEntry=liveEntry
+    }else{
+        frozenBusyEntry=null
+    }
+    val entry=if(request.busy)frozenBusyEntry?:liveEntry else liveEntry
     val options=listOf("external-interruption" to "外部打扰","task-blocked" to "任务受阻","fatigue" to "需要休息","priority-changed" to "优先级变化","device-or-app" to "设备或应用问题","other" to "其他")
     NativeSheet(entry,{item->ui.text(when{
         item.extending->"加时专注"

@@ -181,4 +181,44 @@ class StartedFocusSpliceTest {
         assertEquals(whole(reached.state, disableGoal, now + 62_000), disabled)
         assertEquals(source.blueprintCanonical("projects", "work"), disabled.state.blueprintCanonical("projects", "work"))
     }
+
+    @Test fun habitBuildingUsesLatestCompletedAtAcrossOutOfOrderMarathonSlots() {
+        var state = DomainEngine.initial("UTC")
+        for (cmd in listOf(
+            DomainEngine.command("CreateProject", "projectId" to "work", "title" to "Work", "blueprintId" to "cottage", "subtasks" to JSONArray().put(JSONObject().put("id", "t1").put("title", "T1"))),
+            DomainEngine.command("CreateHabitProject", "projectId" to "habit", "title" to "Habit", "blueprintId" to "cottage", "targetRounds" to 10),
+            DomainEngine.command("SwitchActiveProject", "projectId" to "work"),
+        )) {
+            val res = DomainEngine.execute(state, cmd, now); assertTrue(res.error, res.ok); state = res.state
+        }
+        val sessionIds = JSONArray()
+        val allocationOrder = JSONArray()
+        // Round 0 completes early (earliest completedAt, shorter actualDurationMs) -> sorted last by orderFullFirst.
+        val s0 = DomainEngine.execute(state, command("work", JSONObject.NULL, deferred = true).put("sessionId", "r0"), now)
+        assertTrue(s0.error, s0.ok)
+        val c0 = DomainEngine.execute(s0.state, DomainEngine.command("CompleteFocusEarly", "reportId" to "early-0"), now + 30_000)
+        assertTrue(c0.error, c0.ok)
+        state = c0.state; sessionIds.put("r0"); allocationOrder.put("habit:habit")
+        // Rounds 1..9 complete full (later completedAt, full actualDurationMs).
+        var lastCompletedAt = now + 30_000
+        for (i in 1..9) {
+            val startAt = now + i * 60_000L
+            val endAt = startAt + 60_000L
+            val s = DomainEngine.execute(state, command("work", JSONObject.NULL, deferred = true).put("sessionId", "r$i"), startAt)
+            assertTrue(s.error, s.ok)
+            val c = DomainEngine.execute(s.state, DomainEngine.command("CompleteFocus"), endAt)
+            assertTrue(c.error, c.ok)
+            state = c.state; sessionIds.put("r$i"); allocationOrder.put("habit:habit"); lastCompletedAt = endAt
+        }
+        val report = DomainEngine.command(
+            "ReportMarathonFocus",
+            "focusSessionIds" to sessionIds,
+            "habitAllocations" to JSONArray().put(JSONObject().put("projectId", "habit").put("rounds", 10)),
+            "allocationOrder" to allocationOrder,
+        )
+        val settled = DomainEngine.execute(state, report, lastCompletedAt + 5_000)
+        assertTrue(settled.error, settled.ok)
+        val building = settled.state.json().getJSONArray("habitBuildings").getJSONObject(0)
+        assertEquals(DomainTime.format(lastCompletedAt), building.getString("completedAt"))
+    }
 }

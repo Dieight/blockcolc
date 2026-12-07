@@ -94,6 +94,12 @@ import com.blockcolc.preview.world.automaticQuality
 
         // Group 2: World & Buildings (includes Single-Building Narrative & Maquette/Sky backdrop)
         NativeSection(ui.text(SettingsCatalog.group("world").title)){
+            LaunchedEffect(s.preferencesSaving,s.message,worldMode,prefs.singleBuildingBackdrop){
+                if(!s.preferencesSaving&&s.message!=null){
+                    if(backdrop?.requestedNarrative!=null&&backdrop.requestedNarrative!=worldMode)backdrop.requestedNarrative=null
+                    if(backdrop?.requestedBackdrop!=null&&backdrop.requestedBackdrop!=prefs.singleBuildingBackdrop)backdrop.requestedBackdrop=null
+                }
+            }
             NativeSettingAnchor("世界叙事模式"){
                 NativeSettingsOptionTitle(ui.text("世界叙事模式")){
                     if(backdrop?.requestedNarrative!=null&&!backdrop.worldSettingFailed)WorldSettingProgress()

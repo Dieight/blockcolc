@@ -113,7 +113,7 @@ import kotlin.math.*
                         current.title,
                         modifier=Modifier
                             .weight(1f)
-                            .pointerInput(current.id){detectTapGestures(onDoubleTap={onEdit(TitleEditor(projectId=current.id,taskId=null,initial=current.title))})},
+                            .pointerInput(current.id,current.title){detectTapGestures(onDoubleTap={onEdit(TitleEditor(projectId=current.id,taskId=null,initial=current.title))})},
                         style=MaterialTheme.typography.headlineLarge,
                         color=colors.onBackground,
                         maxLines=2,
@@ -248,7 +248,7 @@ import kotlin.math.*
                         FormalProgress(goal.completed,max=goal.target,segments=goal.target.coerceIn(1,20),height=if(goal.isComplete)4.dp else 3.dp,fill=if(goal.isComplete)NativePalette.goalGoldDeep(dark)else goalAccent,gilded=goal.isComplete)
                         val left=(goal.target-goal.completed).coerceAtLeast(0)
                         Row(Modifier.padding(top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                            if(goal.isComplete)PixelSparkleGlyph(Modifier.size(13.dp),goalAccent,goalPhase.value,!ui.reduceMotion)
+                            if(goal.isComplete)PixelSparkleGlyph(Modifier.size(13.dp),goalAccent,{goalPhase.value},!ui.reduceMotion)
                             NativeText(
                                 if(left==0)ui.text("今日目标已达成")else ui.text("还差 {0} · 约 {1}",ui.rounds(left),formatDuration(left*s.preferences.focusMinutes*60_000L)),
                                 NativeTextRole.CAPTION,
@@ -306,7 +306,7 @@ import kotlin.math.*
                             NativeText(
                                 task.title,
                                 NativeTextRole.BODY,
-                                Modifier.weight(1f).pointerInput(task.id){detectTapGestures(onDoubleTap={onEdit(TitleEditor(projectId=current.id,taskId=task.id,initial=task.title))})},
+                                Modifier.weight(1f).pointerInput(task.id,task.title){detectTapGestures(onDoubleTap={onEdit(TitleEditor(projectId=current.id,taskId=task.id,initial=task.title))})},
                                 color=if(activeRow)colors.primary else if(complete)colors.onSurfaceVariant else colors.onBackground,
                                 maxLines=2,
                             )

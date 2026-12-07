@@ -17,6 +17,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 
+private val DIGITS_REGEX = Regex("[0-9]+")
+
 /** Roles share one hierarchy in all font modes. Mixed mode reserves pixel
  * glyphs for numbers and short labels; task names and prose remain system text. */
 internal enum class NativeTextRole { CAPTION, BODY, SECTION, TITLE, NUMBER, CLOCK, IMMERSIVE_CLOCK }
@@ -26,7 +28,6 @@ internal enum class NativeTextRole { CAPTION, BODY, SECTION, TITLE, NUMBER, CLOC
     val glassLightInk=LocalNativeGlassLightInk.current
     val onGlass=glassLightInk!=null
     val liveGlass=onGlass&&LocalNativeGlassLive.current
-    val gildedPhase=rememberGildedPhase(gilded)
     val style=when(role){
         NativeTextRole.CAPTION->if(accent)type.labelMedium else type.bodySmall
         NativeTextRole.BODY->if(accent)type.labelLarge else type.bodyLarge
@@ -44,14 +45,32 @@ internal enum class NativeTextRole { CAPTION, BODY, SECTION, TITLE, NUMBER, CLOC
             val ratio=if(measured>0)(width/measured).coerceAtMost(1f)else 1f
             val sizedStyle=style.copy(fontSize=style.fontSize*ratio,lineHeight=style.lineHeight*ratio)
             if(gilded){
-                val brush=gildedTextBrush(gildedPhase.value,dark,onGlass,glassLightInk?:dark,!LocalNativeUi.current.reduceMotion,widthPx=width.coerceAtLeast(240f),liveGlass=liveGlass)
-                Text(text,style=sizedStyle.copy(brush=brush,shadow=gildedTextShadow(onGlass,glassLightInk?:dark,liveGlass)),maxLines=1)
+                GildedTextLeaf(text,Modifier,sizedStyle,dark,onGlass,glassLightInk?:dark,liveGlass,width.coerceAtLeast(240f),1,TextOverflow.Clip)
             }else Text(text,color=color,style=sizedStyle,maxLines=1)
         }
     }else if(gilded){
-        val brush=gildedTextBrush(gildedPhase.value,dark,onGlass,glassLightInk?:dark,!LocalNativeUi.current.reduceMotion,liveGlass=liveGlass)
-        Text(text,modifier,style=style.copy(brush=brush,shadow=gildedTextShadow(onGlass,glassLightInk?:dark,liveGlass)),maxLines=maxLines,overflow=TextOverflow.Ellipsis)
+        GildedTextLeaf(text,modifier,style,dark,onGlass,glassLightInk?:dark,liveGlass,620f,maxLines,TextOverflow.Ellipsis)
     }else Text(text,modifier,color=color,style=style,maxLines=maxLines,overflow=TextOverflow.Ellipsis)
+}
+@Composable private fun GildedTextLeaf(
+    text:String,
+    modifier:Modifier,
+    style:androidx.compose.ui.text.TextStyle,
+    dark:Boolean,
+    onGlass:Boolean,
+    lightGlassInk:Boolean,
+    liveGlass:Boolean,
+    widthPx:Float,
+    maxLines:Int,
+    overflow:TextOverflow,
+){
+    val animated=!LocalNativeUi.current.reduceMotion
+    val phase=rememberGildedPhase(animated)
+    val activePhase by remember(phase,animated){derivedStateOf{if(animated&&gildedSweepFraction(phase.value)!=null)phase.value else 0.5f}}
+    val brush=remember(activePhase,dark,onGlass,lightGlassInk,animated,widthPx,liveGlass){
+        gildedTextBrush(activePhase,dark,onGlass,lightGlassInk,animated,widthPx=widthPx,liveGlass=liveGlass)
+    }
+    Text(text,modifier,style=style.copy(brush=brush,shadow=gildedTextShadow(onGlass,lightGlassInk,liveGlass)),maxLines=maxLines,overflow=overflow)
 }
 @Composable internal fun FormalCard(modifier:Modifier=Modifier,padding:Dp=16.dp,divider:Boolean=true,content:@Composable ColumnScope.()->Unit){
     Column(modifier.fillMaxWidth()){
@@ -126,14 +145,18 @@ internal enum class NativeTextRole { CAPTION, BODY, SECTION, TITLE, NUMBER, CLOC
 @Composable internal fun FormalStatisticDuration(ms:Long,modifier:Modifier=Modifier,gilded:Boolean=false){
     val value=formatDuration(ms);val type=MaterialTheme.typography;val color=LocalContentColor.current
     val dark=MaterialTheme.colorScheme.background.luminance()<.5f
-    val gildedPhase=rememberGildedPhase(gilded)
-    val text=androidx.compose.ui.text.buildAnnotatedString{
-        append(value)
-        addStyle(type.bodyLarge.toSpanStyle(),0,length)
-        for(match in Regex("[0-9]+").findAll(value))addStyle(type.displaySmall.toSpanStyle(),match.range.first,match.range.last+1)
+    val text=remember(value,type.bodyLarge,type.displaySmall){
+        androidx.compose.ui.text.buildAnnotatedString{
+            append(value)
+            addStyle(type.bodyLarge.toSpanStyle(),0,length)
+            for(match in DIGITS_REGEX.findAll(value))addStyle(type.displaySmall.toSpanStyle(),match.range.first,match.range.last+1)
+        }
     }
     if(gilded){
-        val brush=gildedTextBrush(gildedPhase.value,dark,animated=!LocalNativeUi.current.reduceMotion,widthPx=560f)
+        val animated=!LocalNativeUi.current.reduceMotion
+        val gildedPhase=rememberGildedPhase(animated)
+        val activePhase by remember(gildedPhase,animated){derivedStateOf{if(animated&&gildedSweepFraction(gildedPhase.value)!=null)gildedPhase.value else 0.5f}}
+        val brush=remember(activePhase,dark,animated){gildedTextBrush(activePhase,dark,animated=animated,widthPx=560f)}
         Text(text,modifier,style=type.displaySmall.copy(brush=brush))
     }else Text(text,modifier,color=color,style=type.displaySmall)
 }

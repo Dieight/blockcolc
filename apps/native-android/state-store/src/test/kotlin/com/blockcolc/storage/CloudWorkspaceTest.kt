@@ -77,5 +77,20 @@ class CloudWorkspaceTest {
             assertEquals(1L,reloaded.recovery.automatic?.replacementGeneration)
         }
     }
+    @Test fun strictValidationRejectsMalformedRowsAndPlan(){
+        val cloud=CloudWorkspace.split(state("notes"))
+        val noteKey=cloud.entries.keys.first{it.startsWith("quickNotes/")}
+        val badRowExtra=JSONObject(cloud.entries.getValue(noteKey)).put("extra",1).toString()
+        assertThrows(Exception::class.java){CloudWorkspace.join(cloud.entries+(noteKey to badRowExtra)){cloud.assets.getValue(it)}}
+        val badRowOrdinal=JSONObject(cloud.entries.getValue(noteKey)).put("ordinal",-1).toString()
+        assertThrows(Exception::class.java){CloudWorkspace.join(cloud.entries+(noteKey to badRowOrdinal)){cloud.assets.getValue(it)}}
+        val badRowFloat=JSONObject(cloud.entries.getValue(noteKey)).put("ordinal",1.5).toString()
+        assertThrows(Exception::class.java){CloudWorkspace.join(cloud.entries+(noteKey to badRowFloat)){cloud.assets.getValue(it)}}
+        val empty=state("empty")
+        assertThrows(Exception::class.java){CloudWorkspace.recovery(mapOf("@plan" to "{not-json"),empty)}
+        assertThrows(Exception::class.java){CloudWorkspace.recovery(mapOf("@plan" to """{"plan":null,"extra":true}"""),empty)}
+        assertThrows(Exception::class.java){CloudWorkspace.recovery(mapOf("@plan" to """{"automaticEnabled":true}"""),empty)}
+        assertThrows(Exception::class.java){CloudWorkspace.recovery(mapOf("@plan" to """{"plan":null,"automaticEnabled":"yes"}"""),empty)}
+    }
 }
 

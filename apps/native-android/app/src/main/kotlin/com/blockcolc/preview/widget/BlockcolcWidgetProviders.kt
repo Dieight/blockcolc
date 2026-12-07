@@ -8,10 +8,20 @@ import android.os.Bundle
 abstract class BaseBlockcolcWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         if (appWidgetIds.isEmpty()) return
-        val snapshot = BlockcolcWidgets.read(context)
-        val views = WidgetRenderer.renderFor(context, javaClass, snapshot)
-        for (id in appWidgetIds) {
-            appWidgetManager.updateAppWidget(id, views)
+        val pending = goAsync()
+        val appContext = context.applicationContext
+        val ids = appWidgetIds.copyOf()
+        val providerClass = javaClass
+        BlockcolcWidgets.runAsync {
+            try {
+                val snapshot = BlockcolcWidgets.read(appContext)
+                val views = WidgetRenderer.renderFor(appContext, providerClass, snapshot)
+                for (id in ids) {
+                    appWidgetManager.updateAppWidget(id, views)
+                }
+            } finally {
+                pending.finish()
+            }
         }
     }
 
@@ -21,8 +31,17 @@ abstract class BaseBlockcolcWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
-        val snapshot = BlockcolcWidgets.read(context)
-        appWidgetManager.updateAppWidget(appWidgetId, WidgetRenderer.renderFor(context, javaClass, snapshot))
+        val pending = goAsync()
+        val appContext = context.applicationContext
+        val providerClass = javaClass
+        BlockcolcWidgets.runAsync {
+            try {
+                val snapshot = BlockcolcWidgets.read(appContext)
+                appWidgetManager.updateAppWidget(appWidgetId, WidgetRenderer.renderFor(appContext, providerClass, snapshot))
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }
 

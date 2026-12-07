@@ -121,8 +121,17 @@ internal fun gildedLiveGlassInk(lightGlassInk:Boolean,liveGlass:Boolean):Color=w
     phase:Float=0.5f,
     animated:Boolean=false,
 ){
-    val pulse=if(animated)gildedPulse(phase)else 0.6f
+    PixelSparkleGlyph(modifier=modifier,color=color,phaseProvider={phase},animated=animated)
+}
+
+@Composable internal fun PixelSparkleGlyph(
+    modifier:Modifier=Modifier,
+    color:Color=MaterialTheme.colorScheme.primary,
+    phaseProvider:()->Float,
+    animated:Boolean=false,
+){
     Canvas(modifier.size(14.dp)){
+        val pulse=if(animated)gildedPulse(phaseProvider())else 0.6f
         val unit=nativePixelCell(minOf(size.width,size.height)/12f)
         val left=nativePixelOrigin(size.width,unit*12f)
         val top=nativePixelOrigin(size.height,unit*12f)
@@ -154,6 +163,18 @@ internal fun gildedLiveGlassInk(lightGlassInk:Boolean,liveGlass:Boolean):Color=w
     animated:Boolean=false,
     modifier:Modifier=Modifier,
 ){
+    GildedGoalSeal(label=label,dark=dark,onGlass=onGlass,lightGlassInk=lightGlassInk,phaseProvider={phase},animated=animated,modifier=modifier)
+}
+
+@Composable internal fun GildedGoalSeal(
+    label:String,
+    dark:Boolean,
+    onGlass:Boolean=false,
+    lightGlassInk:Boolean=false,
+    phaseProvider:()->Float,
+    animated:Boolean=false,
+    modifier:Modifier=Modifier,
+){
     val liveGlass=onGlass&&LocalNativeGlassLive.current
     val frostedLight=liveGlass&&!lightGlassInk
     val ink=when{
@@ -171,15 +192,15 @@ internal fun gildedLiveGlassInk(lightGlassInk:Boolean,liveGlass:Boolean):Color=w
         onGlass->NativePalette.goalGlassTint(lightGlassInk)
         else->NativePalette.goalTint(dark)
     }
-    val sweep=if(animated)gildedSweepFraction(phase)else null
     val sheenColor=if(frostedLight)Color(0x66faf6e8)else if(onGlass&&!lightGlassInk)Color(0x38faf6e8)else NativePalette.goalGoldBright(dark).copy(alpha=0.26f)
     Box(
         modifier
             .border(1.dp,border)
             .background(fill),
     ){
-        if(sweep!=null){
+        if(animated){
             Canvas(Modifier.matchParentSize()){
+                val sweep=gildedSweepFraction(phaseProvider())?:return@Canvas
                 val band=size.width*0.42f
                 val cx=-band+(size.width+band*2f)*sweep
                 drawRect(
@@ -196,7 +217,7 @@ internal fun gildedLiveGlassInk(lightGlassInk:Boolean,liveGlass:Boolean):Color=w
             verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(5.dp),
         ){
-            PixelSparkleGlyph(Modifier.size(11.dp),ink,phase,animated)
+            PixelSparkleGlyph(Modifier.size(11.dp),ink,phaseProvider,animated)
             NativeText(label,NativeTextRole.CAPTION,color=ink,maxLines=1,accent=true)
         }
     }

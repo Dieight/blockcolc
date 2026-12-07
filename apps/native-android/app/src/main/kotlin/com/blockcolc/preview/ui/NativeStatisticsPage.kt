@@ -69,7 +69,7 @@ import java.time.LocalDate
                     GildedGoalSeal(
                         label=ui.text(if(summary.start==summary.end)"已达每日目标"else"区间目标已达成"),
                         dark=dark,
-                        phase=gildedPhase.value,
+                        phaseProvider={gildedPhase.value},
                         animated=!ui.reduceMotion,
                         modifier=Modifier.testTag("statistics-goal-seal"),
                     )
@@ -79,7 +79,7 @@ import java.time.LocalDate
             FormalStatisticDuration(summary.durationMs,gilded=selectionGoalReached)
             Row(Modifier.fillMaxWidth().padding(bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(20.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    if(selectionGoalReached)PixelSparkleGlyph(Modifier.size(14.dp),goalAccent,gildedPhase.value,!ui.reduceMotion)
+                    if(selectionGoalReached)PixelSparkleGlyph(Modifier.size(14.dp),goalAccent,{gildedPhase.value},!ui.reduceMotion)
                     else PixelGlyph("flag",Modifier.size(14.dp),colors.primary)
                     NativeText(if(summary.goal>0L)"${summary.completed} / ${summary.goal}"else "${summary.completed}",NativeTextRole.BODY,color=if(selectionGoalReached)goalAccent else colors.onBackground,accent=true)
                     NativeText(ui.text("轮"),NativeTextRole.CAPTION,color=if(selectionGoalReached)goalAccent.copy(alpha=0.82f)else colors.onSurfaceVariant)

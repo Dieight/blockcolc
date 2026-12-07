@@ -67,9 +67,9 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val orientationChanged=abs(this.camera.defaultPitch-camera.defaultPitch)>1e-6||abs(this.camera.defaultAzimuth-camera.defaultAzimuth)>1e-6
         this.camera=camera;this.targets=owned(targets)
         pitch=pitch.coerceIn(camera.minPitch,64*PI/180)
-        if(selected!=null&&targets.none{it.id==selected}){selected=null;if(orientationChanged){pitch=camera.defaultPitch;azimuth=camera.defaultAzimuth};fit(true)}
-        else if(resetSpatial){pitch=camera.defaultPitch;azimuth=camera.defaultAzimuth;fit(true)}
-        else if(orientationChanged&&camera.preview){pitch=camera.defaultPitch;azimuth=camera.defaultAzimuth;fit(true)}
+        if(selected!=null&&targets.none{it.id==selected}){opening=null;selected=null;if(orientationChanged){pitch=camera.defaultPitch;azimuth=camera.defaultAzimuth};fit(true)}
+        else if(resetSpatial){opening=null;pitch=camera.defaultPitch;azimuth=camera.defaultAzimuth;fit(true)}
+        else if(orientationChanged&&camera.preview){opening=null;pitch=camera.defaultPitch;azimuth=camera.defaultAzimuth;fit(true)}
     }
     fun resize(aspect:Double){
         require(aspect.isFinite()&&aspect>0);if(this.aspect==aspect)return

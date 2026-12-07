@@ -39,6 +39,18 @@ import kotlinx.coroutines.delay
  * share the same saved facts; only the list's available height is different. */
 @Composable fun NativeQuickNotes(s:WorkspaceUiState,runtime:WorkspaceActions,compact:Boolean=false,onIssue:((String)->Unit)?=null){
     val ui=LocalNativeUi.current;val ink=LocalContentColor.current;val colors=MaterialTheme.colorScheme
+    val pageMemory=LocalNativePageMemory.current
+    val liveNoteIds=remember(s.notes){s.notes.mapTo(HashSet()){it.id}}
+    LaunchedEffect(pageMemory,liveNoteIds){
+        pageMemory?.prunePrefix("notes/"){key->
+            if(key=="notes/new")true
+            else {
+                val rest=key.removePrefix("notes/")
+                val slash=rest.indexOf('/')
+                slash>0&&rest.substring(0,slash) in liveNoteIds
+            }
+        }
+    }
     var input by rememberNativePageState("notes/new",stateSaver=TextFieldValue.Saver){TextFieldValue()}
     var validation by remember{mutableStateOf<String?>(null)}
     val create=rememberNativeRequest(s){input=TextFieldValue()}

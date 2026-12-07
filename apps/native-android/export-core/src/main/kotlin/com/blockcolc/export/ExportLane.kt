@@ -31,7 +31,8 @@ class ExportLane(private val sink:ExportSink?,private val now:()->Long=System::c
     }
     private fun drain(){
         while(true){
-            val item=synchronized(lock){if(closed||paused||!dirty){running=false;return};dirty=false;latest!!}
+            val item=synchronized(lock){val current=latest;if(closed||paused||!dirty||current==null){running=false;return};dirty=false;current}
+            val scheduledEpoch=item.epoch
             try{
                 val at=now();val output=FocusExport.project(item.state,sink!!.enrolledDate,at)
                 synchronized(publishing){
@@ -42,15 +43,15 @@ class ExportLane(private val sink:ExportSink?,private val now:()->Long=System::c
             }catch(_:Exception){
                 synchronized(lock){
                     running=false
-                    if(!closed&&!paused&&dirty){running=true;executor!!.execute(::drain)}
-                    else if(!closed&&!paused&&item.epoch==epoch){dirty=true;retry=executor!!.schedule({synchronized(lock){if(!running&&!closed&&!paused){running=true;executor.execute(::drain)}}},delay,TimeUnit.MILLISECONDS);delay=minOf(delay*2,300000)}
+                    if(!closed&&!paused&&dirty&&latest!=null){running=true;executor!!.execute(::drain)}
+                    else if(!closed&&!paused&&epoch==scheduledEpoch&&latest!=null){dirty=true;retry=executor!!.schedule({synchronized(lock){if(!running&&!closed&&!paused&&epoch==scheduledEpoch&&latest!=null){running=true;executor.execute(::drain)}}},delay,TimeUnit.MILLISECONDS);delay=minOf(delay*2,300000)}
                 }
                 return
             }
             synchronized(lock){
-                if(!dirty&&!closed&&!paused&&item.epoch==epoch){
+                if(!dirty&&!closed&&!paused&&epoch==scheduledEpoch&&latest!=null){
                     val at=now();val next=FocusExport.date(at).plusDays(1).atStartOfDay().toInstant(java.time.ZoneOffset.ofHours(8)).toEpochMilli()
-                    retry=executor!!.schedule({synchronized(lock){if(!closed&&!paused){dirty=true;if(!running){running=true;executor.execute(::drain)}}}},maxOf(1,next-at),TimeUnit.MILLISECONDS)
+                    retry=executor!!.schedule({synchronized(lock){if(!closed&&!paused&&epoch==scheduledEpoch&&latest!=null){dirty=true;if(!running){running=true;executor.execute(::drain)}}}},maxOf(1,next-at),TimeUnit.MILLISECONDS)
                 }
             }
         }

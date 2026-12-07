@@ -24,7 +24,7 @@ function objectWithKeys(value, allowed) {
 function nonoverlapping(intervals, history) {
   const known = history.map(row => ({
     from: Date.parse(row.startedAt), to: Date.parse(row.startedAt) + row.actualDurationMs,
-  }));
+  })).sort((a, b) => a.from - b.from || a.to - b.to);
   const accepted = [];
   let index = 0;
   for (const interval of intervals) {
@@ -197,7 +197,11 @@ export class Integrations {
   sweep() {
     const now = this.cloud.clock();
     for (const { user } of this.db.prepare('SELECT user FROM integration_runs WHERE expires<=? LIMIT 20').all(now)) {
-      this.cloud.transaction(() => this.expire(user, now));
+      try {
+        this.cloud.transaction(() => this.expire(user, now));
+      } catch (error) {
+        console.error(`[cloud] integration sweep failed for account ${user}:`, error?.message ?? error);
+      }
     }
     this.db.prepare('DELETE FROM native_focus_reservations WHERE expires<=?').run(now);
     this.db.prepare('DELETE FROM integration_focus_receipts WHERE created<?').run(now - 60 * day);

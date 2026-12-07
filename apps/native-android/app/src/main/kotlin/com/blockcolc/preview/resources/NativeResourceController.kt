@@ -34,7 +34,9 @@ internal class NativeResourceController private constructor(context:Context,dire
     private val library=ResourcePackLibrary(directory,AndroidResourceLibraryIndex(directory))
     private val listeners=CopyOnWriteArrayList<(NativeResourceLibraryView)->Unit>()
     private val gate=Any();private var inFlight=false;@Volatile private var closed=false
-    private var deferredCloudSelection:Pair<String?,String?>?=null
+    private var explicitEpoch=0L
+    private var deferredCloudSelection:Triple<String?,String?,Long>?=null
+    private var pendingImportUri:Uri?=null
     @Volatile private var value=NativeResourceLibraryView()
     fun snapshot()=value
     fun subscribe(listener:(NativeResourceLibraryView)->Unit):()->Unit{
@@ -42,30 +44,48 @@ internal class NativeResourceController private constructor(context:Context,dire
     }
     private fun publish(next:NativeResourceLibraryView){value=next;main.post{if(!closed)for(listener in listeners)listener(next)}}
     private fun code(error:Exception):String=when(error){is ResourceLibraryFailure->error.code;is ResourcePackException->error.code;else->"RESOURCE_OPERATION_FAILED"}
+    private fun isExplicitOperation(operation:String)=operation=="original"||operation.startsWith("select:")||operation.startsWith("remove:")||operation=="import"
     private fun perform(operation:String,reload:Boolean=false,action:()->Unit){
         val start=android.os.SystemClock.uptimeMillis();var initiallyReady=false
+        val explicit=isExplicitOperation(operation)
         synchronized(gate){if(closed||inFlight)return;initiallyReady=value.ready;inFlight=true
-            if(operation=="original"||operation.startsWith("select:")||operation.startsWith("remove:")||operation=="import")deferredCloudSelection=null
+            if(explicit){explicitEpoch++;deferredCloudSelection=null}
             publish(value.copy(busy=true,error=null,operation=operation))}
         executor.execute{
-            var error:String?=null
-            try{action()}catch(e:CancellationException){/* no metadata is invented */}catch(e:Exception){error=code(e)}
-            var metadata=value.metadata;var contents=value.contents
-            try{metadata=library.snapshot();contents=Collections.unmodifiableMap(library.inspectContents())}catch(e:Exception){if(error==null)error=code(e)}
-            if(error==null&&metadata!=null){
-                val choice=com.blockcolc.preview.CloudResourceChoices(context,choiceName)
-                val explicit=operation=="original"||operation.startsWith("select:")||operation.startsWith("remove:")||operation=="import"
-                if(explicit||choice.read()==null){choice.save(metadata.activeId,metadata.baseId);com.blockcolc.preview.NativeCloudController.peek()?.changed()}
+            try{
+                var error:String?=null
+                try{action()}catch(e:CancellationException){/* no metadata is invented */}catch(e:Exception){error=code(e)}
+                var metadata=value.metadata;var contents=value.contents
+                try{metadata=library.snapshot();contents=Collections.unmodifiableMap(library.inspectContents())}catch(e:Exception){if(error==null)error=code(e)}
+                if(error==null&&metadata!=null){
+                    try{
+                        val choice=com.blockcolc.preview.CloudResourceChoices(context,choiceName)
+                        if(explicit||choice.read()==null){choice.save(metadata.activeId,metadata.baseId);com.blockcolc.preview.NativeCloudController.peek()?.changed()}
+                    }catch(e:Exception){error=code(e)}
+                }
+                synchronized(gate){if(!closed){
+                    val selectionChanged=value.metadata?.activeId!=metadata?.activeId||value.metadata?.baseId!=metadata?.baseId
+                    val retryRepairedImport=operation=="import"&&error==null&&value.worldError!=null&&!selectionChanged
+                    publish(value.copy(ready=true,metadata=metadata,contents=contents,error=error,
+                        worldError=if(selectionChanged)null else value.worldError,reload=value.reload+if(reload||retryRepairedImport)1 else 0))
+                }}
+            }finally{
+                val wait=if(initiallyReady)(240-(android.os.SystemClock.uptimeMillis()-start)).coerceAtLeast(0)else 0
+                val posted=main.postDelayed({
+                    val (nextImport,deferred)=synchronized(gate){
+                        inFlight=false
+                        if(!closed)publish(value.copy(busy=false,operation=null))
+                        val queuedImport=pendingImportUri.also{pendingImportUri=null}
+                        val queuedCloud=deferredCloudSelection?.takeIf{it.third==explicitEpoch}.also{deferredCloudSelection=null}
+                        queuedImport to queuedCloud
+                    }
+                    when{
+                        nextImport!=null->import(nextImport)
+                        deferred!=null->cloudSelection(deferred.first,deferred.second)
+                    }
+                },wait)
+                if(!posted)synchronized(gate){inFlight=false}
             }
-            synchronized(gate){if(!closed){
-                val selectionChanged=value.metadata?.activeId!=metadata?.activeId||value.metadata?.baseId!=metadata?.baseId
-                val retryRepairedImport=operation=="import"&&error==null&&value.worldError!=null&&!selectionChanged
-                publish(value.copy(ready=true,metadata=metadata,contents=contents,error=error,
-                    worldError=if(selectionChanged)null else value.worldError,reload=value.reload+if(reload||retryRepairedImport)1 else 0))
-            }}
-            val wait=if(initiallyReady)(240-(android.os.SystemClock.uptimeMillis()-start)).coerceAtLeast(0)else 0
-            main.postDelayed({val deferred=synchronized(gate){inFlight=false;if(!closed)publish(value.copy(busy=false,operation=null));deferredCloudSelection.also{deferredCloudSelection=null}}
-                deferred?.let{cloudSelection(it.first,it.second)}},wait)
         }
     }
     fun refresh()=perform("refresh"){ }
@@ -73,7 +93,7 @@ internal class NativeResourceController private constructor(context:Context,dire
     fun select(id:String?,base:Boolean=false)=perform("select:${if(base)"base"else"active"}:$id"){library.select(id,base)}
     fun original()=perform("original"){library.useOriginal()}
     internal fun cloudSelection(active:String?,base:String?){
-        synchronized(gate){if(closed)return;if(inFlight){deferredCloudSelection=active to base;return}}
+        synchronized(gate){if(closed)return;if(inFlight){deferredCloudSelection=Triple(active,base,explicitEpoch);return}}
         perform("cloud-selection"){
             val available=library.snapshot().items.map{it.id}.toSet()
             if(listOfNotNull(active,base).all{it in available}){
@@ -82,10 +102,13 @@ internal class NativeResourceController private constructor(context:Context,dire
         }
     }
     fun remove(id:String)=perform("remove:$id"){library.remove(id)}
-    fun import(uri:Uri)=perform("import"){
-        val name=context.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{cursor->
-            if(cursor.moveToFirst())cursor.getString(0)else null}?:"Imported resource pack"
-        library.importPack(name,{checkNotNull(context.contentResolver.openInputStream(uri)){"Cannot open resource original"}})
+    fun import(uri:Uri){
+        synchronized(gate){if(closed)return;if(inFlight){pendingImportUri=uri;explicitEpoch++;deferredCloudSelection=null;return}}
+        perform("import"){
+            val name=context.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{cursor->
+                if(cursor.moveToFirst())cursor.getString(0)else null}?:"Imported resource pack"
+            library.importPack(name,{checkNotNull(context.contentResolver.openInputStream(uri)){"Cannot open resource original"}})
+        }
     }
     internal fun openForWorld(selection:ResourceWorldSelection,cancelled:()->Boolean):ResourceLibraryLease{
         val lease=library.openSelection(cancelled)

@@ -46,18 +46,18 @@ export function assembleDomain(entries,asset){
     if(key.startsWith('$/')){const name=key.slice(2);fail(singletons.has(name));root[name]=JSON.parse(wire);continue;}
     const index=key.indexOf('/'),section=key.slice(0,index),id=key.slice(index+1);
     fail(index>0&&arrays.has(section)&&id.length>0&&id.length<=512);
-    const row=JSON.parse(wire);fail(Number.isSafeInteger(row.ordinal)&&row.ordinal>=0&&row.ordinal<=100000);
-    const value=row.value;fail(identity(section,value)===id,'ENTITY_ID_MISMATCH');
+    const row=JSON.parse(wire);fail(row&&typeof row==='object'&&!Array.isArray(row)&&Number.isSafeInteger(row.ordinal)&&row.ordinal>=0&&row.ordinal<=100000);
+    const value=row.value;fail((typeof value==='string'||(value&&typeof value==='object'&&!Array.isArray(value)))&&identity(section,value)===id,'ENTITY_ID_MISMATCH');
     const slot=assetSlot(section);
     if(slot&&value[slot]!=null){
-      const reference=value[slot];fail(reference&&Object.keys(reference).join()==='$asset'&&hashPattern.test(reference.$asset));
+      const reference=value[slot];fail(reference&&typeof reference==='object'&&!Array.isArray(reference)&&Object.keys(reference).join()==='$asset'&&hashPattern.test(reference.$asset));
       const body=asset(reference.$asset);expanded+=Buffer.byteLength(body);fail(expanded<=512*1024*1024,'WORKSPACE_TOO_LARGE',413);
       value[slot]=JSON.parse(body);
     }
     (rows[section]??=[]).push({ordinal:row.ordinal,id,value});
   }
   for(const name of singletons)fail(Object.hasOwn(root,name),'INCOMPLETE_WORKSPACE');
-  for(const name of arrays)root[name]=(rows[name]??=[]).sort((a,b)=>a.ordinal-b.ordinal||a.id.localeCompare(b.id)).map(row=>row.value);
+  for(const name of arrays)root[name]=(rows[name]??=[]).sort((a,b)=>a.ordinal-b.ordinal||(a.id<b.id?-1:a.id>b.id?1:0)).map(row=>row.value);
   try{return parseDomainState(root);}catch{throw new ApiError(409,'DOMAIN_CONFLICT');}
 }
 export function assetKeys(entries){

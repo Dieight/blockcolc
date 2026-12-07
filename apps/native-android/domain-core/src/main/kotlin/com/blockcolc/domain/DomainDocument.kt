@@ -51,6 +51,16 @@ class DomainDocument private constructor(private val wire:CanonicalWire, private
         val slice=blueprintSlices[section to entityId]?:return false
         return actual.length==slice.end-slice.start&&wire.matches(slice.start,actual)
     }
+    fun blueprintSliceLength(section:String,entityId:String):Int =
+        blueprintSlices[section to entityId]?.let{it.end-it.start}?:-1
+    fun matchesBlueprint(section:String,entityId:String,other:DomainDocument):Boolean {
+        if(this===other)return true
+        val a=blueprintSlices[section to entityId]
+        val b=other.blueprintSlices[section to entityId]
+        if(a==null||b==null)return a==null&&b==null
+        val len=a.end-a.start
+        return len==b.end-b.start&&wire.matchesSlice(a.start,len,other.wire,b.start)
+    }
     /** The store can apply just this singleton after verifying the same base
      * document in its transaction. Parsing a document does not grant a patch. */
     fun activeFocusWireFrom(base:DomainDocument):String? =
@@ -273,6 +283,8 @@ class DomainDocument private constructor(private val wire:CanonicalWire, private
                 val worker=FutureTask{prove(lanes[1])}
                 Thread(worker,"blockcolc-blueprint-proof").apply{isDaemon=true;start()}
                 try{prove(lanes[0]).also{it.putAll(worker.get())}}
+                catch(error:java.util.concurrent.ExecutionException){throw error.cause?:error}
+                catch(error:InterruptedException){Thread.currentThread().interrupt();throw error}
                 finally{worker.cancel(true)}
             }
         }

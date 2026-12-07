@@ -42,7 +42,7 @@ export class CloudStore {
     this.integrations=new Integrations(this);
     this.sync=new SyncV2(this);
   }
-  transaction(work){this.db.exec('BEGIN IMMEDIATE');try{const result=work();this.db.exec('COMMIT');return result;}catch(error){this.db.exec('ROLLBACK');throw error;}}
+  transaction(work){this.db.exec('BEGIN IMMEDIATE');try{const result=work();this.db.exec('COMMIT');return result;}catch(error){try{this.db.exec('ROLLBACK');}catch{}throw error;}}
   close(){this.db.close();}
 
   account(user){return this.auth.account(user);}
@@ -79,7 +79,7 @@ export class CloudStore {
       if(!this.integrations.externalBusy(s.user))this.db.prepare('DELETE FROM presence WHERE user=?').run(s.user);
     }
     const actual=this.head(s.user);return {owner:actual.owner,generation:actual.execution};});}
-  release(s,{generation}){return this.transaction(()=>{const h=this.head(s.user);fail(h.owner===s.device&&h.execution===generation,'EXECUTION_CHANGED',409);
+  release(s,{generation}){this.assertSession(s);return this.transaction(()=>{const h=this.head(s.user);fail(h.owner===s.device&&h.execution===generation,'EXECUTION_CHANGED',409);
     this.db.prepare('UPDATE heads SET owner=NULL,execution=execution+1,changed=? WHERE user=?').run(this.clock(),s.user);
     this.integrations.forgetNativeReservations(s.user);
     if(!this.integrations.externalBusy(s.user))this.db.prepare('DELETE FROM presence WHERE user=?').run(s.user);
@@ -94,8 +94,10 @@ export class CloudStore {
       const h=this.head(s.user);fail(h.epoch===input.epoch,'WORKSPACE_REPLACED',409);
       const previous=this.entries(s.user),conflicts=[],seen=new Set(),accepted=[];
       for(const change of input.changes){
+        fail(change&&typeof change==='object'&&!Array.isArray(change));
         validateKey(change.key);fail(!seen.has(change.key));seen.add(change.key);
         fail(change.before===null||hashPattern.test(change.before));fail(change.canonical===null||typeof change.canonical==='string');
+        if(change.canonical!==null)fail(Buffer.byteLength(change.canonical)<=4*1024*1024,'ENTITY_TOO_LARGE',413);
         const current=previous[change.key]??null;
         if(change.canonical===current&&protocol2)continue;
         const actual=current==null?null:sha(current);

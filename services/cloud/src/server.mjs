@@ -6,14 +6,15 @@ import { isIntegrationApi } from './integrations.mjs';
 
 export function createCloudHandler(store,{onError=()=>{}}={}){
   const rate=new Map();let largeReads=0;
-  const limit=(key,maximum,window)=>{const now=Date.now();let entry=rate.get(key);if(!entry||entry.until<now){entry={count:0,until:now+window};rate.set(key,entry);}fail(++entry.count<=maximum,'RATE_LIMIT',429);
-    if(rate.size>10000)for(const [id,value]of rate)if(value.until<now)rate.delete(id);};
+  const limit=(key,maximum,window)=>{const now=Date.now();let entry=rate.get(key);if(!entry||entry.until<now){
+    if(rate.size>=10000){for(const [id,value]of rate)if(value.until<now)rate.delete(id);fail(rate.size<10000||rate.has(key),'RATE_LIMIT',429);}
+    entry={count:0,until:now+window};rate.set(key,entry);}fail(++entry.count<=maximum,'RATE_LIMIT',429);};
   const read=async(req,max=256*1024)=>{
     fail(!req.headers['content-encoding'],'UNSUPPORTED_ENCODING',415);
     const length=Number(req.headers['content-length']);if(Number.isFinite(length))fail(length>=0&&length<=max,'REQUEST_TOO_LARGE',413);
     const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>max)throw new ApiError(413,'REQUEST_TOO_LARGE');chunks.push(chunk);}return Buffer.concat(chunks,size);
   };
-  const json=async(req,max)=>{const bytes=await read(req,max);try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw new ApiError(400,'INVALID_JSON');}};
+  const json=async(req,max)=>{const bytes=await read(req,max);let parsed;try{parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw new ApiError(400,'INVALID_JSON');}fail(parsed&&typeof parsed==='object'&&!Array.isArray(parsed));return parsed;};
   const handler=async(req,res,clientAddress)=>{
     res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'");
@@ -51,7 +52,7 @@ export function createCloudHandler(store,{onError=()=>{}}={}){
       let result;
       if(req.method==='GET'&&path==='/v1/account')result=store.account(session.user);
       else if(req.method==='PATCH'&&path==='/v1/account')result=store.updateAccount(session,await authorizedJson());
-      else if(req.method==='POST'&&path==='/v1/password'){await store.changePassword(session,await authorizedJson());result={ok:true};}
+      else if(req.method==='POST'&&path==='/v1/password'){limit('password:'+session.user,12,600000);await store.changePassword(session,await authorizedJson());result={ok:true};}
       else if(req.method==='POST'&&path==='/v1/logout'){store.logout(session);result={ok:true};}
       else if(req.method==='GET'&&path==='/v1/devices')result={devices:store.devices(session)};
       else if(req.method==='POST'&&path==='/v1/devices/revoke'){store.revokeDevice(session,(await authorizedJson()).id);result={ok:true};}

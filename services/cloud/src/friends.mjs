@@ -13,11 +13,11 @@ export class FriendsStore {
     // invitation. The reader explicitly adds this read-only source instead.
     const external=this.db.prepare('SELECT 1 FROM external_sources WHERE user=? AND enabled=1').get(other.id);
     this.db.prepare('INSERT INTO friends VALUES(?,?,?,?)').run(a,b,external?'accepted':'pending',s.user);return {sent:true};}
-  relation(s,id,action){const [a,b]=this.pair(s.user,id),row=this.db.prepare('SELECT * FROM friends WHERE a=? AND b=?').get(a,b);fail(row,'FRIEND_NOT_FOUND',404);
+  relation(s,id,action){fail(typeof id==='string'&&id.length>0&&id.length<=128);const [a,b]=this.pair(s.user,id),row=this.db.prepare('SELECT * FROM friends WHERE a=? AND b=?').get(a,b);fail(row,'FRIEND_NOT_FOUND',404);
     if(action==='accept'){fail(row.status==='pending'&&row.sender!==s.user&&this.store.account(s.user).friendsEnabled);this.db.prepare("UPDATE friends SET status='accepted' WHERE a=? AND b=?").run(a,b);}
     else if(action==='remove'){this.store.transaction(()=>{this.db.prepare('DELETE FROM friends WHERE a=? AND b=?').run(a,b);this.db.prepare('DELETE FROM friend_sharing WHERE (user=? AND friend=?) OR (user=? AND friend=?)').run(a,b,b,a);});}
     else fail(false);return {ok:true};}
-  friendPolicy(s,id,value){const [a,b]=this.pair(s.user,id);fail(this.db.prepare("SELECT 1 FROM friends WHERE a=? AND b=? AND status='accepted'").get(a,b),'FRIEND_NOT_FOUND',404);
+  friendPolicy(s,id,value){fail(typeof id==='string'&&id.length>0&&id.length<=128);const [a,b]=this.pair(s.user,id);fail(this.db.prepare("SELECT 1 FROM friends WHERE a=? AND b=? AND status='accepted'").get(a,b),'FRIEND_NOT_FOUND',404);
     fail(!this.db.prepare('SELECT 1 FROM external_sources WHERE user=?').get(id),'READ_ONLY_FRIEND',409);
     if(value===null)this.db.prepare('DELETE FROM friend_sharing WHERE user=? AND friend=?').run(s.user,id);
     else this.db.prepare('INSERT INTO friend_sharing VALUES(?,?,?) ON CONFLICT(user,friend) DO UPDATE SET value=excluded.value').run(s.user,id,canonical(sharing(value)));return {ok:true};}
@@ -77,6 +77,7 @@ export class FriendsStore {
     return source.enabled&&!source.error&&source.expires>this.store.clock()&&source.projection!=null;
   }
   friendHistory(s,id){
+    fail(typeof id==='string'&&id.length>0&&id.length<=128);
     const [a,b]=this.pair(s.user,id);
     fail(this.store.account(s.user).friendsEnabled&&this.db.prepare("SELECT 1 FROM friends WHERE a=? AND b=? AND status='accepted'").get(a,b),
       'FRIEND_NOT_FOUND',404);

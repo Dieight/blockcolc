@@ -183,3 +183,22 @@ test('cloud backup restores the habit duration and round target with the workspa
   const restored = f.store.restore(f.session, { revision: current.revision, requestId: 'test-restore-prefs' });
   assert.deepEqual(JSON.parse(restored.entries['@preferences']), prefs);
 });
+
+test('out-of-order focusHistory never double-counts overlapping external backfill intervals', async t => {
+  const f = await fixture(t);
+  const created = execute(createInitialState(), {
+    type: 'CreateHabitProject', projectId: 'writing', title: 'Writing',
+    blueprintId: 'builtin-timber-house', targetRounds: 10,
+  }, { now: () => new Date(start - minute) });
+  assert.equal(created.ok, true);
+  f.push({ ...splitDomain(created.state).entries, '@preferences': canonical(prefs) });
+  f.advance(200 * minute);
+  // Seed history out of chronological order: later interval first, then earlier interval.
+  assert.equal(f.offline('later', 100, 125, 'Writing').focusMs, 25 * minute);
+  assert.equal(f.offline('earlier', 0, 25, 'Writing').focusMs, 25 * minute);
+  // Backfill spanning both must only accept [25..100] (75m) + [125..130] (5m) = 80m.
+  const span = f.offline('spanning', 0, 130, 'Writing');
+  assert.equal(span.focusMs, 80 * minute);
+  const total = f.workspace().focusHistory.reduce((sum, row) => sum + row.actualDurationMs, 0);
+  assert.equal(total, 130 * minute);
+});

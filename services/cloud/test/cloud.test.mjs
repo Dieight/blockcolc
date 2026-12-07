@@ -363,3 +363,42 @@ test('compact replace receipts, daily isolation, password revocation cleanup, as
   assert.equal(store.db.prepare('SELECT count(*) n FROM receipts WHERE user=? AND id=?').get(a.user,'compact-replace-1234').n,0);
 });
 
+test('hardening: rejects non-object JSON, limits password changes, caps commit canonical bytes, validates friend id and release session',async t=>{
+  const {store}=fixture(t),{login,session:a}=await user(store,'alice'),b=await otherDevice(store,'alice');
+  seed(store,a);
+  // Revoked session cannot release execution lock.
+  store.revokeDevice(a,b.device);
+  assert.throws(()=>store.release(b,{generation:store.head(a.user).execution}),{code:'UNAUTHORIZED'});
+  // Non-string friend id rejected cleanly.
+  assert.throws(()=>store.relation(a,null,'accept'),{code:'INVALID_INPUT'});
+  assert.throws(()=>store.friendPolicy(a,'',{status:true}),{code:'INVALID_INPUT'});
+  assert.throws(()=>store.friendHistory(a,123),{code:'INVALID_INPUT'});
+  // Oversized canonical entry (>4 MiB) rejected before overlap scan.
+  const h=store.head(a.user);
+  assert.throws(()=>store.commit(a,{
+    requestId:'oversized-commit-1234',epoch:h.epoch,execution:h.execution,
+    changes:[{key:'quickNotes/big',before:null,canonical:'"'+('x'.repeat(4*1024*1024+16))+'"'}],
+  }),{code:'ENTITY_TOO_LARGE',status:413});
+  // HTTP server: reject non-object JSON body and rate-limit POST /v1/password after 12 attempts.
+  const server=createCloudServer(store);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  const port=server.address().port;
+  const post=(path,body,token)=>new Promise((resolve,reject)=>{
+    const req=httpRequest({hostname:'127.0.0.1',port,path,method:'POST',headers:{'content-type':'application/json',...(token?{authorization:`Bearer ${token}`}:{})}},res=>{
+      let data='';res.on('data',c=>data+=c);res.on('end',()=>resolve({status:res.statusCode,body:data}));
+    });
+    req.on('error',reject);req.end(body);
+  });
+  const arrRes=await post('/v1/login','[]');
+  assert.equal(arrRes.status,400);
+  const strRes=await post('/v1/login','"hello"');
+  assert.equal(strRes.status,400);
+  for(let i=0;i<12;i++){
+    const res=await post('/v1/password',JSON.stringify({currentPassword:'wrong',password:'still wrong password'}),login.token);
+    assert.notEqual(res.status,429);
+  }
+  const limited=await post('/v1/password',JSON.stringify({currentPassword:'wrong',password:'still wrong password'}),login.token);
+  assert.equal(limited.status,429);
+});
+

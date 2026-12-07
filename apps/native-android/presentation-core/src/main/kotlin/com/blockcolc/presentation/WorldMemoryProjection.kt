@@ -37,7 +37,7 @@ object WorldMemoryProjection {
         val reportsByProject=reports.groupBy{it.getString("projectId")}
         fun known(row:JSONObject)=row.getString("kind")!="unallocated"
         fun complete(row:JSONObject)=countsAsFocusRound(row)&&row.getLong("actualDurationMs")>0
-        fun interrupted(row:JSONObject)=row.getString("status")=="interrupted"&&row.getLong("actualDurationMs")>0
+        fun interrupted(row:JSONObject)=row.getString("status")=="interrupted"&&FocusProjection.reportedDuration(row)>0
         fun duration(rows:List<JSONObject>)=rows.sumOf(FocusProjection::reportedDuration)
         fun cycleDuration(rows:List<JSONObject>)=rows.sumOf{row->
             row.optJSONObject("external")?.takeIf{it.getBoolean("credited")}?.getLong("roundMs")?:FocusProjection.reportedDuration(row)
@@ -70,13 +70,20 @@ object WorldMemoryProjection {
         val finiteByProject=knownRows.filter{it.getString("kind")=="finite-subtask"}.groupBy{it.optString("projectId")}
         val attributedByTarget=knownRows.groupBy{it.optString("targetId")}
         val marathonByProject=history.filter{it.optBoolean("marathon",false)}.groupBy{it.getString("projectId")}
-        val sessionsByProject=HashMap<String,MutableList<JSONObject>>()
-        val sessionsByTarget=HashMap<String,MutableList<JSONObject>>()
-        // This traversal preserves stored history order for last-focus dates.
+        val attributedByProject=HashMap<String,MutableList<JSONObject>>()
+        val attributedForTarget=HashMap<String,MutableList<JSONObject>>()
+        val lastByProject=HashMap<String,JSONObject>()
+        val lastByTarget=HashMap<String,JSONObject>()
+        // This traversal preserves stored history order for last-focus dates while
+        // accumulating attributed rows so folded partial extension tails are included.
         for(session in history){
             val row=bySession[session.getString("id")]?.takeIf(::known)?:continue
-            sessionsByProject.getOrPut(row.optString("projectId")){ArrayList()}.add(session)
-            sessionsByTarget.getOrPut(row.optString("targetId")){ArrayList()}.add(session)
+            val projKey=row.optString("projectId")
+            val targetKey=row.optString("targetId")
+            attributedByProject.getOrPut(projKey){ArrayList()}.add(row)
+            attributedForTarget.getOrPut(targetKey){ArrayList()}.add(row)
+            lastByProject[projKey]=session
+            lastByTarget[targetKey]=session
         }
         val archives=ArrayList<BuildingArchive>()
         for(project in projects.filter{it.getString("kind")=="finite"&&it.getString("status")=="monument"}){
@@ -112,7 +119,7 @@ object WorldMemoryProjection {
         data class MemoryInput(val id:String,val projectId:String,val title:String,val cycleNumber:Long?,val status:String,val active:Boolean,val blueprint:String,val completion:Int,val condition:Int)
         val visible=projects.filter{it.getString("status")!="deleted"&&it.optJSONObject("habit")?.getBoolean("awaitingNextBuilding")!=true}
         val conditions=rows("projectConditions").associateBy{it.getString("projectId")}
-        val active=state.optString("activeProjectId")
+        val active=state.opt("activeProjectId")
         val inputs=visible.map{p->val id=p.getString("id");MemoryInput(id,id,p.getString("title"),null,p.getString("status"),id==active,p.getString("blueprintId"),DomainEngine.progress(p),conditions.getValue(id).getInt("conditionBasisPoints"))}+
             habits.map{h->MemoryInput(h.getString("id"),h.getString("habitProjectId"),h.getString("habitTitle"),h.getLong("cycleNumber"),"monument",false,h.getString("blueprintId"),10000,10000)}
         val archiveById=HashMap<String,BuildingArchive>()
@@ -120,8 +127,8 @@ object WorldMemoryProjection {
         val memories=inputs.map{building->
             val project=projectsById[building.id];val archive=archiveById[building.id]
             val habit=project?.optJSONObject("habit")
-            val sessions=(if(building.cycleNumber!=null)sessionsByTarget[building.id] else sessionsByProject[building.id]).orEmpty()
-            val last=sessions.lastOrNull()
+            val sessions=(if(building.cycleNumber!=null)attributedForTarget[building.id] else attributedByProject[building.id]).orEmpty()
+            val last=if(building.cycleNumber!=null)lastByTarget[building.id] else lastByProject[building.id]
             val lastDate=last?.let{if(it.getString("status")=="interrupted")DomainTime.localDate(it.getString("interruptedAt"),it.getString("timeZoneAtStart"))else it.getString("completedLocalDate")}
             val next=project?.takeIf{it.getString("kind")=="finite"}?.getJSONArray("subtasks")?.let{a->List(a.length()){a.getJSONObject(it)}.firstOrNull{it.getInt("progressBasisPoints")<10000}?.getString("title")}
             val habitCount=habit?.getJSONArray("completedFocusSessionIds")?.length();val habitTarget=habit?.getInt("targetRounds")

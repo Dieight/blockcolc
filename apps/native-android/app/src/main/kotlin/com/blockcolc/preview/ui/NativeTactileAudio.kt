@@ -16,9 +16,14 @@ import kotlin.math.sin
  * and system sound-effects settings, and never requests audio focus. */
 internal object NativeTactileAudio {
     private const val SAMPLE_RATE = 22_050
-    private val worker = Executors.newSingleThreadExecutor { r ->
+    private val tickWorker = Executors.newSingleThreadExecutor { r ->
         Thread(r, "blockcolc-tactile-sfx").apply { isDaemon = true }
     }
+    private val chimeWorker = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "blockcolc-tactile-chime").apply { isDaemon = true }
+    }
+    private val pendingCue = java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>(null)
+    private val cueScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun allowed(context: Context): Boolean = runCatching {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
@@ -26,37 +31,64 @@ internal object NativeTactileAudio {
         Settings.System.getInt(context.contentResolver, Settings.System.SOUND_EFFECTS_ENABLED, 1) != 0
     }.getOrDefault(false)
 
+    private fun enqueueLatestCue(task: () -> Unit) {
+        pendingCue.set(task)
+        if (cueScheduled.compareAndSet(false, true)) {
+            tickWorker.execute {
+                try {
+                    while (true) {
+                        val next = pendingCue.getAndSet(null) ?: break
+                        next()
+                    }
+                } finally {
+                    cueScheduled.set(false)
+                    if (pendingCue.get() != null && cueScheduled.compareAndSet(false, true)) {
+                        tickWorker.execute {
+                            try {
+                                while (true) {
+                                    val next = pendingCue.getAndSet(null) ?: break
+                                    next()
+                                }
+                            } finally {
+                                cueScheduled.set(false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun tick(context: Context, freqHz: Float = 1180f) {
-        if (!allowed(context)) return
         val appCtx = context.applicationContext
-        worker.execute { playPcm(appCtx, synthSweep(freqHz, freqHz * 0.42f, 22, 0.09f, triangle = true)) }
+        enqueueLatestCue {
+            if (allowed(appCtx)) playPcm(synthSweep(freqHz, freqHz * 0.42f, 22, 0.09f, triangle = true))
+        }
     }
 
     fun bounce(context: Context, amplitude: Float = 0.7f) {
-        if (!allowed(context)) return
         val amp = amplitude.coerceIn(0.15f, 1f)
         val appCtx = context.applicationContext
-        worker.execute { playPcm(appCtx, synthSweep(320f + amp * 130f, 165f, 44, 0.12f * amp, triangle = false)) }
+        enqueueLatestCue {
+            if (allowed(appCtx)) playPcm(synthSweep(320f + amp * 130f, 165f, 44, 0.12f * amp, triangle = false))
+        }
     }
 
     fun chime(context: Context) {
-        if (!allowed(context)) return
         val appCtx = context.applicationContext
-        worker.execute { playPcm(appCtx, synthChime()) }
+        chimeWorker.execute { if (allowed(appCtx)) playPcm(synthChime()) }
     }
 
     /** Radiant ascending 4-note golden bell arpeggio for daily goal attainment. */
     fun goalChime(context: Context) {
-        if (!allowed(context)) return
         val appCtx = context.applicationContext
-        worker.execute { playPcm(appCtx, synthGoalChime()) }
+        chimeWorker.execute { if (allowed(appCtx)) playPcm(synthGoalChime()) }
     }
 
     /** Crisp 5-note celesta harmonic flourish (D major 9th) for achievement unlocks. */
     fun achievementChime(context: Context) {
-        if (!allowed(context)) return
         val appCtx = context.applicationContext
-        worker.execute { playPcm(appCtx, synthAchievementChime()) }
+        chimeWorker.execute { if (allowed(appCtx)) playPcm(synthAchievementChime()) }
     }
 
     private fun synthSweep(startHz: Float, endHz: Float, durationMs: Int, gain: Float, triangle: Boolean): ShortArray {
@@ -146,9 +178,8 @@ internal object NativeTactileAudio {
         }
     }
 
-    private fun playPcm(context: Context, samples: ShortArray) {
+    private fun playPcm(samples: ShortArray) {
         runCatching {
-            if (!allowed(context)) return
             val bytes = samples.size * 2
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)

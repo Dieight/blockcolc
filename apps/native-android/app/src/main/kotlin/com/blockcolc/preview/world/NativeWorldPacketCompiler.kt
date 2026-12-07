@@ -88,7 +88,8 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             resourceCompiler?.clear();resourceAssets=options.resources
             resourceCompiler=options.resources?.let{NativeResourceStructureCompiler(it.stack,it.textures,it.palette,specials=it.specials)}
             resourcePackets=options.resources?.let{NativeResourcePackets(it.textures)}
-            root=null;owners.clear()
+            rootCompiler?.clear();rootCompiler=null
+            root=null;singlePlinth=null;owners.clear()
         }
         if(options.narrative==WorldDisplayNarrative.SINGLE){
             return prepareSingleBuilding(request,world,options,cancelled)
@@ -256,7 +257,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val sample=if(maquette) maquetteEnvironment(baseSample,options.quality,options.darkSurface) else baseSample
         val materialState=NativeSurfaceState(ambientOcclusion=options.quality.ambientOcclusion)
 
-        val plinthKey="single-plinth:${options.singleBackdrop.wire}:${hx}x${hz}:${options.darkSurface}:${materialState.ambientOcclusion}:$paper"
+        val plinthKey="single-plinth:${options.singleBackdrop.wire}:${hx}x${hz}:${options.darkSurface}:${materialState.ambientOcclusion}:$paper:${options.resources?.stack?.identity.orEmpty()}"
         val plinthSource=singlePlinth?.takeIf{it.first==plinthKey}?.second?:run{
             val plinthVoxels=buildSinglePlinth(hx,hz,maquette,options.darkSurface)
             val plinthOrigin=BlockPoint(0.0,0.0,0.0)

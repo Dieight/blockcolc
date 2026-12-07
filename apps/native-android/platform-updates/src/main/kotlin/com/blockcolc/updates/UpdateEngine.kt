@@ -33,7 +33,7 @@ class UpdateEngine(
         if(it.id<=0||!it.token.matches(Regex("[a-f0-9]{32}")))throw UpdateFailure(UpdateProblem.STORAGE)
     }
     fun cancel():UpdateStatus {
-        record()?.let{downloads.remove(it.id);files.delete(it.token)}
+        record()?.let{runCatching{downloads.remove(it.id)};files.delete(it.token)}
         jobs.write(null)
         return UpdateStatus(channel)
     }
@@ -46,13 +46,13 @@ class UpdateEngine(
         cancel()
         val name=token();require(name.matches(Regex("[a-f0-9]{32}")))
         val id=downloads.enqueue(name,asset)
-        try{jobs.write(DownloadRecord(id,name,asset))}catch(e:Exception){downloads.remove(id);files.delete(name);throw UpdateFailure(UpdateProblem.STORAGE)}
+        try{jobs.write(DownloadRecord(id,name,asset))}catch(e:Exception){runCatching{downloads.remove(id)};files.delete(name);throw UpdateFailure(UpdateProblem.STORAGE)}
         return status()
     }
     private fun failed(record:DownloadRecord,problem:UpdateProblem):UpdateStatus {
         // Persist failure before returning it. If recording fails the caller
         // gets a storage error; no ready/install state can escape that path.
-        jobs.write(record.copy(failure=problem));downloads.remove(record.id);files.delete(record.token)
+        jobs.write(record.copy(failure=problem));runCatching{downloads.remove(record.id)};files.delete(record.token)
         return UpdateStatus(channel,UpdatePhase.FAILED,record.asset,problem=problem)
     }
     fun status():UpdateStatus {

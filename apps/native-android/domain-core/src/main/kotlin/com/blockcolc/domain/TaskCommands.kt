@@ -84,7 +84,7 @@ internal object TaskCommands {
                     "AddSubtask" -> { val id = text("subtaskId"); val title = text("title"); if (id in allTaskIds()) fail("DUPLICATE_ID")
                         p.getJSONArray("subtasks").put(JSONObject().put("id", id).put("title", JsonChecks.trim(title)).put("order", ts.size).put("progressBasisPoints", 0)); event("SubtaskAdded", "subtaskId" to id) }
                     "RemoveSubtask" -> { val id = str("subtaskId"); val t = ts.find { it.getString("id") == id } ?: fail("SUBTASK_NOT_FOUND"); require(ts.size > 1)
-                        if (focus()?.optString("subtaskId") == id) fail("SUBTASK_IN_USE")
+                        if (focus()?.opt("subtaskId") == id) fail("SUBTASK_IN_USE")
                         if (objects("focusHistory").any { it.opt("subtaskId") == id } || objects("progressReports").any { it.getString("subtaskId") == id }) fail("SUBTASK_HAS_HISTORY")
                         p.put("subtasks", JSONArray(ts.filter { it !== t }.mapIndexed { i, v -> v.put("order", i) })); array("retiredSubtaskIds").put(id); event("SubtaskRemoved", "subtaskId" to id) }
                     "RenameSubtask" -> { val title = text("title"); val t = ts.find { it.getString("id") == str("subtaskId") } ?: fail("SUBTASK_NOT_FOUND"); t.put("title", JsonChecks.trim(title)); event("SubtaskRenamed", "subtaskId" to t.getString("id")) }

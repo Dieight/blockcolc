@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -231,8 +232,12 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     var shown by remember{mutableStateOf(model)}
     var dismissed by remember{mutableStateOf<T?>(null)}
     var closing by remember{mutableStateOf(false)}
-    val draftKey=remember(shown){java.util.UUID.randomUUID().toString()}
-    DisposableEffect(draftKey){onDispose{drafts.removeState(draftKey)}}
+    var draftKey by rememberSaveable{mutableStateOf(java.util.UUID.randomUUID().toString())}
+    fun resetDraft(){
+        val old=draftKey
+        drafts.removeState(old)
+        draftKey=java.util.UUID.randomUUID().toString()
+    }
     val currentModel by rememberUpdatedState(model)
     val canDismiss by rememberUpdatedState(dismissible)
     val closeCallback by rememberUpdatedState(onClose)
@@ -244,19 +249,29 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
         val density=androidx.compose.ui.platform.LocalDensity.current
         remember(density){SheetState(skipPartiallyExpanded=true,density=density,initialValue=SheetValue.Expanded,confirmValueChange=confirmChange)}
     }else rememberModalBottomSheetState(skipPartiallyExpanded=true,confirmValueChange=confirmChange)
-    LaunchedEffect(model,pageActive){
+    LaunchedEffect(model,pageActive,closing){
         if(model==null){
             dismissed=null
-            if(shown!=null){closing=true;try{if(pageActive&&sheetState.isVisible)sheetState.hide()}finally{shown=null;closing=false;hiddenCallback()}}
-        }else if(model!=dismissed&&!closing)shown=model
+            if(shown!=null&&!closing){closing=true;try{if(pageActive&&sheetState.isVisible)sheetState.hide()}finally{shown=null;resetDraft();closing=false;hiddenCallback()}}
+        }else if(model!=dismissed&&!closing){
+            if(shown!=null&&shown!=model)resetDraft()
+            shown=model
+        }
     }
     fun close(){
         if(!canDismiss||closing)return
-        closing=true;val outgoing=shown
+        closing=true;val outgoing=shown;val outgoingClose=closeCallback
         scope.launch{
             try{if(sheetState.isVisible)sheetState.hide()}finally{
-                if(shown==outgoing){dismissed=outgoing;shown=null;hiddenCallback()}
-                closing=false;closeCallback()
+                val sameModel=currentModel==outgoing
+                if(shown==outgoing){
+                    if(sameModel)dismissed=outgoing
+                    shown=null
+                    resetDraft()
+                    hiddenCallback()
+                }
+                closing=false
+                if(sameModel)outgoingClose()
             }
         }
     }

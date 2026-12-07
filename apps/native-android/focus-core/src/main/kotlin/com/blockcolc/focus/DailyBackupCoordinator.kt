@@ -40,8 +40,9 @@ class DailyBackupCoordinator(
                 changed(true)
             }finally{running=false}
         }
-        val midnight=Instant.ofEpochMilli(now()).atZone(ZoneId.of(zone)).toLocalDate().plusDays(1).atStartOfDay(ZoneId.of(zone)).toInstant().toEpochMilli()
-        val nextDay=(midnight-now()).coerceAtLeast(1)
+        val currentNow=now()
+        val midnight=DomainTime.nextLocalMidnightMillis(currentNow,zone)
+        val nextDay=(midnight-currentNow).coerceAtLeast(1)
         return if(completed!=target)minOf(nextDay,(maxOf(retryAt,earliestCaptureElapsed)-elapsed()).coerceAtLeast(1))else nextDay
     }
 }

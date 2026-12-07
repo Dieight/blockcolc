@@ -96,12 +96,17 @@ export function createFocusViewer(cloud, { owner, from, origin, webRoot, integra
       if (!streams.size) return;
       const snapshot = store.snapshot();
       const fingerprint = JSON.stringify([snapshot.live, snapshot.daysVersion]);
-      for (const [res, stream] of streams) {
-        if (!store.session(stream.token)) res.end();
-        else if (stream.fingerprint !== fingerprint) {
-          stream.fingerprint = fingerprint;
-          if (!res.write('event: snapshot\ndata: ' + JSON.stringify(snapshot) + '\n\n')) res.end();
-        } else if (ticks % 10 === 0 && !res.write(': keepalive\n\n')) res.end();
+      for (const [res, stream] of [...streams.entries()]) {
+        try {
+          if (!store.session(stream.token)) res.end();
+          else if (stream.fingerprint !== fingerprint) {
+            stream.fingerprint = fingerprint;
+            if (!res.write('event: snapshot\ndata: ' + JSON.stringify(snapshot) + '\n\n')) res.end();
+          } else if (ticks % 10 === 0 && !res.write(': keepalive\n\n')) res.end();
+        } catch {
+          streams.delete(res);
+          try { res.destroy(); } catch {}
+        }
       }
     } catch (error) {
       onError(error.constructor.name);

@@ -26,7 +26,7 @@ internal class ColdAssetRead private constructor(val assets:Map<String,String>,v
             var pending=0
             var characters=0L
             fun receive(){
-                val (sha,scan)=try{completed.take().get()}catch(error:ExecutionException){throw error.cause?:error}
+                val (sha,scan)=try{completed.take().get()}catch(error:ExecutionException){throw error.cause?:error}catch(error:InterruptedException){Thread.currentThread().interrupt();throw error}
                 pending--
                 if(scan!=null)scans[sha]=scan
             }

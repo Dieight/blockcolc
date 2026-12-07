@@ -111,7 +111,8 @@ private val blueprintGroups=listOf("native" to "原生图纸","supplemental" to 
             if(!decoration&&full)Text(ui.text("最多保存 {0} 份，请先删除一份。",NativeBlueprintLibrary.MAX_BUILDINGS),color=MaterialTheme.colorScheme.error)
             NativeRequestError(request)
             NativeAction(ui.text(if(decoration)"加入每日奖励装饰池"else"保存到建筑蓝图库"),{
-                request.submit{runtime.dispatch(WorkspaceMutation.ImportBlueprint(candidate.canonical,decoration),it)}
+                val wire=if(decoration)candidate.canonical else normalizeImportedBuildingTitle(candidate.canonical)
+                request.submit{runtime.dispatch(WorkspaceMutation.ImportBlueprint(wire,decoration),it)}
             },Modifier.fillMaxWidth(),pending=request.busy,enabled=!s.busy&&(if(decoration)fits else !full))
         }
     }

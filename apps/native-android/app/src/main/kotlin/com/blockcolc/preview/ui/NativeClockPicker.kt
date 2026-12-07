@@ -129,11 +129,16 @@ import kotlin.math.sign
     },horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
         Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
             if(gilded){
-                val brush=gildedTextBrush(gildedPhase.value,dark,onGlass,glassLightInk?:dark,!ui.reduceMotion,widthPx=520f,liveGlass=liveGlass)
-                Text(
-                    clock,
-                    modifier=Modifier.graphicsLayer{scaleX=clockScale.value;scaleY=clockScale.value},
-                    style=clockStyle.copy(brush=brush,shadow=gildedTextShadow(onGlass,glassLightInk?:dark,liveGlass)),
+                GildedClockPickerText(
+                    clock=clock,
+                    clockStyle=clockStyle,
+                    scale={clockScale.value},
+                    gildedPhase=gildedPhase,
+                    animated=!ui.reduceMotion,
+                    dark=dark,
+                    onGlass=onGlass,
+                    lightInk=glassLightInk?:dark,
+                    liveGlass=liveGlass,
                 )
             }else{
                 Text(
@@ -169,4 +174,26 @@ internal fun nativeClockDetentFeedback(view:android.view.View,context:android.co
         else if(atGoal)PixelGlyph("target",Modifier.size(14.dp),color)
         NativeText(text,NativeTextRole.CAPTION,color=color,maxLines=1)
     }
+}
+
+@Composable private fun GildedClockPickerText(
+    clock:String,
+    clockStyle:androidx.compose.ui.text.TextStyle,
+    scale:()->Float,
+    gildedPhase:State<Float>,
+    animated:Boolean,
+    dark:Boolean,
+    onGlass:Boolean,
+    lightInk:Boolean,
+    liveGlass:Boolean,
+){
+    val activePhase by remember(gildedPhase,animated){derivedStateOf{if(animated&&gildedSweepFraction(gildedPhase.value)!=null)gildedPhase.value else 0.5f}}
+    val brush=remember(activePhase,dark,onGlass,lightInk,animated,liveGlass){
+        gildedTextBrush(activePhase,dark,onGlass,lightInk,animated,widthPx=520f,liveGlass=liveGlass)
+    }
+    Text(
+        clock,
+        modifier=Modifier.graphicsLayer{val s=scale();scaleX=s;scaleY=s},
+        style=clockStyle.copy(brush=brush,shadow=gildedTextShadow(onGlass,lightInk,liveGlass)),
+    )
 }

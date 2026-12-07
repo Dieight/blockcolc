@@ -378,8 +378,8 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
         catch (e: Exception) { throw StorageCorruption("Stored state is invalid; retain database for recovery", e) }
     }
     private fun readControls(sql:SqlSession):ControlRows {
-        val values = sql.query("SELECT name,canonical FROM domain_values").associate { it[0] as String to it[1] as String }
-        val records = sql.query("SELECT section,record_key,ordinal,canonical FROM domain_records ORDER BY section,ordinal").map {
+        val values = sql.query("SELECT name,canonical FROM domain_values ORDER BY name").associate { it[0] as String to it[1] as String }
+        val records = sql.query("SELECT section,record_key,ordinal,canonical FROM domain_records ORDER BY section,ordinal,record_key").map {
             val ordinal = (it[2] as Number).toLong(); if (ordinal !in 0..Int.MAX_VALUE.toLong()) throw StorageCorruption("Invalid ordinal")
             StateRecord(it[0] as String, it[1] as String, ordinal.toInt(), it[3] as String)
         }
