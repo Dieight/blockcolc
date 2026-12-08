@@ -42,11 +42,11 @@ describe("built-in blueprint catalog", () => {
       TIMBER_HOUSE_BLUEPRINT,
       VILLAGE_CHAPEL_BLUEPRINT,
     ]));
-    expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 0 || BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 49).toBe(true);
+    expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 0 || BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 58).toBe(true);
     expect(BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 0 || BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 15).toBe(true);
     expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.every((blueprint) => blueprint.id.startsWith("builtin-local-") && blueprint.title)).toBe(true);
     expect(BUILTIN_DAILY_REWARD_BLUEPRINTS.every((blueprint) => blueprint.id.startsWith("builtin-local-") && blueprint.title)).toBe(true);
-    if (BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 49) {
+    if (BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 58) {
       expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.map((blueprint) => [blueprint.id, blueprint.title])).toEqual([
         ["builtin-local-advanced-matchbox-plus", "Dieight的高级火柴盒plus"],
         ["builtin-local-advanced-matchbox-pro", "Dieight的高级火柴盒pro"],
@@ -65,6 +65,15 @@ describe("built-in blueprint catalog", () => {
         ["builtin-local-gyp-mansion-first-floor", "GYPpro的豪宅（一层）"],
         ["builtin-local-gyp-ritual-sword", "GYPpro的昔涟-仪式剑"],
         ["builtin-local-gyp-simple-warehouse", "GYPpro的简易小仓库"],
+        ["builtin-local-hakimi-astral-belltower", "暮云星廊·浮灯钟鸣阁"],
+        ["builtin-local-hakimi-astral-conservatory", "暮云星廊·月华水晶温室"],
+        ["builtin-local-hakimi-astral-orrery", "暮云星廊·紫晶星仪台"],
+        ["builtin-local-hakimi-bamboo-apothecary", "青瓦竹院·百草药匣楼"],
+        ["builtin-local-hakimi-bamboo-pavilion", "青瓦竹院·听雨重檐阁"],
+        ["builtin-local-hakimi-bamboo-teahouse", "青瓦竹院·叠翠曲水茶轩"],
+        ["builtin-local-hakimi-catcafe-espresso", "哈基米的猫爪小馆·猫耳咖啡屋"],
+        ["builtin-local-hakimi-catcafe-koipavilion", "哈基米的猫爪小馆·锦鲤鱼糕亭"],
+        ["builtin-local-hakimi-catcafe-tower", "哈基米的猫爪小馆·晒太阳猫爬架塔"],
         ["builtin-local-momo-mysterious-house", "m0m0kA_QWQ的神秘小房子"],
         ["builtin-local-redrock-oasis-caravan-court", "赤岩绿洲·层岩商旅院"],
         ["builtin-local-redrock-oasis-palm-garden", "赤岩绿洲·棕榈渠园"],

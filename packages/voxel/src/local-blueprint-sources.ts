@@ -265,4 +265,40 @@ export const LOCAL_BUILTIN_SOURCES: Readonly<Record<string, LocalBuiltinSource>>
     category: "building", id: "builtin-local-bottle-desert-oasis",
     description: "陶塞玻璃瓶收进红金沙丘与一弯翡翠绿洲，斜生椰枣树与土坯拱门映着落日微光。",
   },
+  "哈基米的猫爪小馆·猫耳咖啡屋.litematic": {
+    category: "building", id: "builtin-local-hakimi-catcafe-espresso",
+    description: "屋顶翘起一对猫耳天窗，条纹棚下摆着临街咖啡窗、花箱与暖灯吧台。",
+  },
+  "哈基米的猫爪小馆·晒太阳猫爬架塔.litematic": {
+    category: "building", id: "builtin-local-hakimi-catcafe-tower",
+    description: "四层错落木台盘绕磨爪木柱向上延展，吊着毛线球暖灯通往玻璃晒太阳阁。",
+  },
+  "哈基米的猫爪小馆·锦鲤鱼糕亭.litematic": {
+    category: "building", id: "builtin-local-hakimi-catcafe-koipavilion",
+    description: "木拱桥跨过游着橙白锦鲤的石池，红柱翘檐亭里飘着烤炉暖光与茶香。",
+  },
+  "暮云星廊·紫晶星仪台.litematic": {
+    category: "building", id: "builtin-local-hakimi-astral-orrery",
+    description: "八角深板岩柱廊托起交错铜金浑天仪环，中央悬浮着散发柔光的紫晶星核。",
+  },
+  "暮云星廊·浮灯钟鸣阁.litematic": {
+    category: "building", id: "builtin-local-hakimi-astral-belltower",
+    description: "细长飞扶壁高塔嵌满蓝紫尖拱彩窗，氧化铜尖顶下的敞廊悬着金色大钟与魂灯。",
+  },
+  "暮云星廊·月华水晶温室.litematic": {
+    category: "building", id: "builtin-local-hakimi-astral-conservatory",
+    description: "淡蓝与品红彩玻穹顶罩住下沉月泉水镜，杜鹃花丛、紫晶簇与观星书案错落其间。",
+  },
+  "青瓦竹院·听雨重檐阁.litematic": {
+    category: "building", id: "builtin-local-hakimi-bamboo-pavilion",
+    description: "白墙黛瓦间开出一轮月洞门，双层青瓦飞檐与二楼竹栏回廊在翠竹旁静听雨声。",
+  },
+  "青瓦竹院·叠翠曲水茶轩.litematic": {
+    category: "building", id: "builtin-local-hakimi-bamboo-teahouse",
+    description: "竹木拱桥连起白沙汀步与临水茶轩，溪流穿堂而过，岸边一株红叶盆景映着暖烛。",
+  },
+  "青瓦竹院·百草药匣楼.litematic": {
+    category: "building", id: "builtin-local-hakimi-bamboo-apothecary",
+    description: "二层青瓦木楼门前架着竹制晒药棚，屋内满墙药匣、炼药台与暖色窗纸透出灯火。",
+  },
 });

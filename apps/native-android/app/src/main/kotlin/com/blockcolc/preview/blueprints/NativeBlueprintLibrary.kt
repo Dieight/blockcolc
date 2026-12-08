@@ -5,10 +5,37 @@ import com.blockcolc.world.generation.BuiltinBlueprintCatalog
 import org.json.JSONObject
 import java.util.Collections
 
+data class NativeBlueprintSection(val key:String,val label:String,val items:List<NativeBlueprintItem>,val defaultExpanded:Boolean=false)
+
+val SUPPLEMENTAL_BLUEPRINT_COLLECTIONS:List<Pair<String,String>> = listOf(
+    "bottle" to "微缩瓶景",
+    "redrock" to "赤岩绿洲",
+    "snowline" to "霜岭山站",
+    "tidal" to "潮汐港",
+    "woodland" to "林间工艺村",
+    "friends" to "Dieight和他的朋友们的神秘建筑",
+    "hakimi-catcafe" to "哈基米的猫爪小馆",
+    "hakimi-astral" to "暮云星廊",
+    "hakimi-bamboo" to "青瓦竹院",
+)
+
+fun supplementalBlueprintCollection(id:String):String = when {
+    id.startsWith("builtin-local-bottle-") -> "bottle"
+    id.startsWith("builtin-local-redrock-oasis-") -> "redrock"
+    id.startsWith("builtin-local-snowline-") -> "snowline"
+    id.startsWith("builtin-local-tidal-harbor-") -> "tidal"
+    id.startsWith("builtin-local-woodland-craft-") -> "woodland"
+    id.startsWith("builtin-local-hakimi-catcafe-") -> "hakimi-catcafe"
+    id.startsWith("builtin-local-hakimi-astral-") -> "hakimi-astral"
+    id.startsWith("builtin-local-hakimi-bamboo-") -> "hakimi-bamboo"
+    else -> "friends"
+}
+
 data class NativeBlueprintItem(val id:String,val displayName:String,val description:String,val category:String,
     val localized:Boolean=false,val locked:Boolean=false,val canonical:String?=null,val voxelCount:Int=0,
     val width:Int=0,val depth:Int=0,val height:Int=0,val complexity:String="simple",val content:NativeBlueprintContent?=null) {
     val selectable get()=category in setOf("native","supplemental","user")&&!locked
+    val collection:String? get()=if(category=="supplemental")supplementalBlueprintCollection(id)else null
     fun previewCanonical():String?=if(locked)null else canonical?:content?.read()
 }
 
@@ -29,6 +56,34 @@ data class NativeBlueprintLibrary(
     val monumentPreviews:Map<String,NativeBlueprintItem> = emptyMap(),
 ) {
     val buildingCount get()=items.count{it.category=="user"}
+    fun selectableSections():List<NativeBlueprintSection> {
+        val nativeItems=items.filter{it.category=="native"&&it.selectable}
+        val supplementalByCollection=items.filter{it.category=="supplemental"&&it.selectable}.groupBy{supplementalBlueprintCollection(it.id)}
+        val userItems=items.filter{it.category=="user"&&it.selectable}
+        return buildList {
+            add(NativeBlueprintSection("native","原生图纸",nativeItems,defaultExpanded=true))
+            for((colKey,colLabel) in SUPPLEMENTAL_BLUEPRINT_COLLECTIONS){
+                val colItems=supplementalByCollection[colKey].orEmpty()
+                if(colItems.isNotEmpty())add(NativeBlueprintSection("supplemental/$colKey",colLabel,colItems,defaultExpanded=false))
+            }
+            add(NativeBlueprintSection("user","自添加图纸",userItems,defaultExpanded=false))
+        }
+    }
+    fun librarySections():List<NativeBlueprintSection> {
+        val byCat=items.groupBy{it.category}
+        val supplementalByCollection=byCat["supplemental"].orEmpty().groupBy{supplementalBlueprintCollection(it.id)}
+        return buildList {
+            add(NativeBlueprintSection("native","原生图纸",byCat["native"].orEmpty()))
+            for((colKey,colLabel) in SUPPLEMENTAL_BLUEPRINT_COLLECTIONS){
+                val colItems=supplementalByCollection[colKey].orEmpty()
+                if(colItems.isNotEmpty())add(NativeBlueprintSection("supplemental/$colKey",colLabel,colItems))
+            }
+            add(NativeBlueprintSection("user","自添加图纸",byCat["user"].orEmpty()))
+            add(NativeBlueprintSection("daily","每日奖励",byCat["daily"].orEmpty()))
+            add(NativeBlueprintSection("holiday","节日奖励",byCat["holiday"].orEmpty()))
+            add(NativeBlueprintSection("birthday","生日礼物",byCat["birthday"].orEmpty()))
+        }
+    }
     fun resolveForBuilding(buildingId:String,blueprintId:String?):NativeBlueprintItem? =
         monumentPreviews[buildingId]?:blueprintId?.let{id->items.firstOrNull{it.id==id&&!it.locked}}
     companion object {

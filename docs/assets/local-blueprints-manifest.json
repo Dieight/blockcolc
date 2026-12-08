@@ -14,13 +14,13 @@
       "sourceDataVersion": 4671,
       "sourceDimensions": {
         "width": 11,
-        "height": 20,
+        "height": 19,
         "depth": 11
       },
-      "nonAirBlocks": 603,
+      "nonAirBlocks": 541,
       "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-dieight-christmas-tree.json",
-      "assetBytes": 101232,
-      "assetSha256": "d95ee08733ae35f5825b80f4f816d40f39c6ce78e7ff8158da8485c7e1991f2e"
+      "assetBytes": 90342,
+      "assetSha256": "223eacbf3a69c50768379d45d4d0405e415f605d41ca909cee1e11e38115e572"
     },
     {
       "source": "Dieight的小别墅.litematic",
@@ -1155,8 +1155,170 @@
       "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-snowline-observatory.json",
       "assetBytes": 141126,
       "assetSha256": "ffbc147df9f412b01750c5bd87956b0fb869fe589c8e915748bd4e07265b3ea6"
+    },
+    {
+      "source": "哈基米的猫爪小馆·猫耳咖啡屋.litematic",
+      "sourceBytes": 104403,
+      "sourceSha256": "2372cc367897676876a5dded2b31c55ccb2eae4fc9c97edb4cddfd9487577f06",
+      "id": "builtin-local-hakimi-catcafe-espresso",
+      "category": "building",
+      "title": "哈基米的猫爪小馆·猫耳咖啡屋",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 17,
+        "height": 15,
+        "depth": 14
+      },
+      "nonAirBlocks": 782,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-catcafe-espresso.json",
+      "assetBytes": 104403,
+      "assetSha256": "2372cc367897676876a5dded2b31c55ccb2eae4fc9c97edb4cddfd9487577f06"
+    },
+    {
+      "source": "哈基米的猫爪小馆·晒太阳猫爬架塔.litematic",
+      "sourceBytes": 68004,
+      "sourceSha256": "a9a897dfe672bdbde7867cf35c1249d5922df2cd7fdbee7698bc353ec2b50470",
+      "id": "builtin-local-hakimi-catcafe-tower",
+      "category": "building",
+      "title": "哈基米的猫爪小馆·晒太阳猫爬架塔",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 11,
+        "height": 21,
+        "depth": 11
+      },
+      "nonAirBlocks": 511,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-catcafe-tower.json",
+      "assetBytes": 68004,
+      "assetSha256": "a9a897dfe672bdbde7867cf35c1249d5922df2cd7fdbee7698bc353ec2b50470"
+    },
+    {
+      "source": "哈基米的猫爪小馆·锦鲤鱼糕亭.litematic",
+      "sourceBytes": 104130,
+      "sourceSha256": "9d0297760a01c641772fa1c4f46dbfd1da0fedb9ae0870fd274986fa722086ec",
+      "id": "builtin-local-hakimi-catcafe-koipavilion",
+      "category": "building",
+      "title": "哈基米的猫爪小馆·锦鲤鱼糕亭",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 15,
+        "height": 12,
+        "depth": 15
+      },
+      "nonAirBlocks": 821,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-catcafe-koipavilion.json",
+      "assetBytes": 104130,
+      "assetSha256": "9d0297760a01c641772fa1c4f46dbfd1da0fedb9ae0870fd274986fa722086ec"
+    },
+    {
+      "source": "暮云星廊·紫晶星仪台.litematic",
+      "sourceBytes": 74193,
+      "sourceSha256": "f02d145481c571cfec3e4d3801d2dfa3a8cc7f86a3fbef9ed73d71b26f0cc7ab",
+      "id": "builtin-local-hakimi-astral-orrery",
+      "category": "building",
+      "title": "暮云星廊·紫晶星仪台",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 15,
+        "height": 20,
+        "depth": 15
+      },
+      "nonAirBlocks": 593,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-astral-orrery.json",
+      "assetBytes": 74193,
+      "assetSha256": "f02d145481c571cfec3e4d3801d2dfa3a8cc7f86a3fbef9ed73d71b26f0cc7ab"
+    },
+    {
+      "source": "暮云星廊·浮灯钟鸣阁.litematic",
+      "sourceBytes": 92499,
+      "sourceSha256": "e0e89eb7c995e53c92a28f9cf2ea45d5afb3d812f7f83ce550a66abf4d39eb75",
+      "id": "builtin-local-hakimi-astral-belltower",
+      "category": "building",
+      "title": "暮云星廊·浮灯钟鸣阁",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 11,
+        "height": 23,
+        "depth": 11
+      },
+      "nonAirBlocks": 795,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-astral-belltower.json",
+      "assetBytes": 92499,
+      "assetSha256": "e0e89eb7c995e53c92a28f9cf2ea45d5afb3d812f7f83ce550a66abf4d39eb75"
+    },
+    {
+      "source": "暮云星廊·月华水晶温室.litematic",
+      "sourceBytes": 110631,
+      "sourceSha256": "a4f2f8689c4a2fdad8c415fc5ecbfd453a3677750d13d479d82bfed530668771",
+      "id": "builtin-local-hakimi-astral-conservatory",
+      "category": "building",
+      "title": "暮云星廊·月华水晶温室",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 17,
+        "height": 14,
+        "depth": 15
+      },
+      "nonAirBlocks": 1001,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-astral-conservatory.json",
+      "assetBytes": 110631,
+      "assetSha256": "a4f2f8689c4a2fdad8c415fc5ecbfd453a3677750d13d479d82bfed530668771"
+    },
+    {
+      "source": "青瓦竹院·听雨重檐阁.litematic",
+      "sourceBytes": 172187,
+      "sourceSha256": "3938bafeb5ad44f945186075cef31ee7ae4baac11dd6ab2c30fe99db9b7ab22d",
+      "id": "builtin-local-hakimi-bamboo-pavilion",
+      "category": "building",
+      "title": "青瓦竹院·听雨重檐阁",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 17,
+        "height": 19,
+        "depth": 17
+      },
+      "nonAirBlocks": 1359,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-bamboo-pavilion.json",
+      "assetBytes": 172187,
+      "assetSha256": "3938bafeb5ad44f945186075cef31ee7ae4baac11dd6ab2c30fe99db9b7ab22d"
+    },
+    {
+      "source": "青瓦竹院·叠翠曲水茶轩.litematic",
+      "sourceBytes": 145745,
+      "sourceSha256": "371f1fad36c4c56f64c8d8f150fcea4892a980d4d9a811ff96aba67ebd5754b2",
+      "id": "builtin-local-hakimi-bamboo-teahouse",
+      "category": "building",
+      "title": "青瓦竹院·叠翠曲水茶轩",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 21,
+        "height": 13,
+        "depth": 17
+      },
+      "nonAirBlocks": 1108,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-bamboo-teahouse.json",
+      "assetBytes": 145745,
+      "assetSha256": "371f1fad36c4c56f64c8d8f150fcea4892a980d4d9a811ff96aba67ebd5754b2"
+    },
+    {
+      "source": "青瓦竹院·百草药匣楼.litematic",
+      "sourceBytes": 123574,
+      "sourceSha256": "a2da2d30a839322e0b0098999c03be202c48937e0d1c288f64e981ed6ce65410",
+      "id": "builtin-local-hakimi-bamboo-apothecary",
+      "category": "building",
+      "title": "青瓦竹院·百草药匣楼",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 15,
+        "height": 16,
+        "depth": 14
+      },
+      "nonAirBlocks": 963,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-bamboo-apothecary.json",
+      "assetBytes": 123574,
+      "assetSha256": "a2da2d30a839322e0b0098999c03be202c48937e0d1c288f64e981ed6ce65410"
     }
   ],
   "ciAssetArchive": "apps/native-android/ci-assets/local-blueprints.zip",
-  "ciAssetArchiveSha256": "7b0485bbe1474df27d9bef0b2884106c1597dcf05a5242ad19c0ae6930fe7600"
+  "ciAssetArchiveSha256": "054b5ff64f04f285b3b0392e475d03b6428a16105ad332051cfc89f0fc5394fd"
 }

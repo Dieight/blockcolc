@@ -24,11 +24,9 @@ import com.blockcolc.preview.*
 import com.blockcolc.preview.blueprints.*
 import com.blockcolc.world.importing.NativeLitematicLimits
 
-private val blueprintGroups=listOf("native" to "原生图纸","supplemental" to "补充图纸","user" to "自添加图纸","daily" to "每日奖励","holiday" to "节日奖励","birthday" to "生日礼物")
-
 @Composable fun NativeBlueprintSettings(s:WorkspaceUiState,runtime:WorkspaceActions,importer:NativeBlueprintImport,onImport:()->Unit){
     val ui=LocalNativeUi.current;val library=s.blueprints
-    val groups=remember(library.items){library.items.groupBy{it.category}}
+    val sections=remember(library.items){library.librarySections()}
     val listHeight=(LocalConfiguration.current.screenHeightDp.dp*.55f).coerceIn(160.dp,360.dp)
     var state by remember(importer){mutableStateOf(importer.snapshot())}
     DisposableEffect(importer){val unsubscribe=importer.subscribe{state=it};onDispose{unsubscribe()}}
@@ -48,35 +46,38 @@ private val blueprintGroups=listOf("native" to "原生图纸","supplemental" to 
         ))
         NativeIconAction(ui.text("导入 .litematic"),"plus",onImport,pending=state.busy,enabled=available)
     }){
-        for((index,group)in blueprintGroups.withIndex()){
-            val (category,label)=group
+        for((index,section)in sections.withIndex()){
+            val category=section.key
+            val label=section.label
             if(index>0)NativeSeparator()
-            val entries=groups[category].orEmpty()
+            val entries=section.items
             var expanded by rememberNativePageState("blueprints/library/$category"){false}
             val listState by rememberNativePageState("blueprints/list/$category",stateSaver=LazyListState.Saver){LazyListState()}
             NativeDisclosure(ui.text(label),expanded=expanded,onExpandedChange={expanded=it},valueLabel=entries.size.toString(),contentSpacing=0.dp){
-                if(entries.isEmpty())Text(ui.text("暂无图纸"),style=MaterialTheme.typography.bodySmall)
-                else LazyColumn(Modifier.fillMaxWidth().heightIn(max=listHeight),state=listState){
-                    itemsIndexed(entries,key={_,item->item.id}){i,item->
-                        if(i>0)NativeSeparator()
-                        Row(Modifier.fillMaxWidth().testTag("blueprint-library-${item.id}"),verticalAlignment=Alignment.CenterVertically){
-                            val interaction=remember{MutableInteractionSource()}
-                            Row(Modifier.weight(1f).heightIn(min=NativeSettingsRowHeight).clickable(enabled=available,
-                                interactionSource=interaction,indication=null){preview=item}.nativePressMotion(interaction,available),
-                                verticalAlignment=Alignment.CenterVertically){
-                                if(item.locked)Text("?",Modifier.width(36.dp),style=MaterialTheme.typography.titleLarge)
-                                else PixelGlyph("cube",Modifier.size(24.dp).padding(end=4.dp))
-                                Column(Modifier.weight(1f)){
-                                    Text(if(item.localized)ui.text(item.displayName)else item.displayName,style=MaterialTheme.typography.bodyLarge)
-                                    Text(ui.text(if(item.locked)"待发现"else item.description),style=MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                            if(category=="user"){
-                                NativeIconAction(ui.text("重命名"),"edit",{renaming=item.id;renameValue=TextFieldValue(item.displayName)},enabled=available)
-                                NativeIconAction(ui.text("删除蓝图"),"close",{deleting=item.id},enabled=available)
+                @Composable fun blueprintRow(i:Int,item:NativeBlueprintItem){
+                    if(i>0)NativeSeparator()
+                    Row(Modifier.fillMaxWidth().testTag("blueprint-library-${item.id}"),verticalAlignment=Alignment.CenterVertically){
+                        val interaction=remember{MutableInteractionSource()}
+                        Row(Modifier.weight(1f).heightIn(min=NativeSettingsRowHeight).clickable(enabled=available,
+                            interactionSource=interaction,indication=null){preview=item}.nativePressMotion(interaction,available),
+                            verticalAlignment=Alignment.CenterVertically){
+                            if(item.locked)Text("?",Modifier.width(36.dp),style=MaterialTheme.typography.titleLarge)
+                            else PixelGlyph("cube",Modifier.size(24.dp).padding(end=4.dp))
+                            Column(Modifier.weight(1f)){
+                                Text(if(item.localized)ui.text(item.displayName)else item.displayName,style=MaterialTheme.typography.bodyLarge)
+                                Text(ui.text(if(item.locked)"待发现"else item.description),style=MaterialTheme.typography.bodySmall)
                             }
                         }
+                        if(item.category=="user"){
+                            NativeIconAction(ui.text("重命名"),"edit",{renaming=item.id;renameValue=TextFieldValue(item.displayName)},enabled=available)
+                            NativeIconAction(ui.text("删除蓝图"),"close",{deleting=item.id},enabled=available)
+                        }
                     }
+                }
+                if(entries.isEmpty())Text(ui.text("暂无图纸"),style=MaterialTheme.typography.bodySmall)
+                else if(entries.size<=24)Column(Modifier.fillMaxWidth()){entries.forEachIndexed{i,item->blueprintRow(i,item)}}
+                else LazyColumn(Modifier.fillMaxWidth().heightIn(max=listHeight),state=listState){
+                    itemsIndexed(entries,key={_,item->item.id}){i,item->blueprintRow(i,item)}
                 }
             }
         }
@@ -138,18 +139,20 @@ private val blueprintGroups=listOf("native" to "原生图纸","supplemental" to 
     }
 }
 
-@Composable fun NativeBlueprintPicker(library:NativeBlueprintLibrary,selected:String,enabled:Boolean,onSelect:(String)->Unit){
+@Composable fun NativeBlueprintPicker(library:NativeBlueprintLibrary,selected:String,enabled:Boolean,previewHeight:androidx.compose.ui.unit.Dp=280.dp,onSelect:(String)->Unit){
     val ui=LocalNativeUi.current;val entry=library.items.firstOrNull{it.id==selected&&it.selectable}
-            if(entry!=null){NativeBlueprintPreview(entry);Text(ui.text(entry.description),style=MaterialTheme.typography.bodySmall)}
+    if(entry!=null){NativeBlueprintPreview(entry,previewHeight=previewHeight);Text(ui.text(entry.description),style=MaterialTheme.typography.bodySmall)}
     else Text(ui.text("请选择可用的建筑蓝图。"),color=if(selected.isEmpty())MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+    val sections=remember(library.items){library.selectableSections()}
     Column{
-        for((index,group)in blueprintGroups.take(3).withIndex()){
-            val (category,label)=group
+        for((index,section)in sections.withIndex()){
             if(index>0)NativeSeparator()
-            val items=library.items.filter{it.category==category&&it.selectable}
-            var expanded by rememberSaveable(category){mutableStateOf(category=="native")}
-            NativeDisclosure(ui.text(label),expanded=expanded,onExpandedChange={expanded=it},valueLabel=items.size.toString(),contentSpacing=0.dp){
-                for((itemIndex,item)in items.withIndex()){
+            val items=section.items
+            var expanded by rememberSaveable(section.key){mutableStateOf(section.defaultExpanded)}
+            NativeDisclosure(ui.text(section.label),expanded=expanded,onExpandedChange={expanded=it},valueLabel=items.size.toString(),contentSpacing=0.dp){
+                if(items.isEmpty()){
+                    Text(ui.text("暂无图纸"),style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(vertical=8.dp))
+                }else for((itemIndex,item)in items.withIndex()){
                     if(itemIndex>0)NativeSeparator()
                     val complexity=ui.text(when(item.complexity){"simple"->"紧凑";"moderate"->"适中";else->"丰富"})
                     val description="${item.width} × ${item.depth} ${ui.text("方块 ·")} $complexity"

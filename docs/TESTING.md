@@ -42,7 +42,7 @@
 npm run package:local-builtins -w @blockcolc/litematic -- <输入目录>
 ```
 
-同步更新 `docs/assets/local-blueprints-manifest.json`、`docs/assets/local-blueprints.md` 与 `apps/native-android/ci-assets/local-blueprints.zip`。当前随包蓝图共 **89 份**（25 份内置 + 64 份补充/每日奖励，其中 49 份建筑、15 份每日奖励；精确数量以 `local-blueprints-manifest.json` 为准）。
+同步更新 `docs/assets/local-blueprints-manifest.json`、`docs/assets/local-blueprints.md` 与 `apps/native-android/ci-assets/local-blueprints.zip`。当前随包蓝图共 **98 份**（25 份内置 + 73 份补充/每日奖励，其中 58 份建筑、15 份每日奖励；精确数量以 `local-blueprints-manifest.json` 为准）。
 
 ## GitHub 原生构建
 
@@ -99,7 +99,7 @@ npm run package:local-builtins -w @blockcolc/litematic -- <输入目录>
 
 ## 原生构筑类型与门禁
 
-- **用户预览**（默认）：`:app:recordUserPreview -PmatcPath=<matc>`，产出 `release/app-release.apk`（`com.blockcolc.preview`、非 debuggable、启用 R8、使用 `src/userPreview`），自动运行 `verifyUserPreviewPackage` 核验 manifest、DEX 类定义（确认诊断入口已剥离）、内嵌 CA 与全部 89 份蓝图，并写入 `p3-user-preview.json`。
+- **用户预览**（默认）：`:app:recordUserPreview -PmatcPath=<matc>`，产出 `release/app-release.apk`（`com.blockcolc.preview`、非 debuggable、启用 R8、使用 `src/userPreview`），自动运行 `verifyUserPreviewPackage` 核验 manifest、DEX 类定义（确认诊断入口已剥离）、内嵌 CA 与全部 98 份蓝图，并写入 `p3-user-preview.json`。
 - **诊断 / 仪器构筑**：显式传 `-PnativeDiagnostics=true` 运行 `:app:assembleP3DebugPair`（按需附 `-PworldInputs` / `-PconstructionInputs` / `-PmatcPath`），成对产出主包与 `androidTest` APK 及 `p3-diagnostic-pair.json`。改动 `src/main` 后始终成对重编，保持主包与测试包一致。
 - **Benchmark 构筑**：`:app:recordBenchmarkPreview`（Release 优化 + 非 debuggable），用于排除 Debug 开销的性能采样，仅作测试用途。
 - **JSON ABI 门禁**：`checkAndroidJsonAbi` 挂在 `:app:preBuild` 之前，先运行自身反例测试，再校验 `domain-core`、`state-store`、`focus-core`、`presentation-core`、`world-core`、`export-core` 六个 JVM 模块的字节码 `org.json` 调用是否均存在于目标 Android SDK。
