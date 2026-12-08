@@ -176,7 +176,7 @@ tasks.named('preBuild').configure { dependsOn ':presentation-core:exportNativeUi
 tasks.register('buildSourceReference',Exec) {
     workingDir rootProject.projectDir
     commandLine 'node','../../node_modules/vite/bin/vite.js','build','--config','tools/reference-vite.config.ts'
-    inputs.files(fileTree('../../../packages/voxel/src'),fileTree('../tools'),fileTree('../../../spikes/world-closeup') {include 'vite.config.ts'})
+    inputs.files(fileTree('../../../packages/voxel/src'),fileTree('../tools'))
     outputs.dir layout.buildDirectory.dir('generated/web-reference')
 }
 if(diagnostics) tasks.named('preBuild').configure { dependsOn 'buildSourceReference' }

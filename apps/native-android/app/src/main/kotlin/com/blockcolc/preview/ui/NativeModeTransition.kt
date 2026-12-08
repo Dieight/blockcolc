@@ -16,7 +16,7 @@ internal const val NORMAL_WORLD_FRACTION=.50f
 internal const val WIDE_WORLD_FRACTION=.59f
 
 internal fun minimalPanelWidth(available:Dp):Dp=
-    (available*.34f).coerceIn(288.dp,330.dp).coerceAtMost(available*.54f)
+    (available*.34f).coerceIn(288.dp,if(available>=900.dp)380.dp else 330.dp).coerceAtMost(available*.54f)
 
 internal fun minimalPanelHeight(available:Dp):Dp=
     (available*.34f).coerceIn(266.dp,304.dp).coerceAtMost(available*.85f)

@@ -280,6 +280,8 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     // Retain its model and saveable form state; hiding is not user dismissal.
     if(!pageActive)return
     val colors=MaterialTheme.colorScheme
+    val sheetMaxWidth=LocalNativeWindowLayout.current.sheetMaxWidth
+    val boundedSheet=sheetMaxWidth!=Dp.Unspecified
     // Compose UI 1.7.5's generic full-width Dialog fixes its height from
     // screenHeightDp. On the measured edge-to-edge OnePlus window this placed
     // a 2779px child at y=140, below the physical display. Material's sheet
@@ -287,7 +289,7 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     // compensate for a misplaced window with per-page or device px offsets.
     var sheetCoversStatusBar by remember{mutableStateOf(false)}
     ModalBottomSheet(onDismissRequest={close()},sheetState=sheetState,
-        sheetMaxWidth=Dp.Unspecified,shape=RectangleShape,dragHandle=null,
+        sheetMaxWidth=sheetMaxWidth,shape=RectangleShape,dragHandle=null,
         containerColor=androidx.compose.ui.graphics.Color.Transparent,contentColor=colors.onSurface,
         // The window drawable uses the sheet's physical travel for both
         // shade and blur, including a drag or a nested dialog's dismissal.
@@ -297,16 +299,20 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
         NativeWindowAppearance(sheetCoversStatusBar=sheetCoversStatusBar)
         val density=LocalDensity.current
         val topInsetPx=WindowInsets.statusBars.union(WindowInsets.displayCutout).union(WindowInsets.waterfall).getTop(density)
-        val bottomAndSides=WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom+WindowInsetsSides.Horizontal)
+        val bottomAndSides=if(boundedSheet)WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) else WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom+WindowInsetsSides.Horizontal)
         val placedTopOffset=remember{intArrayOf(0)}
         val topBorderColor=colors.outlineVariant
         drafts.SaveableStateProvider(draftKey){NativeFixedSheetGlass(Modifier.fillMaxWidth(),blurBackground,onStatusBarCoverageChanged={sheetCoversStatusBar=it}){
             Layout(
                 modifier=Modifier.fillMaxWidth().drawWithContent{
                     drawContent()
+                    val stroke=1.dp.toPx()
                     if(placedTopOffset[0]==0){
-                        val stroke=1.dp.toPx()
                         drawLine(topBorderColor,Offset(0f,stroke/2f),Offset(size.width,stroke/2f),stroke)
+                    }
+                    if(boundedSheet){
+                        drawLine(topBorderColor,Offset(stroke/2f,0f),Offset(stroke/2f,size.height),stroke)
+                        drawLine(topBorderColor,Offset(size.width-stroke/2f,0f),Offset(size.width-stroke/2f,size.height),stroke)
                     }
                 },
                 content={

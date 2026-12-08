@@ -30,6 +30,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -518,6 +519,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     var selectedTask by rememberSaveable(s.activeProject) { mutableStateOf<String?>(null) }
     var editor by remember { mutableStateOf<PlanEditorModel?>(null) }
     var projectEditor by remember { mutableStateOf<ProjectEditor?>(null) }
+    var minimalHabitPickerProjectId by rememberSaveable { mutableStateOf<String?>(null) }
     var titleEditor by remember { mutableStateOf<TitleEditor?>(null) }
     var goal by rememberSaveable { mutableStateOf(false) }
     var manual by rememberSaveable { mutableStateOf(false) }
@@ -531,15 +533,26 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             .filterIsInstance<LifecycleOwner>()
             .firstOrNull()?.lifecycle
     }
+    fun openNextHabitBlueprint(habitId: String) {
+        if (minimal && page == "timer") {
+            minimalHabitPickerProjectId = habitId
+        } else {
+            projectEditor = ProjectEditor(nextHabit = true, nextHabitProject = habitId)
+        }
+    }
     val reportHold = rememberReportHoldState(s, runtime, lifecycle) { habitId ->
-        projectEditor = ProjectEditor(nextHabit = true, nextHabitProject = habitId)
+        openNextHabitBlueprint(habitId)
     }
     LaunchedEffect(s.generation, s.roomContext) {
         editor = null
         projectEditor = null
+        minimalHabitPickerProjectId = null
         titleEditor = null
         goal = false
         manual = false
+    }
+    LaunchedEffect(minimal, page) {
+        if (!minimal || page != "timer") minimalHabitPickerProjectId = null
     }
     LaunchedEffect(interruption?.sessionId) { if (interruption != null) manual = false }
     val pool = reportHold.heldReport ?: s.reportPool
@@ -557,7 +570,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     }
     val celebratingReport = reportHold.celebrateInFocus && runtime.celebrations.hasMilestone()
     LaunchedEffect(celebratingReport) { if (!celebratingReport) reportHold.celebrateInFocus = false }
-    val immersive = (minimal && page == "timer") || ongoing || celebratingReport
+    val immersive = (minimal && page == "timer") || ongoing || celebratingReport || minimalHabitPickerProjectId != null
     val worldVisible = s.ready && s.error == null && !s.refreshRequired && projectEditor == null && (immersive || onRoute("timer"))
     // Readiness gates the first workspace only. After showing the workbench,
     // even retrying a failed first scene must not revoke the saved controls.
@@ -582,7 +595,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         }
     }
     val canPresentUpdate = s.ready && s.error == null && !s.refreshRequired && !s.busy && !s.setupRequired &&
-        !s.tutorialPending && !ongoing && !celebratingReport && projectEditor == null && editor == null &&
+        !s.tutorialPending && !ongoing && !celebratingReport && projectEditor == null && minimalHabitPickerProjectId == null && editor == null &&
         s.importSummary == null && s.backupImportIssue == null
     val automaticUpdates = s.ready && !s.preferencesReadFailed && s.preferences.autoCheckUpdates
     LaunchedEffect(corePresented, automaticUpdates, s.preferences.language, canPresentUpdate) {
@@ -605,22 +618,39 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
 
     var worldHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    var rootWidthPx by remember { mutableIntStateOf(0) }
+    var rootHeightPx by remember { mutableIntStateOf(0) }
     var viewportHeight by remember { mutableIntStateOf(0) }
     var viewportWidth by remember { mutableIntStateOf(0) }
     var navigationHeight by remember { mutableIntStateOf(0) }
     var timerPanelTop by remember { mutableIntStateOf(0) }
-    val wideTimer = viewportWidth > viewportHeight || with(density) { viewportWidth.toDp() } >= 720.dp
-    val safeSides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
-    val sidePadding = safeSides.asPaddingValues()
-    val layoutDirection = LocalLayoutDirection.current
-    val safeLeft = sidePadding.calculateLeftPadding(layoutDirection)
-    val safeRight = sidePadding.calculateRightPadding(layoutDirection)
+    val rootWidthDp = if (rootWidthPx > 0) with(density) { rootWidthPx.toDp() } else configuration.screenWidthDp.dp
+    val rootHeightDp = if (rootHeightPx > 0) with(density) { rootHeightPx.toDp() } else configuration.screenHeightDp.dp
+    val rootWindowClass = NativeWindowLayout.classify(rootWidthDp, rootHeightDp)
+    val useNavRail = rootWindowClass != NativeWindowClass.COMPACT
+    val railWidth = when (rootWindowClass) {
+        NativeWindowClass.COMPACT -> 0.dp
+        NativeWindowClass.PHONE_LANDSCAPE -> 72.dp
+        NativeWindowClass.TABLET_PORTRAIT, NativeWindowClass.TABLET_LANDSCAPE -> 80.dp
+    }
+    val effectiveContentWidthDp = if (viewportWidth > 0) with(density) { viewportWidth.toDp() } else (rootWidthDp - if (useNavRail && !immersive) railWidth else 0.dp).coerceAtLeast(0.dp)
+    val effectiveContentHeightDp = if (viewportHeight > 0) with(density) { viewportHeight.toDp() } else rootHeightDp
+    val wideTimer = effectiveContentWidthDp > effectiveContentHeightDp || effectiveContentWidthDp >= 840.dp
+    val effectiveNavHeight = if (useNavRail) 0 else navigationHeight
     val pageBackground = MaterialTheme.colorScheme.background
-    fun wideWorldWidth(total: Dp) = safeLeft + (total - safeLeft - safeRight).coerceAtLeast(0.dp) * WIDE_WORLD_FRACTION
-    val swipeWorldEdge = with(density) { wideWorldWidth(viewportWidth.toDp()).toPx() }
+    val estimatedSafeLeft = WindowInsets.safeDrawing.asPaddingValues().calculateLeftPadding(LocalLayoutDirection.current)
+    val estimatedSafeRight = WindowInsets.safeDrawing.asPaddingValues().calculateRightPadding(LocalLayoutDirection.current)
+    val swipeWorldEdge = with(density) {
+        NativeWindowLayout.wideWorldWidth(
+            effectiveContentWidthDp,
+            if (useNavRail && !immersive) 0.dp else estimatedSafeLeft,
+            estimatedSafeRight,
+        ).toPx()
+    }
     val normalWidth = if (wideTimer) swipeWorldEdge.roundToInt() else viewportWidth
-    val normalReferenceHeight = if (navigationHeight > 0 && viewportHeight > 0) {
-        ((viewportHeight - navigationHeight) * (if (wideTimer) 1f else NORMAL_WORLD_FRACTION)).toInt().coerceAtLeast(1)
+    val normalReferenceHeight = if (viewportHeight > 0 && (useNavRail || effectiveNavHeight > 0)) {
+        ((viewportHeight - effectiveNavHeight) * (if (wideTimer) 1f else NORMAL_WORLD_FRACTION)).toInt().coerceAtLeast(1)
     } else worldHeight
 
     val modeState = rememberModeTransition(
@@ -633,7 +663,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         backdrop = backdrop,
         viewportWidth = viewportWidth,
         viewportHeight = viewportHeight,
-        navigationHeight = navigationHeight,
+        navigationHeight = effectiveNavHeight,
         normalReferenceHeight = normalReferenceHeight,
         wideTimer = wideTimer,
         currentNormalWidth = normalWidth,
@@ -641,6 +671,20 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     val displayedMinimal = modeState.displayedMinimal
     val displayedImmersive = modeState.displayedImmersive
     val modeMotion = modeState.modeMotion
+    val showNavRail = useNavRail && !displayedImmersive
+    val safeSides = if (showNavRail) WindowInsets.safeDrawing.only(WindowInsetsSides.End) else WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+    val sidePadding = safeSides.asPaddingValues()
+    val layoutDirection = LocalLayoutDirection.current
+    val safeLeft = sidePadding.calculateLeftPadding(layoutDirection)
+    val safeRight = sidePadding.calculateRightPadding(layoutDirection)
+    fun wideWorldWidth(total: Dp) = NativeWindowLayout.wideWorldWidth(total, safeLeft, safeRight)
+    val windowLayout = NativeWindowLayout.from(
+        windowWidth = rootWidthDp,
+        windowHeight = rootHeightDp,
+        railVisible = showNavRail,
+        contentWidth = effectiveContentWidthDp,
+        contentHeight = effectiveContentHeightDp,
+    )
 
     val timerOverSky = page == "timer" && !displayedImmersive && !pageMoving &&
         !(s.preferences.worldDisplayMode == "single" && s.preferences.singleBuildingBackdrop == "maquette")
@@ -678,13 +722,39 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             backdrop?.projectionTop = 0
         }
     }
-    BackHandler(enabled = immersive && !ongoing) { minimalSelection.value = false }
+    BackHandler(enabled = immersive && !ongoing && minimalHabitPickerProjectId == null) { minimalSelection.value = false }
     BackHandler(enabled = !immersive && page == "timer" && worldInteraction.memory != null) { worldInteraction.closeMemory() }
-    Box(Modifier.fillMaxSize().testTag(if (startupOpen) "workspace-ready" else "workspace-preparing")) {
+    CompositionLocalProvider(LocalNativeWindowLayout provides windowLayout) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onSizeChanged {
+                rootWidthPx = it.width
+                rootHeightPx = it.height
+            }
+            .testTag(if (startupOpen) "workspace-ready" else "workspace-preparing"),
+    ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Row(Modifier.fillMaxSize()) {
+                if (showNavRail) {
+                    NativeNavigationRail(
+                        page = page,
+                        busy = s.busy,
+                        railWidth = railWidth,
+                        compactHeight = rootWindowClass == NativeWindowClass.PHONE_LANDSCAPE,
+                        soundContext = cloudContext,
+                        onSelect = { key ->
+                            projectEditor = null
+                            pagesPrepared = pagesPrepared + key
+                            if (page == key && travel.target != null) travel.settle(key, routeScope, ui.reduceMotion, onSettled = routeCompletion())
+                            page = key
+                        },
+                    )
+                }
             BoxWithConstraints(
                 Modifier
-                    .fillMaxSize()
+                    .weight(1f)
+                    .fillMaxHeight()
                     .onPreviewKeyEvent {
                         if (pagesPrepared.size < 4) lastPageInteraction = SystemClock.uptimeMillis()
                         false
@@ -702,13 +772,13 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                     }
                     .nativePageSwipe(
                         enabled = foreground && startupOpen && !immersive && !showSyncIssue && !modeMotion && !s.busy &&
-                            projectEditor == null && editor == null && !goal && !manual && !tutorial && !about &&
+                            projectEditor == null && minimalHabitPickerProjectId == null && editor == null && !goal && !manual && !tutorial && !about &&
                             !accountOpen && !friendsOpen && s.importSummary == null && s.backupImportIssue == null,
                         excluded = { point ->
                             val timerX = point.x - routeX("timer")
                             point.x < with(density) { 24.dp.toPx() } ||
                                 point.x > viewportWidth - with(density) { 24.dp.toPx() } ||
-                                point.y >= viewportHeight - navigationHeight ||
+                                point.y >= viewportHeight - effectiveNavHeight ||
                                 onRoute("timer") && timerX in 0f..(if (wideTimer) swipeWorldEdge else viewportWidth.toFloat()) &&
                                 (wideTimer || point.y < normalReferenceHeight)
                         },
@@ -729,11 +799,11 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                         viewportWidth = it.width
                     },
             ) {
-                val estimatedNavHeight = with(density) { 68.dp.roundToPx() } + WindowInsets.navigationBars.getBottom(density)
+                val estimatedNavHeight = if (useNavRail) 0 else with(density) { 68.dp.roundToPx() } + WindowInsets.navigationBars.getBottom(density)
                 val frameViewportW = if (viewportWidth > 0) viewportWidth else constraints.maxWidth
                 val frameViewportH = if (viewportHeight > 0) viewportHeight else constraints.maxHeight
-                val frameWide = frameViewportW > frameViewportH || with(density) { frameViewportW.toDp() } >= 720.dp
-                val frameNavHeight = if (navigationHeight > 0) navigationHeight else estimatedNavHeight
+                val frameWide = frameViewportW > frameViewportH || with(density) { frameViewportW.toDp() } >= 840.dp
+                val frameNavHeight = if (useNavRail) 0 else if (navigationHeight > 0) navigationHeight else estimatedNavHeight
                 val frameNormalHeight = if (normalReferenceHeight > 0) normalReferenceHeight
                 else if (frameViewportH > 0) ((frameViewportH - frameNavHeight).coerceAtLeast(1) * (if (frameWide) 1f else NORMAL_WORLD_FRACTION)).toInt().coerceAtLeast(1)
                 else 0
@@ -887,7 +957,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                                                 hasRoom = hasRoom,
                                                 onSelectTask = { selectedTask = it },
                                                 onFocusLaunch = { recordFocusLaunch(it) },
-                                                onNextBlueprint = { projectEditor = ProjectEditor(nextHabit = true, nextHabitProject = it) },
+                                                onNextBlueprint = { openNextHabitBlueprint(it) },
                                                 onPartialHabit = { habitId, rounds ->
                                                     val activePool = s.reportPool
                                                     if (activePool != null && !reportHold.submit.busy && !reportHold.partialHabitSubmit.busy && !reportHold.delivered) {
@@ -902,6 +972,8 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                                                     reportHold.partialHabitSubmit.clearError()
                                                 },
                                                 onPrepareEndTime = runtime::warmFocusConnection,
+                                                minimalHabitPickerId = minimalHabitPickerProjectId,
+                                                onCloseMinimalHabitPicker = { minimalHabitPickerProjectId = null },
                                             )
                                         }
                                     }
@@ -918,6 +990,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                                         .background(MaterialTheme.colorScheme.background)
                                         .windowInsetsPadding(safeSides)
                                         .statusBarsPadding()
+                                        .then(if (showNavRail) Modifier.navigationBarsPadding() else Modifier)
                                         .then(if (activePage) Modifier else Modifier.clearAndSetSemantics {})
                                         .retainedPageLayout(placedPage),
                                 ) {
@@ -988,12 +1061,12 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                             }
                             if (projectEditor != null) {
                                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(safeSides).statusBarsPadding()) {
-                                    NativeProjectEditor(projectEditor, s, runtime, bottomInset = displayedImmersive) { projectEditor = null }
+                                    NativeProjectEditor(projectEditor, s, runtime, bottomInset = displayedImmersive || showNavRail) { projectEditor = null }
                                 }
                             }
                         }
                     }
-                    if (!displayedImmersive) {
+                    if (!displayedImmersive && !useNavRail) {
                         NativeBottomNavigation(
                             page = page,
                             busy = s.busy,
@@ -1028,30 +1101,31 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                 if (!displayedImmersive && !(page == "timer" && !pageMoving)) {
                     Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(MaterialTheme.colorScheme.background))
                 }
+                val bannerGap = with(density) { 12.dp.roundToPx() }
+                val bannerInset = WindowInsets.safeDrawing.getTop(density) + bannerGap
+                val bannerAnchor = if (timerPanelTop > 0 && !wideTimer) timerPanelTop else viewportHeight - effectiveNavHeight
+                var bannerHeight by remember { mutableIntStateOf(0) }
+                val bannerVisible = foreground && startupOpen && page == "timer" && !modeMotion && displayedImmersive == immersive
+                NativeFocusIntegrityBanner(
+                    protectionNotice,
+                    bannerVisible,
+                    Modifier.align(Alignment.TopCenter)
+                        .offset { IntOffset(0, (bannerAnchor - bannerHeight - bannerGap).coerceAtLeast(bannerInset)) }
+                        .padding(horizontal = 20.dp)
+                        .onSizeChanged { bannerHeight = it.height },
+                )
+            }
             }
         }
-        val bannerGap = with(density) { 12.dp.roundToPx() }
-        val bannerInset = WindowInsets.safeDrawing.getTop(density) + bannerGap
-        val bannerAnchor = if (timerPanelTop > 0 && !wideTimer) timerPanelTop else viewportHeight - navigationHeight
-        var bannerHeight by remember { mutableIntStateOf(0) }
-        val bannerVisible = foreground && startupOpen && page == "timer" && !modeMotion && displayedImmersive == immersive
-        NativeFocusIntegrityBanner(
-            protectionNotice,
-            bannerVisible,
-            Modifier.align(Alignment.TopCenter)
-                .offset { IntOffset(0, (bannerAnchor - bannerHeight - bannerGap).coerceAtLeast(bannerInset)) }
-                .padding(horizontal = 20.dp)
-                .onSizeChanged { bannerHeight = it.height },
-        )
     }
-    if (!startupOpen) return
-    NativePlanEditor(editor, s, runtime, clockNow = runtime::focusNow, onPrepareEndTime = runtime::warmFocusConnection, onNextBlueprint = { projectEditor = ProjectEditor(nextHabit = true, nextHabitProject = it) }) { editor = null }
+    if (startupOpen) {
+    NativePlanEditor(editor, s, runtime, clockNow = runtime::focusNow, onPrepareEndTime = runtime::warmFocusConnection, onNextBlueprint = { openNextHabitBlueprint(it) }) { editor = null }
     NativeTitleEditor(titleEditor, s, runtime) { titleEditor = null }
     NativeGoalEditor(goal, s, runtime) { goal = false }
     NativeManualEditor(manual, s, runtime) { manual = false }
     val achievementSafe = foreground && startupOpen && !s.busy && !s.refreshRequired && s.error == null && !s.setupRequired &&
         !s.tutorialPending && !ongoing && !modeMotion && !manual && !goal && !tutorial && !about &&
-        editor == null && projectEditor == null && titleEditor == null && s.importSummary == null && s.backupImportIssue == null
+        editor == null && projectEditor == null && minimalHabitPickerProjectId == null && titleEditor == null && s.importSummary == null && s.backupImportIssue == null
     val celebrationRoute = (immersive || page == "timer") && s.timer?.surface != TimerSurface.FOCUS
     Box(Modifier.fillMaxSize()) {
         NativeCelebrationOverlay(
@@ -1062,7 +1136,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             minimal = minimal,
             dailyTargets = s.workspace?.dailyTargets.orEmpty(),
             glassTransparency = s.preferences.focusGlassTransparency,
-            onSelectNextHabit = { habitId -> projectEditor = ProjectEditor(nextHabit = true, nextHabitProject = habitId) },
+            onSelectNextHabit = { habitId -> openNextHabitBlueprint(habitId) },
         )
     }
     key(s.generation, runtime.committedWorld?.identity?.database) {
@@ -1077,7 +1151,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         )
     }
     val tutorialVisible = (tutorial || s.tutorialPending) && startupOpen && !ongoing && !s.setupRequired &&
-        editor == null && projectEditor == null && s.importSummary == null && s.backupImportIssue == null && !accountOpen
+        editor == null && projectEditor == null && minimalHabitPickerProjectId == null && s.importSummary == null && s.backupImportIssue == null && !accountOpen
     NativeTutorial(
         tutorialVisible,
         replay = tutorial,
@@ -1103,4 +1177,6 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     }
     NativeBackupConfirmation(s, onConfirmImport, onImport)
     NativeAboutSheet(about, updateView, updates) { about = false }
+    }
+    }
 }

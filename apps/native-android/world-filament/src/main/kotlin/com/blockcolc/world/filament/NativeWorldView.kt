@@ -315,6 +315,7 @@ class NativeWorldView(
             thread.quit()
             throw error
         }
+        if (fixture == "native-blueprint-preview") surface.setZOrderMediaOverlay(true)
         addView(surface, LayoutParams(-1, -1))
         render.post {
             if (closed) return@post

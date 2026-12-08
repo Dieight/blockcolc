@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.blockcolc.presentation.WorkspaceActions
 import com.blockcolc.presentation.WorkspaceMutation
@@ -68,8 +69,11 @@ import kotlin.math.*
         switchTo(next.id)
     }
 
-    NativePageScroll{
-        // Unified page heading matching Statistics & Settings pages, keeping utility actions flush-right
+    val layout=LocalNativeWindowLayout.current
+    val twoPane=layout.useTwoPaneContent
+    val compactLandscape=layout.windowClass==NativeWindowClass.PHONE_LANDSCAPE
+
+    val pageHeader:@Composable ()->Unit={
         NativePageTitle(ui.text("任务")){
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)){
                 if(friendsEnabled){
@@ -87,14 +91,68 @@ import kotlin.math.*
                 }
             }
         }
+    }
 
-        if(current!=null){
-            var managing by rememberNativePageState("tasks/${current.id}/managing"){false}
-            var deleting by rememberNativePageState("tasks/${current.id}/deleting"){false}
-            val edit=rememberNativeRequest(s)
-            val details=workspace?.projects?.find{it.id==current.id}
+    val goalSection:@Composable ColumnScope.()->Unit={
+        if(workspace!=null){
+            val goal=workspace.todayGoal
+            val dark=colors.surface.luminance()<.5f
+            val goalAccent=if(goal.isComplete)NativePalette.goalText(dark)else colors.primary
+            val goalPhase=rememberGildedPhase(goal.isComplete)
+            FormalCard(padding=12.dp){
+                val goalInteraction=remember{MutableInteractionSource()}
+                var goalKnock by remember{mutableIntStateOf(0)}
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min=44.dp)
+                        .combinedClickable(role=Role.Button,interactionSource=goalInteraction,indication=null,
+                            onClick=onGoal,onLongClick={goalKnock++})
+                        .nativePressMotion(goalInteraction),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(10.dp),
+                ){
+                    NativePixelSecretMark(NativePixelSecret.GOAL,goalKnock,Modifier.size(18.dp),if(goal.enabled)goalAccent else colors.onSurfaceVariant)
+                    NativeText(ui.text("今日目标"),NativeTextRole.BODY,Modifier.weight(1f))
+                    if(goal.enabled){
+                        Row(verticalAlignment=Alignment.Bottom){
+                            NativeText("${goal.completed}",NativeTextRole.SECTION,color=goalAccent,accent=true)
+                            NativeText(ui.text(" / {0} 轮",goal.target),NativeTextRole.CAPTION,Modifier.padding(bottom=2.dp),color=colors.onSurfaceVariant)
+                        }
+                    }else{
+                        NativeText(ui.text("关闭"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+                    }
+                    PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)
+                }
+                if(goal.enabled){
+                    Spacer(Modifier.height(10.dp))
+                    FormalProgress(goal.completed,max=goal.target,segments=goal.target.coerceIn(1,20),height=if(goal.isComplete)4.dp else 3.dp,fill=if(goal.isComplete)NativePalette.goalGoldDeep(dark)else goalAccent,gilded=goal.isComplete)
+                    val left=(goal.target-goal.completed).coerceAtLeast(0)
+                    Row(Modifier.padding(top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        if(goal.isComplete)PixelSparkleGlyph(Modifier.size(13.dp),goalAccent,{goalPhase.value},!ui.reduceMotion)
+                        NativeText(
+                            if(left==0)ui.text("今日目标已达成")else ui.text("还差 {0} · 约 {1}",ui.rounds(left),formatDuration(left*s.preferences.focusMinutes*60_000L)),
+                            NativeTextRole.CAPTION,
+                            color=if(goal.isComplete)goalAccent else colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
 
-            // Clean DEMO-style Monograph Folio Title Row: Flush-left editorial serif title (NO caret/directory popup) + right hairline steppers [ < ] [ > ]
+    val quickNotesSection:@Composable ColumnScope.()->Unit={
+        if(s.preferences.quickNotesEnabled)FormalCard(padding=16.dp){NativeQuickNotes(s,runtime)}
+    }
+
+    if(current!=null){
+        var managing by rememberNativePageState("tasks/${current.id}/managing"){false}
+        var deleting by rememberNativePageState("tasks/${current.id}/deleting"){false}
+        val edit=rememberNativeRequest(s)
+        val details=workspace?.projects?.find{it.id==current.id}
+
+        val heroOverview:@Composable ColumnScope.()->Unit={
+            // Clean DEMO-style Monograph Folio Title Row: Flush-left editorial serif title + right hairline steppers [ < ] [ > ]
             Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 if(switchable.size>1){
                     NativeText(
@@ -127,7 +185,6 @@ import kotlin.math.*
                         }
                     }
                 }
-                // Architectural Hairline Index Segments (tap any segment to jump directly to that project)
                 if(switchable.size>1){
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                         for(choice in switchable){
@@ -147,7 +204,7 @@ import kotlin.math.*
                 NativeRequestError(switch)
             }
 
-            // Compact Editorial Hero Row: Flush-left Hero Percentage + Spec beside Interactive 124dp Magnetic Radial Dot Sculpture
+            // Compact Editorial Hero Row: Flush-left Hero Percentage + Spec beside Interactive Magnetic Radial Dot Sculpture
             val progressFraction=if(current.kind=="habit"){
                 val target=(details?.habitTarget?:10).coerceAtLeast(1)
                 val applied=if(details?.awaitingBuilding==true)target else details?.habitApplied?:0
@@ -187,6 +244,7 @@ import kotlin.math.*
                     GalleryRadialDotSculpture(
                         projectId=current.id,
                         fraction=progressFraction,
+                        diameter=if(compactLandscape)104.dp else 124.dp,
                         onTapRipple={NativeTactileAudio.tick(context,1220f)},
                     )
                 }
@@ -211,54 +269,9 @@ import kotlin.math.*
                     }
                 }
             }
+        }
 
-            // Cardless Today's Goal Strip (sole daily-goal entry across the app)
-            if(workspace!=null){
-                val goal=workspace.todayGoal
-                val dark=colors.surface.luminance()<.5f
-                val goalAccent=if(goal.isComplete)NativePalette.goalText(dark)else colors.primary
-                val goalPhase=rememberGildedPhase(goal.isComplete)
-                FormalCard(padding=12.dp){
-                    val goalInteraction=remember{MutableInteractionSource()}
-                    var goalKnock by remember{mutableIntStateOf(0)}
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min=44.dp)
-                            .combinedClickable(role=Role.Button,interactionSource=goalInteraction,indication=null,
-                                onClick=onGoal,onLongClick={goalKnock++})
-                            .nativePressMotion(goalInteraction),
-                        verticalAlignment=Alignment.CenterVertically,
-                        horizontalArrangement=Arrangement.spacedBy(10.dp),
-                    ){
-                        NativePixelSecretMark(NativePixelSecret.GOAL,goalKnock,Modifier.size(18.dp),if(goal.enabled)goalAccent else colors.onSurfaceVariant)
-                        NativeText(ui.text("今日目标"),NativeTextRole.BODY,Modifier.weight(1f))
-                        if(goal.enabled){
-                            Row(verticalAlignment=Alignment.Bottom){
-                                NativeText("${goal.completed}",NativeTextRole.SECTION,color=goalAccent,accent=true)
-                                NativeText(ui.text(" / {0} 轮",goal.target),NativeTextRole.CAPTION,Modifier.padding(bottom=2.dp),color=colors.onSurfaceVariant)
-                            }
-                        }else{
-                            NativeText(ui.text("关闭"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
-                        }
-                        PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)
-                    }
-                    if(goal.enabled){
-                        Spacer(Modifier.height(10.dp))
-                        FormalProgress(goal.completed,max=goal.target,segments=goal.target.coerceIn(1,20),height=if(goal.isComplete)4.dp else 3.dp,fill=if(goal.isComplete)NativePalette.goalGoldDeep(dark)else goalAccent,gilded=goal.isComplete)
-                        val left=(goal.target-goal.completed).coerceAtLeast(0)
-                        Row(Modifier.padding(top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                            if(goal.isComplete)PixelSparkleGlyph(Modifier.size(13.dp),goalAccent,{goalPhase.value},!ui.reduceMotion)
-                            NativeText(
-                                if(left==0)ui.text("今日目标已达成")else ui.text("还差 {0} · 约 {1}",ui.rounds(left),formatDuration(left*s.preferences.focusMinutes*60_000L)),
-                                NativeTextRole.CAPTION,
-                                color=if(goal.isComplete)goalAccent else colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-
+        val ledgerSection:@Composable ColumnScope.()->Unit={
             // Cardless Construction Subtask Ledger / Habit Cycle Facts
             FormalCard(padding=12.dp){
                 Row(Modifier.fillMaxWidth().heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically){
@@ -344,13 +357,52 @@ import kotlin.math.*
                 }
                 NativeRequestError(edit)
             }
-        }else{
-            NativeText(ui.text("还没有当前任务"),NativeTextRole.BODY)
-            NativeAction(ui.text("新增任务"),onCreate,Modifier.fillMaxWidth(),icon="plus",enabled=!s.busy)
         }
 
-        // Cardless Quick Notes directly on canvas
-        if(s.preferences.quickNotesEnabled)FormalCard(padding=16.dp){NativeQuickNotes(s,runtime)}
+        if(twoPane){
+            val leftScroll=LocalNativePageScroll.current?:rememberScrollState()
+            val rightScroll=rememberScrollState()
+            Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
+                Column(
+                    Modifier.fillMaxSize().widthIn(max=layout.maxTwoPaneWidth)
+                        .padding(start=layout.pageHorizontalPadding,end=layout.pageHorizontalPadding,top=6.dp),
+                    verticalArrangement=Arrangement.spacedBy(if(compactLandscape)10.dp else 16.dp),
+                ){
+                    pageHeader()
+                    Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(if(compactLandscape)20.dp else 28.dp)){
+                        Column(
+                            Modifier.weight(0.95f).fillMaxHeight().verticalScroll(leftScroll).padding(bottom=28.dp),
+                            verticalArrangement=Arrangement.spacedBy(if(compactLandscape)12.dp else 18.dp),
+                        ){
+                            heroOverview()
+                            goalSection()
+                        }
+                        Column(
+                            Modifier.weight(1.05f).fillMaxHeight().verticalScroll(rightScroll).padding(bottom=28.dp),
+                            verticalArrangement=Arrangement.spacedBy(if(compactLandscape)12.dp else 18.dp),
+                        ){
+                            ledgerSection()
+                            quickNotesSection()
+                        }
+                    }
+                }
+            }
+        }else{
+            NativePageScroll{
+                pageHeader()
+                heroOverview()
+                goalSection()
+                ledgerSection()
+                quickNotesSection()
+            }
+        }
+    }else{
+        NativePageScroll{
+            pageHeader()
+            NativeText(ui.text("还没有当前任务"),NativeTextRole.BODY)
+            NativeAction(ui.text("新增任务"),onCreate,Modifier.fillMaxWidth(),icon="plus",enabled=!s.busy)
+            quickNotesSection()
+        }
     }
 }
 
@@ -374,7 +426,7 @@ import kotlin.math.*
  * Gallery DEMO's RadialDotSculpture & editorial reference): touching or dragging
  * inside the circular disc bends & expands nearby dots with spring physics, and
  * tapping or switching projects emits a concentric pine-green wave ripple. */
-@Composable private fun GalleryRadialDotSculpture(projectId:String,fraction:Float,onTapRipple:()->Unit){
+@Composable private fun GalleryRadialDotSculpture(projectId:String,fraction:Float,diameter:Dp=124.dp,onTapRipple:()->Unit){
     val ui=LocalNativeUi.current
     val colors=MaterialTheme.colorScheme
     val activePage=LocalNativePageActive.current
@@ -472,7 +524,7 @@ import kotlin.math.*
         }
     }
 
-    Box(Modifier.size(124.dp),contentAlignment=Alignment.Center){
+    Box(Modifier.size(diameter),contentAlignment=Alignment.Center){
         Canvas(
             Modifier
                 .fillMaxSize()
@@ -565,7 +617,18 @@ import kotlin.math.*
 @Composable fun NativePageScroll(modifier:Modifier=Modifier,content:@Composable ColumnScope.()->Unit){
     val shared=LocalNativePageScroll.current
     val scroll=shared?:rememberScrollState()
-    Column(modifier.fillMaxSize().verticalScroll(scroll).padding(start=24.dp,end=24.dp,top=6.dp,bottom=40.dp),verticalArrangement=Arrangement.spacedBy(20.dp),content=content)
+    val layout=LocalNativeWindowLayout.current
+    val maxW=layout.maxSingleColumnWidth
+    Box(modifier.fillMaxSize().verticalScroll(scroll),contentAlignment=Alignment.TopCenter){
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .then(if(maxW!=Dp.Unspecified)Modifier.widthIn(max=maxW)else Modifier)
+                .padding(start=layout.pageHorizontalPadding,end=layout.pageHorizontalPadding,top=6.dp,bottom=40.dp),
+            verticalArrangement=Arrangement.spacedBy(20.dp),
+            content=content,
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

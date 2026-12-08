@@ -1,7 +1,29 @@
-import base from '../../../spikes/world-closeup/vite.config';
-export default {...base,server:{...base.server,port:42039},
+import {defineConfig} from 'vite';
+import {fileURLToPath} from 'node:url';
+const repoRoot=fileURLToPath(new URL('../../../',import.meta.url));
+export default defineConfig({
+  root:repoRoot,
+  server:{host:'127.0.0.1',port:42039,strictPort:true,watch:{ignored:['**/artifacts/**','**/history_apk/**','**/build/**','**/.gradle/**','**/dist/**']}},
   cacheDir:'artifacts/cache/native-p1-vite',
-  plugins:[...base.plugins!,{name:'p1-preparation-tick',enforce:'pre' as const,transform(source:string,id:string){
+  plugins:[{name:'closeup-isolated-camera',enforce:'pre' as const,transform(source:string,id:string){
+    const relative=id.replaceAll('\\','/').split('/packages/voxel/src/')[1];
+    if(relative!=='renderer.ts')return;
+    let code=source.replaceAll('\r\n','\n');
+    const anchors=['  let fittedDistance = 24;','    minimumCameraDistance = zoomBounds.minimum;','    maximumCameraDistance = zoomBounds.maximum;','  return {\n    capturePresentation(target) {'];
+    for(const anchor of anchors)if(code.split(anchor).length!==2)throw Error('Closeup renderer anchor changed: '+anchor);
+    code=code.replace(anchors[0]!,anchors[0]+'\n  let labRange: [number,number] | null = null;');
+    code=code.replace(anchors[1]!,'    minimumCameraDistance = labRange ? labRange[0]*fittedDistance : zoomBounds.minimum;');
+    code=code.replace(anchors[2]!,'    maximumCameraDistance = labRange ? labRange[1]*fittedDistance : zoomBounds.maximum;');
+    code=code.replace(anchors[3]!,`
+  (canvas as HTMLCanvasElement & { closeup?: unknown }).closeup={scene,camera,renderer,root:rotatableWorldRoot,sky:skySpectacle,
+    lookAt:(x:number,y:number,z:number,azimuth?:number)=>{cameraTarget.set(x,y,z);if(azimuth!==undefined){cameraAzimuth=targetCameraAzimuth=azimuth;cameraPitch=targetCameraPitch=Math.PI/6;}updateCamera();requestRender();},
+    waterfalls:()=>terrainGroup.getObjectByName('valley-waterfalls')?.userData.faces??[],
+    range:(minimum:number,maximum:number)=>{if(!Number.isFinite(minimum)||!Number.isFinite(maximum)||minimum<.005||maximum>10||minimum>maximum)throw Error('Invalid experimental camera range');labRange=[minimum,maximum];minimumCameraDistance=minimum*fittedDistance;maximumCameraDistance=maximum*fittedDistance;cameraDistance=clampCameraDistance(cameraDistance,minimumCameraDistance,maximumCameraDistance);updateCamera();requestRender();},
+    zoom:(ratio:number)=>{cameraDistance=clampCameraDistance(ratio*fittedDistance,minimumCameraDistance,maximumCameraDistance);updateCamera();requestRender();},
+    state:()=>({ratio:cameraDistance/fittedDistance,distance:cameraDistance,fittedDistance,fov:camera.fov,near:camera.near,far:camera.far,projectedBlockPixels:canvas.clientHeight/(2*Math.tan(camera.fov*Math.PI/360)*cameraDistance),visibleWorldHeight:2*Math.tan(camera.fov*Math.PI/360)*cameraDistance,target:cameraTarget.toArray(),position:camera.position.toArray()}),draw:()=>renderFrame(performance.now())
+  };
+`+anchors[3]);return code;
+  }},{name:'p1-preparation-tick',enforce:'pre' as const,transform(source:string,id:string){
     const normalized=id.replaceAll('\\','/');
     if(normalized.endsWith('/packages/voxel/src/scenery-instance-culling.ts')) {
       const anchor='    mesh.castShadow = false;';
@@ -77,4 +99,4 @@ export default {...base,server:{...base.server,port:42039},
         strength:(lightingPostProcessor as any).compositeMaterial.uniforms.uBloomStrength.value},
         worldColor:{...(worldColorCompositor as any).preference}}),
       fullBatch:(mesh:any)=>{const b=(sceneryInstanceCulling as any).batches.get(mesh);return b?{...b,castShadow:mesh.__nativeShadow?.castShadow??mesh.castShadow}:null;},`);
-  }}],optimizeDeps:{entries:['apps/native-android/tools/world.html']}};
+  }}],optimizeDeps:{entries:['apps/native-android/tools/world.html']}});

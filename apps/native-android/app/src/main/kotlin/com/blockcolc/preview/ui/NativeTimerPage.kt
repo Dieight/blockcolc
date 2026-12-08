@@ -75,6 +75,8 @@ import kotlin.math.roundToInt
     onOpenAccount: () -> Unit = {},
     onDismissReportError: () -> Unit = {},
     onPrepareEndTime: () -> Unit = {},
+    minimalHabitPickerId: String? = null,
+    onCloseMinimalHabitPicker: () -> Unit = {},
 ) {
     val ui = LocalNativeUi.current
     val timer = s.timer ?: return
@@ -253,7 +255,9 @@ import kotlin.math.roundToInt
         val reportMax = maxHeight * .76f
         val focusPanelHeight = minimalPanelHeight(maxHeight)
         val memoryHeight = maxHeight
-        val panelInsets = WindowInsets.safeDrawing.only(if (wide) WindowInsetsSides.End + WindowInsetsSides.Top else WindowInsetsSides.Horizontal)
+        val navRail = LocalNativeWindowLayout.current.useNavRail
+        val basePanelSides = if (wide) WindowInsetsSides.End + WindowInsetsSides.Top else WindowInsetsSides.Horizontal
+        val panelInsets = WindowInsets.safeDrawing.only(if (navRail) basePanelSides + WindowInsetsSides.Bottom else basePanelSides)
         val immersiveInsets = WindowInsets.displayCutout.union(WindowInsets.waterfall)
         val focusInsets = immersiveInsets.only(if (wide) WindowInsetsSides.End + WindowInsetsSides.Vertical else WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
         val panelMotion = Modifier.graphicsLayer {
@@ -293,15 +297,21 @@ import kotlin.math.roundToInt
                 return@NativeTimerFrame
             }
             if (!immersive) {
+                val layout = LocalNativeWindowLayout.current
+                val centerWorkbench = !wide && layout.windowClass != NativeWindowClass.COMPACT
                 BoxWithConstraints(
                     panel.background(colors.background).windowInsetsPadding(panelInsets)
                         .testTag("formal-normal-workbench")
                         .onGloballyPositioned { onPanelTop(it.positionInRoot().y.roundToInt()) },
+                    contentAlignment = if (centerWorkbench) Alignment.TopCenter else Alignment.TopStart,
                 ) {
+                    val workbenchHeight = maxHeight
+                    val workbenchWidthMod = if (centerWorkbench) Modifier.widthIn(max = 560.dp).fillMaxWidth() else Modifier.fillMaxWidth()
+                    Box(workbenchWidthMod.fillMaxHeight()) {
                     if (project == null) {
                         NativeTimerEmptyWorkbench(
                             s = s,
-                            panelHeight = maxHeight,
+                            panelHeight = workbenchHeight,
                             panelMotion = panelMotion,
                             onCreate = onCreate,
                             onNextBlueprint = onNextBlueprint,
@@ -318,7 +328,7 @@ import kotlin.math.roundToInt
                             task = task,
                             waitingHabit = waitingHabit,
                             pendingHabit = pendingHabit,
-                            panelHeight = maxHeight,
+                            panelHeight = workbenchHeight,
                             panelMotion = panelMotion,
                             active = active,
                             now = now,
@@ -355,7 +365,11 @@ import kotlin.math.roundToInt
                             onBegin = { begin() },
                         )
                     }
+                    }
                 }
+            } else if (minimalHabitPickerId != null) {
+                // Rendered below over the live 3D world as a dedicated liquid-glass picker.
+                Spacer(Modifier.size(0.dp))
             } else if (pool != null) {
                 NativeGlass(s.preferences.focusGlassTransparency, panel.then(if (wide) Modifier else Modifier.heightIn(max = reportMax)).onGloballyPositioned { onPanelTop(it.positionInRoot().y.roundToInt()) }) {
                     Column(
@@ -428,13 +442,27 @@ import kotlin.math.roundToInt
         }
 
         NativeTimerFocusWorldHud(
-            allowed = immersive && pool == null && timer.surface in setOf(TimerSurface.FOCUS, TimerSurface.REST, TimerSurface.WAITING),
+            allowed = immersive && minimalHabitPickerId == null && pool == null && timer.surface in setOf(TimerSurface.FOCUS, TimerSurface.REST, TimerSurface.WAITING),
             planId = timer.planId,
             singleMode = singleMode,
             maquetteMode = maquetteMode,
             hasRoom = hasRoom,
             worldInteraction = worldInteraction,
         )
+
+        if (immersive && minimalHabitPickerId != null) {
+            NativeMinimalHabitBlueprintPicker(
+                habitProjectId = minimalHabitPickerId,
+                s = s,
+                runtime = runtime,
+                wide = wide,
+                safeWidth = safeWidth,
+                rightInset = rightInset,
+                maxHeight = maxHeight,
+                focusInsets = focusInsets,
+                onClose = onCloseMinimalHabitPicker,
+            )
+        }
 
         if (!immersive && reward != null) {
             NativeRewardMemoryPlate(

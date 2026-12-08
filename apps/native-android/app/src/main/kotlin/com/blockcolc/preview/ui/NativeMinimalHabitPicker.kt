@@ -1,0 +1,395 @@
+package com.blockcolc.preview.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.blockcolc.presentation.WorkspaceActions
+import com.blockcolc.presentation.WorkspaceMutation
+import com.blockcolc.preview.WorkspaceUiState
+import com.blockcolc.preview.blueprints.NativeBlueprintItem
+import com.blockcolc.preview.blueprints.NativeBlueprintPreview
+
+/**
+ * Minimal-mode native liquid-glass habit blueprint picker.
+ * Keeps the live 3D settlement visible behind the frosted glass instead of
+ * jumping out to the opaque full-screen ordinary project editor, and groups
+ * supplemental blueprints by collection (collapsed by default).
+ */
+@Composable internal fun BoxScope.NativeMinimalHabitBlueprintPicker(
+    habitProjectId: String?,
+    s: WorkspaceUiState,
+    runtime: WorkspaceActions,
+    wide: Boolean,
+    safeWidth: Dp,
+    rightInset: Dp,
+    maxHeight: Dp,
+    focusInsets: WindowInsets,
+    onClose: () -> Unit,
+) {
+    val habitId = habitProjectId ?: return
+    val ui = LocalNativeUi.current
+    val layout = LocalNativeWindowLayout.current
+    val context = LocalContext.current
+    val request = rememberNativeRequest(s, onClose)
+    BackHandler(enabled = !request.busy, onBack = onClose)
+
+    val project = remember(s.projects, s.choices, habitId) {
+        s.projects.find { it.id == habitId }
+    }
+    val choice = remember(s.choices, habitId) {
+        s.choices.find { it.id == habitId }
+    }
+    val details = remember(s.workspace?.projects, habitId) {
+        s.workspace?.projects?.find { it.id == habitId }
+    }
+    val habitTitle = project?.title ?: choice?.title.orEmpty()
+    val nextCycle = details?.habitCycle ?: 1
+    val inheritedTarget = remember(habitId, details?.habitTarget, s.preferences.habitTargetRounds) {
+        (details?.habitTarget ?: s.preferences.habitTargetRounds).coerceIn(10, 30)
+    }
+    val sections = remember(s.blueprints.items) {
+        s.blueprints.selectableSections().filterNot { it.key == "user" && it.items.isEmpty() }
+    }
+    val splitLandscape = layout.windowClass == NativeWindowClass.PHONE_LANDSCAPE && wide
+
+    key(habitId) {
+        var expandedSections by rememberSaveable(habitId) {
+            mutableStateOf(sections.filter { it.defaultExpanded }.map { it.key })
+        }
+        var selectedBlueprint by rememberSaveable(habitId) { mutableStateOf("") }
+        val selectedEntry: NativeBlueprintItem? = remember(s.blueprints.items, selectedBlueprint) {
+            s.blueprints.items.firstOrNull { it.id == selectedBlueprint && it.selectable }
+        }
+        val valid = selectedEntry != null
+
+        val panelModifier = if (wide) {
+            Modifier
+                .align(Alignment.CenterEnd)
+                .width(layout.minimalHabitPickerWidth(safeWidth) + rightInset)
+                .fillMaxHeight()
+        } else {
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .heightIn(min = (maxHeight * 0.56f).coerceAtLeast(320.dp), max = maxHeight * 0.82f)
+        }
+
+        val previewHeight = when {
+            splitLandscape -> 156.dp
+            wide -> 184.dp
+            maxHeight < 640.dp -> 144.dp
+            else -> 168.dp
+        }
+
+        // Cap glass transparency inside the picker so dense multi-row blueprint lists stay effortless to read
+        // while still letting the live blurred 3D settlement shimmer behind the frosted glass.
+        val glassTransparency = s.preferences.focusGlassTransparency.coerceAtMost(48)
+
+        NativeGlass(
+            transparency = glassTransparency,
+            modifier = panelModifier.testTag("minimal-habit-picker"),
+        ) {
+            val ink = LocalContentColor.current
+            val colors = MaterialTheme.colorScheme
+            val darkGlass = LocalNativeGlassLightInk.current ?: (colors.background.luminance() < .5f)
+            val accentInk = if (darkGlass) Color(0xff7fd6a1) else Color(0xff276749)
+            val edgeColor = ink.copy(alpha = 0.22f)
+            val mistScrim = if (darkGlass) Color(0xff121614).copy(alpha = 0.44f) else Color(0xfffaf9f6).copy(alpha = 0.72f)
+
+            val headerBlock: @Composable () -> Unit = {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    PixelGlyph("cube", Modifier.size(20.dp), accentInk)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            if (habitTitle.isNotBlank()) ui.text("为「{0}」选下一栋", habitTitle) else ui.text("选择下一栋建筑"),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            ui.text("第 {0} 座 · {1} 轮专注", nextCycle, inheritedTarget),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ink.copy(alpha = 0.80f),
+                            maxLines = 1,
+                        )
+                    }
+                    NativeIconAction(ui.text("返回"), "close", onClose, enabled = !request.busy)
+                }
+            }
+
+            val previewBlock: @Composable () -> Unit = {
+                if (selectedEntry != null) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        NativeBlueprintPreview(
+                            source = selectedEntry,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, ink.copy(alpha = 0.22f)),
+                            previewHeight = previewHeight,
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                if (selectedEntry.localized) ui.text(selectedEntry.displayName) else selectedEntry.displayName,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = accentInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "${selectedEntry.width} × ${selectedEntry.depth}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ink.copy(alpha = 0.78f),
+                                maxLines = 1,
+                            )
+                        }
+                        val desc = ui.text(selectedEntry.description)
+                        if (desc.isNotBlank()) {
+                            Text(
+                                desc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ink.copy(alpha = 0.84f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, ink.copy(alpha = 0.22f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PixelGlyph("cube", Modifier.size(16.dp), ink.copy(alpha = 0.78f))
+                        Text(
+                            ui.text("请选择可用的建筑蓝图。"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ink.copy(alpha = 0.86f),
+                            maxLines = 2,
+                        )
+                    }
+                }
+            }
+
+            val listBlock: @Composable (Modifier) -> Unit = { listModifier ->
+                LazyColumn(
+                    listModifier.fillMaxWidth().testTag("minimal-habit-list"),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    sections.forEachIndexed { sectionIndex, section ->
+                        val isExpanded = section.key in expandedSections
+                        item(key = "section:${section.key}") {
+                            if (sectionIndex > 0) HorizontalDivider(color = ink.copy(alpha = 0.16f))
+                            val headerInteraction = remember { MutableInteractionSource() }
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("minimal-habit-section-${section.key}")
+                                    .clickable(enabled = !request.busy, role = Role.Button, interactionSource = headerInteraction, indication = null) {
+                                        NativeTactileAudio.tick(context, 1150f)
+                                        expandedSections = if (isExpanded) expandedSections - section.key else expandedSections + section.key
+                                    }
+                                    .nativePressMotion(headerInteraction, !request.busy)
+                                    .semantics { stateDescription = ui.text(if (isExpanded) "收起" else "展开") }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    ui.text(section.label),
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (isExpanded) accentInk else ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    section.items.size.toString(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ink.copy(alpha = 0.75f),
+                                )
+                                PixelGlyph(
+                                    "chevron",
+                                    Modifier.size(16.dp).graphicsLayer { rotationZ = if (isExpanded) 180f else 0f },
+                                    if (isExpanded) accentInk else ink.copy(alpha = 0.75f),
+                                )
+                            }
+                        }
+                        if (isExpanded) {
+                            itemsIndexed(section.items, key = { _, item -> "item:${item.id}" }) { index, item ->
+                                if (index > 0) HorizontalDivider(color = ink.copy(alpha = 0.10f))
+                                val chosen = item.id == selectedBlueprint
+                                val interaction = remember { MutableInteractionSource() }
+                                val complexity = ui.text(when (item.complexity) {
+                                    "simple" -> "紧凑"
+                                    "moderate" -> "适中"
+                                    else -> "丰富"
+                                })
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 50.dp)
+                                        .testTag("minimal-habit-blueprint-${item.id}")
+                                        .clickable(enabled = !request.busy, role = Role.RadioButton, interactionSource = interaction, indication = null) {
+                                            NativeTactileAudio.tick(context, 1220f)
+                                            selectedBlueprint = item.id
+                                        }
+                                        .nativePressMotion(interaction, !request.busy)
+                                        .semantics { selected = chosen }
+                                        .drawBehind {
+                                            if (chosen) {
+                                                drawRect(accentInk.copy(alpha = 0.14f))
+                                                drawRect(accentInk, Offset.Zero, Size(2.5.dp.toPx(), size.height))
+                                            }
+                                        }
+                                        .padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    PixelGlyph("cube", Modifier.size(18.dp), if (chosen) accentInk else ink.copy(alpha = 0.78f))
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            if (item.localized) ui.text(item.displayName) else item.displayName,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = if (chosen) accentInk else ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "${item.width} × ${item.depth} ${ui.text("方块 ·")} $complexity",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ink.copy(alpha = 0.76f),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    if (chosen) PixelGlyph("check", Modifier.size(16.dp), accentInk)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            val actionBarBlock: @Composable () -> Unit = {
+                NativeRequestError(request)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    FormalGlassAction(
+                        label = ui.text("取消"),
+                        onClick = onClose,
+                        modifier = Modifier.weight(0.38f),
+                        enabled = !request.busy,
+                        reading = true,
+                    )
+                    FormalGlassAction(
+                        label = ui.text(if (request.busy) "保存中…" else "确认选择"),
+                        onClick = {
+                            if (valid) {
+                                request.submit {
+                                    runtime.dispatch(WorkspaceMutation.NextHabitBuilding(habitId, selectedBlueprint, inheritedTarget), it)
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(0.62f).testTag("minimal-habit-picker-confirm"),
+                        pending = request.busy,
+                        enabled = valid && !s.busy,
+                    )
+                }
+            }
+
+            val shellModifier = Modifier
+                .fillMaxSize()
+                .background(mistScrim)
+                .drawBehind {
+                    val stroke = 1.dp.toPx()
+                    if (wide) {
+                        drawLine(edgeColor, Offset(stroke / 2f, 0f), Offset(stroke / 2f, size.height), stroke)
+                    } else {
+                        drawLine(edgeColor, Offset(0f, stroke / 2f), Offset(size.width, stroke / 2f), stroke)
+                    }
+                }
+                .windowInsetsPadding(focusInsets)
+
+            if (splitLandscape) {
+                // Phone landscape (short viewport ~412dp): 2-column internal split so both 3D preview and full blueprint list breathe.
+                Column(
+                    shellModifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    headerBlock()
+                    HorizontalDivider(color = ink.copy(alpha = 0.16f))
+                    Row(
+                        Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Column(
+                            Modifier.weight(0.46f).fillMaxHeight(),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            previewBlock()
+                            actionBarBlock()
+                        }
+                        Box(Modifier.fillMaxHeight().width(1.dp).background(ink.copy(alpha = 0.16f)))
+                        listBlock(Modifier.weight(0.54f).fillMaxHeight())
+                    }
+                }
+            } else {
+                Column(
+                    shellModifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    headerBlock()
+                    HorizontalDivider(color = ink.copy(alpha = 0.16f))
+                    previewBlock()
+                    listBlock(Modifier.weight(1f))
+                    HorizontalDivider(color = ink.copy(alpha = 0.16f))
+                    actionBarBlock()
+                }
+            }
+        }
+    }
+}
