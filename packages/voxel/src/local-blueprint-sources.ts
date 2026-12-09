@@ -241,6 +241,18 @@ export const LOCAL_BUILTIN_SOURCES: Readonly<Record<string, LocalBuiltinSource>>
     category: "daily-reward", id: "builtin-local-woodland-craft-bird-feeder",
     description: "绿瓦小檐下伸出两只落脚板，给林间小鸟留一个食槽。",
   },
+  "村口驿站.litematic": {
+    category: "building", id: "builtin-local-founding-post-house",
+    description: "白桦墙配深木坡顶，檐灯照着门廊和室内的信架。",
+  },
+  "桥头杂货铺.litematic": {
+    category: "building", id: "builtin-local-founding-general-store",
+    description: "橙白布棚下是敞开的货台，屋里摆着成排储桶。",
+  },
+  "石墩粮仓.litematic": {
+    category: "building", id: "builtin-local-founding-granary",
+    description: "石墩托起木仓，沿爬梯上平台，里面收着谷袋和谷桶。",
+  },
   "微缩瓶景·浮鸭倒影.litematic": {
     category: "building", id: "builtin-local-bottle-duck-reflection",
     description: "软木塞玻璃瓶中浮着一只青头小鸭，平静水面下映出对称倒影、枯枝新芽与随波海带。",

@@ -1,4 +1,5 @@
 import type { BlueprintVoxel, MaterialId } from "./blueprint";
+import { ORIGINAL_BLOCK_STYLE_PRESETS } from "./original-block-styles";
 
 export type MaterialResponseKind = "default" | "stone" | "wood" | "metal" | "glass";
 
@@ -24,6 +25,8 @@ export function materialResponseForVoxel(voxel: Pick<BlueprintVoxel, "materialId
   const source = voxel.sourceBlockId?.toLowerCase() ?? "";
   const namespace = source.includes(":") ? source.split(":", 1)[0] : "minecraft";
   const path = source.split(":").pop() ?? "";
+  const curated = namespace === "minecraft" ? ORIGINAL_BLOCK_STYLE_PRESETS.get(path) : undefined;
+  if (curated) return curated.response;
   const componentResponse = path === "stone_button" || path === "stone_pressure_plate"
     || path === "polished_blackstone_button" || path === "polished_blackstone_pressure_plate"
     ? "stone"

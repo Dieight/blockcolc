@@ -43,7 +43,7 @@ class NativeLitematicResult internal constructor(val canonical:String,val previe
 object NativeLitematic {
     private val detailPattern=Regex("(?:door|trapdoor|sign|button|pressure_plate|ladder|rail|carpet|bed|torch|lantern|plant|leaves|vine|flower|banner|candle|chain|skull|head|bell|lever)$")
     private val fixedLights=mapOf("torch" to 14,"wall_torch" to 14,"soul_torch" to 10,"soul_wall_torch" to 10,"lantern" to 15,"soul_lantern" to 10,"glowstone" to 15,"sea_lantern" to 15,"shroomlight" to 15,
-        "end_rod" to 14,"jack_o_lantern" to 15,"magma_block" to 3,"crying_obsidian" to 10,"glow_lichen" to 7,"fire" to 15,"soul_fire" to 10)
+        "end_rod" to 14,"jack_o_lantern" to 15,"magma_block" to 3,"crying_obsidian" to 10,"glow_lichen" to 7,"ice_crystal" to 4,"fire" to 15,"soul_fire" to 10)
     internal data class State(val name:String,val properties:Map<String,String>)
     internal data class Voxel(val x:Long,val y:Long,val z:Long,val state:State,val material:String,val placeholder:Boolean,
         var moved:JSONObject?=null,var pose:JSONObject?=null,var sign:JSONObject?=null,var campfire:JSONObject?=null) {
@@ -172,7 +172,8 @@ object NativeLitematic {
         return when{
             !s.name.startsWith("minecraft:")->"accent" to true
             path=="snow_block"->"accent" to false
-            test("(?:^|_)(?:glass|glass_pane|ice|stained_glass)(?:$|_)")->"glass" to false
+            path=="chiseled_packed_ice"||path=="chiseled_soulshale"||path.startsWith("packed_ice_brick")->"stone" to false
+            path=="icicle"||test("(?:^|_)(?:glass|glass_pane|ice|stained_glass)(?:$|_)")->"glass" to false
             test("(?:log|wood|stem|hyphae|bamboo_block|fence|fence_gate)$")->"wood" to false
             test("(?:stairs|slab|tile|terracotta|concrete|wool|copper|purpur|prismarine)$")->"roof" to false
             test("(?:planks|shelf|bookshelf|barrel|chest|crafting_table|lectern|door|trapdoor|sign|button|pressure_plate)$")||test("^(?:oak|spruce|birch|jungle|acacia|dark_oak|pale_oak|mangrove|cherry|bamboo|crimson|warped)_")->"plank" to false

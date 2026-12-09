@@ -30,8 +30,16 @@ record('overlay-priority',{
  'overlays/last/assets/minecraft/blockstates/stone.json':json({value:'last'}),'overlays/last/assets/minecraft/textures/block/new.png':new Uint8Array([12,13]),
  'overlays/last/pack.mcmeta':strToU8('ignored'),'overlays/last/pack.png':strToU8('ignored'),'overlays/unlisted/assets/minecraft/textures/block/stone.png':new Uint8Array([99])
 });
-const jar=()=>({'version.json':json({id:'26.3',pack_version:{resource_major:97,resource_minor:1}}),'assets/minecraft/blockstates/stone.json':json({variants:{'':{model:'block/stone'}}}),'assets/minecraft/textures/block/stone.png':new Uint8Array([9,8,7]),'com/mojang/ignore.class':new Uint8Array(8192)});
+const jar=(id='26.3',major=97,minor=1)=>({'version.json':json({id,pack_version:{resource_major:major,resource_minor:minor}}),'assets/minecraft/blockstates/stone.json':json({variants:{'':{model:'block/stone'}}}),'assets/minecraft/textures/block/stone.png':new Uint8Array([9,8,7]),'com/mojang/ignore.class':new Uint8Array(8192)});
 record('java-26.3-assets-only',jar(),{limits:{maxSingleFileBytes:1024}});
+record('java-26.4-assets-only',jar('26.4',104,0),{limits:{maxSingleFileBytes:1024}});
+record('java-26.4-mismatched-format',jar('26.4',97,1));
+record('java-26.4-overlay',{
+ ...base(),'pack.mcmeta':json({pack:{min_format:[97,1],max_format:[104,0],description:'dual format'},overlays:{entries:[
+  {directory:'new',min_format:[104,0],max_format:[104,0]},{directory:'old',min_format:[97,1],max_format:[97,1]}]}}),
+ 'overlays/new/assets/minecraft/blockstates/stone.json':json({version:104}),
+ 'overlays/old/assets/minecraft/blockstates/stone.json':json({version:97}),
+});
 record('jar-wrong-version',{...jar(),'version.json':json({id:'26.2',pack_version:{resource_major:97,resource_minor:1}})});
 record('jar-wrong-minor',{...jar(),'version.json':json({id:'26.3',pack_version:{resource_major:97,resource_minor:2}})});
 record('jar-no-blockstates',{'version.json':jar()['version.json'],'assets/minecraft/textures/block/stone.png':new Uint8Array([1])});

@@ -4,8 +4,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.blockcolc.preview.blueprints.NativeBlueprintItem
 import com.blockcolc.preview.blueprints.NativeBlueprintLibrary
-import com.blockcolc.preview.blueprints.SUPPLEMENTAL_BLUEPRINT_COLLECTIONS
-import com.blockcolc.preview.blueprints.supplementalBlueprintCollection
 import com.blockcolc.world.generation.BuiltinBlueprintCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -68,38 +66,38 @@ class NativeLayoutAndCollectionsTest {
     @Test
     fun supplementalBlueprintsGroupIntoNineCollapsedCollectionsAndIncludeHakimiBuilds() {
         val catalog = BuiltinBlueprintCatalog.load()
-        val supplemental = catalog.entries.filter { it.category == "supplemental" }
-        assertEquals(58, supplemental.size)
-
-        val counts = supplemental.groupingBy { supplementalBlueprintCollection(it.id) }.eachCount()
-        assertEquals(
-            mapOf(
-                "bottle" to 6,
-                "redrock" to 5,
-                "snowline" to 5,
-                "tidal" to 12,
-                "woodland" to 5,
-                "friends" to 16,
-                "hakimi-catcafe" to 3,
-                "hakimi-astral" to 3,
-                "hakimi-bamboo" to 3,
-            ),
-            counts,
-        )
-
-        val library = NativeBlueprintLibrary(
-            items = catalog.entries.map {
-                NativeBlueprintItem(it.id, it.displayName, it.description, it.category, localized = true)
-            },
-        )
-        val selectableSections = library.selectableSections()
-        assertTrue(selectableSections.first { it.key == "native" }.defaultExpanded)
-        for ((colKey, colLabel) in SUPPLEMENTAL_BLUEPRINT_COLLECTIONS) {
-            val section = selectableSections.single { it.key == "supplemental/$colKey" }
-            assertEquals(colLabel, section.label)
-            assertFalse("Supplemental collection $colKey must be collapsed by default", section.defaultExpanded)
-            assertEquals(counts[colKey], section.items.size)
-        }
+        val library = NativeBlueprintLibrary(items = catalog.entries.map {
+            NativeBlueprintItem(it.id, it.displayName, it.description, it.category, localized = true)
+        })
+        val sections = library.selectableSections()
+        assertEquals(listOf("native", "user"), sections.map { it.key })
+        val originals = sections.first()
+        assertEquals("原生蓝图", originals.label)
+        assertTrue(originals.defaultExpanded)
+        assertEquals(64, originals.items.size)
+        assertEquals(originals.items.map { it.id }.sorted(), originals.collections.flatMap { it.items }.map { it.id }.sorted())
+        assertEquals(mapOf(
+            "native/founding" to 6,
+            "native/bottle" to 6,
+            "native/redrock" to 5,
+            "native/snowline" to 5,
+            "native/tidal" to 12,
+            "native/woodland" to 5,
+            "native/friends" to 16,
+            "native/hakimi-catcafe" to 3,
+            "native/hakimi-astral" to 3,
+            "native/hakimi-bamboo" to 3,
+        ), originals.collections.associate { it.key to it.items.size })
+        assertTrue(originals.collections.none { it.defaultExpanded })
+        val founding = originals.collections.single { it.key == "native/founding" }
+        assertEquals("村史第一卷", founding.label)
+        assertTrue(founding.items.any { it.id == "builtin-small-workshop" })
+        assertEquals(setOf("村口驿站", "桥头杂货铺", "石墩粮仓"),
+            founding.items.filter { it.id.startsWith("builtin-local-founding-") }.map { it.displayName }.toSet())
+        val defaultId = NativeBlueprintLibrary.DEFAULT_PROJECT_BLUEPRINT_ID
+        assertEquals("微缩瓶景·樱落庭灯", originals.collections.single { it.key == "native/bottle" }.items.single { it.id == defaultId }.displayName)
+        assertEquals(listOf("native", "user", "daily", "holiday", "birthday"), library.librarySections().map { it.key })
+        assertFalse(library.librarySections().first().defaultExpanded)
     }
 
     @Test

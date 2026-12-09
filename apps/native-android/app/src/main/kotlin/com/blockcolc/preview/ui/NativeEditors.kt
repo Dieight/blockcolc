@@ -19,6 +19,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import com.blockcolc.presentation.*
 import com.blockcolc.storage.PlanMode
 import com.blockcolc.preview.*
+import com.blockcolc.preview.blueprints.NativeBlueprintLibrary
 import java.util.UUID
 
 data class ProjectEditor(val token:String=UUID.randomUUID().toString(),val nextHabit:Boolean=false,val initialHabit:Boolean=false,val nextHabitProject:String?=null)
@@ -34,7 +35,7 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
     androidx.compose.runtime.key(entry.token){
       var habit by rememberSaveable(entry.token){mutableStateOf(entry.nextHabit||entry.initialHabit)}
       var title by rememberSaveable(entry.token,stateSaver=TextFieldValue.Saver){mutableStateOf(TextFieldValue(ui.text("我的第一座工坊")))}
-      var blueprint by rememberSaveable(entry.token){mutableStateOf(if(entry.nextHabit)"" else "builtin-small-workshop")}
+      var blueprint by rememberSaveable(entry.token){mutableStateOf(if(entry.nextHabit)"" else NativeBlueprintLibrary.DEFAULT_PROJECT_BLUEPRINT_ID)}
       val defaultHabitRounds=s.preferences.habitTargetRounds.coerceIn(10,30)
       val inheritedHabitRounds=remember(entry.token,entry.nextHabit,entry.nextHabitProject,s.activeProject,s.workspace?.projects,defaultHabitRounds){
           val targetProjectId=entry.nextHabitProject?:s.activeProject

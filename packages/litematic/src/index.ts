@@ -381,7 +381,12 @@ function mapBlock(entry: PaletteEntry): { materialId: MaterialId; placeholder: b
   const [namespace, path = ""] = entry.name.split(":", 2);
   if (namespace !== "minecraft") return { materialId: "accent", placeholder: true };
   if (path === "snow_block") return { materialId: "accent", placeholder: false };
-  if (/(?:^|_)(?:glass|glass_pane|ice|stained_glass)(?:$|_)/.test(path)) return { materialId: "glass", placeholder: false };
+  if (path === "chiseled_packed_ice" || path === "chiseled_soulshale" || path.startsWith("packed_ice_brick")) {
+    return { materialId: "stone", placeholder: false };
+  }
+  if (path === "icicle" || /(?:^|_)(?:glass|glass_pane|ice|stained_glass)(?:$|_)/.test(path)) {
+    return { materialId: "glass", placeholder: false };
+  }
   if (/(?:log|wood|stem|hyphae|bamboo_block|fence|fence_gate)$/.test(path)) return { materialId: "wood", placeholder: false };
   if (/(?:stairs|slab|tile|terracotta|concrete|wool|copper|purpur|prismarine)$/.test(path)) return { materialId: "roof", placeholder: false };
   if (/(?:planks|shelf|bookshelf|barrel|chest|crafting_table|lectern|door|trapdoor|sign|button|pressure_plate)$/.test(path)
@@ -570,6 +575,8 @@ function emissiveSemantics(state: PaletteEntry): Pick<BlueprintVoxel, "emissiveK
       return { emissiveKind: "fire", emissiveLevel: 15 };
     case "minecraft:soul_fire":
       return { emissiveKind: "soul_fire", emissiveLevel: 10 };
+    case "minecraft:ice_crystal":
+      return { emissiveKind: "ice_crystal", emissiveLevel: 4 };
     case "minecraft:light": {
       const level = Number(state.properties.level ?? "15");
       return Number.isInteger(level) && level >= 1 && level <= 15 ? { emissiveKind: "light", emissiveLevel: level } : {};

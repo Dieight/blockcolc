@@ -40,9 +40,28 @@ describe("Java resource-pack overlays", () => {
     expect(result.blockStates[0]?.variants[0]?.choices[0]?.model).toBe("minecraft:block/last_wins");
   });
 
-  it("supports a 26.3 client JAR by extracting only the version file and assets tree", () => {
+  it("selects 104.0 overlays when the pack declares support for 26.4", () => {
+    const result = parseJava16xResourcePack(zipSync({
+      "pack.mcmeta": json({
+        pack: { min_format: [97, 1], max_format: [104, 0], description: "Dual-format pack" },
+        overlays: { entries: [
+          { directory: "new", min_format: [104, 0], max_format: [104, 0] },
+          { directory: "old", min_format: [97, 1], max_format: [97, 1] },
+        ] },
+      }),
+      "overlays/new/assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/new" } } }),
+      "overlays/old/assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/old" } } }),
+    }));
+
+    expect(result.blockStates[0]?.variants[0]?.choices[0]?.model).toBe("minecraft:block/new");
+  });
+
+  it.each([
+    ["26.3", 97, 1],
+    ["26.4", 104, 0],
+  ] as const)("supports a %s client JAR by extracting only the version file and assets tree", (id, major, minor) => {
     const jar = zipSync({
-      "version.json": json({ id: "26.3", pack_version: { resource_major: 97, resource_minor: 1 } }),
+      "version.json": json({ id, pack_version: { resource_major: major, resource_minor: minor } }),
       "assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/stone" } } }),
       "assets/minecraft/textures/block/stone.png": png(32, 32, 50),
       "com/mojang/unrelated.class": new Uint8Array(5 * 1024 * 1024),
@@ -51,10 +70,10 @@ describe("Java resource-pack overlays", () => {
 
     const result = parseJava16xResourcePack(jar);
     expect(result.pack).toEqual({
-      packFormat: 97,
-      minFormat: [97, 1],
-      maxFormat: [97, 1],
-      description: { text: "Minecraft Java Edition 26.3 client assets" },
+      packFormat: major,
+      minFormat: [major, minor],
+      maxFormat: [major, minor],
+      description: { text: `Minecraft Java Edition ${id} client assets` },
     });
     expect(result.summary.archiveFileCount).toBe(5);
     expect(result.textures).toHaveLength(1);
@@ -87,6 +106,8 @@ describe("Java resource-pack overlays", () => {
     for (const version of [
       { id: "26.2", pack_version: { resource_major: 97, resource_minor: 1 } },
       { id: "26.3", pack_version: { resource_major: 97, resource_minor: 0 } },
+      { id: "26.4", pack_version: { resource_major: 97, resource_minor: 1 } },
+      { id: "26.4", pack_version: { resource_major: 104, resource_minor: 1 } },
     ]) {
       expect(() => parseJava16xResourcePack(zipSync({
         "version.json": json(version),

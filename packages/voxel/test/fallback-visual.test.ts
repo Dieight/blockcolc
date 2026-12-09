@@ -9,7 +9,11 @@ import {
 } from "../src/fallback-visual";
 describe('ice-spike scenery identity',()=>{
   it('renders packed and blue ice as solid ice, never translucent foliage',()=>{
-    for(const block of sceneryIceSpireBlocks(3).voxels){const visual=fallbackVisualStyleForVoxel(block);expect(visual.transparent).toBe(false);expect(visual.opacity).toBe(1);expect([0x82aeca,0xb6cee1]).toContain(visual.color);}
+    for (const block of sceneryIceSpireBlocks(3).voxels) {
+      const visual = fallbackVisualStyleForVoxel(block);
+      expect(visual).toMatchObject({ pattern: "ice-facets", transparent: false, opacity: 1 });
+      expect(visual.color).toBe(block.sourceBlockId === "minecraft:blue_ice" ? 0x82b1ff : 0xa2c0fb);
+    }
     for(const block of sceneryTreeBlocks('spruce',2,true).voxels){expect(fallbackVisualStyleForVoxel(block).transparent).toBe(false);expect(block.sourceBlockId).toMatch(/^minecraft:spruce_(log|leaves)$/);}
     expect(fallbackVisualStyleForVoxel({materialId:'glass',sourceBlockId:'minecraft:ice'}).transparent).toBe(true);
     expect(fallbackVisualStyleForVoxel({materialId:'glass',sourceBlockId:'minecraft:glass'}).transparent).toBe(true);

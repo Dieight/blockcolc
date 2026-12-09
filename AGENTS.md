@@ -46,7 +46,7 @@ Android 原生客户端（`apps/native-android`，Kotlin + Jetpack Compose + SQL
 | `BLOCKCOLC.md` | 当前产品行为、默认值与功能范围 | 改动业务规则、计时/汇报/奖励逻辑 |
 | `ARCHITECTURE.md` | 模块职责、状态、存储、恢复与接口约束 | 改动状态流、SQLite、同步、渲染生命周期 |
 | `DESIGN.md` | 视觉、交互、输入、响应式与无障碍要求 | 改动 Compose UI、动效、玻璃/主题 |
-| `MINECRAFT-VISUAL-COMPATIBILITY.md` | Minecraft Java 26.3 资源包视觉兼容边界 | 改动资源包导入、模型/纹理/图集/染色 |
+| `MINECRAFT-VISUAL-COMPATIBILITY.md` | Minecraft Java 资源包视觉兼容边界 | 改动资源包导入、模型/纹理/图集/染色 |
 | `docs/TODO.md` | 当前正式版本摘要与未关闭待办 | 跨会话接续、规划下一步 |
 | `docs/TESTING.md` | 日常验证、CI 门禁、Beta 与正式版发布流程 | 执行测试、排查 CI、发布版本 |
 | `docs/TESTING-REFERENCE.md` | 原生设备专项测试、资源包对照与升级回退 | 跑 `Test-P3CoreDevice.ps1`、Oracle 或升级演练 |

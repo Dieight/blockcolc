@@ -854,7 +854,7 @@ Android 天气插件返回格式异常，未确认服务端收到请求|Invalid 
 已删除资源包；相关外观或基础层已自动取消。|Pack deleted; its active layers were removed.
 已删除资源包。|Pack deleted.
 方块材质包|Resource packs
-导入 ZIP 或 Java 26.3 JAR，外观优先、基础包补缺。|ZIP or Java 26.3 JAR; base fills missing textures.
+导入 ZIP 或 Java 26.3、26.4 JAR，外观优先、基础包补缺。|ZIP or Java 26.3/26.4 JAR; base fills missing textures.
 方块钟原创材质|Blockcolc original
 正在使用|Active
 安全回退外观|Safe fallback
@@ -881,11 +881,11 @@ Android 天气插件返回格式异常，未确认服务端收到请求|Invalid 
 删除中…|Deleting…
 删除资源包|Delete pack
 未命名资源包|Untitled pack
-资源包超过当前格式的导入上限（普通 ZIP 32 MB，26.3 客户端 JAR 64 MB）。|Pack too large (ZIP 32 MB; 26.3 client JAR 64 MB).
+资源包超过当前格式的导入上限（普通 ZIP 32 MB，客户端 JAR 64 MB）。|Pack too large (ZIP 32 MB; client JAR 64 MB).
 资源包中有单个文件超过 4 MB 安全上限。|A pack entry exceeds 4 MB.
 资源包展开后超过 64 MB 安全上限。|Unpacked resources exceed 64 MB.
 资源包文件数超过当前格式的安全上限。|Too many pack entries.
-资源包缺少有效的 pack.mcmeta；客户端 JAR 还需为 Java 26.3。|Missing valid pack.mcmeta; client JAR must be Java 26.3.
+资源包缺少有效的 pack.mcmeta；客户端 JAR 须为 Java 26.3 或 26.4。|Missing valid pack.mcmeta; client JAR must be Java 26.3 or 26.4.
 资源包包含不安全、重复、大小写冲突或加密的文件路径。|Pack contains unsafe, duplicate, case-conflicting or encrypted paths.
 无法解析这个 Java 资源包。|Cannot parse this Java resource pack.
 资源包操作失败，请重试。|Resource pack operation failed. Please retry.
@@ -1352,6 +1352,12 @@ zdrcgubjo4的小喷泉|zdrcgubjo4's Small Fountain
 林间工艺村·蜂蜜小架|Woodland Crafts · Honey Rack
 林间工艺村·叶影书台|Woodland Crafts · Trail Lectern
 林间工艺村·喂鸟台|Woodland Crafts · Bird Feeder
+村口驿站|Village Post House
+桥头杂货铺|Bridgehead General Store
+石墩粮仓|Stilt Granary
+白桦墙配深木坡顶，檐灯照着门廊和室内的信架。|A dark gable over birch walls, with a lit porch and shelves for letters.
+橙白布棚下是敞开的货台，屋里摆着成排储桶。|An orange-and-white awning shades an open counter and rows of storage barrels.
+石墩托起木仓，沿爬梯上平台，里面收着谷袋和谷桶。|Stone piers support a timber loft with a ladder, sacks and grain barrels.
 微缩瓶景·浮鸭倒影|Bottle Diorama · Floating Duck Reflection
 微缩瓶景·漂流灯塔|Bottle Diorama · Driftbottle Lighthouse
 微缩瓶景·樱落庭灯|Bottle Diorama · Sakura Koi Jar

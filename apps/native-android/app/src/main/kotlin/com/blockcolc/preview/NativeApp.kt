@@ -950,7 +950,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                                                 wide = wideTimer,
                                                 wideWorld = wideWorld,
                                                 minimalFriends = if (cloudView.account?.optBoolean("friendsEnabled") == true) {
-                                                    { shown -> NativeMinimalFriends(cloudView, shown && foreground && !friendsOpen, cloud::refreshFriends) }
+                                                    { shown -> NativeMinimalFriends(cloudView, shown && foreground && !friendsOpen, cloud::friendHistory, cloud::refreshFriends) }
                                                 } else null,
                                                 clockNow = runtime::focusNow,
                                                 worldInteraction = worldInteraction,

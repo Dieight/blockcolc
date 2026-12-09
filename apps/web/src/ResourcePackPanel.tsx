@@ -2,7 +2,7 @@ import { t, useI18n } from './i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, FileArchive, PackageCheck, Trash2 } from 'lucide-react';
-import { JAVA_263_CLIENT_JAR_LIMITS, ResourcePackError, parseJava16xResourcePack } from '@blockcolc/resource-pack';
+import { JAVA_CLIENT_JAR_LIMITS, ResourcePackError, parseJava16xResourcePack } from '@blockcolc/resource-pack';
 import type { ResourcePackManifest } from '@blockcolc/resource-pack';
 import type { ResourcePackListItem, ResourcePackRepository } from '@blockcolc/resource-pack-indexeddb';
 import { readBrowserFileBytes } from './browser-adapters';
@@ -10,9 +10,9 @@ import { PixelReset as PixelRefresh } from './ui/PixelIcon';
 import { useBackLayer } from './back-layer';
 import { SettingsDisclosure } from './ui/SettingsDisclosure';
 
-/** The bounded picker can admit a user-owned 26.3 client JAR. The parser still
+/** The bounded picker can admit supported user-owned client JARs. The parser still
  * applies stricter ordinary-ZIP limits after inspecting the archive. */
-export const RESOURCE_PACK_PICKER_MAX_BYTES = JAVA_263_CLIENT_JAR_LIMITS.maxInputBytes;
+export const RESOURCE_PACK_PICKER_MAX_BYTES = JAVA_CLIENT_JAR_LIMITS.maxInputBytes;
 
 type PackListState = { status: 'idle' | 'loading' } | { status: 'ready'; packs: ResourcePackListItem[] } | { status: 'error'; message: string };
 
@@ -135,7 +135,7 @@ export function ResourcePackPanel({active,repository}:{active:boolean;repository
   const originalActive=visibleListState.status==='ready'&&!packs.some(pack=>pack.active||pack.base);
 
   return <SettingsDisclosure title={t("方块材质包")} description={t('导入与管理方块外观')} value={visibleListState.status==='ready'?(packs.find(pack=>pack.active)?.name??t('方块钟原创材质')):undefined} className="resource-pack-setting">
-    <p className="settings-panel-note">{t("导入 ZIP 或 Java 26.3 JAR，外观优先、基础包补缺。")}</p>
+    <p className="settings-panel-note">{t("导入 ZIP 或 Java 26.3、26.4 JAR，外观优先、基础包补缺。")}</p>
     {visibleListState.status==='ready'&&<div className="setting-row resource-pack-current"><div className="setting-name"><span>{t("方块钟原创材质")}</span><small>{originalActive?t("正在使用"):t("安全回退外观")}</small></div><button type="button" className="settings-text-action" disabled={busy||originalActive} aria-busy={pendingAction==='select:null'} onClick={()=>void select(null)}>{originalActive?<PackageCheck/>:null}{pendingAction==='select:null'?t("切换中…"):originalActive?t("使用中"):t("使用")}</button></div>}
     {visibleListState.status==='idle'&&<p className="resource-pack-list-status" role="status">{t("尚未读取本机资源包。")}</p>}
     {visibleListState.status==='loading'&&<p className="resource-pack-list-status" role="status" aria-busy="true">{t("正在读取本机资源包…")}</p>}
@@ -167,4 +167,4 @@ export async function importResourcePackFromPicker(
 async function contentId(bytes:Uint8Array):Promise<string>{const digest=await crypto.subtle.digest('SHA-256',bytes.slice().buffer);return `sha256:${[...new Uint8Array(digest)].map(value=>value.toString(16).padStart(2,'0')).join('')}`;}
 function displayName(fileName:string):string{return fileName.replace(/\.(?:zip|jar)$/i,'').trim().slice(0,160)||t("未命名资源包");}
 function formatBytes(value:number):string{return value<1024?`${value} B`:value<1024*1024?`${Math.round(value/1024)} KB`:`${(value/1024/1024).toFixed(1)} MB`;}
-function resourcePackErrorMessage(cause:unknown):string{if(cause instanceof ResourcePackError){if(cause.code==='INPUT_TOO_LARGE')return t("资源包超过当前格式的导入上限（普通 ZIP 32 MB，26.3 客户端 JAR 64 MB）。");if(cause.code==='FILE_TOO_LARGE')return t("资源包中有单个文件超过 4 MB 安全上限。");if(cause.code==='TOTAL_UNCOMPRESSED_TOO_LARGE')return t("资源包展开后超过 64 MB 安全上限。");if(cause.code==='TOO_MANY_FILES')return t("资源包文件数超过当前格式的安全上限。");if(cause.code==='MISSING_PACK_MCMETA'||cause.code==='INVALID_PACK_MCMETA')return t("资源包缺少有效的 pack.mcmeta；客户端 JAR 还需为 Java 26.3。");if(cause.code==='UNSAFE_PATH'||cause.code==='DUPLICATE_PATH'||cause.code==='CASE_COLLISION'||cause.code==='ENCRYPTED_ENTRY')return t("资源包包含不安全、重复、大小写冲突或加密的文件路径。");return t("无法解析这个 Java 资源包。");}return cause instanceof Error?cause.message:t("资源包操作失败，请重试。");}
+function resourcePackErrorMessage(cause:unknown):string{if(cause instanceof ResourcePackError){if(cause.code==='INPUT_TOO_LARGE')return t("资源包超过当前格式的导入上限（普通 ZIP 32 MB，客户端 JAR 64 MB）。");if(cause.code==='FILE_TOO_LARGE')return t("资源包中有单个文件超过 4 MB 安全上限。");if(cause.code==='TOTAL_UNCOMPRESSED_TOO_LARGE')return t("资源包展开后超过 64 MB 安全上限。");if(cause.code==='TOO_MANY_FILES')return t("资源包文件数超过当前格式的安全上限。");if(cause.code==='MISSING_PACK_MCMETA'||cause.code==='INVALID_PACK_MCMETA')return t("资源包缺少有效的 pack.mcmeta；客户端 JAR 须为 Java 26.3 或 26.4。");if(cause.code==='UNSAFE_PATH'||cause.code==='DUPLICATE_PATH'||cause.code==='CASE_COLLISION'||cause.code==='ENCRYPTED_ENTRY')return t("资源包包含不安全、重复、大小写冲突或加密的文件路径。");return t("无法解析这个 Java 资源包。");}return cause instanceof Error?cause.message:t("资源包操作失败，请重试。");}

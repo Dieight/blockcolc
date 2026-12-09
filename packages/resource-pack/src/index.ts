@@ -30,8 +30,8 @@ export const DEFAULT_RESOURCE_PACK_LIMITS = Object.freeze({
   maxTextureMetadataBytes: 64 * 1024,
 });
 
-/** Separate bounded envelope for importing only assets from the vanilla 26.3 client JAR. */
-export const JAVA_263_CLIENT_JAR_LIMITS = Object.freeze({
+/** Separate bounded envelope for importing only assets from a supported vanilla client JAR. */
+export const JAVA_CLIENT_JAR_LIMITS = Object.freeze({
   maxInputBytes: 64 * 1024 * 1024,
   maxFileCount: 50_000,
   maxAssetFileCount: 16_384,
@@ -39,6 +39,9 @@ export const JAVA_263_CLIENT_JAR_LIMITS = Object.freeze({
   maxAssetUncompressedBytes: 64 * 1024 * 1024,
   maxVersionMetadataBytes: 64 * 1024,
 });
+
+/** @deprecated Use JAVA_CLIENT_JAR_LIMITS for both supported client versions. */
+export const JAVA_263_CLIENT_JAR_LIMITS = JAVA_CLIENT_JAR_LIMITS;
 
 export interface ResourcePackLimits {
   maxInputBytes: number;
@@ -189,7 +192,12 @@ const textureMetadataPattern = /^assets\/([^/]+)\/textures\/block\/(.+)\.png\.mc
 const MAX_ANIMATION_SOURCE_FRAMES = 256;
 const MAX_ANIMATION_SEQUENCE_FRAMES = 4096;
 const MAX_ANIMATION_FRAME_TIME = 1_000_000;
-const TARGET_RESOURCE_PACK_FORMAT = [97, 1] as const;
+const JAVA_263_FORMAT = [97, 1] as const;
+const JAVA_264_FORMAT = [104, 0] as const;
+const CLIENT_JAR_FORMATS = new Map<string, readonly [number, number]>([
+  ["26.3", JAVA_263_FORMAT],
+  ["26.4", JAVA_264_FORMAT],
+]);
 const MAX_PACK_OVERLAY_ENTRIES = 64;
 
 export function parseJava16xResourcePack(
@@ -347,10 +355,10 @@ function validateLimits(limits: ResourcePackLimits): ResourcePackLimits {
 }
 
 function extractResourceArchive(bytes: Uint8Array, limits: ResourcePackLimits): ParsedArchiveFiles {
-  if (bytes.byteLength > JAVA_263_CLIENT_JAR_LIMITS.maxInputBytes) {
+  if (bytes.byteLength > JAVA_CLIENT_JAR_LIMITS.maxInputBytes) {
     throw new ResourcePackError(
       "INPUT_TOO_LARGE",
-      `Resource archive is ${bytes.byteLength} bytes; hard limit is ${JAVA_263_CLIENT_JAR_LIMITS.maxInputBytes}.`,
+      `Resource archive is ${bytes.byteLength} bytes; hard limit is ${JAVA_CLIENT_JAR_LIMITS.maxInputBytes}.`,
     );
   }
   const auditedEntries = auditZip(bytes);
@@ -393,10 +401,10 @@ function extractResourceArchive(bytes: Uint8Array, limits: ResourcePackLimits): 
   }
   const clientLimits = {
     ...limits,
-    maxFileCount: JAVA_263_CLIENT_JAR_LIMITS.maxFileCount,
-    maxInputBytes: JAVA_263_CLIENT_JAR_LIMITS.maxInputBytes,
-    maxSingleFileBytes: Math.min(limits.maxSingleFileBytes, JAVA_263_CLIENT_JAR_LIMITS.maxAssetFileBytes),
-    maxTotalUncompressedBytes: Math.min(limits.maxTotalUncompressedBytes, JAVA_263_CLIENT_JAR_LIMITS.maxAssetUncompressedBytes),
+    maxFileCount: JAVA_CLIENT_JAR_LIMITS.maxFileCount,
+    maxInputBytes: JAVA_CLIENT_JAR_LIMITS.maxInputBytes,
+    maxSingleFileBytes: Math.min(limits.maxSingleFileBytes, JAVA_CLIENT_JAR_LIMITS.maxAssetFileBytes),
+    maxTotalUncompressedBytes: Math.min(limits.maxTotalUncompressedBytes, JAVA_CLIENT_JAR_LIMITS.maxAssetUncompressedBytes),
   };
   if (auditedEntries.length > clientLimits.maxFileCount) {
     throw new ResourcePackError(
@@ -404,21 +412,22 @@ function extractResourceArchive(bytes: Uint8Array, limits: ResourcePackLimits): 
       `Minecraft client JAR contains ${auditedEntries.length} entries; limit is ${clientLimits.maxFileCount}.`,
     );
   }
-  if (versionEntry.originalSize > Math.min(limits.maxPackMetadataBytes, JAVA_263_CLIENT_JAR_LIMITS.maxVersionMetadataBytes)) {
+  if (versionEntry.originalSize > Math.min(limits.maxPackMetadataBytes, JAVA_CLIENT_JAR_LIMITS.maxVersionMetadataBytes)) {
     throw new ResourcePackError("FILE_TOO_LARGE", "version.json exceeds the client metadata limit.", "version.json");
   }
   const selectedAssetEntries = auditedEntries.filter((entry) => !entry.isDirectory && entry.path.startsWith("assets/"));
-  if (selectedAssetEntries.length > JAVA_263_CLIENT_JAR_LIMITS.maxAssetFileCount) {
+  if (selectedAssetEntries.length > JAVA_CLIENT_JAR_LIMITS.maxAssetFileCount) {
     throw new ResourcePackError(
       "TOO_MANY_FILES",
-      `Minecraft client JAR contains ${selectedAssetEntries.length} selected asset files; limit is ${JAVA_263_CLIENT_JAR_LIMITS.maxAssetFileCount}.`,
+      `Minecraft client JAR contains ${selectedAssetEntries.length} selected asset files; limit is ${JAVA_CLIENT_JAR_LIMITS.maxAssetFileCount}.`,
     );
   }
   validateArchiveBudget(auditedEntries, clientLimits, (entry) => entry.path.startsWith("assets/"));
   const versionFiles = unzipArchive(bytes, (file) => file.name === "version.json");
   const versionBytes = versionFiles["version.json"];
-  if (!versionBytes || !isMinecraft263Client(versionBytes)) {
-    throw new ResourcePackError("MISSING_PACK_MCMETA", "Only a Java 26.3 client JAR with resource pack format 97.1 can omit pack.mcmeta.");
+  const pack = versionBytes && parseClientJarMetadata(versionBytes);
+  if (!pack) {
+    throw new ResourcePackError("MISSING_PACK_MCMETA", "Only Java 26.3 (97.1) and 26.4 (104.0) client JARs can omit pack.mcmeta.");
   }
   const files = unzipArchive(bytes, (file) => file.name.startsWith("assets/"));
   validateExtractedBudget(files, clientLimits);
@@ -427,12 +436,7 @@ function extractResourceArchive(bytes: Uint8Array, limits: ResourcePackLimits): 
     files,
     paths,
     archiveFileCount,
-    pack: {
-      packFormat: TARGET_RESOURCE_PACK_FORMAT[0],
-      minFormat: [...TARGET_RESOURCE_PACK_FORMAT],
-      maxFormat: [...TARGET_RESOURCE_PACK_FORMAT],
-      description: { text: "Minecraft Java Edition 26.3 client assets" },
-    },
+    pack,
   };
 }
 
@@ -441,14 +445,21 @@ function hasMinecraftClientAssets(paths: readonly string[]): boolean {
     && paths.some((path) => path.startsWith("assets/minecraft/textures/block/"));
 }
 
-function isMinecraft263Client(bytes: Uint8Array): boolean {
+function parseClientJarMetadata(bytes: Uint8Array): ResourcePackMetadata | undefined {
   try {
     const version = parseJsonObject(bytes, "version.json");
-    if (version.id !== "26.3" || !isRecord(version.pack_version)) return false;
-    return version.pack_version.resource_major === TARGET_RESOURCE_PACK_FORMAT[0]
-      && version.pack_version.resource_minor === TARGET_RESOURCE_PACK_FORMAT[1];
+    if (typeof version.id !== "string" || !isRecord(version.pack_version)) return undefined;
+    const format = CLIENT_JAR_FORMATS.get(version.id);
+    if (!format || version.pack_version.resource_major !== format[0]
+      || version.pack_version.resource_minor !== format[1]) return undefined;
+    return {
+      packFormat: format[0],
+      minFormat: [...format],
+      maxFormat: [...format],
+      description: { text: `Minecraft Java Edition ${version.id} client assets` },
+    };
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -518,10 +529,10 @@ function auditZip(bytes: Uint8Array): ZipEntryAudit[] {
   ) {
     throw new ResourcePackError("ZIP64_UNSUPPORTED", "Multi-disk and ZIP64 resource packs are not supported.");
   }
-  if (entryCount > JAVA_263_CLIENT_JAR_LIMITS.maxFileCount) {
+  if (entryCount > JAVA_CLIENT_JAR_LIMITS.maxFileCount) {
     throw new ResourcePackError(
       "TOO_MANY_FILES",
-      `ZIP contains ${entryCount} entries; hard limit is ${JAVA_263_CLIENT_JAR_LIMITS.maxFileCount}.`,
+      `ZIP contains ${entryCount} entries; hard limit is ${JAVA_CLIENT_JAR_LIMITS.maxFileCount}.`,
     );
   }
   if (centralOffset + centralSize > eocd || centralOffset + centralSize > bytes.byteLength) {
@@ -660,17 +671,21 @@ function parsePackMetadata(bytes: Uint8Array): ParsedPackMetadata {
   if (!("description" in pack)) {
     throw new ResourcePackError("INVALID_PACK_MCMETA", "pack.description is required.", "pack.mcmeta");
   }
+  // Keep 26.3 overlay selection for packs that do not declare 26.4 support.
+  const supports264 = minFormat && maxFormat
+    ? packFormatInRange(JAVA_264_FORMAT, minFormat, maxFormat)
+    : legacyPackFormat === JAVA_264_FORMAT[0];
   return {
     metadata: {
       packFormat: (legacyPackFormat as number | undefined) ?? maxFormat![0],
       description: pack.description,
       ...(minFormat && maxFormat ? { minFormat, maxFormat } : {}),
     },
-    overlays: parsePackOverlays((value as Record<string, unknown>).overlays),
+    overlays: parsePackOverlays((value as Record<string, unknown>).overlays, supports264 ? JAVA_264_FORMAT : JAVA_263_FORMAT),
   };
 }
 
-function parsePackOverlays(raw: unknown): ParsedPackOverlay[] {
+function parsePackOverlays(raw: unknown, target: readonly [number, number]): ParsedPackOverlay[] {
   if (raw === undefined) return [];
   if (!isRecord(raw) || !Array.isArray(raw.entries) || raw.entries.length > MAX_PACK_OVERLAY_ENTRIES) {
     throw new ResourcePackError(
@@ -715,14 +730,13 @@ function parsePackOverlays(raw: unknown): ParsedPackOverlay[] {
       if (minimum[0] < 65 && !hasLegacyFormats) {
         throw invalidOverlayMetadata(index, "formats is required when min_format includes resource-pack formats before 65.");
       }
-      modernRangeMatches = packFormatInRange(TARGET_RESOURCE_PACK_FORMAT, minimum, maximum);
+      modernRangeMatches = packFormatInRange(target, minimum, maximum);
     }
 
     let legacyRangeMatches = true;
     if (hasLegacyFormats) {
       const legacyRange = parseLegacyOverlayFormats(entry.formats, index);
-      legacyRangeMatches = TARGET_RESOURCE_PACK_FORMAT[0] >= legacyRange[0]
-        && TARGET_RESOURCE_PACK_FORMAT[0] <= legacyRange[1];
+      legacyRangeMatches = target[0] >= legacyRange[0] && target[0] <= legacyRange[1];
     }
     return { directory, appliesToTarget: modernRangeMatches && legacyRangeMatches };
   });

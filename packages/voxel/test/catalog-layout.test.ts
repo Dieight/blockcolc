@@ -42,11 +42,11 @@ describe("built-in blueprint catalog", () => {
       TIMBER_HOUSE_BLUEPRINT,
       VILLAGE_CHAPEL_BLUEPRINT,
     ]));
-    expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 0 || BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 58).toBe(true);
+    expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 0 || BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 61).toBe(true);
     expect(BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 0 || BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 15).toBe(true);
     expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.every((blueprint) => blueprint.id.startsWith("builtin-local-") && blueprint.title)).toBe(true);
     expect(BUILTIN_DAILY_REWARD_BLUEPRINTS.every((blueprint) => blueprint.id.startsWith("builtin-local-") && blueprint.title)).toBe(true);
-    if (BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 58) {
+    if (BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 61) {
       expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.map((blueprint) => [blueprint.id, blueprint.title])).toEqual([
         ["builtin-local-advanced-matchbox-plus", "Dieight的高级火柴盒plus"],
         ["builtin-local-advanced-matchbox-pro", "Dieight的高级火柴盒pro"],
@@ -59,6 +59,9 @@ describe("built-in blueprint catalog", () => {
         ["builtin-local-bottle-snowglobe-cabin", "微缩瓶景·雪夜松屋"],
         ["builtin-local-dieight-christmas-tree", "Dieight的圣诞树"],
         ["builtin-local-dieight-xilian-figurine", "Dieight的昔涟Q版手办_byMC烤河马"],
+        ["builtin-local-founding-general-store", "桥头杂货铺"],
+        ["builtin-local-founding-granary", "石墩粮仓"],
+        ["builtin-local-founding-post-house", "村口驿站"],
         ["builtin-local-gkr-mansion", "karry_steven的豪宅"],
         ["builtin-local-gyp-cherry-storage-furnace", "GYPpro的樱花仓库熔炉"],
         ["builtin-local-gyp-cherry-tree", "GYPpro的樱花树"],

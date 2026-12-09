@@ -1,5 +1,11 @@
 package com.blockcolc.preview.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -7,6 +13,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -27,6 +35,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -311,7 +321,12 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
     }
 }
 
-@Composable internal fun NativeMinimalFriends(view:CloudView,visible:Boolean,refresh:()->Unit){
+@Composable internal fun NativeMinimalFriends(
+    view: CloudView,
+    visible: Boolean,
+    fetchHistory: suspend (account: String, friend: String) -> JSONObject,
+    refresh: () -> Unit,
+) {
     val account=view.account?.optString("id")
     LaunchedEffect(account,visible){
         if(visible&&account!=null)while(true){
@@ -338,19 +353,92 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
                 onGlass=true,
             )
         }else Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())){
-            for((index,friend) in friends.withIndex())key(friend.optString("id")){
-                if(index>0)HorizontalDivider(color=divider)
-                val live = rememberFriendLiveStatus(friend)
-                Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,
-                    horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                    Box(Modifier.size(7.dp).background(if(live.focusing)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline))
-                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                        Text(friend.optString("name"),style=MaterialTheme.typography.bodyMedium)
-                        friendStatus(friend,live)?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
-                        friendPeriod(friend,live)?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
-                    }
-                }
+            for ((index, friend) in friends.withIndex()) key(account, friend.getString("id")) {
+                if (index > 0) HorizontalDivider(color = divider)
+                NativeMinimalFriendRow(friend, account, visible, fetchHistory)
             }
+        }
+    }
+}
+
+@Composable private fun NativeMinimalFriendRow(
+    friend: JSONObject,
+    account: String?,
+    visible: Boolean,
+    fetchHistory: suspend (String, String) -> JSONObject,
+) {
+    val id = friend.getString("id")
+    val revision = friend.opt("historyRevision") as? String
+    var showToday by rememberSaveable { mutableStateOf(false) }
+    var today by remember(revision) { mutableStateOf<Result<Long?>?>(null) }
+    val request by rememberUpdatedState(fetchHistory)
+
+    LaunchedEffect(visible, showToday, revision) {
+        if (!visible || !showToday || account == null || revision == null || today?.isSuccess == true) return@LaunchedEffect
+        today = null
+        today = try {
+            val response = request(account, id)
+            Result.success(withContext(Dispatchers.Default) { parseFriendCalendar(response).todayDuration })
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            Result.failure(failed)
+        }
+    }
+
+    val live = rememberFriendLiveStatus(friend)
+    val status = friendStatus(friend, live)
+    val period = friendPeriod(friend, live)
+    val lines = if (status != null && period != null) 2 else 1
+    val readOnly = friend.optBoolean("readOnly")
+    val interaction = remember { MutableInteractionSource() }
+    val action = if (showToday) cloudText("查看实时状态", "Show live status") else cloudText("查看今日专注", "Show today's focus")
+
+    Row(
+        Modifier.fillMaxWidth().clickable(
+            interactionSource = interaction, indication = null, onClickLabel = action, role = Role.Button,
+        ) { showToday = !showToday }.nativePressMotion(interaction).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(7.dp).background(if (live.focusing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(friend.optString("name"), style = MaterialTheme.typography.bodyMedium)
+            val details: @Composable (Boolean) -> Unit = { total ->
+                val detail = if (total) minimalFriendTodayLabel(revision, readOnly, today)
+                    else listOfNotNull(status, period).joinToString("\n")
+                Text(detail, style = MaterialTheme.typography.bodySmall, minLines = lines)
+            }
+            if (LocalNativeUi.current.reduceMotion) details(showToday)
+            else AnimatedContent(
+                targetState = showToday,
+                modifier = Modifier.clipToBounds(),
+                contentAlignment = Alignment.TopStart,
+                transitionSpec = {
+                    val direction = if (targetState) 1 else -1
+                    (fadeIn(tween(210, delayMillis = 35)) +
+                        slideInVertically(tween(245, easing = FastOutSlowInEasing)) { direction * it / 4 })
+                        .togetherWith(fadeOut(tween(125)) +
+                            slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -direction * it / 4 })
+                },
+                label = "friend-summary",
+                content = { total -> details(total) },
+            )
+        }
+    }
+}
+
+@Composable private fun minimalFriendTodayLabel(revision: String?, readOnly: Boolean, today: Result<Long?>?): String {
+    val duration = today?.getOrNull()
+    val sharingRevoked = (today?.exceptionOrNull() as? CloudFailure)?.code == "HISTORY_UNAVAILABLE"
+    return when {
+        !readOnly && (revision == null || sharingRevoked) -> cloudText("好友未共享专注时长", "Focus time isn't shared")
+        revision == null || today?.isFailure == true -> cloudText("今日时长暂不可用", "Today's focus time is unavailable")
+        today == null -> cloudText("正在读取今日时长…", "Loading today's focus…")
+        duration == null -> cloudText("今日时长暂无数据", "No focus time for today")
+        else -> {
+            val formatted = formatDuration(duration)
+            cloudText("今日专注 · $formatted", "Today's focus · $formatted")
         }
     }
 }
@@ -517,7 +605,9 @@ private data class FriendCalendar(
     val complete:Boolean,
     val total:Long,
     val hasMissing:Boolean,
-)
+) {
+    val todayDuration: Long? get() = days[today] ?: 0L.takeIf { complete }
+}
 
 private fun parseFriendCalendar(data:JSONObject):FriendCalendar{
     val today=LocalDate.parse(data.getString("today"))
@@ -540,7 +630,7 @@ private fun parseFriendCalendar(data:JSONObject):FriendCalendar{
     val today=data.today
     val earliest=data.earliest
     var total by rememberSaveable{mutableStateOf(false)}
-    val duration=if(total)data.total else data.days[today]?:0L.takeIf{data.complete}
+    val duration=if(total)data.total else data.todayDuration
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
         Column(Modifier.weight(1f)){
             Text(if(total)cloudText("累计专注","Total focus")else cloudText("今日专注","Today's focus"),style=MaterialTheme.typography.bodySmall)

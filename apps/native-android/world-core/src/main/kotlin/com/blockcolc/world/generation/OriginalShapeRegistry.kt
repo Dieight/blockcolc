@@ -10,7 +10,8 @@ enum class OriginalShapeFamily(val wireValue:String) {
     CARPET("carpet"),PALE_MOSS("pale-moss-carpet"),LEVER("lever"),LANTERN("lantern"),CANDLE("candle"),BED("bed"),
     SIGN("sign"),WALL_SIGN("wall-sign"),HANGING_SIGN("hanging-sign"),WALL_HANGING_SIGN("wall-hanging-sign"),
     STAIRS("stairs"),SLAB("slab"),FENCE("fence"),WALL("wall"),PANE("pane"),IRON_BARS("iron-bars"),DOOR("door"),
-    TRAPDOOR("trapdoor"),LADDER("ladder"),FENCE_GATE("fence-gate"),BUTTON("button"),PRESSURE_PLATE("pressure-plate"),WEIGHTED_PLATE("weighted-pressure-plate")
+    TRAPDOOR("trapdoor"),LADDER("ladder"),FENCE_GATE("fence-gate"),BUTTON("button"),PRESSURE_PLATE("pressure-plate"),WEIGHTED_PLATE("weighted-pressure-plate"),
+    ICE_CRYSTAL("ice-crystal"), ICICLE("icicle")
 }
 
 /** Exact source registry data only: no enumerated state-to-model table and no

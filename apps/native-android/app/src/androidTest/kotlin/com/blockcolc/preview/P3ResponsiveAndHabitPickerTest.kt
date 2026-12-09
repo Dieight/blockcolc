@@ -191,8 +191,8 @@ class P3ResponsiveAndHabitPickerTest {
         }
         compose.onNodeWithTag("habit-target-rounds-value").assertTextContains("16 轮")
 
-        // Native section expanded by default; supplemental collections collapsed by default.
-        compose.onNodeWithText("原生图纸").performScrollTo().assertIsDisplayed()
+        // The built-in section opens to its collections. The individual collections start collapsed.
+        compose.onNodeWithText("原生蓝图").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("微缩瓶景").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Dieight和他的朋友们的神秘建筑").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("哈基米的猫爪小馆").performScrollTo().assertIsDisplayed()
@@ -245,8 +245,8 @@ class P3ResponsiveAndHabitPickerTest {
 
         // Supplemental collections collapsed by default.
         compose.onNodeWithTag("minimal-habit-blueprint-builtin-local-hakimi-catcafe-espresso").assertDoesNotExist()
-        compose.onNodeWithTag("minimal-habit-list").performScrollToNode(hasTestTag("minimal-habit-section-supplemental/hakimi-catcafe"))
-        compose.onNodeWithTag("minimal-habit-section-supplemental/hakimi-catcafe").performClick()
+        compose.onNodeWithTag("minimal-habit-list").performScrollToNode(hasTestTag("minimal-habit-section-native/hakimi-catcafe"))
+        compose.onNodeWithTag("minimal-habit-section-native/hakimi-catcafe").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("minimal-habit-list").performScrollToNode(hasTestTag("minimal-habit-blueprint-builtin-local-hakimi-catcafe-espresso"))
         compose.onNodeWithTag("minimal-habit-blueprint-builtin-local-hakimi-catcafe-espresso").performClick()
@@ -328,8 +328,8 @@ class P3ResponsiveAndHabitPickerTest {
         compose.waitUntilAtLeastOneExists(hasText("选择下一栋建筑"), 15_000)
         compose.onNodeWithText("选择下一栋建筑").performClick()
         compose.waitUntilAtLeastOneExists(hasTestTag("minimal-habit-picker"), 10_000)
-        compose.onNodeWithTag("minimal-habit-list").performScrollToNode(hasTestTag("minimal-habit-section-supplemental/hakimi-bamboo"))
-        compose.onNodeWithTag("minimal-habit-section-supplemental/hakimi-bamboo").performClick()
+        compose.onNodeWithTag("minimal-habit-list").performScrollToNode(hasTestTag("minimal-habit-section-native/hakimi-bamboo"))
+        compose.onNodeWithTag("minimal-habit-section-native/hakimi-bamboo").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("minimal-habit-list").performScrollToNode(hasTestTag("minimal-habit-blueprint-builtin-local-hakimi-bamboo-pavilion"))
         compose.onNodeWithTag("minimal-habit-blueprint-builtin-local-hakimi-bamboo-pavilion").performClick()

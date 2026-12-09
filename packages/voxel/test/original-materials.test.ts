@@ -40,7 +40,7 @@ describe("original procedural materials", () => {
     expect(originalPatternForBlockId("minecraft:white_wool", "accent")).toBe("fabric");
     expect(originalPatternForBlockId("minecraft:white_concrete", "accent")).toBe("smooth");
     expect(originalPatternForBlockId("minecraft:red_stained_glass", "glass")).toBe("glass");
-    expect(originalPatternForBlockId("minecraft:oxidized_copper", "roof")).toBe("metal");
+    expect(originalPatternForBlockId("minecraft:oxidized_copper", "roof")).toBe("cast-metal");
     expect(originalPatternForBlockId("minecraft:diamond_ore", "stone")).toBe("ore");
     expect(originalPatternForBlockId("minecraft:water", "accent")).toBe("water");
     expect(originalPatternForBlockId("minecraft:shelf_mushroom", "accent")).toBe("mushroom");
@@ -90,6 +90,23 @@ describe("original procedural materials", () => {
         expect(originalPatternForBlockId(`example:${id}`, materialId))
           .toBe(originalPatternForBlockId(undefined, materialId));
       }
+    }
+  });
+
+  it("keeps the new material grooves subdued and assigns them to the intended blocks", () => {
+    const examples = {
+      calcite: "mineral-grain",
+      polished_calcite_brick_stairs: "cut-masonry",
+      packed_ice_brick_wall: "ice-facets",
+      snow_bricks: "snow-masonry",
+      stripped_poplar_log: "stripped-wood",
+      oxidized_copper: "cast-metal",
+    } as const;
+    for (const [id, pattern] of Object.entries(examples)) {
+      expect(originalPatternForBlockId("minecraft:" + id, "stone")).toBe(pattern);
+      expect(originalPatternForBlockId("example:" + id, "stone")).not.toBe(pattern);
+      const tile = createOriginalMaterialPixels(pattern).filter((_, i) => i % 4 === 0);
+      expect(Math.max(...tile) - Math.min(...tile)).toBeLessThanOrEqual(32);
     }
   });
 

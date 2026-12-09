@@ -1588,8 +1588,9 @@ class P3NativePagesTest {
         compose.waitUntilAtLeastOneExists(hasContentDescription("设置"),60000)
         nav("设置")
         compose.onNodeWithText("蓝图库").performScrollTo().performClick()
-        compose.onNodeWithText("原生图纸").performScrollTo().performClick()
-        val row=hasTestTag("blueprint-library-builtin-small-workshop")
+        compose.onNodeWithText("原生蓝图").performScrollTo().performClick()
+        compose.onNodeWithText("村史第一卷").performScrollTo().performClick()
+        val row=hasTestTag("blueprint-library-builtin-local-founding-granary")
         compose.onNode(row).performScrollTo()
         compose.onNode(hasAnyAncestor(row) and hasClickAction()).performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("重置预览视角"),60000)
@@ -2399,15 +2400,15 @@ class P3NativePagesTest {
     private fun finishFirstTutorial(){
         compose.waitUntilAtLeastOneExists(hasText("新手教程") and hasAnyAncestor(isDialog()),15000)
         compose.onNode(hasText("新手教程") and hasAnyAncestor(isDialog())).assertIsDisplayed()
-        repeat(8){index->
-            if(index==2){
+        repeat(9){index->
+            if(index==3){
                 compose.onNodeWithContentDescription("专注操作区").performScrollTo().performTouchInput{doubleClick()}
                 compose.onNodeWithText("结束本次专注").performScrollTo().performSemanticsAction(SemanticsActions.OnClick){it()}
                 compose.waitUntilAtLeastOneExists(hasText("已学会唤出结束入口"),3000)
                 compose.onNodeWithText("已学会唤出结束入口").performScrollTo().assertIsDisplayed()
                 assertNull(runtime.latest.planId)
             }
-            if(index==4){
+            if(index==5){
                 compose.onNode(hasContentDescription("重置视角") and hasAnyAncestor(isDialog())).performScrollTo().performClick()
                 compose.onNodeWithText("视角已复位，仍围绕所选建筑").performScrollTo().assertIsDisplayed()
                 compose.onNode(hasContentDescription("重置地图") and hasAnyAncestor(isDialog())).performClick()
@@ -2429,6 +2430,8 @@ class P3NativePagesTest {
         compose.waitUntil(15000){!runtime.latest.busy&&runtime.latest.projects.size==1&&!runtime.latest.setupRequired}
         assertEquals("habit",runtime.latest.projects.single().kind)
         assertEquals("窗前的习惯",runtime.latest.projects.single().title)
+        val project = runtime.testRead().get(30, TimeUnit.SECONDS).domain.projectionJson().getJSONArray("projects").getJSONObject(0)
+        assertEquals("builtin-local-bottle-sakura-pond", project.getString("blueprintId"))
         compose.onNodeWithText("开始建造你的世界").assertDoesNotExist()
         finishFirstTutorial()
         assertNull(runtime.latest.planId)
@@ -2659,8 +2662,8 @@ class P3NativePagesTest {
         compose.onNodeWithText("设置目录").assertDoesNotExist()
         compose.onNodeWithTag("settings-search").performScrollTo().performTextReplacement("蓝图库")
         compose.onNodeWithTag("settings-result-蓝图库").performClick()
-        compose.waitUntil(10000){runCatching{compose.onNodeWithText("原生图纸").assertIsDisplayed()}.isSuccess}
-        compose.onNodeWithText("原生图纸").assertIsDisplayed()
+        compose.waitUntil(10000){runCatching{compose.onNodeWithText("原生蓝图").assertIsDisplayed()}.isSuccess}
+        compose.onNodeWithText("原生蓝图").assertIsDisplayed()
         assertEquals(preferences,runtime.latest.preferences)
         assertEquals(original,runtime.testRead().get(30,TimeUnit.SECONDS).domain.sha256)
         screen("settings-library-jump")

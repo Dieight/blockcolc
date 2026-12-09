@@ -61,8 +61,9 @@ class NativeResourceArchive private constructor(private val source:ArchiveInput,
                 val assets=files.filter{it.path.startsWith("assets/")};packRequire(assets.size<=16384,"TOO_MANY_FILES")
                 packRequire(version!!.expanded<=minOf(limits.maxPackMetadataBytes,65536),"FILE_TOO_LARGE","version.json")
                 budget(audited,50000,minOf(limits.maxSingleFileBytes,4*1024*1024),minOf(limits.maxTotalUncompressedBytes,64*1024*1024)){it.path.startsWith("assets/")}
-                packRequire(ResourceMetadataParser.isClient(inflate(source,version,cancelled),cancelled),"MISSING_PACK_MCMETA")
-                metadata=ResourceMetadataParser.client();for(entry in assets)effective[entry.path]=entry
+                metadata = ResourceMetadataParser.client(inflate(source, version, cancelled), cancelled)
+                    ?: throw ResourcePackException("MISSING_PACK_MCMETA")
+                for (entry in assets) effective[entry.path] = entry
             }
             val digest=MessageDigest.getInstance("SHA-256");var at=0
             while(at<source.size){checkpoint(cancelled);val bytes=source.read(at,minOf(65536,source.size-at));digest.update(bytes);at+=bytes.size}

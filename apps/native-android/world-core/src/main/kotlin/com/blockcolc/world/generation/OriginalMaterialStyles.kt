@@ -37,7 +37,11 @@ class OriginalMaterialStyles(private val library:OriginalMaterialLibrary=Origina
     fun responseForMaterial(material:String)=when(material){"glass"->OriginalResponse.GLASS;"stone"->OriginalResponse.STONE;"wood","plank","roof"->OriginalResponse.WOOD;else->OriginalResponse.DEFAULT}
     fun builtinBlock(material:String):String?=when(material){"stone"->"minecraft:stone";"wood"->"minecraft:oak_log";"plank"->"minecraft:oak_planks";"roof"->"minecraft:bricks";"glass"->"minecraft:glass";"accent"->"minecraft:birch_planks";else->null}
     fun response(id:String?,material:String):OriginalResponse {
-        val value=source(id);val p=path(id);val ns=namespace(id)
+        val value=source(id);val p=value.substringAfterLast(':');val ns=value.substringBefore(':',"minecraft")
+        if(ns=="minecraft")library.blockStyle(p)?.let{return it.response}
+        return unmappedResponse(value,p,ns,material)
+    }
+    private fun unmappedResponse(value:String,p:String,ns:String,material:String):OriginalResponse {
         val component=when(p){"stone_button","stone_pressure_plate","polished_blackstone_button","polished_blackstone_pressure_plate"->OriginalResponse.STONE
             "light_weighted_pressure_plate","heavy_weighted_pressure_plate","lantern","soul_lantern"->OriginalResponse.METAL;else->null}
         if(component!=null)return if(ns=="minecraft")component else responseForMaterial(material)
@@ -45,7 +49,11 @@ class OriginalMaterialStyles(private val library:OriginalMaterialLibrary=Origina
             woodResponse.containsMatchIn(value)->OriginalResponse.WOOD;stoneResponse.containsMatchIn(value)->OriginalResponse.STONE;else->responseForMaterial(material)}
     }
     fun pattern(id:String?,material:String):OriginalPattern {
-        val p=path(id);val ns=namespace(id)
+        val value=source(id);val p=value.substringAfterLast(':');val ns=value.substringBefore(':',"minecraft")
+        if(ns=="minecraft")library.blockStyle(p)?.let{return it.pattern}
+        return unmappedPattern(p,ns,material)
+    }
+    private fun unmappedPattern(p:String,ns:String,material:String):OriginalPattern {
         fun has(pattern:String)=regex(pattern).containsMatchIn(p)
         if(coral.matches(p))return if(ns!="minecraft")patternForMaterial(material)else if(p.endsWith("_block"))OriginalPattern.STONE else OriginalPattern.FOLIAGE
         if(ns!="minecraft"&&(p in small||metalDoors.matches(p)))return patternForMaterial(material)
@@ -86,7 +94,10 @@ class OriginalMaterialStyles(private val library:OriginalMaterialLibrary=Origina
     }
     fun voxel(voxel:RenderVoxel)=voxel(voxel.sourceBlockId,voxel.materialId)
     fun voxel(id:String?,material:String):OriginalVisualStyle {
-        val p=path(id);val ns=namespace(id);var response=response(id,material);val pattern=pattern(id,material)
+        val value=source(id);val p=value.substringAfterLast(':');val ns=value.substringBefore(':',"minecraft")
+        if(ns=="minecraft")library.blockStyle(p)?.let{return it}
+        var response=unmappedResponse(value,p,ns,material)
+        val pattern=unmappedPattern(p,ns,material)
         val dyed=dye.firstOrNull{p==it.name||p.startsWith(it.name+"_")};val wooden=wood.firstOrNull{p==it.name||p.startsWith(it.name+"_")};val reef=coral.matchEntire(p)
         var color=base[material]?:0xc3b18d;var transparent=material=="glass";var opacity=if(transparent).44 else 1.0
         fun has(pattern:String)=regex(pattern).containsMatchIn(p)
@@ -135,8 +146,7 @@ class OriginalMaterialStyles(private val library:OriginalMaterialLibrary=Origina
             has("(?:sand|gravel)")->color=if(p.contains("red_"))0xb66c42 else 0xc7b88b
             p.contains("snow")->color=0xe5ece8
         }
-        if(ns=="minecraft"&&(p=="packed_ice"||p=="blue_ice")){color=if(p=="blue_ice")0x82aeca else 0xb6cee1;transparent=false;opacity=1.0}
-        else if(has("(?:^|_)glass(?:_|$)|(?:^|_)ice(?:_|$)")){transparent=true;opacity=.44;response=OriginalResponse.GLASS}
+        if(has("(?:^|_)glass(?:_|$)|(?:^|_)ice(?:_|$)")){transparent=true;opacity=.44;response=OriginalResponse.GLASS}
         return OriginalVisualStyle(color,response,pattern,transparent,opacity)
     }
     fun component(voxel:RenderVoxel,key:String):OriginalVisualStyle {

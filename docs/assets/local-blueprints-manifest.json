@@ -1317,8 +1317,62 @@
       "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-bamboo-apothecary.json",
       "assetBytes": 123574,
       "assetSha256": "a2da2d30a839322e0b0098999c03be202c48937e0d1c288f64e981ed6ce65410"
+    },
+    {
+      "source": "村口驿站.litematic",
+      "sourceBytes": 731,
+      "sourceSha256": "3d377d9746e7cc662bc5ec9d16d4c6a682ba6edb20d293e2f233e89caadb7cb4",
+      "id": "builtin-local-founding-post-house",
+      "category": "building",
+      "title": "村口驿站",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 11,
+        "height": 11,
+        "depth": 12
+      },
+      "nonAirBlocks": 456,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-founding-post-house.json",
+      "assetBytes": 47816,
+      "assetSha256": "4565ae994ed12f370d7e36a958b5e88271c9de82a6226a5fd42f35ae2f79a6af"
+    },
+    {
+      "source": "桥头杂货铺.litematic",
+      "sourceBytes": 784,
+      "sourceSha256": "ffd5e454b5fd8dc4f34e58b8feb837211954283aae00faa756e19117bda52f01",
+      "id": "builtin-local-founding-general-store",
+      "category": "building",
+      "title": "桥头杂货铺",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 13,
+        "height": 8,
+        "depth": 11
+      },
+      "nonAirBlocks": 423,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-founding-general-store.json",
+      "assetBytes": 43446,
+      "assetSha256": "cdc12dd5789c8ac7760588c338ed10f9be5f107bfe429ec7c40f802c52400a60"
+    },
+    {
+      "source": "石墩粮仓.litematic",
+      "sourceBytes": 669,
+      "sourceSha256": "468c79285aa5be2a99818217f96ce2b29784c0f27b0c5037cc09c449551d9344",
+      "id": "builtin-local-founding-granary",
+      "category": "building",
+      "title": "石墩粮仓",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 9,
+        "height": 12,
+        "depth": 10
+      },
+      "nonAirBlocks": 266,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-founding-granary.json",
+      "assetBytes": 29217,
+      "assetSha256": "f317ebc449ec908c6e3fddc75b80a04d1b3c1be39fdd43e6bc646816e3aca31a"
     }
   ],
   "ciAssetArchive": "apps/native-android/ci-assets/local-blueprints.zip",
-  "ciAssetArchiveSha256": "054b5ff64f04f285b3b0392e475d03b6428a16105ad332051cfc89f0fc5394fd"
+  "ciAssetArchiveSha256": "c2bfab76288afa3641a35d667940352bca767540f23442a5916cacdee3cbef32"
 }

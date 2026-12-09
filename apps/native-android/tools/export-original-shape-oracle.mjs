@@ -37,7 +37,8 @@ const defaults={carpet:{},'pale-moss-carpet':{bottom:'true',north:'none',east:'n
  stairs:{facing:'north',half:'bottom',shape:'straight'},slab:{type:'bottom'},fence:{north:'false',east:'false',south:'false',west:'false'},wall:{up:'true',north:'none',east:'none',south:'none',west:'none'},
  pane:{north:'false',east:'false',south:'false',west:'false'},'iron-bars':{north:'false',east:'false',south:'false',west:'false'},door:{facing:'north',open:'false',hinge:'left',half:'lower'},
  trapdoor:{facing:'north',open:'false',half:'bottom'},ladder:{facing:'north'},'fence-gate':{facing:'north',in_wall:'false',open:'false',powered:'false'},
- button:{face:'floor',facing:'north',powered:'false'},'pressure-plate':{powered:'false'},'weighted-pressure-plate':{power:'0'}};
+ button:{face:'floor',facing:'north',powered:'false'},'pressure-plate':{powered:'false'},'weighted-pressure-plate':{power:'0'},
+ 'ice-crystal':{facing:'up',waterlogged:'false'},icicle:{attached:'false',thickness:'tip',vertical_direction:'up',waterlogged:'false'}};
 assert.deepEqual(Object.keys(registry).sort(),Object.keys(defaults).sort());
 const seenPlans=new Set();
 function plan(id,state){
@@ -52,6 +53,8 @@ for(const [family,ids]of Object.entries(registry)){
  for(const id of ids)plan('minecraft:'+id,defaults[family]);
  let fields=[];
  switch(family){
+  case 'ice-crystal':fields=[['facing',[...facings,'up','down']],['waterlogged',bool]];break;
+  case 'icicle':fields=[['attached',bool],['thickness',['tip_merge','tip','frustum','middle','base']],['vertical_direction',['up','down']],['waterlogged',bool]];break;
   case 'stairs':fields=[['facing',facings],['half',['bottom','top']],['shape',['straight','inner_left','inner_right','outer_left','outer_right']]];break;
   case 'slab':fields=[['type',['bottom','top','double']],['waterlogged',bool]];break;
   case 'fence':case 'pane':case 'iron-bars':fields=sides.map(side=>[side,bool]);break;

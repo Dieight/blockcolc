@@ -991,8 +991,8 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
     }
 
     fun create(title: String, habit: Boolean) = command(
-        if (habit) DomainEngine.command("CreateHabitProject", "projectId" to id(), "title" to title, "blueprintId" to "builtin-small-workshop", "targetRounds" to 10)
-        else DomainEngine.command("CreateProject", "projectId" to id(), "title" to title, "blueprintId" to "builtin-small-workshop", "subtasks" to JSONArray().put(JSONObject().put("id", id()).put("title", "第一件小事"))),
+        if (habit) DomainEngine.command("CreateHabitProject", "projectId" to id(), "title" to title, "blueprintId" to NativeBlueprintLibrary.DEFAULT_PROJECT_BLUEPRINT_ID, "targetRounds" to 10)
+        else DomainEngine.command("CreateProject", "projectId" to id(), "title" to title, "blueprintId" to NativeBlueprintLibrary.DEFAULT_PROJECT_BLUEPRINT_ID, "subtasks" to JSONArray().put(JSONObject().put("id", id()).put("title", "第一件小事"))),
     )
 
     override fun restore(root: String, uiRequest: String?) = enqueue("restore", uiRequest) {

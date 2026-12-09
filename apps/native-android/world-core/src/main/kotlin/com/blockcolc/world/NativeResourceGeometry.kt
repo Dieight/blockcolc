@@ -112,10 +112,10 @@ object NativeResourceGeometry{
         is ResourceElementRotation.Axis->axis(p,r.axis,r.angle)
         is ResourceElementRotation.Euler->axis(axis(axis(p,"x",r.angles.x),"y",r.angles.y),"z",r.angles.z)
     }
-    private fun blockRotate(p:DoubleArray,r:Pair<Int,Int>?):DoubleArray{
-        if(r==null)return p;var result=p
-        repeat(r.first/90){result=doubleArrayOf(result[0],result[2],-result[1])}
-        repeat(r.second/90){result=doubleArrayOf(-result[2],result[1],result[0])};return result
+    private fun blockRotate(p: DoubleArray, rotation: ResourceBlockRotation?): DoubleArray {
+        if (rotation == null || rotation.isIdentity) return p
+        val (x, y, z) = rotation.rotate(ResourceVector3(p[0], p[1], p[2]))
+        return doubleArrayOf(x, y, z)
     }
     private fun transformPoint(p:DoubleArray,e:ResourceBlockElement):DoubleArray{
         var result=p
@@ -135,7 +135,7 @@ object NativeResourceGeometry{
     private fun closest(p:List<DoubleArray>):BlockFacing?{val c=cross(p);val len=hypot(hypot(c[0],c[1]),c[2]);if(len==0.0||!len.isFinite())return null
         val n=DoubleArray(3){(c[it]/len).toFloat().toDouble()};var max=Double.NEGATIVE_INFINITY;var best:BlockFacing?=null
         for(f in faces){val d=n[0]*f.dx+n[1]*f.dy+n[2]*f.dz;if(d>max){max=d;best=f}};return best}
-    private fun rotateFace(f:BlockFacing,r:Pair<Int,Int>?):BlockFacing{val n=blockRotate(doubleArrayOf(f.dx.toDouble(),f.dy.toDouble(),f.dz.toDouble()),r)
+    private fun rotateFace(f:BlockFacing,r:ResourceBlockRotation?):BlockFacing{val n=blockRotate(doubleArrayOf(f.dx.toDouble(),f.dy.toDouble(),f.dz.toDouble()),r)
         return faces.first{it.dx.toDouble()==n[0]&&it.dy.toDouble()==n[1]&&it.dz.toDouble()==n[2]}}
     private fun shade(f:BlockFacing)=when(f){BlockFacing.DOWN->.5;BlockFacing.UP->1.0;BlockFacing.NORTH,BlockFacing.SOUTH->.8;else->.6}
     private class Geometry(private val p:FloatArray,private val n:FloatArray,private val uv:FloatArray,private val rgb:FloatArray,private val a:FloatArray,private val ix:IntArray):BlockGeometry{

@@ -211,12 +211,18 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                 }
             }
 
+            val visibleSections = buildList {
+                for (section in sections) {
+                    add(section to 0)
+                    if (section.key in expandedSections) section.collections.forEach { add(it to 1) }
+                }
+            }
             val listBlock: @Composable (Modifier) -> Unit = { listModifier ->
                 LazyColumn(
                     listModifier.fillMaxWidth().testTag("minimal-habit-list"),
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
-                    sections.forEachIndexed { sectionIndex, section ->
+                    visibleSections.forEachIndexed { sectionIndex, (section, depth) ->
                         val isExpanded = section.key in expandedSections
                         item(key = "section:${section.key}") {
                             if (sectionIndex > 0) HorizontalDivider(color = ink.copy(alpha = 0.16f))
@@ -232,7 +238,7 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                                     }
                                     .nativePressMotion(headerInteraction, !request.busy)
                                     .semantics { stateDescription = ui.text(if (isExpanded) "收起" else "展开") }
-                                    .padding(vertical = 8.dp),
+                                    .padding(start = (depth * 12).dp, top = 8.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
@@ -256,7 +262,7 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                                 )
                             }
                         }
-                        if (isExpanded) {
+                        if (isExpanded && section.collections.isEmpty()) {
                             itemsIndexed(section.items, key = { _, item -> "item:${item.id}" }) { index, item ->
                                 if (index > 0) HorizontalDivider(color = ink.copy(alpha = 0.10f))
                                 val chosen = item.id == selectedBlueprint
@@ -283,7 +289,7 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                                                 drawRect(accentInk, Offset.Zero, Size(2.5.dp.toPx(), size.height))
                                             }
                                         }
-                                        .padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                                        .padding(start = (12 + depth * 12).dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
