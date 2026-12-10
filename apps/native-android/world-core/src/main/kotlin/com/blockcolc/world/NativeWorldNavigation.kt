@@ -514,7 +514,10 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         // A short thumb movement in a narrow portrait frustum should reveal the side wall.
         // Larger sweeps ramp back towards the normal orbit without introducing a dead zone.
         val horizontalFov=2*atan(tan(camera.fov*PI/360)*aspect)
-        val fine=(horizontalFov*.010).coerceIn(.0027,.0063)
+        // The wider portrait lens brings the eye closer to the foreground controls.
+        // Reduce fine yaw in proportion to that shorter arm so the ruler stays within reach.
+        val closeLensScale=(camera.fov/outdoorFov).coerceAtMost(1.0)
+        val fine=(horizontalFov*.010).coerceIn(.0027,.0063)*closeLensScale
         val gain=if(near)fine+( .0095-fine)*((abs(dx)-9)/31).coerceIn(0.0,1.0) else .011
         azimuth+=dx*gain;if(district!=null)userBearing=azimuth
         pitch=(pitch+dy*(if(near).0027 else .0045)).coerceIn((if(district!=null)1 else 24)*PI/180,64*PI/180)}
