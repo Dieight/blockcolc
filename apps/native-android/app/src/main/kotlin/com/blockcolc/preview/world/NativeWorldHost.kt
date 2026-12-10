@@ -64,7 +64,7 @@ import java.util.concurrent.TimeUnit
  * presenting a newly requested settlement or lighting quality. */
 internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
 
-@Composable internal fun NativeWorldHost(runtime:PreviewRuntime,visible:Boolean,quality:String,modifier:Modifier=Modifier,worldColor:SourceWorldColor=SourceWorldColor(),atmosphere:NativeAtmosphereFacts?,buildingCondition:Int?=null,outlineVisibility:String="current",interaction:NativeWorldInteractionState=remember{NativeWorldInteractionState()},labels:Map<String,String> = emptyMap(),resourceSelection:ResourceWorldSelection?=ResourceWorldSelection(),onReady:(Boolean)->Unit={},room:com.blockcolc.presentation.RoomPresentation?=null,retainSurface:Boolean=false,coverVisible:Boolean=visible,worldDisplayMode:String="settlement",singleBuildingBackdrop:String="maquette",activeProjectId:String?=null,darkTheme:Boolean=false,showBuiltinHud:Boolean=false,holdConstructionUpdates:Boolean=false,immersiveCue:ImmersiveCameraCue?=null,interfaceScene:WorldInterfaceScene?=null,onInterfaceAction:(String)->Unit={},onInterfaceView:(NativeWorldView)->Unit={},onInterfaceFailure:()->Unit={},onBuildingPicked:(String)->Unit={},onInterfacePrepared:(Boolean)->Unit={},inputEnabled:Boolean=true,restoreOpeningPose:WorldOpeningArt?=null) {
+@Composable internal fun NativeWorldHost(runtime:PreviewRuntime,visible:Boolean,quality:String,modifier:Modifier=Modifier,worldColor:SourceWorldColor=SourceWorldColor(),atmosphere:NativeAtmosphereFacts?,buildingCondition:Int?=null,outlineVisibility:String="current",interaction:NativeWorldInteractionState=remember{NativeWorldInteractionState()},labels:Map<String,String> = emptyMap(),resourceSelection:ResourceWorldSelection?=ResourceWorldSelection(),onReady:(Boolean)->Unit={},room:com.blockcolc.presentation.RoomPresentation?=null,retainSurface:Boolean=false,coverVisible:Boolean=visible,worldDisplayMode:String="settlement",singleBuildingBackdrop:String="maquette",activeProjectId:String?=null,darkTheme:Boolean=false,showBuiltinHud:Boolean=false,holdConstructionUpdates:Boolean=false,immersiveCue:ImmersiveCameraCue?=null,interfaceScene:WorldInterfaceScene?=null,onInterfaceAction:(String)->Unit={},onInterfaceView:(NativeWorldView)->Unit={},onInterfaceFailure:()->Unit={},onBuildingPicked:(String)->Unit={},onInterfacePrepared:(Boolean)->Unit={},inputEnabled:Boolean=true,restoreOpeningPose:WorldOpeningArt?=null,rememberedOpening:WorldInterfaceScene?=null) {
     val context=LocalContext.current;val ui=LocalNativeUi.current
     val cacheTag=LocalColdWorldCacheTag.current
     val usesWorldPreference=interfaceScene==null || interfaceScene.site==WorldInterfaceSite.SETTINGS ||
@@ -185,6 +185,8 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
         owner.onInterfaceAction=onInterfaceAction
         owner.onInterfaceFailure=onInterfaceFailure
         owner.restoreOpeningPose=restoreOpeningPose
+        owner.rememberedOpening=rememberedOpening
+        owner.rememberedOpeningLook=WorldOpeningLook.from(worldDisplayMode,singleBuildingBackdrop)
         owner.interfaceScene(interfaceScene,districtCue?.buildingId,runtime.latest.preferences.fontStyle)
         owner.direct(districtCue, ui.reduceMotion||platformStill)
         owner.onBuildingPicked={pickedCallback(it)}
@@ -405,6 +407,8 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private val roomPickCompiler=com.blockcolc.world.NativeWorldPickCompiler()
     private var districtPackets:WorldInterfacePackets?=null
     var restoreOpeningPose:WorldOpeningArt?=null
+    var rememberedOpening:WorldInterfaceScene?=null
+    var rememberedOpeningLook=WorldOpeningLook.SETTLEMENT
     private var districtOpeningStamp:WorldOpeningStamp?=null
     private var districtOpeningLook=WorldOpeningLook.SETTLEMENT
     private var districtOpeningQuality="cinematic"
@@ -451,6 +455,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         val frameStamp=districtOpeningStamp
         val frameQuality=districtOpeningQuality
         val frameLook=districtOpeningLook
+        val resume=rememberedOpening?.takeIf{it.shot.isOpeningShot()&&rememberedOpeningLook==frameLook}
         val openingBearing=restoreOpeningPose?.takeIf{
             it.belongsTo(frameStamp)&&it.view.matches(value,frameQuality,frameLook)&&it.fits(width.toFloat(),projectionHeight.toFloat())&&
                 it.view.physicalBuilding==WorldOpeningView.buildingKey(building?.id)
@@ -515,7 +520,25 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                     districtPackets=result
                     interfacePrepared=true
                     view?.worldInterface(result)
-                    frameStamp?.let { WorldOpeningCache.get(appContext).prepare(it, frameQuality, frameLook, result.layout, meshes) }
+                    if(frameStamp!=null&&resume!=null){
+                        val cache=WorldOpeningCache.get(appContext)
+                        if(resume.shot==value.shot&&resume.buildingId==value.buildingId){
+                            cache.prepare(frameStamp,frameQuality,frameLook,result.layout,meshes)
+                        } else if(roomSource==null){
+                            val facade=com.blockcolc.world.WorldDistrictTour.building(WorldInterfaceSite.CLOCK,resume.buildingId,town)?.let{
+                                if(resume.shot==com.blockcolc.world.WorldInterfaceShot.REST)it
+                                else com.blockcolc.world.WorldDistrictTour.constructed(it,realWorld)
+                            }
+                            cache.prepare(frameStamp,frameQuality,frameLook,resume,viewport.first,viewport.second,facade?.id,meshes){
+                                val occlusion=com.blockcolc.world.WorldInterfaceOcclusion(ground)
+                                val ratio=viewport.first.toDouble()/viewport.second
+                                val bearing=facade?.let{com.blockcolc.world.WorldDistrictTour.facadeBearing(camera,it,town,realWorld,grazers,ratio,occlusion,sun,meshes)}
+                                val anchor=com.blockcolc.world.WorldDistrictTour.anchor(WorldInterfaceSite.CLOCK,camera,facade,town,null,resume.shot,bearing)
+                                val ink=com.blockcolc.world.WorldInkPlacement(camera,town,null,viewport.first,viewport.second,realWorld,occlusion,meshes,lightSky)
+                                ink.place(com.blockcolc.world.WorldInterfaceArchitecture.layout(resume,anchor))
+                            }
+                        }
+                    }
                     placingDistrict=false
                     if(pendingReadout){pendingReadout=false;prepareDistrict(force=true)}
                 }
@@ -779,7 +802,11 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         if(changingAppearance){loading=true;loadProgress=0.18f}
         if(!allowPreparation&&!hasScene){loading=true;return}
         val selectedResources=if(quality=="paper")paperResources else resourceSelection?:run{loading=!hasScene||changingAppearance;return}
-        val facts=atmosphere?.takeIf{narrative==WorldDisplayNarrative.SINGLE||it.inputs.ocean==(input.environmentStyle=="ocean-island")}?:run{loading=!hasScene||changingAppearance;return}
+        val sampled=atmosphere?:run{loading=!hasScene||changingAppearance;return}
+        val ocean=input.environmentStyle=="ocean-island"
+        // The committed terrain can reach Compose before the shared weather clock.
+        // Sample its current time immediately with the terrain's correct preset.
+        val facts=if(sampled.inputs.ocean==ocean)sampled else sampled.inputs.copy(ocean=ocean).sample(sampled.time)
         // CPU preparation may finish before the first Compose measurement.
         // Do not fit the initial camera to an arbitrary fallback aspect ratio.
         if(width<=0||height<=0||projectionHeight<=0){loading=!hasScene||changingAppearance;return}
@@ -792,6 +819,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
             return
         }
         stopEnvironment();queued=key;loading=!hasScene||changingAppearance;if(loading)loadProgress=0.18f;error=false
+        if(BuildConfig.DEBUG&&changingAppearance)android.util.Log.i("BlockcolcWorldChange","prepare ${key.environment} ${key.narrative.wire} ${key.quality} r${key.request.revision}")
         val tier=when(quality){"paper"->NativeLightingQuality.PAPER;"performance"->NativeLightingQuality.LOW;"balanced"->NativeLightingQuality.BALANCED;else->NativeLightingQuality.HIGH}
         val aspect=width.toDouble()/projectionHeight
         val priorSpatial=spatial
@@ -799,6 +827,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
             weather=facts.inputs.weather,coordinates=facts.inputs.coordinates,atmosphere=facts,outlines=outlines,
             narrative=narrative,singleBackdrop=singleBackdrop,singleOwnerId=singleOwnerId,darkSurface=effectiveDark,immersiveInterface=includeInterface),buildingCondition=buildingCondition,resourceSelection=selectedResources),onReady={prepared->
             if(!closed&&active&&queued==key&&target?.sceneIdentity==prepared.identity){
+                if(BuildConfig.DEBUG&&changingAppearance)android.util.Log.i("BlockcolcWorldChange","prepared ${key.environment} r${key.request.revision}")
                 val frame=checkNotNull(prepared.frame);val changedDatabase=database!=prepared.identity.database;pendingKey=key;pendingPresentation=frame.scene.presentationIdentity
                 appliedAtmosphere=null
                 val surfaceChanged=precipitationContext?.ground?.texture?.identity!=frame.precipitationContext.ground?.texture?.identity

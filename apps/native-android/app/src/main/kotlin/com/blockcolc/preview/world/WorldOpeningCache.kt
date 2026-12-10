@@ -146,10 +146,14 @@ internal class WorldOpeningCache private constructor(context: Context) {
     }
     private data class Key(
         val stamp: WorldOpeningStamp,
-        val view: WorldOpeningView,
+        val quality: String,
+        val look: WorldOpeningLook,
+        val shot: WorldInterfaceShot,
+        val sceneBuilding: String?,
         val width: Int,
         val height: Int,
-        val mesh: NativePacketSource?
+        val mesh: NativePacketSource?,
+        val bearing: Double?
     )
     private val current = MutableStateFlow<WorldOpeningArt?>(null)
     val prepared = current.asStateFlow()
@@ -170,25 +174,34 @@ internal class WorldOpeningCache private constructor(context: Context) {
         }
     }.getOrNull()
 
-    @Synchronized fun prepare(stamp: WorldOpeningStamp, quality: String, look: WorldOpeningLook, layout: WorldInterfaceLayout, meshes: List<NativePacketSource>) {
-        val shot = layout.scene.shot
-        if (!shot.isOpeningShot()) return
+    fun prepare(stamp: WorldOpeningStamp, quality: String, look: WorldOpeningLook, layout: WorldInterfaceLayout, meshes: List<NativePacketSource>) {
         val projection = layout.arrival ?: return
-        if (meshes.isEmpty()) return
-        val id = layout.framing.anchor.subject?.id
-        val subject = meshes.firstOrNull { it.owner == "building:$id" }
+        val subject = layout.framing.anchor.subject?.id
         val bearing = layout.framing.anchor.bearing
-        val view = WorldOpeningView(quality, shot, atan2(sin(bearing), cos(bearing)),
-            WorldOpeningView.buildingKey(layout.scene.buildingId), WorldOpeningView.buildingKey(id), look)
-        val next = Key(stamp, view, projection.width, projection.height, subject)
-        if (key == next) return
+        prepare(stamp,quality,look,layout.scene,projection.width,projection.height,subject,meshes,bearing) { layout }
+    }
+
+    @Synchronized fun prepare(
+        stamp: WorldOpeningStamp, quality: String, look: WorldOpeningLook,
+        scene: WorldInterfaceScene, width: Int, height: Int, subject: String?,
+        meshes: List<NativePacketSource>, bearing: Double? = null, layout: () -> WorldInterfaceLayout
+    ) {
+        if (!scene.shot.isOpeningShot() || meshes.isEmpty() || width <= 0 || height <= 0) return
+        val mesh = meshes.firstOrNull { it.owner == "building:$subject" }
+        val next = Key(stamp, quality, look, scene.shot, scene.buildingId, width, height, mesh, bearing)
+        if (key == next || bearing == null && key?.copy(bearing = null) == next) return
         key = next
         pending?.cancel(true)
         pending = worker.submit {
             try {
-                val paths = WorldOpeningOutline.project(projection, subject, meshes)
+                val fitted = layout()
+                val projection = fitted.arrival ?: return@submit
+                val anchor = fitted.framing.anchor
+                val view = WorldOpeningView(quality, scene.shot, atan2(sin(anchor.bearing), cos(anchor.bearing)),
+                    WorldOpeningView.buildingKey(scene.buildingId), WorldOpeningView.buildingKey(subject), look)
+                val paths = WorldOpeningOutline.project(projection, mesh, meshes)
                 fun point(predicate: (String) -> Boolean): WorldOpeningPosition? {
-                    val plane = layout.objects.firstOrNull { predicate(it.obj.id) } ?: return null
+                    val plane = fitted.objects.firstOrNull { predicate(it.obj.id) } ?: return null
                     val (x, y) = projection.screen(plane.center) ?: return null
                     return WorldOpeningPosition((x * 1000 / projection.width).roundToInt(), (y * 1000 / projection.height).roundToInt())
                 }

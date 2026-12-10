@@ -280,7 +280,8 @@ internal object WorldWorkspaceProjection {
                 b.action("timer/start", "进入专注", "Enter focus", enabled = p?.canStart == true)
             } else {
                 b.item("clock/scale", b.tr("滑动调时", "Slide to set"), quickDuration(s,b.d).toString(), WorldInterfaceRole.ENTRY, action="time/arm")
-                val completed = s.workspace?.memories?.buildings?.count { it.status == "monument" || it.progress >= 10_000 }
+                val completed = s.workspace?.takeIf { it.details == com.blockcolc.presentation.WorkspaceDetails.READY }
+                    ?.memories?.buildings?.count { it.status == "monument" || it.progress >= 10_000 }
                 val summary = completed?.let { b.tr("已落成 $it 座", if (it == 1) "1 completed building" else "$it completed buildings") }.orEmpty()
                 b.item("clock/info", b.tr("聚落", "Settlement"), summary, WorldInterfaceRole.ENTRY, action="overview/open")
             }

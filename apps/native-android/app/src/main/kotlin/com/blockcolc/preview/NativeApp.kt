@@ -279,7 +279,7 @@ internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String
                                  worldPickSwitch.submit{runtime.dispatch(WorkspaceMutation.SwitchProject(targetProjectId),it)}
                              }
                          }
-                     }, restoreOpeningPose=spec.openingPose)
+                     }, restoreOpeningPose=spec.openingPose, rememberedOpening=spec.rememberedOpening)
         }
     }
     val exportBackup = { exporter.launch("blockcolc-backup.json") }

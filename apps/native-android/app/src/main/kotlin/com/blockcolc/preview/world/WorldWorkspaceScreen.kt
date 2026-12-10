@@ -29,7 +29,8 @@ internal data class WorkspaceViewport(
     val visible:Boolean, val retain:Boolean, val cover:Boolean, val quality:String, val modifier:Modifier,
     val scene:WorldInterfaceScene?=null, val onAction:(String)->Unit={}, val onView:(View,WorldInterfaceControls)->Unit={_,_->},
     val onReady:(Boolean)->Unit={}, val onFailure:()->Unit={}, val onPrepared:(Boolean)->Unit={},
-    val inputEnabled:Boolean=true, val openingPose:WorldOpeningArt?=null
+    val inputEnabled:Boolean=true, val openingPose:WorldOpeningArt?=null,
+    val rememberedOpening:WorldInterfaceScene?=null
 )
 
 private data class WorldInputSurface(val view:View,val controls:WorldInterfaceControls)
@@ -179,8 +180,8 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val pageDepth=WorldPageDepth.from(scene,currentDraft.section,request!=null,post.route.isNotEmpty())
     val activeSheet=com.blockcolc.preview.ui.LocalNativeSheetPortal.current?.top
     val routeKey=listOf(page,currentDraft.section,request?.id.orEmpty(),post.route.toString()).joinToString("/")
-    val startupScene = if (!openingReleased && page != "timer")
-        WorldWorkspaceProjection.scene("timer",s,WorldWorkspaceDraft(),now) else scene
+    val rememberedOpening=remember(s,now){WorldWorkspaceProjection.scene("timer",s,WorldWorkspaceDraft(),now)}
+    val startupScene = if (!openingReleased && page != "timer") rememberedOpening else scene
     val renderScene=when {
         !openingReleased -> startupScene
         pageDepth==WorldPageDepth.WORLD -> scene
@@ -375,7 +376,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         val preparedOutline=preparedOpening?.takeIf{it.belongsTo(openingStamp)&&it.view.matches(startupScene,openingQuality,openingLook)}
         viewport(WorkspaceViewport(true,true,false,quality,fullWorld,renderScene,callback,onView,
             {frameReady=it},{openingFailed=true},{geometryReady=it},inputEnabled=worldInput,
-            openingPose=if(openingReleased)null else currentOutline))
+            openingPose=if(openingReleased)null else currentOutline,rememberedOpening=rememberedOpening))
         fun retryWorld(){openingFailed=false;backdrop.retryWorld()}
         if(!openingReleased) WorldOpeningLayer(currentOutline,preparedOutline,startupScene,
             geometryReady=geometryReady&&!openingFailed,frameReady=frameReady&&s.ready&&!openingFailed,

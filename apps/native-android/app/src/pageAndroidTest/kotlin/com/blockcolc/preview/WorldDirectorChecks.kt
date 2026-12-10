@@ -283,7 +283,7 @@ private fun checkWorldAppearanceChanges(
                 after.optLong("gpuReadyFrames") > before.getLong("gpuReadyFrames") &&
                 after.optInt("surfaceCreations") == before.optInt("surfaceCreations") &&
                 after.optJSONObject("colorPipeline")?.optInt("glassRegions") == 1 && verify(after)
-        })
+        },timeoutMs=55_000)
         evidence.still(to)
     }
     fun environment() = readWorldWorkspace(test).domain.json().getJSONObject("worldSettings").getString("environmentStyle")

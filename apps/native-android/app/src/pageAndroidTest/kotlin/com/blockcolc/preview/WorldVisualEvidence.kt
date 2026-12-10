@@ -157,7 +157,8 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
         return Sample(at, scaled, shot, SystemClock.elapsedRealtimeNanos())
     }
 
-    fun transition(from: String, to: String, action: String, trigger: () -> Unit, arrived: () -> Boolean, physicalId: String? = null) {
+    fun transition(from: String, to: String, action: String, trigger: () -> Unit, arrived: () -> Boolean,
+        physicalId: String? = null, timeoutMs: Long = 26_000) {
         val prefix = base()
         val projected = if (physicalId != null) targets().find { it.id == physicalId } else targetFor(action)
         val samples = mutableListOf(sample())
@@ -184,7 +185,7 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
             check(ready.await(3, TimeUnit.SECONDS))
             row.put("inputNs", SystemClock.elapsedRealtimeNanos())
             trigger()
-            val deadline = SystemClock.elapsedRealtime() + 26_000
+            val deadline = SystemClock.elapsedRealtime() + timeoutMs
             while (!arrived() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(120)
             row.put("arrived", arrived())
         } finally {

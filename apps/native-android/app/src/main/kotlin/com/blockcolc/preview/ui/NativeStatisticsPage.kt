@@ -318,9 +318,15 @@ import java.time.LocalDate
         for((index,mark)in monthMarks.withIndex()){
             val (column,month)=mark
             val label=if(ui.language=="en")java.time.Month.of(month).getDisplayName(java.time.format.TextStyle.SHORT,java.util.Locale.ENGLISH)else ui.text("{0}月",month)
-            val layout=text.measure(label,textStyle.copy(color=muted));val x=left+column*step
+            val layout=text.measure(label,textStyle.copy(color=muted))
+            val isLatestMonth=index==monthMarks.lastIndex
+            val leftEdge=left+column*step
+            val x=if(isLatestMonth)(size.width-layout.size.width).coerceAtMost(leftEdge)else leftEdge
             val span=((monthMarks.getOrNull(index+1)?.first?:26)-column)*step
-            if(layout.size.width<=span&&x>=previousEnd&&x+layout.size.width<=size.width){drawText(layout,topLeft=Offset(x,0f));previousEnd=x+layout.size.width+4.dp.toPx()}
+            if((isLatestMonth||layout.size.width<=span)&&x>=maxOf(left,previousEnd)&&x+layout.size.width<=size.width){
+                drawText(layout,topLeft=Offset(x,0f))
+                previousEnd=x+layout.size.width+4.dp.toPx()
+            }
         }
         labels.forEachIndexed{index,layout->drawText(layout,color=muted,topLeft=Offset(left-8.dp.toPx()-layout.size.width,top+rowHeight*index+(rowHeight-layout.size.height)/2))}
         val side=minOf(8.dp.toPx(),step*.68f,rowHeight*.68f)
