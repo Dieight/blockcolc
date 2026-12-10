@@ -2,6 +2,9 @@ package com.blockcolc.world
 
 import com.blockcolc.world.generation.TerrainSurface
 import com.blockcolc.world.generation.TerrainSurfaceTable
+import com.blockcolc.world.generation.BlockPoint
+import com.blockcolc.world.generation.OriginalBlockVisibility
+import com.blockcolc.world.generation.RenderVoxel
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -29,9 +32,46 @@ class NativeGroundTexture(val width:Int,val height:Int,input:ByteBuffer) {
         .put("colorSpace","").put("generateMipmaps",false).put("minFilter",1003).put("magFilter",1003).put("wrapS",1001).put("wrapT",1001).put("anisotropy",1)
 }
 
+class NativePrecipitationShelter(val key: String, private val voxels: List<RenderVoxel>, val placement: NativeStructurePlacement) {
+    internal fun sample(cancelled: () -> Boolean, draw: (BlockPoint) -> Unit) {
+        val model = placement.parent(BlockPoint(0.0, 0.0, 0.0))
+        for ((index, voxel) in voxels.withIndex()) {
+            if (index % 256 == 0 && (cancelled() || Thread.currentThread().isInterrupted)) {
+                throw CancellationException("Precipitation shelter superseded")
+            }
+            if (OriginalBlockVisibility.invisible(voxel) || voxel.materialId == "foliage" ||
+                voxel.sourceBlockId?.let { it.endsWith("_torch") || it == "minecraft:torch" || it.endsWith("_flower") } == true) continue
+            draw(model.point(BlockPoint(voxel.x, voxel.y + .5, voxel.z)))
+        }
+    }
+}
+
 class NativePrecipitationGround(val texture:NativeGroundTexture,val minX:Double,val minZ:Double,val spanX:Double,val spanZ:Double,val minY:Double,val maxY:Double) {
     init {require(listOf(minX,minZ,spanX,spanZ,minY,maxY).all{it.isFinite()&&abs(it)<=1e6}&&spanX>0&&spanZ>0&&maxY>=minY)}
     fun at(x:Double,z:Double)=texture.heights.at((x-minX)/spanX,(z-minZ)/spanZ)
+
+    /** Update only the occupied columns. The same height texture limits
+     * particles and keeps surfaces under roofs or water from receiving snow. */
+    internal fun withShelters(shelters: List<NativePrecipitationShelter>, cancelled: () -> Boolean): NativePrecipitationGround {
+        if (shelters.isEmpty()) return this
+        val (width, height) = texture.width to texture.height
+        val data = FloatArray(width * height)
+        texture.bytes().asFloatBuffer().get(data)
+        var highest = maxY
+        for (shelter in shelters) shelter.sample(cancelled) { top ->
+            val x = floor((top.x - minX) / spanX * width).toInt()
+            val z = floor((top.z - minZ) / spanZ * height).toInt()
+            if (x in 0 until width && z in 0 until height && top.y.isFinite() && abs(top.y) <= 1e6) {
+                val index = z * width + x
+                data[index] = max(data[index], top.y.toFloat())
+                highest = max(highest, top.y)
+            }
+        }
+        val rows = ByteBuffer.allocate(data.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        rows.asFloatBuffer().put(data)
+        return NativePrecipitationGround(NativeGroundTexture(width, height, rows), minX, minZ, spanX, spanZ, minY, highest)
+    }
+
     companion object {
         fun prepare(surfaces:TerrainSurfaceTable,cancelled:()->Boolean={false})=build(surfaces.length,surfaces::at,cancelled)
         fun prepare(surfaces:List<TerrainSurface>,cancelled:()->Boolean={false}):NativePrecipitationGround {

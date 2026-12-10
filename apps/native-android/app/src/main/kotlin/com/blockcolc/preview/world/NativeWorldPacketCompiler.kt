@@ -176,8 +176,15 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val cloudContext=cloudContext(world)
         val cloud=com.blockcolc.preview.NativeStartupTrace.measure("packets-clouds"){clouds.prepare(cloudContext,sample.weather,options.quality.cloudDensity,cancelled,paper)};inputs+=cloud.source
         val ground=groundTask()
+        val roofs=world.input.buildings.map{building->
+            val p=building.placement
+            NativePrecipitationShelter(building.recipe.key,building.recipe.intact,placement(p.worldPosition,p.rotationY,p.blueprintOffset))
+        }+world.rewards.map{reward->
+            val p=reward.support.placement
+            NativePrecipitationShelter(reward.source.recipe.key,reward.source.recipe.intact,placement(p.worldPosition,p.rotationY,p.blueprintOffset))
+        }
         val visible=camera.volume.visibility;val precipitationContext=NativePrecipitationContext(
-            listOf(visible[0][0],visible[1][0],visible[0][2],visible[1][2]),listOf(cloudContext.view.contentWidth,cloudContext.view.contentDepth),ground)
+            listOf(visible[0][0],visible[1][0],visible[0][2],visible[1][2]),listOf(cloudContext.view.contentWidth,cloudContext.view.contentDepth),ground,shelters=roofs)
         val rain=com.blockcolc.preview.NativeStartupTrace.measure("packets-rain"){precipitation.prepare(precipitationContext,sample.weather,options.quality.cloudDensity,cloud.randomTail,cancelled,paper)};inputs+=rain.source
         if(!paper)inputs+=sky.prepare(world.input.spatial.environment==WorldEnvironment.FLOATING,cancelled)
         val stormContext=NativeStormContext(camera.target,cloudContext.view.contentWidth,cloudContext.view.contentDepth,cloudContext.baseY)
@@ -190,10 +197,10 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             picking.prepare(if(paper)inputs.filter{it.owner!="world"} else inputs,animal!=null,cancelled)
         }
         check(cancelled)
-        val arrival=constructionFeedback.prepare(request,"settlement:${world.input.spatial.environment}:$paper",
+        val arrival=prepareConstruction(request,"settlement:${world.input.spatial.environment}:$paper",
             world.input.buildings.map{building->val p=building.placement
                 building to placement(p.worldPosition,p.rotationY,p.blueprintOffset)
-            },paper,cancelled)
+            },paper,materialState,cancelled)
         val scene=NativeGeneratedScene(inputs,sample.lighting,sample.post.copy(worldColor=options.worldColor),camera,request.replacementGeneration,request.revision,sample.surface,sample.cloudColor,sample.sky,sample.fogProjection,
             NativeStormWeather(sample.weather.thunderstorm,sample.weather.seed),stormContext,targets,pickIndex,animal?.first,arrival)
         // Cache only the current result. Failed/cancelled packing cannot replace
@@ -207,17 +214,22 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
      * structure at its real construction progress and condition on either a
      * museum architectural plinth (maquette) or a compact floating island under
      * the live atmosphere (sky). */
-    private fun prepareSingleBuilding(request:WorldRequestIdentity,world:WorldTerrainPlan,options:WorldRenderOptions,cancelled:()->Boolean):NativeWorldFrame {
+    private fun prepareSingleBuilding(request:WorldRequestIdentity,world:WorldTerrainPlan,options:WorldRenderOptions,
+        cancelled:()->Boolean,completed:PreparedBuilding?=null):NativeWorldFrame {
         check(cancelled)
         val paper=options.quality==NativeLightingQuality.PAPER
         val maquette=options.singleBackdrop==SingleBuildingBackdrop.MAQUETTE
-        val building=if(options.singleOwnerId!=null)world.input.buildings.find{it.fact.id==options.singleOwnerId}
+        val constructionView="single:${options.singleBackdrop}:$paper"
+        val building=completed ?: if(options.singleOwnerId!=null)world.input.buildings.find{it.fact.id==options.singleOwnerId}
             else world.input.buildings.find{it.fact.active}
-        val finishedHabit=if(building!=null||options.singleOwnerId==null)null else world.input.buildings
-            .filter{b->b.fact.cycleNumber?.let{b.fact.id=="habit-building:${options.singleOwnerId}:$it"}==true}
-            .maxByOrNull{it.fact.cycleNumber?:0}
-        // An archived habit building has a different owner. A missing live
-        // owner must never make another task's building stand in for it.
+        val priorProject=if(building==null && options.singleOwnerId==null)constructionFeedback.earlierSingleProject(request,constructionView) else null
+        val finishedBuilding=when{
+            building!=null->null
+            options.singleOwnerId!=null->world.input.buildings
+                .filter{b->b.fact.cycleNumber?.let{b.fact.id=="habit-building:${options.singleOwnerId}:$it"}==true}
+                .maxByOrNull{it.fact.cycleNumber?:0}
+            else->world.input.buildings.find{it.fact.id==priorProject && it.fact.status=="monument"}
+        }
         val bounds=building?.blueprint?.bounds?:BlueprintBox(-2,2,0,6,0,0)
         val frontal=isFrontalDioramaBlueprint(building?.blueprint?.id)
         val width=(bounds.maxX-bounds.minX+1).toDouble()
@@ -256,6 +268,14 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val baseSample=options.atmosphere?.let(environmentContext::project)?:environmentContext.sample(options.time)
         val sample=if(maquette) maquetteEnvironment(baseSample,options.quality,options.darkSurface) else baseSample
         val materialState=NativeSurfaceState(ambientOcclusion=options.quality.ambientOcclusion)
+        val arrival=if(completed!=null)null else prepareConstruction(request,constructionView,
+            (building?:finishedBuilding)?.let{listOf(it to singlePlacement(it.blueprint.bounds))}.orEmpty(),paper,materialState,cancelled,finishedBuilding?.fact?.settlementIndex)
+        val nextModelId=options.singleOwnerId ?: building?.fact?.id ?: priorProject
+        // Prepare the completed model while its plinth is still resident.
+        // Only the final question-mark frame can replace that base.
+        val finishedFrame=finishedBuilding?.takeIf{arrival!=null}?.let{
+            prepareSingleBuilding(request,world,options.copy(singleOwnerId=nextModelId),cancelled,completed=it).scene
+        }
 
         val plinthKey="single-plinth:${options.singleBackdrop.wire}:${hx}x${hz}:${options.darkSurface}:${materialState.ambientOcclusion}:$paper:${options.resources?.stack?.identity.orEmpty()}"
         val plinthSource=singlePlinth?.takeIf{it.first==plinthKey}?.second?:run{
@@ -272,7 +292,8 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             }.build(cancelled).also{singlePlinth=plinthKey to it}
         }
 
-        val owner=building?.let{"building:${it.fact.id}"}?:PacketOwners.BLUEPRINT_PLACEHOLDER
+        val modelProject=if(completed!=null)checkNotNull(options.singleOwnerId) else building?.fact?.id
+        val owner=modelProject?.let{"building:$it"}?:PacketOwners.BLUEPRINT_PLACEHOLDER
         val origin=building?.origin?:BlockPoint(0.0,0.0,0.0)
         val recipe=building?.recipe?:UNKNOWN_BLUEPRINT
         val showOutline=building!=null&&options.outlines.shows(true,building.fact.completion)
@@ -309,7 +330,8 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             ),
             cancelled,
         ).also{singleGround=groundKey to it}
-        val precipitationContext=NativePrecipitationContext(listOf(-extent,extent,-extent,extent),listOf(padWidth*2.0,padDepth*2.0),plinthGround)
+        val roofs=listOf(NativePrecipitationShelter(recipe.key,recipe.intact,pose))
+        val precipitationContext=NativePrecipitationContext(listOf(-extent,extent,-extent,extent),listOf(padWidth*2.0,padDepth*2.0),plinthGround,shelters=roofs)
         val rain=precipitation.prepare(precipitationContext,sample.weather,options.quality.cloudDensity,cloud.randomTail,cancelled,paper)
         inputs+=rain.source
 
@@ -318,20 +340,29 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         inputs+=lightning.prepare(stormContext,cancelled)
         inputs+=NativeInteriorCompiler.empty()
 
-        val targets=building?.let{listOf(NativeOrbitTarget(it.fact.id,BlockPoint(0.0,0.0,0.0),width,depth,height))}.orEmpty()
+        val targets=modelProject?.let{listOf(NativeOrbitTarget(it,BlockPoint(0.0,0.0,0.0),width,depth,height))}.orEmpty()
         val pickIndex=if(building==null)NativeWorldPickIndex.EMPTY else picking.prepare(inputs.filter{it.owner!="world"},false,cancelled)
         val post=if(maquette)SourcePost.NONE.copy(direct=true,samples=if(paper)0 else 4,worldColor=options.worldColor)
             else sample.post.copy(worldColor=options.worldColor)
         check(cancelled)
-        val arrival=constructionFeedback.prepare(request,"single:${options.singleBackdrop}:${options.singleOwnerId}:$paper",
-            (building?:finishedHabit)?.let{listOf(it to singlePlacement(it.blueprint.bounds))}.orEmpty(),paper,cancelled,finishedHabit?.fact?.settlementIndex)
+        val singleModel=nextModelId?.let{NativeSingleModel(it,owner,options.singleBackdrop.wire)}
         val scene=NativeGeneratedScene(inputs,sample.lighting,post,camera,request.replacementGeneration,request.revision,
             sample.surface,sample.cloudColor,if(maquette)null else sample.sky,if(maquette)null else sample.fogProjection,
-            NativeStormWeather(sample.weather.thunderstorm,sample.weather.seed),stormContext,targets,pickIndex,null,arrival)
+            NativeStormWeather(sample.weather.thunderstorm,sample.weather.seed),stormContext,targets,pickIndex,null,arrival,singleModel,finishedFrame)
         preparedResources.clear()
         val spatialKey="single:${options.singleBackdrop.wire}:${building?.fact?.id.orEmpty()}:${options.darkSurface}"
         return NativeWorldFrame(request,scene,sample,spatialKey,plinthKey,"single",entityPlan?.pendingBlocks?:0,environmentContext,cloudContext,cloud,precipitationContext,rain)
     }
+
+    private fun prepareConstruction(request:WorldRequestIdentity,view:String,buildings:List<Pair<PreparedBuilding,NativeStructurePlacement>>,
+        paper:Boolean,state:NativeSurfaceState,cancelled:()->Boolean,retiredPlot:Long?=null):NativeConstructionArrival? =
+        constructionFeedback.prepare(request,view,buildings,retiredPlot,cancelled) { target,building,pose,voxels,key ->
+            if(paper)PaperWorldMesh.appendOwner(target,voxels,emptyList(),building.origin,pose,building.recipe.weathering,allocator,cancelled)
+            else {
+                val recipe=BuildingPreparation.staticStructure(voxels,key,cancelled=cancelled)
+                appendStructure(target,PacketOwners.CONSTRUCTION_WAVE,recipe,null,pose,state,building.recipe.weathering,origin=building.origin,cancelled=cancelled)
+            }
+        }
 
     companion object {
         private fun singlePlacement(bounds:BlueprintBox,rotation:Double=0.0)=NativeStructurePlacement(
@@ -390,7 +421,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             val lighting=SourceLighting(exposure=exposure,clearColor=rgb(clearHex),lights=lights,
                 shadowsEnabled=quality!=NativeLightingQuality.PAPER,pending=emptyList(),fog=null)
             val effects=SurfaceEffects(keyDir.map{-it},keyRgb,rgb(quality.coolColor),quality.faceContrast,0f)
-            val surface=NativeSurfaceState(effects,NightField.NONE,max(if(dark)0.22f else 0f,night),quality.ambientOcclusion,1f,1f)
+            val surface=NativeSurfaceState(effects,NightField.NONE,max(if(dark)0.22f else 0f,night),quality.ambientOcclusion,1f,1f,base.surface.weather)
             return base.copy(lighting=lighting,surface=surface,post=SourcePost.NONE.copy(direct=true,samples=if(quality==NativeLightingQuality.PAPER)0 else 4),
                 sky=null,fogProjection=null)
         }

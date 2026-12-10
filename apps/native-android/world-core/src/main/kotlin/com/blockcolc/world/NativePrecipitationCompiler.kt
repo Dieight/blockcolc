@@ -6,14 +6,24 @@ import java.util.Collections
 import java.util.concurrent.CancellationException
 
 private fun precipitationIdentity(value:String)=MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 255)}
-class NativePrecipitationContext(bounds:List<Double>,framing:List<Double>,val ground:NativePrecipitationGround,val preview:Boolean=false) {
+class NativePrecipitationContext(bounds:List<Double>,framing:List<Double>,val ground:NativePrecipitationGround,val preview:Boolean=false,
+    shelters:List<NativePrecipitationShelter> = emptyList()) {
     val bounds:List<Double> = Collections.unmodifiableList(bounds.toList())
     val framing:List<Double> = Collections.unmodifiableList(framing.toList())
     val identity:String
+    private val shelters=shelters.toList()
+    @Volatile private var shelteredContext:NativePrecipitationContext?=null
     init {
         require(bounds.size==4&&bounds.all{it.isFinite()&&kotlin.math.abs(it)<=1e6}&&bounds[1]>bounds[0]&&bounds[3]>bounds[2])
         require(framing.size==2&&framing.all{it.isFinite()&&it>0&&it<=1e6})
-        identity=precipitationIdentity("ground-v1:$bounds:$framing:$preview:${ground.texture.identity}:${ground.minX}:${ground.minZ}:${ground.spanX}:${ground.spanZ}:${ground.minY}:${ground.maxY}")
+        val roofs=this.shelters.map{it.key to it.placement}
+        identity=precipitationIdentity("ground-v2:$bounds:$framing:$preview:${ground.texture.identity}:${ground.minX}:${ground.minZ}:${ground.spanX}:${ground.spanZ}:${ground.minY}:${ground.maxY}:$roofs")
+    }
+
+    internal fun withShelters(cancelled:()->Boolean):NativePrecipitationContext {
+        if(shelters.isEmpty())return this
+        return shelteredContext ?: NativePrecipitationContext(bounds,framing,ground.withShelters(shelters,cancelled),preview)
+            .also{shelteredContext=it}
     }
 }
 data class NativePrecipitationKey internal constructor(val identity:String)
@@ -59,7 +69,7 @@ class NativePrecipitationCompiler {
         }
         val visual=weather.visualPrecipitationIntensity.also{require(it.isFinite()&&it in 0.0..1.0)}
         val base=if(snow).36 else .022+visual*.013
-        val runtime=if(capacity>0)NativePrecipitationRuntime(context,snow,reference,density,capacity,visual,base)else null
+        val runtime=if(capacity>0)NativePrecipitationRuntime(context.withShelters(cancelled),snow,reference,density,capacity,visual,base)else null
         val builder=NativePacketBuilder(PacketOwners.PRECIPITATION,NativePacketLayer.PRECIPITATION,precipitation=runtime,precipitationKey=key)
         if(runtime!=null){
             val generator=NativeCloudLayout.Generator(randomTail,zeroToOne=false)

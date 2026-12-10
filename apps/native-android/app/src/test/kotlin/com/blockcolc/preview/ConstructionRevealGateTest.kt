@@ -88,6 +88,13 @@ class ConstructionRevealGateTest {
         )
     }
 
+    @Test fun normalCompletionLetsTheBuildingReachTheWorldBeforeCelebratingInFocus() {
+        assertFalse(shouldHoldConstructionUpdates(false, false, false, true, false, true, false,
+            "timer", false, true, TimerSurface.IDLE, milestoneInFocus = true))
+        assertTrue(shouldHoldConstructionUpdates(false, false, false, true, false, true, false,
+            "timer", false, false, TimerSurface.IDLE, milestoneInFocus = true))
+    }
+
     @Test fun holdsPendingRevealWhileBackgrounded() {
         assertTrue(
             shouldHoldConstructionUpdates(

@@ -245,6 +245,7 @@ internal class NativeWorldHostOwner(
                     target?.sceneIdentity?.let { it.replacementGeneration == generation && it.revision == revision } == true
                 ) {
                     residentKey = pendingKey
+                    backdrop?.presentedWorld = pendingKey?.request
                     loading = false
                     hasScene = true
                     loadProgress = 1f
@@ -503,6 +504,7 @@ internal class NativeWorldHostOwner(
                         view?.close()
                         view = null
                         hasScene = false
+                        backdrop?.presentedWorld = null
                         loading = true
                         if (openingConsumed) opening = false
                         pendingView = frame.scene

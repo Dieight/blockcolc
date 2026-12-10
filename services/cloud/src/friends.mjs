@@ -99,7 +99,11 @@ export class FriendsStore {
       if(row.status!=='accepted')return base;
       if(!this.externalAvailable(external)){base.stale=true;return base;}
       const {days,...live}=JSON.parse(external.projection);
-      if(summary)base.historyRevision=sha(canonical(days));
+      if(summary){
+        const today=accountDate(this.store.clock(),account.timeZone);
+        base.historyRevision=sha(canonical([today,days]));
+        base.todayActualFocusMs=days.find(day=>day.date===today)?.actualFocusMs??null;
+      }
       else base.days=days.slice(0,366);
       return {...base,...live,updatedAt:new Date(external.updated).toISOString()};
     }
@@ -124,7 +128,9 @@ export class FriendsStore {
     if(policy.daily){
       if(summary){
         const head=this.store.head(id);
-        base.historyRevision=[head.epoch,this.store.sync.packageHeads(id).focus.revision,account.timeZone,accountDate(this.store.clock(),account.timeZone)].join(':');
+        const today=accountDate(this.store.clock(),account.timeZone);
+        base.historyRevision=[head.epoch,this.store.sync.packageHeads(id).focus.revision,account.timeZone,today].join(':');
+        base.todayActualFocusMs=this.dayTotals(id,account.timeZone)[today]??0;
       }else base.days=this.friendDayRows(account).slice(0,366);
     }
     return base;

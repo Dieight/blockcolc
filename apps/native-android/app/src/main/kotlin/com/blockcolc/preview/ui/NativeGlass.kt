@@ -15,6 +15,7 @@ import androidx.compose.ui.layout.*
 import androidx.compose.ui.unit.*
 import com.blockcolc.world.NativeAtmosphereFacts
 import com.blockcolc.world.filament.NativeWorldView
+import com.blockcolc.preview.world.WorldRequestIdentity
 import kotlin.math.*
 import kotlin.coroutines.resume
 
@@ -36,6 +37,7 @@ class NativeBackdrop:AutoCloseable {
     var immersive by mutableStateOf(false)
     var bounds=Rect.Zero;private set
     var ready by mutableStateOf(false)
+    internal var presentedWorld by mutableStateOf<WorldRequestIdentity?>(null)
     // Standalone hosts can prepare immediately. The App's first workspace
     // holds CPU world preparation until its core has crossed a draw frame.
     var corePresented by mutableStateOf(true)

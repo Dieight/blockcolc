@@ -817,7 +817,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                 val wideWorld = wideWorldWidth(maxWidth)
                 val rawHoldConstruction = shouldHoldConstructionUpdates(
                     extendingFocus = s.timer?.extensionStartedAt != null,
-                    reportVisible = pool != null,
+                    reportVisible = pool != null && (!minimal || pool.planId != reportHold.partialHabitReport),
                     reportSubmitting = reportHold.submit.busy || reportHold.delivered,
                     pendingReportReveal = reportHold.pendingReportReveal,
                     minimal = minimal,
@@ -827,6 +827,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                     pageMoving = pageMoving,
                     foreground = foreground,
                     timerSurface = s.timer?.surface,
+                    milestoneInFocus = celebratingReport,
                 )
                 LaunchedEffect(rawHoldConstruction, reportHold.pendingReportReveal, ui.reduceMotion) {
                     if (rawHoldConstruction) {
@@ -1127,12 +1128,14 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         !s.tutorialPending && !ongoing && !modeMotion && !manual && !goal && !tutorial && !about &&
         editor == null && projectEditor == null && minimalHabitPickerProjectId == null && titleEditor == null && s.importSummary == null && s.backupImportIssue == null
     val celebrationRoute = (immersive || page == "timer") && s.timer?.surface != TimerSurface.FOCUS
+    val displayedCommittedWorld = backdrop == null || backdrop.presentedWorld == runtime.committedWorld?.sceneIdentity
     Box(Modifier.fillMaxSize()) {
         NativeCelebrationOverlay(
             runtime.celebrations,
             foreground,
             worldReady && celebrationRoute,
-            allowMilestone = celebrationRoute && achievementSafe && !accountOpen && !friendsOpen && worldInteraction.memory == null,
+            allowMilestone = celebrationRoute && achievementSafe && !accountOpen && !friendsOpen && worldInteraction.memory == null &&
+                (displayedCommittedWorld || backdrop?.failed == true),
             minimal = minimal,
             dailyTargets = s.workspace?.dailyTargets.orEmpty(),
             glassTransparency = s.preferences.focusGlassTransparency,

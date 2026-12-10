@@ -38,6 +38,7 @@ internal data class PacketGpu(
     val paper: Boolean = false,
     val staticCaster: Boolean = false,
     val casterDepthOverride: Boolean = false,
+    val receivesWeather: Boolean = false,
 )
 
 internal class AtlasGpu(
@@ -301,8 +302,10 @@ internal class PacketGpuFactory(
         exposure: Float,
         direct: Boolean,
         toneMapped: Boolean,
+        weather: NativeSurfaceWeather = NativeSurfaceWeather.DRY,
+        weatherBounds: List<Double>? = null,
     ): Boolean {
-        val data = NativeMaterialUniforms.pack(role, sky, exposure, direct, toneMapped)
+        val data = NativeMaterialUniforms.pack(role, sky, exposure, direct, toneMapped, weather, weatherBounds)
         material.setParameter("nativeSkyData", MaterialInstance.FloatElement.MAT4, data, 0, 1)
         if (role != null) {
             val color = when (role) {

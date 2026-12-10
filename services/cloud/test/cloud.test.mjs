@@ -227,8 +227,10 @@ test('multiple friend summaries keep history behind separate per-friend disclosu
   assert.equal(active.startedAt,'2026-11-15T09:55:00.000Z');
   assert.equal(active.endsAt,'2026-11-15T10:20:00.000Z');
   assert.equal(typeof active.historyRevision,'string');
+  assert.equal(active.todayActualFocusMs,60000);
   assert.ok(overview.every(friend=>!Object.hasOwn(friend,'days')));
   assert.ok(overview.filter(friend=>friend.id!==shared.user).every(friend=>!Object.hasOwn(friend,'historyRevision')));
+  assert.ok(overview.filter(friend=>friend.id!==shared.user).every(friend=>!Object.hasOwn(friend,'todayActualFocusMs')));
   const all=await(await get('history/'+shared.user)).json();
   assert.equal(all.today,'2026-11-15');
   assert.equal(all.complete,true);
@@ -239,6 +241,8 @@ test('multiple friend summaries keep history behind separate per-friend disclosu
   assert.equal((await get('history/'+pending.user)).status,404);
   store.friendPolicy(shared,reader.user,{status:false,name:false,time:false,daily:false});
   assert.equal((await get('history/'+shared.user)).status,403);
+  const revoked=(await(await get('summary')).json()).friends.find(friend=>friend.id===shared.user);
+  assert.ok(!Object.hasOwn(revoked,'todayActualFocusMs'));
 });
 
 test('HTTP protocol rejects malformed/unauthorized bodies and survives',async t=>{

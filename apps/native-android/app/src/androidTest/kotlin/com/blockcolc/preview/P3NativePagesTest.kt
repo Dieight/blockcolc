@@ -1812,18 +1812,25 @@ class P3NativePagesTest {
                 compose.waitUntil(20000){
                     android.os.SystemClock.sleep(15)
                     val frame=worldDiagnostic(rendered,false)
-                    frame.optLong("constructionFrames")>=3&&frame.optLong("revision")==runtime.latest.revision
+                    frame.optLong("constructionFrames")>=3&&frame.optLong("constructionContactFrames")>0&&
+                        frame.optLong("revision")==runtime.latest.revision
                 }
             }
             screen(if(minimal)"minimal-project-complete"else"ordinary-project-complete")
-            compose.mainClock.advanceTimeBy(4000)
+            // Inspect the handoff a frame at a time. Both plaques play and
+            // dismiss automatically, so a large virtual-clock jump can skip
+            // the achievement plaque entirely.
+            compose.waitUntil(15000) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.onAllNodesWithTag("milestone-celebration-plaque").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodesWithText("新的成就").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithTag("milestone-celebration-plaque").assertDoesNotExist()
+            compose.onNode(isDialog()).assertDoesNotExist()
+            compose.onNodeWithTag("achievement-celebration-plaque").performClick()
         }finally{
             compose.mainClock.autoAdvance=true
         }
-        compose.waitUntilAtLeastOneExists(hasText("新的成就"),15000)
-        compose.onNode(isDialog()).assertDoesNotExist()
-        compose.onNodeWithTag("achievement-celebration-plaque").performClick()
         compose.waitUntilDoesNotExist(hasTestTag("achievement-celebration-plaque"),15000)
         if(minimal){
             compose.onNodeWithTag("formal-minimal-panel").performTouchInput{

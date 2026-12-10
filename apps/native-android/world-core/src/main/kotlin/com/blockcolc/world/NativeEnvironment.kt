@@ -124,6 +124,8 @@ object NativeEnvironment {
         val skyState=NativeSky.state(state,weather,quality,skyOptions);val night=skyState.night
         val cloud=rgb(state.cloudColor);val cloudColor=List(3){i->if(weatherTint==null)cloud[i]else mix(cloud[i].toDouble(),weatherTint[i].toDouble(),cloudBlend).toFloat()}
         return NativeEnvironmentSample(state,weather,SourceLighting(state.exposure.toFloat(),clear,lights,quality!=NativeLightingQuality.PAPER,emptyList(),SourceFog(fogColor,range.near.toFloat(),range.far.toFloat())),
-            NativeSurfaceState(effects,night,state.nightFactor.toFloat(),quality.ambientOcclusion,clearSky=if(kind==NativeWeatherKind.CLEAR)1f else 0f),SourcePost.native(quality),LinearRgb(cloudColor[0],cloudColor[1],cloudColor[2]),skyState,fogProjection)
+            NativeSurfaceState(effects,night,state.nightFactor.toFloat(),quality.ambientOcclusion,
+                clearSky=if(kind==NativeWeatherKind.CLEAR)1f else 0f,weather=NativeSurfaceWeather.from(weather)),
+            SourcePost.native(quality),LinearRgb(cloudColor[0],cloudColor[1],cloudColor[2]),skyState,fogProjection)
     }
 }

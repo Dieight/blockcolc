@@ -56,6 +56,11 @@ class PacketRenderer(
     private var weatherState: WeatherFieldState? = null
     private var weatherPackets = emptyList<PacketGpu>()
     private var weatherFrame: WeatherRenderFrame? = null
+    private data class WeatherSurfaceField(val key: String, val bounds: List<Double>, val texture: Texture)
+    private var weatherSurfaceField: WeatherSurfaceField? = null
+    private val weatherSurfaceSampler = TextureSampler(
+        TextureSampler.MinFilter.NEAREST, TextureSampler.MagFilter.NEAREST, TextureSampler.WrapMode.CLAMP_TO_EDGE,
+    )
     private var animalRuntime: NativeAnimalRuntime? = null
     private var nativeAnimalPrepared: NativeAnimalPrepared? = null
     private var nativeAnimalPicking: NativeAnimalPickTemplate? = null
@@ -107,6 +112,7 @@ class PacketRenderer(
         nativeAnimalPrepared = input.animals?.prepared
         nativeAnimalPicking = input.animals?.picking
         nativeEnvironment = GeneratedEnvironment(input.environment, input.camera)
+        refreshWeatherSurfaceField()
         updateAnimalActivity(input.environment)
         nativeInventory = input.inventory
         input.stormContext?.let { context ->
@@ -171,6 +177,7 @@ class PacketRenderer(
 
     private fun applyGeneratedUniforms(draw: PacketGpu, uniforms: NativeSceneEnvironment) {
         if (draw.paper) {
+            if (draw.receivesWeather) bindPaperWeather(draw.material, uniforms.surfaceState?.weather)
             gpu.paperUniforms(draw.material, uniforms.lighting, uniforms.surfaceState, uniforms.storm?.thunderstorm == true, projectedFog)
             return
         }
@@ -179,7 +186,10 @@ class PacketRenderer(
         val surface = projected.copy(optics = projected.optics.copy(atlas = draw.coverage.optics.atlas))
         val coverage = if (draw.environment?.sky == NativeSkyRole.DOME) surface.copy(optics = surface.optics.copy(night = checkNotNull(uniforms.sky).night.copy(gain = 1f))) else surface
         gpu.applySurfaceUniforms(draw.material, coverage)
-        draw.skyVisible = gpu.applySkyUniforms(draw.material, draw.environment?.sky, uniforms.sky, uniforms.lighting.exposure, uniforms.directColor, draw.toneMapped)
+        val weatherField = weatherSurfaceField?.takeIf { draw.receivesWeather }
+        if (draw.receivesWeather) draw.material.setParameter("weatherGround", weatherField?.texture ?: runtimeTexture(), weatherSurfaceSampler)
+        draw.skyVisible = gpu.applySkyUniforms(draw.material, draw.environment?.sky, uniforms.sky, uniforms.lighting.exposure, uniforms.directColor,
+            draw.toneMapped, state?.weather ?: NativeSurfaceWeather.DRY, weatherField?.bounds)
         if (draw.environment?.sky != null) attach(draw, true)
         val fog = uniforms.lighting.fog
         val color = fog?.color ?: listOf(0f, 0f, 0f)
@@ -199,6 +209,41 @@ class PacketRenderer(
             draw.material.setParameter("emissive", draw.emission.red * strength, draw.emission.green * strength, draw.emission.blue * strength)
         }
         draw.coverage = coverage
+    }
+
+    private fun bindPaperWeather(material: MaterialInstance, weather: NativeSurfaceWeather?) {
+        val field = weatherSurfaceField
+        val cover = weather?.takeIf { field != null } ?: NativeSurfaceWeather.DRY
+        val active = cover != NativeSurfaceWeather.DRY
+        val bounds = field?.bounds
+        material.setParameter("surfaceWeather", cover.snow, cover.wet)
+        material.setParameter("weatherSurfaceBounds", bounds?.get(0)?.toFloat() ?: 0f, bounds?.get(1)?.toFloat() ?: 0f,
+            bounds?.get(2)?.toFloat() ?: 1f, bounds?.get(3)?.toFloat() ?: 1f)
+        material.setParameter("weatherGround", if (active) checkNotNull(field).texture else runtimeTexture(), weatherSurfaceSampler)
+    }
+
+    private fun refreshWeatherSurfaceField() {
+        val particle = weatherPackets.firstOrNull()
+        val key = particle?.groundKey
+        val bounds = particle?.weather?.groundBounds
+        val previous = weatherSurfaceField
+        if (previous?.key == key && previous?.bounds == bounds) return
+
+        weatherSurfaceField = if (key == null) null else WeatherSurfaceField(key, checkNotNull(bounds),
+            textures.acquire(key) { error("Missing particle height texture") })
+        nativeEnvironment?.uniforms?.let { uniforms ->
+            for (draw in owners?.snapshot().orEmpty().values.flatten()) {
+                if (draw.receivesWeather) applyGeneratedUniforms(draw, uniforms)
+            }
+        }
+        previous?.let { textures.release(it.key) }
+    }
+
+    private fun receivesWeather(source: PacketSource, packet: DrawPacket, material: JSONObject): Boolean {
+        if (source.nativeSurfaceState == null || packet.layer != "static" || !material.getBoolean("depthWrite") ||
+            material.getBoolean("transparent") || !material.getBoolean("colorWrite")) return false
+        return packet.owner == "world" || packet.owner.startsWith("building:") || packet.owner.startsWith("reward:") ||
+            packet.owner == PacketOwners.BLUEPRINT_PLACEHOLDER
     }
 
     private fun generatedSource(input: NativePacketSource, environment: NativeSceneEnvironment, camera: NativeSceneCamera, animals: NativeAnimalScene? = null): PacketSource {
@@ -304,6 +349,13 @@ class PacketRenderer(
     internal fun clearConstruction() {
         constructionWaves.flatten().forEach(::destroyPacket)
         constructionWaves = emptyList()
+    }
+
+    internal fun scaleSingleModel(owner: String, scale: Float) {
+        val draws = owners?.snapshot()?.get(owner) ?: return
+        val transforms = engine.transformManager
+        val model = floatArrayOf(scale, 0f, 0f, 0f, 0f, scale, 0f, 0f, 0f, 0f, scale, 0f, 0f, 0f, 0f, 1f)
+        for (draw in draws) transforms.setTransform(transforms.getInstance(draw.entity), model)
     }
 
     fun moonCenter(): DoubleArray {
@@ -650,6 +702,7 @@ class PacketRenderer(
                 weatherContext = sources.single { it.owner == PacketOwners.PRECIPITATION }.precipitation?.context
                 weatherState = weatherContext?.let { WeatherFieldState(it) }
                 weatherFrame = null
+                refreshWeatherSurfaceField()
             }
             if (sources.any { it.owner == PacketOwners.LIGHTNING }) {
                 stormPose = -1L; stormScale = Double.NaN; stormOpacity = Float.NaN; stormVisible = false
@@ -800,6 +853,8 @@ class PacketRenderer(
             val sourceSurface = projectedSurface.copy(optics = projectedSurface.optics.copy(atlas = source.surfaceCoverage[packet.material].optics.atlas))
             val boundSurface = if (environmentBinding?.sky == NativeSkyRole.DOME) sourceSurface.copy(optics = sourceSurface.optics.copy(night = checkNotNull(source.nativeSkyState).night.copy(gain = 1f))) else sourceSurface
             val originalOptics = boundSurface.optics
+            val receivesWeather = receivesWeather(source, packet, m) && !originalOptics.fluidSurface &&
+                environmentBinding?.surface?.weatherWater != true && originalOptics.cascade == null
             val optics = if (surfaceOpticsEnabled) originalOptics else SurfaceOptics.NONE.copy(atlas = originalOptics.atlas, fluidSurface = originalOptics.atlas?.let { !it.shape } ?: false)
             val atlas = optics.atlas
             val lookupTextures = if (atlas?.animated == true) listOf(atlas.lookup, atlas.blend).map { id ->
@@ -823,11 +878,13 @@ class PacketRenderer(
             instance.setParameter("baseMap", baseMap, gpu.sampler(source, textureId))
             instance.setParameter("atlasLookup", lookupTextures[0], nearest)
             instance.setParameter("atlasBlend", lookupTextures[1], nearest)
-            if (!cachedReceiver) instance.setParameter("weatherGround", ground, nearest)
+            val weatherField = weatherSurfaceField?.takeIf { receivesWeather }
+            instance.setParameter("weatherGround", weatherField?.texture ?: ground, nearest)
             val color = m.getJSONArray("color")
             val cloudColor = if (environmentBinding?.cloud == true) checkNotNull(source.nativeCloudColor) else null
             instance.setParameter("baseColor", cloudColor?.red ?: color.getDouble(0).toFloat(), cloudColor?.green ?: color.getDouble(1).toFloat(), cloudColor?.blue ?: color.getDouble(2).toFloat(), m.getDouble("opacity").toFloat())
-            val skyVisible = gpu.applySkyUniforms(instance, environmentBinding?.sky, source.nativeSkyState, source.lighting.exposure, source.nativeDirect, m.optBoolean("toneMapped", true))
+            val skyVisible = gpu.applySkyUniforms(instance, environmentBinding?.sky, source.nativeSkyState, source.lighting.exposure, source.nativeDirect,
+                m.optBoolean("toneMapped", true), source.nativeSurfaceState?.weather ?: NativeSurfaceWeather.DRY, weatherField?.bounds)
             val uv = m.getJSONArray("uvTransform")
             instance.setParameter("uvRowU", if (atlas != null) 1f else uv.getDouble(0).toFloat(), if (atlas != null) 0f else uv.getDouble(3).toFloat(), if (atlas != null) 0f else uv.getDouble(6).toFloat())
             instance.setParameter("uvRowV", if (atlas != null) 0f else uv.getDouble(1).toFloat(), if (atlas != null) 1f else uv.getDouble(4).toFloat(), if (atlas != null) 0f else uv.getDouble(7).toFloat())
@@ -929,6 +986,7 @@ class PacketRenderer(
                 toneMapped = m.optBoolean("toneMapped", true),
                 staticCaster = staticCaster,
                 casterDepthOverride = staticCaster && !m.getBoolean("depthWrite"),
+                receivesWeather = receivesWeather,
             )
         } catch (error: Throwable) {
             animalUploads.remove(entity)?.close(); animalSlots.remove(entity); stormUploads.remove(entity)?.close()
@@ -958,6 +1016,8 @@ class PacketRenderer(
             val program = gpu.program(if (material.getBoolean("transparent")) "paper-fade" else "paper-opaque").createInstance()
             instance = program
             program.setParameter("opacity", material.getDouble("opacity").toFloat())
+            val receivesWeather = receivesWeather(source, packet, material)
+            bindPaperWeather(program, source.nativeSurfaceState?.weather?.takeIf { receivesWeather })
             gpu.paperUniforms(program, source.lighting, source.nativeSurfaceState, source.nativeThunderstorm, projectedFog)
             entity = EntityManager.get().create()
             engine.transformManager.create(entity)
@@ -970,7 +1030,7 @@ class PacketRenderer(
             return PacketGpu(
                 packet, entity, null, program, key, null,
                 coverage = source.surfaceCoverage[packet.material],
-                fog = material.getBoolean("fog"), lit = false, paper = true,
+                fog = material.getBoolean("fog"), lit = false, paper = true, receivesWeather = receivesWeather,
             )
         } catch (error: Throwable) {
             if (entity != 0) { engine.destroyEntity(entity); EntityManager.get().destroy(entity) }
@@ -1011,6 +1071,7 @@ class PacketRenderer(
         step { clearConstruction() }
         var errors = 0
         step { errors = owners?.close() ?: 0 }; owners = null
+        weatherSurfaceField?.let { field -> step { textures.release(field.key) } }; weatherSurfaceField = null
         skyPackets = emptyList()
         lodPackets = emptyMap(); lodSelector = null
         runtimeData?.let { tex -> step { engine.destroyTexture(tex) } }; runtimeData = null

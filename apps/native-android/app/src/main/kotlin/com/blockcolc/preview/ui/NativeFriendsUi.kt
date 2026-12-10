@@ -369,22 +369,26 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
 ) {
     val id = friend.getString("id")
     val revision = friend.opt("historyRevision") as? String
+    val includesToday = revision != null && friend.has("todayActualFocusMs")
     var showToday by rememberSaveable { mutableStateOf(false) }
-    var today by remember(revision) { mutableStateOf<Result<Long?>?>(null) }
+    var prefetchedToday by remember(revision) { mutableStateOf<Result<Long?>?>(null) }
+    var retry by remember(revision) { mutableIntStateOf(0) }
     val request by rememberUpdatedState(fetchHistory)
 
-    LaunchedEffect(visible, showToday, revision) {
-        if (!visible || !showToday || account == null || revision == null || today?.isSuccess == true) return@LaunchedEffect
-        today = null
-        today = try {
+    LaunchedEffect(visible, revision, includesToday, retry) {
+        if (!visible || account == null || revision == null || includesToday || prefetchedToday?.isSuccess == true) return@LaunchedEffect
+        prefetchedToday = null
+        prefetchedToday = try {
             val response = request(account, id)
-            Result.success(withContext(Dispatchers.Default) { parseFriendCalendar(response).todayDuration })
+            Result.success(withContext(Dispatchers.Default) { parseFriendToday(response) })
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failed: Exception) {
             Result.failure(failed)
         }
     }
+    val today = if (includesToday) Result.success(friend.optLong("todayActualFocusMs", -1L).takeIf { it >= 0L })
+        else prefetchedToday
 
     val live = rememberFriendLiveStatus(friend)
     val status = friendStatus(friend, live)
@@ -397,7 +401,10 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
     Row(
         Modifier.fillMaxWidth().clickable(
             interactionSource = interaction, indication = null, onClickLabel = action, role = Role.Button,
-        ) { showToday = !showToday }.nativePressMotion(interaction).padding(vertical = 8.dp),
+        ) {
+            showToday = !showToday
+            if (showToday && !includesToday && prefetchedToday?.isFailure == true) retry++
+        }.nativePressMotion(interaction).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -426,6 +433,18 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
             )
         }
     }
+}
+
+private fun parseFriendToday(data: JSONObject): Long? {
+    val today = data.getString("today")
+    val days = data.getJSONArray("days")
+    for (index in 0 until days.length()) {
+        val row = days.optJSONObject(index) ?: continue
+        if (row.optString("date") == today) {
+            row.optLong("actualFocusMs", -1L).takeIf { it >= 0L }?.let { return it }
+        }
+    }
+    return 0L.takeIf { data.optBoolean("complete") }
 }
 
 @Composable private fun minimalFriendTodayLabel(revision: String?, readOnly: Boolean, today: Result<Long?>?): String {

@@ -98,14 +98,24 @@ class NativeWorldView(
         )
     }
 
-    private class ConstructionPlayback(
+    private enum class SceneMotion { FALLING, CONTACT, FINISHED_BUILDING, DEPARTING, ARRIVING }
+
+    private class ScenePlayback(
         val input: NativeGeneratedScene,
-        val arrival: NativeConstructionArrival,
+        val arrival: NativeConstructionArrival?,
         val resetCamera: Boolean,
-        val animateSingleArrival: Boolean,
     ) {
+        var stage = if (arrival != null) SceneMotion.FALLING else SceneMotion.DEPARTING
+            private set
         var previousFrame: Long? = null
+        var contactFrame: Long? = null
         private var visibleNanos = 0L
+
+        fun enter(next: SceneMotion) {
+            stage = next
+            visibleNanos = 0L
+        }
+
         fun frame(timestamp: Long): Long {
             previousFrame?.let { visibleNanos += (timestamp - it).coerceIn(0L, 100_000_000L) }
             previousFrame = timestamp
@@ -116,8 +126,10 @@ class NativeWorldView(
     private val generatedMode = !BuildConfig.NATIVE_DIAGNOSTICS || generatedInput != null
     private var pendingGenerated = generatedInput
     private var generatedOwners = emptyMap<String, String>()
-    private var constructionPlayback: ConstructionPlayback? = null
+    private var scenePlayback: ScenePlayback? = null
+    private var generatedSingleModel: com.blockcolc.world.NativeSingleModel? = null
     private var constructionFrames = 0L
+    private var constructionContactFrames = 0L
     private var generatedGeneration = -1L
     private var generatedRevision = -1L
     private var pendingGeneratedFrame: Triple<Long, Long, Long>? = null
@@ -495,6 +507,7 @@ class NativeWorldView(
         if (generated != null) {
             generatedPost = post
             generatedOwners = generated.sources.associate { it.owner to it.ownerIdentity }
+            generatedSingleModel = generated.singleModel
             generatedGeneration = generated.generation
             generatedRevision = generated.revision
             generatedPresentation = generated.presentationIdentity
@@ -512,28 +525,101 @@ class NativeWorldView(
     fun updateGenerated(input: NativeGeneratedScene, resetCamera: Boolean = false, animateSingleArrival: Boolean = false) {
         render.post {
             if (closed || failed || !generatedMode || input.generation < generatedGeneration || input.generation == generatedGeneration && input.revision < generatedRevision) return@post
-            if (constructionPlayback != null) {
-                packets?.clearConstruction()
-                constructionPlayback = null
+            scenePlayback?.let { interrupted ->
+                clearScenePlayback()
+                if (interrupted.input.generation == input.generation &&
+                    interrupted.input.revision < input.revision && interrupted.input.presentationIdentity != generatedPresentation
+                ) adoptGenerated(interrupted.input, interrupted.resetCamera, false, present = false)
             }
-            val arrival = input.constructionArrival
-            if (arrival != null && active && currentInterior == null && !colorProbe && platformMotionAllowed() &&
-                input.generation == generatedGeneration && arrival.previousRevision == generatedRevision
-            ) {
-                val started = runCatching { checkNotNull(packets).prepareConstruction(arrival) }
-                if (started.isSuccess) {
-                    constructionPlayback = ConstructionPlayback(input, arrival, resetCamera, animateSingleArrival)
+            val sameWorld = input.generation == generatedGeneration && input.camera.paper == (navigation?.orthographic == true)
+            if (sameWorld && active && currentInterior == null && !colorProbe && platformMotionAllowed()) {
+                val arrival = input.constructionArrival?.takeIf { it.previousRevision == generatedRevision }
+                if (arrival != null) {
+                    val started = runCatching { checkNotNull(packets).prepareConstruction(arrival) }
+                    if (started.isSuccess) {
+                        scenePlayback = ScenePlayback(input, arrival, resetCamera)
+                        requestFrame()
+                        return@post
+                    }
+                    android.util.Log.w("BlockcolcP3", "Construction motion unavailable", started.exceptionOrNull())
+                }
+                if (generatedSingleModel?.switchesBlueprintTo(input.singleModel) == true) {
+                    scenePlayback = ScenePlayback(input, null, resetCamera)
+                    invalidatePicks()
                     requestFrame()
                     return@post
                 }
-                android.util.Log.w("BlockcolcP3", "Construction motion unavailable", started.exceptionOrNull())
             }
             adoptGenerated(input, resetCamera, animateSingleArrival)
         }
     }
 
-    private fun adoptGenerated(input: NativeGeneratedScene, resetCamera: Boolean, animateSingleArrival: Boolean) {
-        val old = packets ?: return
+    private fun clearScenePlayback() {
+        packets?.clearConstruction()
+        generatedSingleModel?.let { packets?.scaleSingleModel(it.owner, 1f) }
+        scenePlayback = null
+    }
+
+    private fun advanceScenePlayback(timestamp: Long) {
+        val playback = scenePlayback ?: return
+        val input = playback.input
+        val elapsed = playback.frame(timestamp)
+        if (!stormMotionAllowed || currentInterior != null) {
+            clearScenePlayback()
+            if (input.presentationIdentity == generatedPresentation) markGeneratedFrame(input)
+            else adoptGenerated(input, playback.resetCamera, false)
+            return
+        }
+        when (playback.stage) {
+            SceneMotion.FALLING -> {
+                val arrival = checkNotNull(playback.arrival)
+                packets?.positionConstruction(arrival, elapsed)
+                if (elapsed >= arrival.durationMs) playback.enter(SceneMotion.CONTACT)
+            }
+            SceneMotion.CONTACT -> {
+                val shown = playback.contactFrame ?: return
+                if (timestamp - shown < 120_000_000L) return
+                // The frame at exact contact was submitted. Retire the waves
+                // and adopt the solid model together, even after a skipped frame.
+                packets?.clearConstruction()
+                val completed = input.completedSingleBuilding
+                if (completed != null && adoptGenerated(completed, false, false, present = false)) {
+                    playback.enter(SceneMotion.FINISHED_BUILDING)
+                } else {
+                    scenePlayback = null
+                    adoptGenerated(input, playback.resetCamera, false)
+                }
+            }
+            SceneMotion.FINISHED_BUILDING -> if (elapsed >= 470L) playback.enter(SceneMotion.DEPARTING)
+            SceneMotion.DEPARTING -> {
+                val progress = (elapsed / 210f).coerceAtMost(1f)
+                val current = generatedSingleModel
+                current?.let { packets?.scaleSingleModel(it.owner, (1f - progress * progress).coerceAtLeast(.015f)) }
+                if (progress >= 1f) {
+                    if (adoptGenerated(input, playback.resetCamera, false, present = false)) {
+                        input.singleModel?.let { packets?.scaleSingleModel(it.owner, .015f) }
+                        playback.enter(SceneMotion.ARRIVING)
+                    } else clearScenePlayback()
+                }
+            }
+            SceneMotion.ARRIVING -> {
+                val remaining = (1f - elapsed / 280f).coerceAtLeast(0f)
+                val scale = (1f - remaining * remaining * remaining).coerceAtLeast(.015f)
+                input.singleModel?.let { packets?.scaleSingleModel(it.owner, scale) }
+                if (remaining == 0f) {
+                    scenePlayback = null
+                    markGeneratedFrame(input)
+                }
+            }
+        }
+    }
+
+    private fun markGeneratedFrame(input: NativeGeneratedScene) {
+        pendingGeneratedFrame = Triple(input.generation, input.revision, input.presentationIdentity)
+    }
+
+    private fun adoptGenerated(input: NativeGeneratedScene, resetCamera: Boolean, animateSingleArrival: Boolean, present: Boolean = true): Boolean {
+        val old = packets ?: return false
         val changed = input.sources.filter { generatedOwners[it.owner] != it.ownerIdentity }
         if (BuildConfig.NATIVE_DIAGNOSTICS) generatedAdoptionStartedNs = System.nanoTime()
         var preparedPost: PreparedColorConfiguration? = null
@@ -603,13 +689,16 @@ class NativeWorldView(
             preparedPost?.let { if (it.finish() != 0) android.util.Log.w("BlockcolcP3", "Retired color targets need cleanup") }
             preparedPost = null
             generatedOwners = input.sources.associate { it.owner to it.ownerIdentity }
+            generatedSingleModel = input.singleModel
             generatedGeneration = input.generation; generatedRevision = input.revision
             fences.cancelPresentation(engine)
             generatedPresentation = input.presentationIdentity
             generatedEnvironmentVersion = -1
             if (BuildConfig.NATIVE_DIAGNOSTICS) generatedAdoptionEndedNs = System.nanoTime()
-            pendingGeneratedFrame = Triple(input.generation, input.revision, input.presentationIdentity)
+            pendingGeneratedFrame = null
+            if (present) markGeneratedFrame(input)
             cameraDirty = true; requestFrame()
+            return true
         } catch (error: Throwable) {
             try { stagedShadows?.close() } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
             if (committedScene) {
@@ -622,6 +711,7 @@ class NativeWorldView(
             }
             android.util.Log.e("BlockcolcP3", "Generated scene adoption failed", error)
             report("NATIVE_UPDATE_ERROR")
+            return false
         }
     }
 
@@ -775,7 +865,8 @@ class NativeWorldView(
                 target, radius, fitted, pitch, azimuth, fov, viewportWidth, viewportHeight,
                 presentationHeight, presentationTop, includeResources, navigation,
                 lastPickMs, pickCount, lastPickId, pickIndex, pickFuture != null, lastPickThread, orbitTargets,
-            )
+            ).put("sceneMotion", scenePlayback?.stage?.name ?: JSONObject.NULL)
+                .put("constructionContactFrames", constructionContactFrames)
             main.post { result(appendViewHierarchyDiagnostics(value, this, surface, helper, presentationHeight, presentationTop)) }
         }
     }
@@ -843,7 +934,7 @@ class NativeWorldView(
             invalidatePicks()
             fences.cancelAllOnPause(engine)
             active = false; gestureChangedCamera = false
-            clock.pause(); constructionPlayback?.previousFrame = null
+            clock.pause(); scenePlayback?.previousFrame = null
             navigation?.pauseOpening(); packets?.pauseRuntime()
             frameRequested = false; Choreographer.getInstance().removeFrameCallback(this)
         }
@@ -882,19 +973,13 @@ class NativeWorldView(
             if (openingPlaying && navigation?.openingActive != true) {
                 openingPlaying = false; openingFinished?.let { main.post(it) }; openingFinished = null
             }
-            val animated = (runtimeEnabled && stormMotionAllowed && packets?.hasAnimation == true || constructionPlayback != null) && !colorProbe
+            val animated = (runtimeEnabled && stormMotionAllowed && packets?.hasAnimation == true || scenePlayback != null) && !colorProbe
             val measure = if (BuildConfig.NATIVE_DIAGNOSTICS) orbit else null
             if (measure != null && !measure.completed) { azimuth = orbitStart - measure.angle(System.nanoTime()); cameraDirty = true }
             val paper = navigation?.orthographic == true
             if (animated && !cameraDirty && timestamp - lastDrawNs < (if (paper) 41_000_000L else 32_000_000L)) { requestFrame(); return }
             if (frameQueue?.hasSpace() == false) { requestFrame(); return }
-            constructionPlayback?.let { construction ->
-                val elapsed = construction.frame(timestamp)
-                if (elapsed >= construction.arrival.durationMs || !stormMotionAllowed || currentInterior != null) {
-                    packets?.clearConstruction(); constructionPlayback = null
-                    adoptGenerated(construction.input, construction.resetCamera, construction.animateSingleArrival)
-                } else packets?.positionConstruction(construction.arrival, elapsed)
-            }
+            advanceScenePlayback(timestamp)
             val nightActive = !generatedMode || packets?.hasNightAnimation == true
             if (animated && clock.advance(timestamp, nightActive)) {
                 packets?.setRuntime(
@@ -937,7 +1022,12 @@ class NativeWorldView(
             if (accepted || (cached && gestureChangedCamera && frameQueue?.canContinueDrag == true)) {
                 lightingRig.directionalShadows?.draw(r)
                 colorPipeline?.draw(r) ?: r.render(v); r.endFrame()
-                if (BuildConfig.NATIVE_DIAGNOSTICS && constructionPlayback != null) constructionFrames++
+                val stage = scenePlayback?.stage
+                if (stage == SceneMotion.CONTACT && scenePlayback?.contactFrame == null) scenePlayback?.contactFrame = timestamp
+                if (BuildConfig.NATIVE_DIAGNOSTICS) {
+                    if (stage == SceneMotion.FALLING || stage == SceneMotion.CONTACT) constructionFrames++
+                    if (stage == SceneMotion.CONTACT) constructionContactFrames++
+                }
                 if (cached) frameQueue?.submitted()
                 cameraDirty = false; gestureChangedCamera = false; lastDrawNs = timestamp
                 if (fences.pendingInteriorFrame) {

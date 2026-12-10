@@ -1,0 +1,43 @@
+float bcWeatherNoise(highp vec2 cell) {
+    highp vec3 p = fract(vec3(cell.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yzx + 19.19);
+    return fract((p.x + p.y) * p.z);
+}
+
+struct BcWeatherFinish {
+    vec3 pigment;
+    float snow;
+    float wet;
+};
+
+BcWeatherFinish bcWeatherSurface(vec3 pigment, float up, vec2 weather, highp vec4 bounds) {
+    BcWeatherFinish result = BcWeatherFinish(pigment, 0.0, 0.0);
+    if (max(weather.x, weather.y) <= 0.0) return result;
+
+    highp vec3 p = (getUserWorldFromWorldMatrix() * vec4(getWorldPosition(), 1.0)).xyz;
+    highp vec2 footprint = fwidth(p.xz);
+    highp vec2 uv = (p.xz - bounds.xy) / bounds.zw;
+    highp float below = textureLod(materialParams_weatherGround, clamp(uv, vec2(0.0), vec2(1.0)), 0.0).r - p.y;
+    float exposed = 1.0 - smoothstep(0.54, 1.18, below);
+    if (exposed < 0.005) return result;
+
+    float top = smoothstep(0.40, 0.85, up);
+    highp vec2 square = p.xz + vec2(0.5);
+    float grains = mix(bcWeatherNoise(floor(square * 0.34)), bcWeatherNoise(floor(square * 2.0)), 0.36);
+    // When the pixel cells become smaller than a screen pixel, blend to
+    // their average coverage instead of letting the texture crawl.
+    float distant = smoothstep(0.16, 0.66, max(footprint.x, footprint.y));
+    if (weather.x > 0.0) {
+        float whiten = mix(smoothstep(grains - 0.08, grains + 0.08, weather.x), weather.x, distant);
+        float lip = step(-0.12, below) * (1.0 - smoothstep(0.04, 0.13 + 0.20 * weather.x, below));
+        result.snow = whiten * exposed * max(top, lip * 0.65) * (0.78 + 0.19 * weather.x);
+        result.pigment = mix(pigment, mix(vec3(0.72, 0.82, 0.89), vec3(0.89, 0.94, 0.97), grains), result.snow);
+    } else {
+        float pooling = mix(smoothstep(0.48, 0.75, grains), 0.34, distant);
+        result.wet = weather.y * exposed * (0.33 + 0.67 * top * pooling);
+        vec3 damp = pigment * mix(vec3(0.84, 0.90, 0.95), vec3(0.69, 0.77, 0.84), top);
+        result.pigment = mix(pigment, damp, weather.y * exposed);
+        result.pigment += vec3(0.026, 0.037, 0.052) * result.wet * top;
+    }
+    return result;
+}

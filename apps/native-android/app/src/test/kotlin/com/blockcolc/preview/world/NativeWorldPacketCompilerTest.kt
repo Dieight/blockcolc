@@ -370,10 +370,56 @@ class NativeWorldPacketCompilerTest {
             assertNull(motion.height(1,0L))
             assertTrue(checkNotNull(motion.height(0,400L))<checkNotNull(motion.height(0,100L)))
             assertEquals(0f,checkNotNull(motion.height(0,motion.durationMs)),.001f)
+            val last=motion.waves.lastIndex
+            val near=checkNotNull(motion.height(last,motion.durationMs-115))
+            val closer=checkNotNull(motion.height(last,motion.durationMs-45))
+            assertTrue(near in .10f..1.5f && closer in .0001f..near)
+            assertEquals(0f,checkNotNull(motion.height(last,motion.durationMs)),0f)
+            assertTrue(motion.waves.any{it.textures.isNotEmpty()})
             assertTrue(motion.waves.sumOf{it.world!!.packets.sumOf{it.count}}<=NativeConstructionArrival.MAX_BLOCKS)
             assertTrue(settled.sources.none{it.owner==PacketOwners.CONSTRUCTION_WAVE})
             assertNull(frame(document,0,3).scene.constructionArrival)
             assertNull(frame(document,1,4).scene.constructionArrival)
         }finally{compiler.close();builder.clear()}
+    }
+
+    @Test fun finishingAHabitStagesTheFullModelBeforeTheQuestionMarkAndNextBlueprint() {
+        val builder=WorldPlanBuilder()
+        val compiler=NativeWorldPacketCompiler()
+        val habit="single-habit"
+        val single=options.copy(narrative=WorldDisplayNarrative.SINGLE,singleOwnerId=habit)
+        fun scene(document:DomainDocument,revision:Long)=compiler.prepare(WorldRequestIdentity("habit-motion.db",0,revision),
+            builder.terrain(builder.prepare(WorldFacts.from(document))),single).scene
+        try {
+            var document=apply(initial(),"CreateHabitProject","projectId" to habit,"title" to "Habit",
+                "blueprintId" to "builtin-small-workshop","targetRounds" to 10)
+            fun advance(round:Int) {
+                val started=now+round*2000
+                document=apply(document,"StartFocus","sessionId" to "habit-round-$round","subtaskId" to JSONObject.NULL,
+                    "plannedDurationMs" to 1000,at=started)
+                document=apply(document,"CompleteFocus",at=started+1000)
+            }
+            repeat(9,::advance)
+            val building=scene(document,1)
+            advance(9)
+            val question=scene(document,2)
+            val finished=checkNotNull(question.completedSingleBuilding)
+            assertEquals("building:$habit",checkNotNull(finished.singleModel).owner)
+            assertNotEquals(building.sources[1].ownerIdentity,finished.sources[1].ownerIdentity)
+            assertEquals(building.sources.first().ownerIdentity,finished.sources.first().ownerIdentity)
+            assertEquals(1L,checkNotNull(question.constructionArrival).previousRevision)
+            assertTrue(checkNotNull(building.singleModel).switchesBlueprintTo(question.singleModel))
+            assertTrue(checkNotNull(question.singleModel).awaitingBlueprint)
+            assertEquals(PacketOwners.BLUEPRINT_PLACEHOLDER,question.sources[1].owner)
+            document=apply(document,"SelectNextHabitBuilding","projectId" to habit,"blueprintId" to "builtin-small-workshop",
+                "targetRounds" to 10,at=now+20_000)
+            val next=scene(document,3)
+            assertTrue(checkNotNull(question.singleModel).switchesBlueprintTo(next.singleModel))
+            assertNull(next.constructionArrival)
+            assertNull(next.completedSingleBuilding)
+        } finally {
+            compiler.close()
+            builder.clear()
+        }
     }
 }

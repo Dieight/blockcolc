@@ -3,8 +3,8 @@ import {chromium} from 'playwright';
 import {weatherPrograms} from './weather-oracle.mjs';
 const output=process.argv[2];if(!output)throw Error('New evidence directory required');await mkdir(output,{recursive:false});
 const template=await readFile(new URL('../world-filament/src/main/materials/instanced.mat.in',import.meta.url),'utf8');
-const vertex=template.match(/\nvertex \{([\s\S]*?)\n\}\nfragment \{/)?.[1];if(!vertex)throw Error('Material vertex boundary changed');
-const native=vertex.replace('@SOURCE_NORMAL@','material.sourceNormal=getCustom0();').replace('@NORMAL@','');
+const vertex=template.match(/\nvertex \{([\s\S]*?)\n\}\r?\nfragment \{/)?.[1];if(!vertex)throw Error('Material vertex boundary changed');
+const native=vertex.replace('@CACHED_SHADOW_DEFINE@','').replace('@SOURCE_NORMAL@','material.sourceNormal=getCustom0();').replace('@NORMAL@','');
 const browser=await chromium.launch({headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
   const page=await browser.newPage();
@@ -24,10 +24,10 @@ uniform vec4 localPosition; uniform mat4 origin; out vec4 resultPosition;`;
       if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.deleteShader(v);gl.deleteShader(f);return p;
     }
     const nativeProgram=compile(`
-struct Parameters {int motionKind;mat4 motionData;bool fluidSurface;int billboardMode;float pointSize;vec2 viewportSize;vec2 billboardCenter;bool vertexColors;vec3 uvRowU;vec3 uvRowV;bool flipV;};
+struct Parameters {int motionKind;mat4 motionData;mat4 nativeSkyData;bool fluidSurface;int billboardMode;float pointSize;vec2 viewportSize;vec2 billboardCenter;bool vertexColors;vec3 uvRowU;vec3 uvRowV;bool flipV;};
 uniform Parameters materialParams;
-uniform sampler2D materialParams_instanceData;uniform sampler2D materialParams_runtimeData;uniform sampler2D materialParams_weatherGround;
-struct MaterialVertexInputs {vec4 sourcePosition;vec4 sourceNormal;vec4 worldPosition;vec4 color;vec2 uv0;};
+uniform sampler2D materialParams_instanceData,materialParams_runtimeData,materialParams_weatherGround,materialParams_atlasLookup,materialParams_atlasBlend;
+struct MaterialVertexInputs {vec4 sourcePosition;vec4 sourceNormal;vec4 sourceAtlas;vec4 worldPosition;vec4 color;vec2 uv0;};
 vec4 getPosition(){return localPosition;}vec4 getCustom0(){return vec4(0.0,1.0,0.0,0.0);}uint getInstanceIndex(){return 0u;}
 mat4 getWorldFromModelMatrix(){return origin;}mat3 getWorldFromModelNormalMatrix(){return mat3(1.0);}mat4 getViewFromWorldMatrix(){return mat4(1.0);}mat4 getClipFromViewMatrix(){return mat4(1.0);}
 ${native}

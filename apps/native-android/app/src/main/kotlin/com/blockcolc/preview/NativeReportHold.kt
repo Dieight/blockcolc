@@ -21,11 +21,12 @@ internal fun shouldHoldConstructionUpdates(
     pageMoving: Boolean,
     foreground: Boolean,
     timerSurface: TimerSurface?,
+    milestoneInFocus: Boolean = false,
 ): Boolean {
     if (extendingFocus || reportVisible || reportSubmitting) return true
     if (!pendingReportReveal) return false
     if (!foreground) return true
-    if (minimal) return modeMotion || page != "timer" || pageMoving
+    if (minimal || milestoneInFocus) return modeMotion || page != "timer" || pageMoving
     if (timerSurface in setOf(TimerSurface.REST, TimerSurface.WAITING, TimerSurface.FOCUS)) return modeMotion
     return displayedImmersive || modeMotion || page != "timer" || pageMoving
 }
@@ -40,6 +41,7 @@ internal fun shouldHoldConstructionUpdates(
     var delayedReportHold by mutableStateOf(false)
     var celebrateInFocus by mutableStateOf(false)
     var pendingPartialHabitId by mutableStateOf<String?>(null)
+    var partialHabitReport by mutableStateOf<String?>(null)
 }
 
 @Composable internal fun rememberReportHoldState(
@@ -54,7 +56,10 @@ internal fun shouldHoldConstructionUpdates(
         val holder = stateRef[0] ?: return@rememberNativeRequest
         val habitId = holder.pendingPartialHabitId
         holder.pendingPartialHabitId = null
-        if (habitId != null) openNextHabit(habitId)
+        if (habitId != null) {
+            holder.partialHabitReport = s.reportPool?.planId
+            openNextHabit(habitId)
+        }
     }
     val submit = rememberNativeRequest(s) {
         val holder = stateRef[0] ?: return@rememberNativeRequest
@@ -69,6 +74,9 @@ internal fun shouldHoldConstructionUpdates(
 
     LaunchedEffect(partialHabitSubmit.error, partialHabitSubmit.busy) {
         if (partialHabitSubmit.error != null && !partialHabitSubmit.busy) state.pendingPartialHabitId = null
+    }
+    LaunchedEffect(s.reportPool?.planId) {
+        if (state.partialHabitReport != s.reportPool?.planId) state.partialHabitReport = null
     }
     LaunchedEffect(submit.error, submit.busy, state.delivered) {
         if (submit.error != null && !submit.busy && !state.delivered) {

@@ -1,10 +1,11 @@
 package com.blockcolc.world
 
-/** Shared mat4 layout: sky gradient / celestial position keep xyz columns;
- * unused w channels carry direct colour policy and exposure. No new material
- * parameter, source geometry identity or per-frame upload is introduced. */
+/** The sky uses xyz columns for its gradient and celestial position. Solid
+ * surfaces reuse the dormant gradient slots for weather and ground bounds.
+ * The w channels retain the role, direct colour policy and exposure. */
 object NativeMaterialUniforms {
-    fun pack(role:NativeSkyRole?,sky:NativeSkyState?,exposure:Float,direct:Boolean,toneMapped:Boolean):FloatArray {
+    fun pack(role:NativeSkyRole?,sky:NativeSkyState?,exposure:Float,direct:Boolean,toneMapped:Boolean,
+        weather:NativeSurfaceWeather=NativeSurfaceWeather.DRY,weatherBounds:List<Double>?=null):FloatArray {
         require(exposure.isFinite()&&exposure in .01f..100f)
         val data=FloatArray(16)
         if(role==NativeSkyRole.DOME){val gradient=checkNotNull(sky).gradient
@@ -12,6 +13,11 @@ object NativeMaterialUniforms {
                 data[column*4]=color.red;data[column*4+1]=color.green;data[column*4+2]=color.blue
             };data[3]=1f
         }else if(role!=null)data[3]=2f
+        else if(weatherBounds!=null){
+            data[0]=weather.snow;data[1]=weather.wet
+            data[4]=weatherBounds[0].toFloat();data[5]=weatherBounds[1].toFloat()
+            data[8]=weatherBounds[2].toFloat();data[9]=weatherBounds[3].toFloat()
+        }
         val direction=when(role){NativeSkyRole.SUN->checkNotNull(sky).sunDirection;NativeSkyRole.MOON->checkNotNull(sky).moonDirection;else->null}
         val radius=NativeSky.RADIUS*NativeSky.CELESTIAL_RATIO
         data[12]=((direction?.x?:0.0)*radius).toFloat();data[13]=((direction?.y?:0.0)*radius).toFloat();data[14]=((direction?.z?:0.0)*radius).toFloat()

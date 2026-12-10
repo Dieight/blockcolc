@@ -59,6 +59,7 @@ material {
         @LIGHT_PARAMETERS@
         ,{ type : float4, name : stormFlash, precision : high }
         ,{ type : mat4, name : nativeSkyData, precision : high }
+        ,{ type : sampler2d, name : weatherGround, precision : high }
     ]
 }
 vertex {
@@ -203,6 +204,7 @@ vertex {
     }
 }
 fragment {
+    @SURFACE_WEATHER@
     precision highp float;
     // Pinned-engine adapter: evaluate the existing BRDF once before the source
     // face multiplier / linear fog. Explicitly compile-check on engine upgrades.
@@ -255,6 +257,10 @@ fragment {
             base.a = mix(base.a, 1.0, smoothstep(24.0, 60.0, cameraDistance));
         }
         if (base.a < materialParams.alphaCutoff) discard;
+        vec2 cover = materialParams.nativeSkyData[0].w == 0.0 ? materialParams.nativeSkyData[0].xy : vec2(0.0);
+        BcWeatherFinish weather = bcWeatherSurface(base.rgb, variable_sourceNormal.y, cover,
+            vec4(materialParams.nativeSkyData[1].xy, materialParams.nativeSkyData[2].xy));
+        base.rgb = weather.pigment;
         @ALPHA@
         #ifndef BLOCKCOLC_CACHED_SHADOW
         if (materialParams.motionKind == 1) {
