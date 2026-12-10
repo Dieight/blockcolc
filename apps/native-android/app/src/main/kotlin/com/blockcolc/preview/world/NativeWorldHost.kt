@@ -64,7 +64,7 @@ import java.util.concurrent.TimeUnit
  * presenting a newly requested settlement or lighting quality. */
 internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
 
-@Composable fun NativeWorldHost(runtime:PreviewRuntime,visible:Boolean,quality:String,modifier:Modifier=Modifier,worldColor:SourceWorldColor=SourceWorldColor(),atmosphere:NativeAtmosphereFacts?,buildingCondition:Int?=null,outlineVisibility:String="current",interaction:NativeWorldInteractionState=remember{NativeWorldInteractionState()},labels:Map<String,String> = emptyMap(),resourceSelection:ResourceWorldSelection?=ResourceWorldSelection(),onReady:(Boolean)->Unit={},room:com.blockcolc.presentation.RoomPresentation?=null,retainSurface:Boolean=false,coverVisible:Boolean=visible,worldDisplayMode:String="settlement",singleBuildingBackdrop:String="maquette",activeProjectId:String?=null,darkTheme:Boolean=false,showBuiltinHud:Boolean=false,holdConstructionUpdates:Boolean=false,immersiveCue:ImmersiveCameraCue?=null,interfaceScene:WorldInterfaceScene?=null,onInterfaceAction:(String)->Unit={},onInterfaceView:(NativeWorldView)->Unit={},onInterfaceFailure:()->Unit={},onBuildingPicked:(String)->Unit={}) {
+@Composable fun NativeWorldHost(runtime:PreviewRuntime,visible:Boolean,quality:String,modifier:Modifier=Modifier,worldColor:SourceWorldColor=SourceWorldColor(),atmosphere:NativeAtmosphereFacts?,buildingCondition:Int?=null,outlineVisibility:String="current",interaction:NativeWorldInteractionState=remember{NativeWorldInteractionState()},labels:Map<String,String> = emptyMap(),resourceSelection:ResourceWorldSelection?=ResourceWorldSelection(),onReady:(Boolean)->Unit={},room:com.blockcolc.presentation.RoomPresentation?=null,retainSurface:Boolean=false,coverVisible:Boolean=visible,worldDisplayMode:String="settlement",singleBuildingBackdrop:String="maquette",activeProjectId:String?=null,darkTheme:Boolean=false,showBuiltinHud:Boolean=false,holdConstructionUpdates:Boolean=false,immersiveCue:ImmersiveCameraCue?=null,interfaceScene:WorldInterfaceScene?=null,onInterfaceAction:(String)->Unit={},onInterfaceView:(NativeWorldView)->Unit={},onInterfaceFailure:()->Unit={},onBuildingPicked:(String)->Unit={},onInterfacePrepared:(Boolean)->Unit={}) {
     val context=LocalContext.current;val ui=LocalNativeUi.current
     val cacheTag=LocalColdWorldCacheTag.current
     val narrative=if(interfaceScene!=null)WorldDisplayNarrative.SETTLEMENT else WorldDisplayNarrative.fromWire(worldDisplayMode)
@@ -217,7 +217,10 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
     LaunchedEffect(owner.roomError,interfaceScene?.site){
         if(owner.roomError && interfaceScene?.site==WorldInterfaceSite.STUDY)owner.onInterfaceFailure()
     }
-    val ready=visible&&foreground&&if(interfaceScene!=null)owner.interfaceReady&&!owner.error else owner.hasScene&&!owner.loading&&!owner.roomLoading&&!owner.error&&appearanceReady
+    val scenePresented=owner.hasScene&&!owner.loading&&!owner.roomLoading&&!owner.error&&appearanceReady
+    val ready=visible&&foreground&&scenePresented&&(interfaceScene==null||owner.interfaceReady)
+    val interfacePrepared=interfaceScene!=null&&owner.interfacePrepared&&!owner.error
+    LaunchedEffect(interfacePrepared){onInterfacePrepared(interfacePrepared)}
     val readyCallback by rememberUpdatedState(onReady)
     LaunchedEffect(ready){readyCallback(ready)}
     DisposableEffect(owner){onDispose{readyCallback(false)}}
@@ -398,10 +401,14 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     var onInterfaceAction:(String)->Unit={}
     var onInterfaceFailure:()->Unit={}
     var interfaceReady by mutableStateOf(false);private set
+    var interfacePrepared by mutableStateOf(false);private set
     fun interfaceScene(value:WorldInterfaceScene?,buildingId:String?,font:String){
         if(closed||value==districtScene&&buildingId==districtBuilding&&labelFont==font)return
         labelFont=font
-        if(value==null || value.site!=districtScene?.site)interfaceReady=false
+        if(value==null || value.site!=districtScene?.site){
+            interfaceReady=false
+            interfacePrepared=false
+        }
         if(value==null || districtScene==null)arrivalBearing=null
         val old=districtScene
         val gallery=com.blockcolc.world.WorldInterfaceShot.GALLERY
@@ -484,7 +491,10 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 compiler.prepare(value,address,camera.paper,ground,ink).let{built->built.copy(occlusion=occlusion,contourSource=meshes.find{it.owner=="building:"+building?.id},cost=built.cost.copy(queueNs=started-queuedAt,surveyNs=surveyNs))}
             }.onSuccess{result->main.post{
                 if(!closed&&ticket==districtEpoch){
-                    districtPackets=result;view?.worldInterface(result)
+                    districtPackets=result
+                    interfacePrepared=true
+                    view?.worldInterface(result)
+                    target?.sceneIdentity?.let { WorldOpeningCache.get(appContext).prepare(it, result.layout, meshes) }
                     placingDistrict=false
                     if(pendingReadout){pendingReadout=false;prepareDistrict(force=true)}
                 }

@@ -149,11 +149,54 @@ private fun checkDirectorOverview(test: ImmersivePageInstrumentation, evidence: 
     }, ::overviewReady)
     val summary = evidence.targets().single { it.id == "overview/summary" }
     evidence.transition("overview", "statistics", "nav/statistics", { test.tap(summary.x, summary.y) }, {
-        val actual = evidence.targets()
-        actual.any { it.id == "gallery/open" } && actual.any { it.id.startsWith("day/") }
+        test.find("专注热力图", "Focus heatmap") != null && test.find("看建筑", "View buildings") != null &&
+            evidence.targets().none { it.id.startsWith("day/") }
     }, physicalId = "overview/summary")
     check(evidence.database("statistics").getString("domainSha256") == saved.getString("domainSha256"))
     check(parallaxIssue == null) { checkNotNull(parallaxIssue) }
+    checkFrostedWorkspace(test, evidence, ::overviewReady)
+}
+
+private fun checkFrostedWorkspace(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, overviewReady: () -> Boolean) {
+    fun glassRegions() = readWorldFrame(test)?.optJSONObject("colorPipeline")?.optInt("glassRegions") ?: -1
+    fun press(vararg labels: String) {
+        val node = test.waitFor(*labels)
+        val bounds = Rect().also(node::getBoundsInScreen)
+        check(!bounds.isEmpty)
+        test.tap(bounds.exactCenterX(), bounds.exactCenterY())
+    }
+    fun back() = check(test.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+    waitForVisual("one native full-screen glass region") { glassRegions() == 1 }
+    val day = test.labelsOnScreen().first { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
+    evidence.still("statistics-index")
+    evidence.transition("statistics", "gallery", "gallery/open", { press("看建筑", "View buildings") }, {
+        directorReady(test, "GALLERY") && evidence.targets().any { it.id == "gallery/track" } && glassRegions() == 0
+    })
+    evidence.still("gallery")
+    evidence.transition("gallery", "statistics-return", "system/back", ::back, {
+        glassRegions() == 1 && day in test.labelsOnScreen() && test.find("看建筑", "View buildings") != null
+    })
+    evidence.still("statistics-return")
+    back()
+    waitForVisual("return to noon overview", 30_000, overviewReady)
+    evidence.tap("overview/directory")
+    for (target in listOf("nav/statistics", "nav/study", "nav/friends", "nav/settings")) {
+        waitForVisual("directory arrows available") { evidence.targets().any { it.id == "directory/next" } }
+        evidence.tap("directory/next")
+        waitForVisual(target) { evidence.targets().any { it.id == "directory/destination" && it.action == target } }
+    }
+    evidence.tap("nav/settings")
+    waitForVisual("native settings within one world glass region") { test.find("界面风格", "Interface style") != null && glassRegions() == 1 }
+    evidence.still("settings-index")
+    press("界面风格说明", "About Interface style")
+    waitForVisual("settings explanatory page reuses the same glass region") {
+        test.labelsOnScreen().any { it.startsWith("点建筑上的物件进行操作") || it.startsWith("Tap") } && glassRegions() == 1
+    }
+    evidence.still("settings-detail")
+    back()
+    waitForVisual("back from the explanatory page") {
+        test.find("界面风格说明", "About Interface style") != null && glassRegions() == 1
+    }
 }
 
 private fun checkDirectorParallax(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence): String? {

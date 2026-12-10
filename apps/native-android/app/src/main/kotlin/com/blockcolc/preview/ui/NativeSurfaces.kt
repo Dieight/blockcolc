@@ -185,6 +185,11 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
  * world or page is transformed, and all exits share the same dismissal. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun <T:Any> NativeSheet(model:T?,title:(T)->String,onClose:()->Unit,dismissible:Boolean=true,onHidden:()->Unit={},heading:(@Composable RowScope.(T)->Unit)?=null,blurBackground:Boolean=true,initiallyExpanded:Boolean=false,contentSpacing:Dp=12.dp,contentScroll:ScrollState?=null,content:@Composable ColumnScope.(T)->Unit){
+    val portal=LocalNativeSheetPortal.current
+    if(portal!=null){
+        NativePortalSheet(portal,model,title,onClose,dismissible,onHidden,heading,contentSpacing,contentScroll,content)
+        return
+    }
     val ui=LocalNativeUi.current
     val pageActive=LocalNativePageActive.current
     val drafts=rememberSaveableStateHolder()

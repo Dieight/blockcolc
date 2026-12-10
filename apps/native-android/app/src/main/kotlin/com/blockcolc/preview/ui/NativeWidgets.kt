@@ -310,6 +310,8 @@ internal fun nativeSegmentRows(count:Int,fits:(perRow:Int)->Boolean):List<Int>{
     var open by remember{mutableStateOf(false)}
     Box{
         NativeIconAction(LocalNativeUi.current.text("{0}说明",title),"info",{open=!open})
-        DropdownMenu(open,{open=false},content=content)
+        if (LocalNativeSheetPortal.current != null) {
+            NativeSheet(true.takeIf{open},{title},{open=false}){content()}
+        } else DropdownMenu(open,{open=false},content=content)
     }
 }

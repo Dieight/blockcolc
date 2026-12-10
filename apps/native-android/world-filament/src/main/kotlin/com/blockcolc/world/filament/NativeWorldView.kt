@@ -379,7 +379,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         previousInterfaceFrame=orbit.frame;previousInterfaceViewport=size;interfaceProjectionDirty=false
         projectedInterface=layout.targets(orbit,viewportWidth,window.height,presentationTop,pickIndex,checkNotNull(interfacePackets).occlusion)
         visibleInk=InkHit(orbit.projection(viewportWidth,window.height),presentationTop,checkNotNull(interfacePackets),pickIndex,projectedInterface)
-        if(!interfaceAnnounced&&projectedInterface.any{it.action.isNotEmpty()}){
+        if(!interfaceAnnounced&&(layout.objects.none{it.obj.action!=null}||projectedInterface.any{it.action.isNotEmpty()})){
             interfaceAnnounced=true;main.post{if(!closed)onInterfacePresented()}
         }
     }

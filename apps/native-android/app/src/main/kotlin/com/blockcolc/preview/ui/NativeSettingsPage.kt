@@ -31,6 +31,7 @@ import com.blockcolc.preview.world.automaticQuality
     blueprintSettings:@Composable ()->Unit={},
     cloudSettings:@Composable ()->Unit={},
     updateSettings:@Composable ()->Unit={},
+    showPageTitle:Boolean=true,
 ){
     val ui=LocalNativeUi.current;val prefs=s.preferences;val workspace=s.workspace?:return
     val domain=rememberNativeRequest(s)
@@ -41,7 +42,7 @@ import com.blockcolc.preview.world.automaticQuality
     val jump=remember{SettingsJump()}
     CompositionLocalProvider(LocalSettingsJump provides jump,LocalNativeSettingsActions provides true){
     NativePageScroll{
-        NativePageTitle(ui.text("设置"))
+        if(showPageTitle)NativePageTitle(ui.text("设置"))
         NativeSettingsNavigation(jump)
         if(s.preferencesReadFailed)Text(ui.text("本地设置读取失败，原文件已保留。"),color=MaterialTheme.colorScheme.error)
 

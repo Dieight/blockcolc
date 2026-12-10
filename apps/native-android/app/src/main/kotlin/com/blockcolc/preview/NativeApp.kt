@@ -81,8 +81,21 @@ internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String
     var snapshot by remember{mutableStateOf(runtime.latest.forWorkspace())}
     DisposableEffect(runtime){val unsubscribe=runtime.subscribe{snapshot=it.forWorkspace()};onDispose{unsubscribe()}}
     val loadingChoice=remember(runtime,loadingOverride){loadingOverride?:NativeLoadingChoice()}
+    val context=LocalContext.current
+    val openingCache=remember(context.applicationContext){com.blockcolc.preview.world.WorldOpeningCache.get(context)}
+    val openingArt by produceState<com.blockcolc.preview.world.WorldOpeningArt?>(null,openingCache){
+        value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){openingCache.read()}
+    }
     val resources=snapshot.uiResources
     if(resources==null){
+        if(snapshot.preferences.interfaceStyle=="immersive" || !snapshot.ready&&openingArt!=null){
+            MaterialTheme{com.blockcolc.preview.world.WorldOpeningLayer(openingArt)}
+            return
+        }
+        if(snapshot.error==null){
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black))
+            return
+        }
         MaterialTheme{Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),contentAlignment=Alignment.Center){
             Column(horizontalAlignment=Alignment.CenterHorizontally){Text("blockcolc");snapshot.error?.let{Text(it)}}
         }}
@@ -101,7 +114,7 @@ internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String
                 NativeLoadingScene(LocalNativeUi.current.text("正在读取本机记录"),Modifier.fillMaxSize(),stageKind="storage",progress=0.22f)
             }else if(snapshot.ready&&snapshot.setupRequired&&snapshot.error==null&&!snapshot.refreshRequired){
                 NativeFirstUse(snapshot,runtime,onImport){interactive=true}
-            }else NativeReadyApp(snapshot,runtime,backdrop,worldInteraction,pageSelection,minimalSelection,onImport,initialWorldDebug){interactive=it}
+            }else NativeReadyApp(snapshot,runtime,backdrop,worldInteraction,pageSelection,minimalSelection,onImport,initialWorldDebug,openingArt){interactive=it}
         }
     }
 }
@@ -140,7 +153,8 @@ internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String
 }
 
 @Composable private fun NativeReadyApp(snapshot:WorkspaceUiState,runtime:PreviewRuntime,backdrop:NativeBackdrop,worldInteraction:NativeWorldInteractionState,
-    pageSelection:MutableState<String>,minimalSelection:MutableState<Boolean?>,onImport:()->Unit,initialWorldDebug:NativeWorldDebug?,onInteractive:(Boolean)->Unit){
+    pageSelection:MutableState<String>,minimalSelection:MutableState<Boolean?>,onImport:()->Unit,initialWorldDebug:NativeWorldDebug?,
+    openingArt:com.blockcolc.preview.world.WorldOpeningArt?,onInteractive:(Boolean)->Unit){
     // Attach observers to the verified workspace. Optional library reads and
     // update checks wait until the workbench has crossed its first draw frame.
     val context=LocalContext.current
@@ -239,7 +253,7 @@ internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String
                      if(memories==null)current.projects.associate{it.id to it.title}else labels,currentResources,
                      room=room,retainSurface=spec.retain,coverVisible=spec.cover,
                      interfaceScene=spec.scene,onInterfaceView={view->spec.onView(view,view)},onInterfaceAction=spec.onAction,
-                     onReady=spec.onReady,onInterfaceFailure=spec.onFailure,showBuiltinHud=false,
+                     onReady=spec.onReady,onInterfaceFailure=spec.onFailure,showBuiltinHud=false,onInterfacePrepared=spec.onPrepared,
                      worldDisplayMode=current.preferences.worldDisplayMode,
                      singleBuildingBackdrop=current.preferences.singleBuildingBackdrop,
                      activeProjectId=current.activeProject,
@@ -260,11 +274,61 @@ internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String
                      })
         }
     }
+    val exportBackup = { exporter.launch("blockcolc-backup.json") }
+    val audioSettings: @Composable () -> Unit = {
+        NativeAudioSettings(snapshot.preferences,snapshot.preferencesSaving,audioLibrary,audioPlayback,runtime::updatePreferences,
+            onImport={audioImporter.launch(arrayOf("audio/*"))},onDelete={id->audio.remove(id){runtime.savePreferences{prefs->
+                if(prefs.ambience.primary==id)prefs.copy(ambience=prefs.ambience.copy(primary="forest-birds",enabled=false))else prefs}}},
+            onPlay=audio::play,onPause=audio::pause,onRetry=audio::retry,onRefresh=audio::refresh,preferenceError=snapshot.message)
+    }
+    val weatherSettings: @Composable () -> Unit = {
+        NativeWeatherSettings(snapshot.preferences.realWeatherEnabled,snapshot.preferencesSaving,weatherView,
+            onEnabled={value->askWeatherPermission=value;runtime.updatePreferences{it.copy(realWeatherEnabled=value)}},
+            onRetry={if(weatherView.clearFailed)realWeather.retry()else if(snapshot.preferences.realWeatherEnabled&&!realWeather.permissionGranted())
+                weatherPermission.launch(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION))
+            else realWeather.retry()})
+    }
+    val notificationSettings: @Composable () -> Unit = {
+        if(LocalNativePageActive.current)NativeNotificationSettings(snapshot.preferences.language,runtime::openSystemSettings)
+    }
+    val debugSettings: @Composable () -> Unit = { NativeWorldDebugSettings(worldDebug,{worldDebug=it},runtime.celebrations::preview) }
+    val resourceSettings: @Composable () -> Unit = {
+        NativeResourceSettings(resourceLibrary,onImport={resourceImporter.launch(arrayOf("application/zip","application/x-zip-compressed","application/java-archive","application/x-java-archive","application/octet-stream"))},
+            onRefresh=resourcePacks::refresh,onRetry=resourcePacks::retry,onOriginal=resourcePacks::original,onSelect=resourcePacks::select,onDelete=resourcePacks::remove)
+    }
+    val blueprintSettings: @Composable () -> Unit = {
+        NativeBlueprintSettings(snapshot,runtime,blueprintImport){blueprintImporter.launch(arrayOf("application/octet-stream","application/gzip","application/x-gzip","*/*"))}
+    }
     val presentStyle:WorkspaceStyleContent={classic->
         if(snapshot.preferences.interfaceStyle=="immersive"){
             states.SaveableStateProvider("world"){
+                val portal = remember(runtime,snapshot.generation){com.blockcolc.preview.ui.NativeSheetPortal()}
+                CompositionLocalProvider(com.blockcolc.preview.ui.LocalNativeSheetPortal provides portal){
+                var about by rememberSaveable { mutableStateOf(false) }
+                var tutorial by rememberSaveable { mutableStateOf(false) }
+                var tutorialReturn by remember { mutableStateOf<String?>(null) }
+                val cloud = remember(runtime) { NativeCloudController.get(context, runtime) }
+                var cloudSnapshot by remember(cloud) { mutableStateOf(cloud.snapshot()) }
+                DisposableEffect(cloud) {
+                    val detach = cloud.subscribe { cloudSnapshot = it }
+                    onDispose { detach() }
+                }
                 WorldWorkspaceScreen(snapshot,runtime,worldInteraction,pageSelection,foreground,backdrop,
-                    onImport,{exporter.launch("blockcolc-backup.json")},onInteractive,viewport,worldMemory)
+                    onImport,exportBackup,onInteractive,viewport,worldMemory,openingArt,settings={onAccount->
+                        NativeSettingsPage(snapshot,runtime,{tutorial=true},{about=true},onImport,exportBackup,
+                            audioSettings,weatherSettings,debugSettings,resourceSettings,notificationSettings,blueprintSettings,
+                            cloudSettings={NativeCloudSettings(cloudSnapshot,onAccount)},
+                            updateSettings={ NativeBetaSetting(updates) },showPageTitle=false)
+                    })
+                NativeTutorial(tutorial,replay=true,onPage={destination->
+                    if(tutorialReturn==null)tutorialReturn=pageSelection.value
+                    pageSelection.value=destination
+                },onHidden={
+                    tutorialReturn?.let{pageSelection.value=it}
+                    tutorialReturn=null
+                }){tutorial=false}
+                NativeAboutSheet(about,updateView,updates){about=false}
+                }
             }
         }else states.SaveableStateProvider("classic",classic)
     }
@@ -274,24 +338,20 @@ internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String
     CompositionLocalProvider(LocalNativeBackdrop provides backdrop,LocalNativeAtmosphere provides atmosphere,LocalDateCountdownPreference provides countdown){
         NativeWorkspace(snapshot,runtime,worldInteraction,updates,updateView,foreground,pageSelection,minimalSelection,onInteractive=onInteractive,
             onImport=onImport,
-            onExport={exporter.launch("blockcolc-backup.json")},onConfirmImport=runtime::confirmImport,
-            audioSettings={NativeAudioSettings(snapshot.preferences,snapshot.preferencesSaving,audioLibrary,audioPlayback,runtime::updatePreferences,
-                onImport={audioImporter.launch(arrayOf("audio/*"))},onDelete={id->audio.remove(id){runtime.savePreferences{prefs->
-                    if(prefs.ambience.primary==id)prefs.copy(ambience=prefs.ambience.copy(primary="forest-birds",enabled=false))else prefs}}},
-                onPlay=audio::play,onPause=audio::pause,onRetry=audio::retry,onRefresh=audio::refresh,preferenceError=snapshot.message)},
-            weatherSettings={NativeWeatherSettings(snapshot.preferences.realWeatherEnabled,snapshot.preferencesSaving,weatherView,
-                onEnabled={value->askWeatherPermission=value;runtime.updatePreferences{it.copy(realWeatherEnabled=value)}},
-                onRetry={if(weatherView.clearFailed)realWeather.retry()else if(snapshot.preferences.realWeatherEnabled&&!realWeather.permissionGranted())
-                    weatherPermission.launch(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION))
-                    else realWeather.retry()})},
-            notificationSettings={if(LocalNativePageActive.current)NativeNotificationSettings(snapshot.preferences.language,runtime::openSystemSettings)},
-            debugSettings={NativeWorldDebugSettings(worldDebug,{worldDebug=it},runtime.celebrations::preview)},
-            resourceSettings={NativeResourceSettings(resourceLibrary,onImport={resourceImporter.launch(arrayOf("application/zip","application/x-zip-compressed","application/java-archive","application/x-java-archive","application/octet-stream"))},
-                onRefresh=resourcePacks::refresh,onRetry=resourcePacks::retry,onOriginal=resourcePacks::original,onSelect=resourcePacks::select,onDelete=resourcePacks::remove)},
-            blueprintSettings={NativeBlueprintSettings(snapshot,runtime,blueprintImport){blueprintImporter.launch(arrayOf("application/octet-stream","application/gzip","application/x-gzip","*/*"))}},
+            onExport=exportBackup,onConfirmImport=runtime::confirmImport,
+            audioSettings=audioSettings,weatherSettings=weatherSettings,notificationSettings=notificationSettings,
+            debugSettings=debugSettings,resourceSettings=resourceSettings,blueprintSettings=blueprintSettings,
             worldHost={visible,retain,cover,quality,modifier->viewport(WorkspaceViewport(visible,retain,cover,quality,modifier))})
         }
     }
+}
+
+@Composable private fun NativeBetaSetting(updates:NativeUpdateController) {
+    val ui=LocalNativeUi.current
+    var beta by remember(updates){mutableStateOf(updates.betaEnabled())}
+    NativeToggle(ui.text("加入 Beta 测试"),value=beta,trailing={
+        NativeInfoAction(ui.text("加入 Beta 测试"),ui.text("检查更新时包含测试版。退出后只检查正式版，已安装的版本会保留。"))
+    }){beta=it;updates.selectBeta(it)}
 }
 
 @Composable private fun NativeWorkspace(s:WorkspaceUiState,runtime:PreviewRuntime,worldInteraction:NativeWorldInteractionState,updates:NativeUpdateController,updateView:UpdateView,foreground:Boolean,pageSelection:MutableState<String>,minimalSelection:MutableState<Boolean?>,onInteractive:(Boolean)->Unit,onImport:()->Unit,onExport:()->Unit,onConfirmImport:(Boolean)->Unit,
@@ -657,12 +717,8 @@ internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String
                             key("$pageIdentity/$preparedPage"){NativePageActivation(activePage){NativePageState("$pageIdentity/$preparedPage",when(preparedPage){"tasks"->tasksScroll;"statistics"->statisticsScroll;else->settingsScroll},when(preparedPage){"tasks"->tasksMemory;"statistics"->statisticsMemory;else->settingsMemory}){when(preparedPage){
                                 "tasks"->NativeTasksPage(held,runtime,{projectEditor=ProjectEditor()},{goal=true},{titleEditor=it},{_,task->selectedTask=task;page="timer"},{projectEditor=ProjectEditor(nextHabit=true)},onView={worldInteraction.pick(it);page="timer"},onFriends={friendsOpen=true},friendsEnabled=cloudView.account?.optBoolean("friendsEnabled")==true,friendsFocusing=friendsFocusing)
                                 "statistics"->NativeStatisticsPage(held,runtime)
-                                "settings"->NativeSettingsPage(held,runtime,{tutorial=true},{about=true},onImport,onExport,audioSettings,weatherSettings,debugSettings,resourceSettings,notificationSettings,blueprintSettings,cloudSettings={NativeCloudSettings(cloudView){accountOpen=true}},updateSettings={
-                                    var beta by remember(updates){mutableStateOf(updates.betaEnabled())}
-                                    NativeToggle(ui.text("加入 Beta 测试"),value=beta,trailing={
-                                        NativeInfoAction(ui.text("加入 Beta 测试"),ui.text("检查更新时包含测试版。退出后只检查正式版，已安装的版本会保留。"))
-                                    }){beta=it;updates.selectBeta(it)}
-                                })
+                                "settings"->NativeSettingsPage(held,runtime,{tutorial=true},{about=true},onImport,onExport,audioSettings,weatherSettings,debugSettings,resourceSettings,notificationSettings,blueprintSettings,
+                                    cloudSettings={NativeCloudSettings(cloudView){accountOpen=true}},updateSettings={NativeBetaSetting(updates)})
                             }}}}
                         }
                     }

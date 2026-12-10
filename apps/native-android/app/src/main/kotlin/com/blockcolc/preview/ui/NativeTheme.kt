@@ -69,15 +69,15 @@ internal val LocalNativeSystemBarPolicy=staticCompositionLocalOf<NativeSystemBar
     }
     val dark=when(preferences.themeMode){"dark"->true;"light"->false;else->isSystemInDarkTheme()}
     val pixel=remember{FontFamily(Font(R.font.fusion_pixel_12px_zh_hans,FontWeight.Normal))}
-    val typography=remember(pixel,preferences.fontStyle){
+    val typography=remember(pixel,preferences.fontStyle,immersiveStyle){
         fun style(size:Int,line:Int,weight:FontWeight=FontWeight.Normal,accent:Boolean=false,editorial:Boolean=false):TextStyle {
-            val usePixel=preferences.fontStyle=="pixel"||preferences.fontStyle=="mixed"&&accent
+            val usePixel=preferences.fontStyle=="pixel"||preferences.fontStyle=="mixed"&&accent&&!immersiveStyle
             val family=when{
                 usePixel->pixel
-                editorial->FontFamily.Serif
+                editorial&&!immersiveStyle->FontFamily.Serif
                 else->FontFamily.Default
             }
-            return TextStyle(fontFamily=family,fontSize=size.sp,lineHeight=line.sp,letterSpacing=if(!usePixel&&editorial)(-0.4).sp else 0.sp,platformStyle=androidx.compose.ui.text.PlatformTextStyle(includeFontPadding=false),
+            return TextStyle(fontFamily=family,fontSize=size.sp,lineHeight=line.sp,letterSpacing=if(!usePixel&&editorial&&!immersiveStyle)(-0.4).sp else 0.sp,platformStyle=androidx.compose.ui.text.PlatformTextStyle(includeFontPadding=false),
                 fontWeight=if(usePixel)FontWeight.Normal else weight,fontSynthesis=if(usePixel)FontSynthesis.None else FontSynthesis.All)
         }
         Typography(displayLarge=style(64,68,accent=true),displayMedium=style(52,56,accent=true),displaySmall=style(36,42,accent=true),

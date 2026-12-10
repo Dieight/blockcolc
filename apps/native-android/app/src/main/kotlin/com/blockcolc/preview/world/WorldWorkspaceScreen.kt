@@ -13,6 +13,7 @@ import com.blockcolc.presentation.TimerSurface
 import com.blockcolc.preview.*
 import com.blockcolc.preview.ui.NativeBackdrop
 import com.blockcolc.preview.ui.LocalDateCountdownPreference
+import com.blockcolc.preview.ui.LocalNativeUi
 import com.blockcolc.preview.ui.NativeSystemBars
 import com.blockcolc.preview.ui.friendLiveStatus
 import com.blockcolc.world.*
@@ -23,7 +24,7 @@ import kotlinx.coroutines.delay
 internal data class WorkspaceViewport(
     val visible:Boolean, val retain:Boolean, val cover:Boolean, val quality:String, val modifier:Modifier,
     val scene:WorldInterfaceScene?=null, val onAction:(String)->Unit={}, val onView:(View,WorldInterfaceControls)->Unit={_,_->},
-    val onReady:(Boolean)->Unit={}, val onFailure:()->Unit={}
+    val onReady:(Boolean)->Unit={}, val onFailure:()->Unit={}, val onPrepared:(Boolean)->Unit={}
 )
 
 private data class WorldInputSurface(val view:View,val controls:WorldInterfaceControls)
@@ -56,7 +57,8 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     s:WorkspaceUiState, runtime:PreviewRuntime, interaction:NativeWorldInteractionState,
     pageSelection:MutableState<String>, foreground:Boolean, backdrop:NativeBackdrop,
     onImport:()->Unit, onExport:()->Unit, onInteractive:(Boolean)->Unit,
-    viewport:@Composable (WorkspaceViewport)->Unit, memory:WorldWorkspaceMemory
+    viewport:@Composable (WorkspaceViewport)->Unit, memory:WorldWorkspaceMemory, cachedOpening:WorldOpeningArt?=null,
+    settings: (@Composable (onAccount: () -> Unit) -> Unit)? = null
 ) {
     val context=LocalContext.current
     val cloud=remember(runtime){NativeCloudController.get(context,runtime)}
@@ -73,9 +75,14 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val sites=listOf("timer","tasks","statistics","friends","study","settings")
     val movingClock=s.timer?.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST)
     var frameReady by remember{mutableStateOf(false)}
+    var geometryReady by remember{mutableStateOf(false)}
+    var openingReleased by remember(s.generation){mutableStateOf(false)}
+    var openingFailed by remember(s.generation){mutableStateOf(false)}
+    val openingCache=remember(context.applicationContext){WorldOpeningCache.get(context)}
+    val preparedOpening by openingCache.prepared.collectAsState()
     val celebrations=runtime.celebrations
     var celebration by remember(celebrations){mutableStateOf<WorldInterfaceObject?>(null)}
-    val safeToCelebrate=foreground&&frameReady&&!movingClock&&page=="timer"&&memory.edit==null&&memory.draft.section.isEmpty()
+    val safeToCelebrate=foreground&&frameReady&&openingReleased&&!movingClock&&page=="timer"&&memory.edit==null&&memory.draft.section.isEmpty()
     LaunchedEffect(celebrations.version,safeToCelebrate,celebration){
         if(!safeToCelebrate||celebration!=null)return@LaunchedEffect
         val burst=celebrations.takeIf{it.peek()!=null}?.take()?:return@LaunchedEffect
@@ -156,6 +163,9 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     }
     val burst=celebration?.takeIf{safeToCelebrate}
     val scene=if(burst==null)content else content.copy(objects=content.objects+burst)
+    val pageDepth=WorldPageDepth.from(scene,currentDraft.section,request!=null,post.route.isNotEmpty(),s.importSummary!=null)
+    val routeKey=listOf(page,currentDraft.section,request?.id.orEmpty(),post.route.toString()).joinToString("/")
+    val renderScene=if(pageDepth==WorldPageDepth.WORLD)scene else scene.copy(objects=emptyList(),timeScale=null)
 
     fun travel(key:String){
         if(key !in sites)return
@@ -249,6 +259,8 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             }
             else->raw
         }
+        if(!openingReleased && (id in setOf("timer/start","start","overview/open","settings/world","room/inspect") ||
+                id.startsWith("time/") || id.startsWith("building/") || id.startsWith("gallery/") || id.startsWith("furniture/")))return
         if(id=="input/save"){saveInput();return}
         if(id in setOf("input/previous","input/next")&&request!=null){
             val last=worldTextPages(memory.text).lastIndex
@@ -278,13 +290,14 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     // Local function references compare by declaration, even when their captured
     // scene changed. The render thread's long-lived callback needs the current route.
     val dispatch=remember{java.util.concurrent.atomic.AtomicReference<(String)->Unit>()}
-    SideEffect{dispatch.set{action(it)}}
+    SideEffect{dispatch.set{if(pageDepth==WorldPageDepth.WORLD&&openingReleased)action(it)}}
     val callback=remember{ {id:String->dispatch.get()?.invoke(id);Unit} }
     val onView=remember{ {next:View,controls:WorldInterfaceControls->
         if(surface?.view!==next || surface?.controls!==controls)surface=WorldInputSurface(next,controls)
     } }
     val currentScale=rememberUpdatedState(scene.timeScale)
-    val accessibility=remember(surface,english){surface?.let{WorldSceneAccessibility(it.view,it.controls,callback,english){currentScale.value}}}
+    val accessibility=remember(surface,english,pageDepth,openingReleased){surface?.takeIf{pageDepth==WorldPageDepth.WORLD&&openingReleased}
+        ?.let{WorldSceneAccessibility(it.view,it.controls,callback,english){currentScale.value}}}
     DisposableEffect(accessibility){accessibility?.install();onDispose{accessibility?.close()}}
     // Refresh the virtual tree on a settled camera or changed visibility. Animation frames
     // share one notification window so a screen reader can finish speaking its current node.
@@ -309,8 +322,8 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             apply(WorldWorkspaceProjection.reconcile(s,memory.draft))
         }
     }
-    LaunchedEffect(s.ready,frameReady,foreground){
-        if(s.ready&&frameReady&&foreground){
+    LaunchedEffect(s.ready,frameReady,foreground,openingReleased){
+        if(s.ready&&frameReady&&openingReleased&&foreground){
             runtime.onFirstWorkspaceFrame()
             NativeStartupTrace.point("workspace-interactive")
         }
@@ -321,13 +334,22 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         backdrop.clipBottom=null
         backdrop.projectionTop=0
         backdrop.corePresented=true
-        feedback.value(frameReady&&s.ready)
+        feedback.value(frameReady&&openingReleased&&s.ready)
     }
     NativeSystemBars(true,darkStatusScrim=false)
     Box(Modifier.fillMaxSize()){
         val fullWorld=Modifier.fillMaxSize().onSizeChanged{size->backdrop.projectionHeight=size.height}
-        viewport(WorkspaceViewport(true,true,false,s.preferences.lightingQuality,fullWorld,scene,callback,onView,
-            {frameReady=it},{runtime.updatePreferences{it.copy(interfaceStyle="classic")}}))
-        if(request!=null)WorldIme(request,memory.text,memory::updateText){saveInput()}
+        viewport(WorkspaceViewport(true,true,false,s.preferences.lightingQuality,fullWorld,renderScene,callback,onView,
+            {frameReady=it},{openingFailed=true},{geometryReady=it}))
+        if(!openingReleased || openingFailed) WorldOpeningLayer(cachedOpening,preparedOpening,scene,
+            geometryReady=geometryReady&&!openingFailed,frameReady=frameReady&&s.ready&&!openingFailed,
+            foreground=foreground,reduceMotion=LocalNativeUi.current.reduceMotion,
+            english=english,onSettings=if(s.ready&&page=="timer"){{travel("settings")}}else null,
+            onRetry=if(openingFailed){{openingFailed=false;backdrop.retryWorld()}}else null,
+            onHandoff={openingReleased=true})
+        val settingsPage = settings?.takeIf { openingReleased && page == "settings" && currentDraft.section.isEmpty()
+            && post.route.isEmpty() && request == null && s.importSummary == null }
+        WorldFrostedPage(pageDepth,routeKey,scene,backdrop,request,memory.text,memory::updateText,::action,
+            content = settingsPage?.let { draw -> { draw { post.enter() } } })
     }
 }
