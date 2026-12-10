@@ -68,7 +68,7 @@ import java.time.LocalDate
                     NativeText(ui.text("活跃日"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
                 }
             }
-            NativeHeatmap(workspace,first,last){a,b->
+            NativeHeatmap(workspace,first,last,onGlass=worldSelection!=null){a,b->
                 if(worldSelection!=null)onRange(a,b)else{localFirst=a;localLast=b}
             }
         }
@@ -259,7 +259,7 @@ import java.time.LocalDate
 
 /** Same 26-week calendar as the formal page, rendered framelessly on canvas. */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun NativeHeatmap(workspace:WorkspaceProjection,first:String,last:String,onSelection:(String,String)->Unit){
+@Composable private fun NativeHeatmap(workspace:WorkspaceProjection,first:String,last:String,onGlass:Boolean,onSelection:(String,String)->Unit){
     val ui=LocalNativeUi.current;val today=LocalDate.parse(workspace.today)
     val start=remember(today){today.minusDays((today.dayOfWeek.value-1).toLong()+25*7)}
     val dates=remember(start){List(26*7){start.plusDays(it.toLong()).toString()}}
@@ -275,6 +275,7 @@ import java.time.LocalDate
         if(extend){if(keyboardAnchor==null)keyboardAnchor=cursor;onSelection(keyboardAnchor!!,next)}else{keyboardAnchor=null;onSelection(next,next)};cursor=next;return true
     }
     val ink=MaterialTheme.colorScheme.onSurface;val muted=MaterialTheme.colorScheme.onSurfaceVariant;val todayMark=MaterialTheme.colorScheme.primary
+    val emptyInk=ink.copy(alpha=.14f)
     val selectedFrom=minOf(first,last);val selectedTo=maxOf(first,last)
     val text=androidx.compose.ui.text.rememberTextMeasurer();val textStyle=MaterialTheme.typography.bodySmall
     val density=androidx.compose.ui.platform.LocalDensity.current
@@ -333,7 +334,10 @@ import java.time.LocalDate
             val column=index/7;val row=index%7;val actual=heatmapBand(days[date]?.durationMs?:0)
             val origin=Offset(left+column*step+(step-side)/2,top+row*rowHeight+(rowHeight-side)/2)
             val opacity=if(band==null||band==actual)1f else .18f
-            if(column<progress.value)drawFocusHeatmapCell(palette,actual,origin,side,opacity)
+            if(column<progress.value){
+                if(onGlass&&actual==0)drawRect(emptyInk.copy(alpha=emptyInk.alpha*opacity),origin,Size(side,side))
+                else drawFocusHeatmapCell(palette,actual,origin,side,opacity)
+            }
             if(date in selectedFrom..selectedTo){
                 val edge=side+2*selectionInset
                 drawRect(ink,origin-Offset(selectionInset,selectionInset),Size(edge,edge),
@@ -343,7 +347,8 @@ import java.time.LocalDate
             if(band==4&&date==longest&&actual==4){val path=androidx.compose.ui.graphics.Path().apply{moveTo(origin.x,origin.y-2.dp.toPx());lineTo(origin.x+side,origin.y-2.dp.toPx());lineTo(origin.x+side/2,origin.y-side/2-2.dp.toPx());close()};drawPath(path,ink)}
         }
     }
-    NativeFocusHeatmapLegend(palette,band,{value->band=if(band==value)null else value}){
+    NativeFocusHeatmapLegend(if(onGlass)listOf(emptyInk)+palette.drop(1)else palette,band,
+        {value->band=if(band==value)null else value},showEmptySample=onGlass){
         NativeInfoAction(ui.text("专注日历"),ui.text("按住拖动，可选多天"))
     }
     if(band==4&&longest!=null)NativeText(ui.text("最长一天 ·")+longest,NativeTextRole.CAPTION)

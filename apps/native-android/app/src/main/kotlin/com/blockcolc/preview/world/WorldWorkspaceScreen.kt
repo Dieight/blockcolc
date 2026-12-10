@@ -176,8 +176,8 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     }
     val burst=celebration?.takeIf{safeToCelebrate}
     val scene=if(burst==null)content else content.copy(objects=content.objects+burst)
-    val pageDepth=WorldPageDepth.from(scene,currentDraft.section,request!=null,post.route.isNotEmpty(),
-        s.importSummary!=null&&s.backupImportIssue==null)
+    val pageDepth=WorldPageDepth.from(scene,currentDraft.section,request!=null,post.route.isNotEmpty())
+    val activeSheet=com.blockcolc.preview.ui.LocalNativeSheetPortal.current?.top
     val routeKey=listOf(page,currentDraft.section,request?.id.orEmpty(),post.route.toString()).joinToString("/")
     val startupScene = if (!openingReleased && page != "timer")
         WorldWorkspaceProjection.scene("timer",s,WorldWorkspaceDraft(),now) else scene
@@ -190,7 +190,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         backdrop.requestedSettlement!=null||backdrop.requestedQuality!=null||
         backdrop.requestedNarrative!=null||backdrop.requestedBackdrop!=null)
     val worldInput=openingReleased && frameReady && !changingWorld && !openingFailed && pageDepth==WorldPageDepth.WORLD &&
-        com.blockcolc.preview.ui.LocalNativeSheetPortal.current?.top==null
+        activeSheet==null
 
     fun travel(key:String){
         if(key !in sites)return
@@ -209,8 +209,6 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             "text"->memory.start(host)
             "file-import"->onImport()
             "file-export"->onExport()
-            "import-confirm"->runtime.confirmImport(true)
-            "import-cancel"->runtime.confirmImport(false)
             "friend"->post.enter(host.id)
             "account"->post.enter()
             "building"->{
@@ -349,8 +347,15 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             apply(WorldWorkspaceProjection.reconcile(s,memory.draft))
         }
     }
+    LaunchedEffect(s.preferencesSaving,s.message){
+        if(!s.preferencesSaving && s.message!=null){
+            if(backdrop.requestedNarrative!=s.preferences.worldDisplayMode)backdrop.requestedNarrative=null
+            if(backdrop.requestedBackdrop!=s.preferences.singleBuildingBackdrop)backdrop.requestedBackdrop=null
+        }
+    }
     LaunchedEffect(s.ready,frameReady,foreground,openingReleased){
         if(s.ready&&frameReady&&openingReleased&&foreground){
+            openingFailed=false
             runtime.onFirstWorkspaceFrame()
             NativeStartupTrace.point("workspace-interactive")
         }
@@ -376,22 +381,22 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             geometryReady=geometryReady&&!openingFailed,frameReady=frameReady&&s.ready&&!openingFailed,
             foreground=foreground,reduceMotion=LocalNativeUi.current.reduceMotion,
             english=english,onSettings=if(s.ready&&page=="timer"){{travel("settings")}}else null,
-            showReadouts=pageDepth==WorldPageDepth.WORLD,
+            showReadouts=pageDepth==WorldPageDepth.WORLD&&activeSheet==null,
             onRetry=if(openingFailed)::retryWorld else null,
             onHandoff={openingReleased=true})
         val settingsPage = settings?.takeIf { s.ready && page == "settings" && currentDraft.section.isEmpty()
-            && post.route.isEmpty() && request == null && s.importSummary == null }
+            && post.route.isEmpty() && request == null }
         val originalPage: (@Composable () -> Unit)? = when {
             settingsPage!=null -> ({
                 NativePageState("world/settings",settingsScroll,settingsMemory) { settingsPage { post.enter() } }
             })
             s.ready && page=="statistics" && currentDraft.section.isEmpty() && post.route.isEmpty() &&
-                request==null && s.importSummary==null -> ({
+                request==null -> ({
                 NativePageState("world/statistics",statisticsScroll,statisticsMemory) {
                     val last=currentDraft.endDay?:today.toString()
                     val first=currentDraft.startDay?:last
                     NativeStatisticsPage(s,runtime,first to last,onOpenGallery={action("gallery/open")}){a,b->
-                        action("day-range/$a/$b")
+                        apply(WorldWorkspaceProjection.activate("day-range/$a/$b",page,s,memory.draft,runtime,runtime.focusNow()))
                     }
                 }
             })
@@ -400,6 +405,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         WorldFrostedPage(pageDepth,routeKey,scene,backdrop,request,memory.text,memory::updateText,::action,
             startup=!openingReleased, changingWorld=changingWorld,
             retryWorld=if(openingReleased&&openingFailed)::retryWorld else null,
+            clarity=s.preferences.focusGlassTransparency,
             content = originalPage)
     }
 }

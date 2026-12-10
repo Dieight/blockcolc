@@ -27,7 +27,7 @@ class WorldPostOfficeProjectionTest {
         assertEquals(listOf("小河", "青山"), entries.map { it.text })
         assertEquals(listOf("专注中", "待接受"), entries.map { it.value.trim() })
         assertEquals(listOf("friend/river", "friend/hill"), entries.map { it.action })
-        assertEquals(WorldPageDepth.INDEX, WorldPageDepth.from(station, "", editing = false, cloudDetail = false, importing = false))
+        assertEquals(WorldPageDepth.INDEX, WorldPageDepth.from(station, "", editing = false, cloudDetail = false))
 
         val days = JSONArray()
         val minutes = listOf(3, 7, 11, 15, 25, 0, 48, 75, 100, 125)

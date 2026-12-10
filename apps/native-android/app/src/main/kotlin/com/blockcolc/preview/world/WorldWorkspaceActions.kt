@@ -291,8 +291,8 @@ internal object WorldWorkspaceActions {
                 a.updatePreferences{it.copy(interfaceStyle="classic")}
                 result(if(d.section=="end")back(d) else d)
             }
-            "file/import","file/export","import/confirm","import/cancel","account/open"->result(host=WorldHostAction(
-                when(action){"file/import"->"file-import";"file/export"->"file-export";"import/confirm"->"import-confirm";"import/cancel"->"import-cancel";else->"account"}))
+            "file/import","file/export","account/open"->result(host=WorldHostAction(
+                when(action){"file/import"->"file-import";"file/export"->"file-export";else->"account"}))
             "retry"->write{a.refreshWorkspace(it)}
             else->if(action.startsWith("day/")&&runCatching{LocalDate.parse(value)}.isSuccess)
                 result(d.copy(startDay=if(d.selectingRange)d.startDay?:d.endDay?:value else value,endDay=value))else result()

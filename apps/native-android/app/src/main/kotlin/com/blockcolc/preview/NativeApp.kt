@@ -336,7 +336,7 @@ internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String
                     tutorialReturn=null
                 }){tutorial=false}
                 NativeAboutSheet(about,updateView,updates){about=false}
-                if(snapshot.backupImportIssue!=null)NativeBackupConfirmation(snapshot,runtime::confirmImport,onImport)
+                NativeBackupConfirmation(snapshot,runtime::confirmImport,onImport)
                 }
             }
         }else states.SaveableStateProvider("classic",classic)
@@ -845,7 +845,7 @@ private data class BackupSheetContent(val summary:String?,val issue:BackupImport
     val ui=LocalNativeUi.current
     fun tr(zh:String,en:String)=if(ui.language=="en")en else zh
     val model=if(s.importSummary==null&&s.backupImportIssue==null)null else BackupSheetContent(s.importSummary,s.backupImportIssue)
-    NativeSheet(model,{if(it.issue==null)ui.text("恢复备份")else tr("导入未完成","Import not completed")},{onConfirmImport(false)},!s.busy){state->
+    NativeSheet(model,{if(it.issue==null)ui.text("恢复备份")else tr("导入未完成","Import not completed")},{onConfirmImport(false)},!s.busy,editing=true){state->
         if(state.issue==null){
             Text(checkNotNull(state.summary))
             NativeAction(ui.text("确认恢复"),{onConfirmImport(true)},Modifier.fillMaxWidth(),pending=s.busy,danger=true)

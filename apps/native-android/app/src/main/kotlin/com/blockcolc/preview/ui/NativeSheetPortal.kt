@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.Dp
 internal class NativeSheetPortal {
     internal class Entry(
         val key: Any,
+        val editing: () -> Boolean,
         val dismissible: () -> Boolean,
         val dismiss: () -> Unit,
         val title: () -> String,
@@ -40,6 +41,7 @@ internal val LocalNativeSheetPortal = staticCompositionLocalOf<NativeSheetPortal
     heading: (@Composable RowScope.(T) -> Unit)?,
     contentSpacing: Dp,
     scroll: ScrollState?,
+    editing: Boolean,
     content: @Composable ColumnScope.(T) -> Unit
 ) {
     val active = LocalNativePageActive.current
@@ -52,11 +54,12 @@ internal val LocalNativeSheetPortal = staticCompositionLocalOf<NativeSheetPortal
     val currentBody by rememberUpdatedState(content)
     val inset by rememberUpdatedState(contentSpacing)
     val currentScroll by rememberUpdatedState(scroll)
+    val currentEditing by rememberUpdatedState(editing)
     var suppressed by remember { mutableStateOf<T?>(null) }
     LaunchedEffect(model) { if (model == null) suppressed = null }
     if (model == null || model == suppressed || !active) return
     val entry = remember(portal) {
-        NativeSheetPortal.Entry(Any(), { canClose }, {
+        NativeSheetPortal.Entry(Any(), { currentEditing }, { canClose }, {
             if (canClose) {
                 suppressed = value
                 close()

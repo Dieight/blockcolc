@@ -8,6 +8,7 @@ import android.view.ViewConfiguration
 import android.view.WindowInsets
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -15,7 +16,7 @@ import kotlin.math.max
 import kotlin.math.sin
 
 internal fun isDirectorProfile(profile: String) =
-    profile == "world-director-focus" || profile == "world-director-overview"
+    profile in setOf("world-director-focus","world-director-overview","world-director-appearance")
 
 private val directorTime = Regex("""(?<!\d)(\d{1,3}):([0-5]\d)(?!\d)""")
 
@@ -70,8 +71,8 @@ internal fun checkWorldDirector(test: ImmersivePageInstrumentation, evidence: Wo
             readWorldFrame(test)?.optString("interfaceBuilding") == "archive-house"
     }
     directorAct(test, evidence, "quick")
-    if (profile == "world-director-overview") {
-        checkDirectorOverview(test, evidence, saved)
+    if (profile != "world-director-focus") {
+        checkDirectorOverview(test, evidence, saved, profile == "world-director-appearance")
         return
     }
     val original = checkNotNull(directorSeconds(evidence, "clock/idle"))
@@ -121,18 +122,22 @@ internal fun checkWorldDirector(test: ImmersivePageInstrumentation, evidence: Wo
     directorAct(test, evidence, "focus")
 }
 
-private fun checkDirectorOverview(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, saved: JSONObject) {
+private fun checkDirectorOverview(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, saved: JSONObject, appearance: Boolean) {
     fun overviewReady(): Boolean {
         if (!directorReady(test, "OVERVIEW")) return false
         val actions = evidence.targets().filter { it.action.isNotBlank() }.associate { it.id to it.action }
         return actions == mapOf("overview/summary" to "nav/statistics", "overview/directory" to "overview/directory") &&
             readWorldFrame(test)?.optBoolean("interfaceNoon") == true
     }
-    val parallaxIssue = checkDirectorParallax(test, evidence)
+    val parallaxIssue = if(appearance)null else checkDirectorParallax(test, evidence)
     val entry = evidence.targets().single { it.id == "clock/info" }
     check(entry.action == "overview/open")
     evidence.transition("quick", "overview", "overview/open", { test.tap(entry.x, entry.y) }, ::overviewReady, "clock/info")
     directorAct(test, evidence, "overview")
+    if(appearance){
+        checkFrostedSettings(test,evidence,::overviewReady)
+        return
+    }
     val frame = checkNotNull(readWorldFrame(test, includeResources = true))
     val uniforms = frame.optJSONObject("resources")?.optJSONObject("nativeUniforms")
     if (uniforms?.has("clearSky") == true) check(uniforms.getDouble("clearSky") > .5)
@@ -167,10 +172,10 @@ private fun checkFrostedWorkspace(test: ImmersivePageInstrumentation, evidence: 
     }
     fun back() = check(test.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
     waitForVisual("one native full-screen glass region") { glassRegions() == 1 }
-    fun selectedDate()=test.find("专注日历","Focus calendar")?.stateDescription?.toString()
+    fun selectedDate()=test.find("专注日历","Focus calendar")?.takeIf{it.refresh()}?.stateDescription?.toString()
     val initialDate=checkNotNull(selectedDate())
     press("前一天","Previous day")
-    waitForVisual("calendar changes the selected date") { selectedDate()?.let{it!=initialDate}==true }
+    waitForVisual("calendar changes the selected date", 8_000) { selectedDate()?.let{it!=initialDate}==true }
     val day=checkNotNull(selectedDate())
     val galleryBounds=Rect().also(test.waitFor("看建筑","View buildings")::getBoundsInScreen)
     evidence.still("statistics-index")
@@ -180,12 +185,22 @@ private fun checkFrostedWorkspace(test: ImmersivePageInstrumentation, evidence: 
     evidence.still("gallery")
     evidence.transition("gallery", "statistics-return", "system/back", ::back, {
         val gallery=test.find("看建筑","View buildings")
-        glassRegions()==1 && day==selectedDate() && gallery?.isVisibleToUser==true &&
+        glassRegions()==1 && day==selectedDate() && gallery?.refresh()==true && gallery.isVisibleToUser &&
             Rect().also(gallery::getBoundsInScreen)==galleryBounds
     })
     evidence.still("statistics-return")
     back()
     waitForVisual("return to noon overview", 30_000, overviewReady)
+}
+
+private fun checkFrostedSettings(test: ImmersivePageInstrumentation,evidence: WorldVisualEvidence,overviewReady:()->Boolean){
+    fun glassRegions()=readWorldFrame(test)?.optJSONObject("colorPipeline")?.optInt("glassRegions")?:-1
+    fun press(vararg labels:String){
+        val bounds=Rect().also(test.waitFor(*labels)::getBoundsInScreen)
+        check(!bounds.isEmpty)
+        test.tap(bounds.exactCenterX(),bounds.exactCenterY())
+    }
+    fun back()=check(test.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
     evidence.tap("overview/directory")
     for (target in listOf("nav/statistics", "nav/study", "nav/friends", "nav/settings")) {
         waitForVisual("directory arrows available") { evidence.targets().any { it.id == "directory/next" } }
@@ -204,7 +219,36 @@ private fun checkFrostedWorkspace(test: ImmersivePageInstrumentation, evidence: 
     waitForVisual("back from the explanatory page") {
         test.find("界面风格说明", "About Interface style") != null && glassRegions() == 1
     }
+    checkBackupSheets(test,evidence,::back,::glassRegions)
     checkWorldAppearanceChanges(test, evidence, ::press, ::back, overviewReady)
+}
+
+private fun checkBackupSheets(test:ImmersivePageInstrumentation,evidence:WorldVisualEvidence,back:()->Unit,glassRegions:()->Int){
+    val runtime=PreviewRuntime.get(test.targetContext)
+    val document=File.createTempFile("immersive-backup-",".json",test.targetContext.cacheDir)
+    val uri=android.net.Uri.fromFile(document)
+    val starting=readWorldWorkspace(test)
+    try {
+        document.writeText("{}")
+        runtime.import(uri)
+        test.waitFor("导入未完成","Import not completed")
+        check(glassRegions()==1)
+        check(readWorldWorkspace(test).token==starting.token)
+        evidence.still("settings-import-error")
+        back()
+        waitForVisual("return after rejected backup"){runtime.latest.backupImportIssue==null&&runtime.latest.importSummary==null}
+        runtime.export(uri)
+        waitForVisual("isolated fixture backup exported"){!runtime.latest.busy&&runtime.latest.message=="备份已导出"&&document.length()>2}
+        runtime.import(uri)
+        test.waitFor("确认恢复","Restore")
+        check(glassRegions()==1 && readWorldWorkspace(test).token==starting.token)
+        evidence.still("settings-import-confirmation")
+        back()
+        waitForVisual("return after cancelling backup"){runtime.latest.importSummary==null}
+        check(readWorldWorkspace(test).token==starting.token)
+    } finally {
+        document.delete()
+    }
 }
 
 private fun checkWorldAppearanceChanges(
@@ -242,7 +286,7 @@ private fun checkWorldAppearanceChanges(
         })
         evidence.still(to)
     }
-    fun environment() = readWorldWorkspace(test).domain.focusControlJson().getJSONObject("worldSettings").getString("environmentStyle")
+    fun environment() = readWorldWorkspace(test).domain.json().getJSONObject("worldSettings").getString("environmentStyle")
     reveal(arrayOf("海岛","Ocean island"),forward=true)
     change("settings-coast", "settings-island", arrayOf("海岛", "Ocean island")) { targets(it) > 1 && environment() == "ocean-island" }
     change("settings-island", "settings-coast-return", arrayOf("海岸", "Coast")) { targets(it) > 1 && environment() == "mosaic-coast" }

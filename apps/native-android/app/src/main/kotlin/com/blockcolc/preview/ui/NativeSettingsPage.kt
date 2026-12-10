@@ -435,7 +435,7 @@ import com.blockcolc.preview.world.automaticQuality
             }
         }
     }
-    NativeSheet(selected,{ui.text("确认恢复")},{selected=null},!restore.busy){id->
+    NativeSheet(selected,{ui.text("确认恢复")},{selected=null},!restore.busy,editing=true){id->
         Text(ui.text("恢复将替换当前记录，并保留操作回滚点。旧计划不会自动续轮。"))
         NativeAction(ui.text("确认恢复"),{restore.submit{runtime.restore(id,it)}},Modifier.fillMaxWidth(),pending=restore.busy,enabled=!s.busy,danger=true)
         NativeRequestError(restore)

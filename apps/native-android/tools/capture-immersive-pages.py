@@ -24,7 +24,7 @@ import uuid
 PACKAGE = "com.blockcolc.preview.pages"
 COMPONENT = f"{PACKAGE}.test/com.blockcolc.preview.ImmersivePageInstrumentation"
 REMOTE = "files/page-instrumentation"
-DIRECTOR_PROFILES = ("world-director-focus", "world-director-overview")
+DIRECTOR_PROFILES = ("world-director-focus", "world-director-overview", "world-director-appearance")
 
 
 class DisplayRecording:

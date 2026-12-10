@@ -51,8 +51,8 @@ internal enum class WorldPageDepth(val frost: Float) {
     WORLD(0f), INDEX(1f), DETAIL(2f), EDITOR(3f);
 
     companion object {
-        fun from(scene: WorldInterfaceScene, section: String, editing: Boolean, cloudDetail: Boolean, importing: Boolean): WorldPageDepth = when {
-            editing || importing || section == "confirm" || scene.shot == WorldInterfaceShot.REPORT -> EDITOR
+        fun from(scene: WorldInterfaceScene, section: String, editing: Boolean, cloudDetail: Boolean): WorldPageDepth = when {
+            editing || section == "confirm" || scene.shot == WorldInterfaceShot.REPORT -> EDITOR
             cloudDetail || section == "gallery-detail" -> DETAIL
             scene.shot == WorldInterfaceShot.OVERVIEW || scene.shot == WorldInterfaceShot.GALLERY -> WORLD
             section.isNotEmpty() -> DETAIL
@@ -76,13 +76,18 @@ internal enum class WorldPageDepth(val frost: Float) {
     startup: Boolean,
     changingWorld: Boolean,
     retryWorld: (() -> Unit)?,
+    clarity: Int,
     content: (@Composable () -> Unit)? = null
 ) {
     val ui = LocalNativeUi.current
     val view = LocalView.current
     val portal = LocalNativeSheetPortal.current
     val topSheet = portal?.top
-    val effectiveDepth = if (topSheet == null) depth else WorldPageDepth.EDITOR
+    val effectiveDepth = when {
+        topSheet == null -> depth
+        portal?.entries.orEmpty().any { it.editing() } -> WorldPageDepth.EDITOR
+        else -> maxOf(depth, WorldPageDepth.DETAIL)
+    }
     val region = remember(backdrop) { Any() }
     var bounds by remember { mutableStateOf(Rect.Zero) }
     val transitionFrost = when {
@@ -94,8 +99,9 @@ internal enum class WorldPageDepth(val frost: Float) {
         if (ui.reduceMotion) snap() else tween(if(changingWorld)160 else 300), label = "workspace frost")
     val samplesWorld = !startup && !ui.reduceTransparency && frost > .005f
     val normalized = frost / WorldPageDepth.EDITOR.frost
+    val diffusion = 1f - clarity.coerceIn(0,100) / 100f
     val material = NativeGlassMaterial(
-        blur = 29f * normalized, saturation = 1f - .44f * normalized, brightness = 1f - .42f * normalized,
+        blur = (29f + 16f * diffusion) * normalized, saturation = 1f - .44f * normalized, brightness = 1f - .42f * normalized,
         tintAlpha = 0f, highlightAlpha = 0f, ceiling = 1f - .60f * normalized,
     )
     DisposableEffect(backdrop, region) { onDispose { backdrop.remove(region) } }
@@ -107,7 +113,7 @@ internal enum class WorldPageDepth(val frost: Float) {
     val opacity = when {
         ui.reduceTransparency -> if (effectiveDepth == WorldPageDepth.WORLD && transitionFrost == 0f) 0f else 1f
         startup -> (frost * .36f).coerceIn(0f, .94f)
-        else -> (frost * .19f + minOf(frost,1f) * .17f).coerceIn(0f, .74f)
+        else -> (frost * .19f + minOf(frost,1f) * (.17f + .23f * diffusion)).coerceIn(0f, .90f)
     }
     Box(
         Modifier.fillMaxSize().onGloballyPositioned { bounds = it.nativeScreenBounds(view) }
@@ -170,7 +176,7 @@ internal enum class WorldPageDepth(val frost: Float) {
                                 .then(if (active) Modifier.pointerInput(Unit) {
                                     awaitPointerEventScope { while (true) awaitPointerEvent() }
                                 } else Modifier.alpha(0f).clearAndSetSemantics {})
-                                .testTag("world-page-editor-sheet")
+                                .testTag("world-page-${effectiveDepth.name.lowercase()}-sheet")
                         ) {
                             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 24.dp, top = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically) {

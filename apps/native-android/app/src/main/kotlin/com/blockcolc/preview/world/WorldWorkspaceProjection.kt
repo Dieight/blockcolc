@@ -105,7 +105,6 @@ internal object WorldWorkspaceProjection {
         val section=draft.section
         val gallery=if(page=="statistics" && section in setOf("gallery", "gallery-detail")) WorldBuildingGallery(s,draft.galleryBuilding) else null
         when{
-            s.importSummary!=null->{b.display(b.tr("备份恢复","Restore backup"),s.importSummary);b.action("import/confirm","确认恢复","Restore");b.action("import/cancel","取消","Cancel")}
             section=="confirm"->{b.display(b.tr("确认操作","Confirm action"),draft.message);b.action("confirm/yes","确认","Confirm");b.action("confirm/no","取消","Cancel")}
             section=="reasons"->{b.display(b.tr("离开原因","Reason for ending"));b.entries(FocusEndReason.entries){reason,_->b.action("reason/"+reason.key,reasonZh(reason),reasonEn(reason))};b.back()}
             section=="end"->{b.display(b.tr("专注操作","Focus controls"));val timer=s.timer
@@ -196,7 +195,7 @@ internal object WorldWorkspaceProjection {
         val shot=when{
             gallery!=null->WorldInterfaceShot.GALLERY
             section=="overview" || section=="overview-directory"->WorldInterfaceShot.OVERVIEW
-            section.isNotEmpty()||s.importSummary!=null->WorldInterfaceShot.STANDARD
+            section.isNotEmpty()->WorldInterfaceShot.STANDARD
             report->WorldInterfaceShot.REPORT
             page!="timer"->WorldInterfaceShot.STANDARD
             s.timer?.surface==TimerSurface.FOCUS->WorldInterfaceShot.FOCUS
