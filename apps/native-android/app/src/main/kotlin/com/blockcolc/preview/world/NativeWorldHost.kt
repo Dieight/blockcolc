@@ -64,7 +64,7 @@ import java.util.concurrent.TimeUnit
  * presenting a newly requested settlement or lighting quality. */
 internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
 
-@Composable fun NativeWorldHost(runtime:PreviewRuntime,visible:Boolean,quality:String,modifier:Modifier=Modifier,worldColor:SourceWorldColor=SourceWorldColor(),atmosphere:NativeAtmosphereFacts?,buildingCondition:Int?=null,outlineVisibility:String="current",interaction:NativeWorldInteractionState=remember{NativeWorldInteractionState()},labels:Map<String,String> = emptyMap(),resourceSelection:ResourceWorldSelection?=ResourceWorldSelection(),onReady:(Boolean)->Unit={},room:com.blockcolc.presentation.RoomPresentation?=null,retainSurface:Boolean=false,coverVisible:Boolean=visible,worldDisplayMode:String="settlement",singleBuildingBackdrop:String="maquette",activeProjectId:String?=null,darkTheme:Boolean=false,showBuiltinHud:Boolean=false,holdConstructionUpdates:Boolean=false,immersiveCue:ImmersiveCameraCue?=null,interfaceScene:WorldInterfaceScene?=null,onInterfaceAction:(String)->Unit={},onInterfaceView:(NativeWorldView)->Unit={},onInterfaceFailure:()->Unit={},onBuildingPicked:(String)->Unit={},onInterfacePrepared:(Boolean)->Unit={}) {
+@Composable internal fun NativeWorldHost(runtime:PreviewRuntime,visible:Boolean,quality:String,modifier:Modifier=Modifier,worldColor:SourceWorldColor=SourceWorldColor(),atmosphere:NativeAtmosphereFacts?,buildingCondition:Int?=null,outlineVisibility:String="current",interaction:NativeWorldInteractionState=remember{NativeWorldInteractionState()},labels:Map<String,String> = emptyMap(),resourceSelection:ResourceWorldSelection?=ResourceWorldSelection(),onReady:(Boolean)->Unit={},room:com.blockcolc.presentation.RoomPresentation?=null,retainSurface:Boolean=false,coverVisible:Boolean=visible,worldDisplayMode:String="settlement",singleBuildingBackdrop:String="maquette",activeProjectId:String?=null,darkTheme:Boolean=false,showBuiltinHud:Boolean=false,holdConstructionUpdates:Boolean=false,immersiveCue:ImmersiveCameraCue?=null,interfaceScene:WorldInterfaceScene?=null,onInterfaceAction:(String)->Unit={},onInterfaceView:(NativeWorldView)->Unit={},onInterfaceFailure:()->Unit={},onBuildingPicked:(String)->Unit={},onInterfacePrepared:(Boolean)->Unit={},inputEnabled:Boolean=true,restoreOpeningPose:WorldOpeningArt?=null) {
     val context=LocalContext.current;val ui=LocalNativeUi.current
     val cacheTag=LocalColdWorldCacheTag.current
     val narrative=if(interfaceScene!=null)WorldDisplayNarrative.SETTLEMENT else WorldDisplayNarrative.fromWire(worldDisplayMode)
@@ -180,6 +180,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
     SideEffect{
         owner.onInterfaceAction=onInterfaceAction
         owner.onInterfaceFailure=onInterfaceFailure
+        owner.restoreOpeningPose=restoreOpeningPose
         owner.interfaceScene(interfaceScene,districtCue?.buildingId,runtime.latest.preferences.fontStyle)
         owner.direct(districtCue, ui.reduceMotion||platformStill)
         owner.onBuildingPicked={pickedCallback(it)}
@@ -271,8 +272,8 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
         if(owner.roomLoading){delay(180);slowRoomTransition=true}
         else slowRoomTransition=false
     }
-    Box(modifier.pointerInput(visible){
-        if(visible)awaitPointerEventScope{
+    Box(modifier.pointerInput(visible,inputEnabled){
+        if(visible&&inputEnabled)awaitPointerEventScope{
             while(true){
                 val event=awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                 if(event.changes.any{it.pressed&&!it.previousPressed})resumeRetainedWorld=true
@@ -281,7 +282,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
     }.then(if(visible)Modifier.semantics{
         contentDescription=ui.text("聚落世界")
         stateDescription=ui.text(if(appearanceReady&&owner.currentScene(input,effectiveQuality,buildingCondition,sceneOutlines,resourceSelection,narrative,singleBackdrop,singleOwnerId,darkTheme))"世界已就绪" else "正在建造世界")
-        if(appearanceReady)customActions=owner.targetIds.map{id->CustomAccessibilityAction(ui.text("查看 {0}",labels[id]?:id)){interaction.pick(id);pickedCallback(id);true}}
+        if(appearanceReady&&inputEnabled)customActions=owner.targetIds.map{id->CustomAccessibilityAction(ui.text("查看 {0}",labels[id]?:id)){interaction.pick(id);pickedCallback(id);true}}
     }else Modifier.clearAndSetSemantics{}).onGloballyPositioned{measuredBounds=it.nativeScreenBounds(nativeView)}.onSizeChanged{owner.resize(it.width,it.height)}){
         // Create the SurfaceView hierarchy inside AndroidView's factory. Adding
         // it later to an already measured, otherwise empty native container can
@@ -291,8 +292,8 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
                 update={
                     if(interfaceScene!=null)onInterfaceView(it)
                     it.visibility=if(visible||preparingHidden||retainSurface&&owner.hasScene&&!owner.error)View.VISIBLE else View.INVISIBLE
-                    it.isEnabled=visible&&(appearanceReady||interfaceScene!=null)
-                    it.importantForAccessibility=if(visible)View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    it.isEnabled=visible&&inputEnabled&&(appearanceReady||interfaceScene!=null)
+                    it.importantForAccessibility=if(visible&&inputEnabled)View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 })
         }}
         val singleVeilAlpha by androidx.compose.animation.core.animateFloatAsState(
@@ -398,6 +399,8 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private var districtRoom:com.blockcolc.world.NativePacketSource?=null
     private val roomPickCompiler=com.blockcolc.world.NativeWorldPickCompiler()
     private var districtPackets:WorldInterfacePackets?=null
+    var restoreOpeningPose:WorldOpeningArt?=null
+    private var districtOpeningStamp:WorldOpeningStamp?=null
     var onInterfaceAction:(String)->Unit={}
     var onInterfaceFailure:()->Unit={}
     var interfaceReady by mutableStateOf(false);private set
@@ -438,7 +441,13 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 if(value.shot in setOf(com.blockcolc.world.WorldInterfaceShot.QUICK,com.blockcolc.world.WorldInterfaceShot.ARMED,
                         com.blockcolc.world.WorldInterfaceShot.FOCUS)) com.blockcolc.world.WorldDistrictTour.constructed(selected,districtPick) else selected
             }
-        val manual=arrivalBearing
+        val frameStamp=districtOpeningStamp
+        val frameQuality=quality
+        val openingBearing=restoreOpeningPose?.takeIf{
+            it.belongsTo(frameStamp)&&it.view.matches(value,frameQuality)&&it.fits(width.toFloat(),projectionHeight.toFloat())&&
+                it.view.physicalBuilding==WorldOpeningView.buildingKey(building?.id)
+        }?.view?.bearing
+        val manual=arrivalBearing?:openingBearing
         val grazers=districtLivestock
         val meshes=districtMeshes
         val preferred=com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,roomTargets,roomScene?.pose,value.shot,manual)
@@ -480,6 +489,10 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 val preparation=InkPreparation(camera,viewport.first,viewport.second,realWorld,roomSource,pose,ground,meshes,lightSky)
                 val ink=cachedInk?.takeIf{it.first==preparation}?.second?:com.blockcolc.world.WorldInkPlacement(camera,town,pose,viewport.first,viewport.second,realWorld,occlusion,if(roomSource==null)meshes else listOf(roomSource),lightSky).also{cachedInk=preparation to it}
                 val beforeSurvey=System.nanoTime()
+                if(openingBearing!=null&&building!=null){
+                    val ratio=viewport.first.toDouble()/viewport.second
+                    cachedFacade=FacadeSurvey(realWorld,building.id,ratio,meshes) to openingBearing
+                }
                 val address=if(manual==null && building!=null && value.site==WorldInterfaceSite.CLOCK && viewport.first>0 && viewport.second>0){
                     val ratio=viewport.first.toDouble()/viewport.second
                     val key=FacadeSurvey(realWorld,building.id,ratio,meshes)
@@ -494,7 +507,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                     districtPackets=result
                     interfacePrepared=true
                     view?.worldInterface(result)
-                    target?.sceneIdentity?.let { WorldOpeningCache.get(appContext).prepare(it, result.layout, meshes) }
+                    frameStamp?.let { WorldOpeningCache.get(appContext).prepare(it, frameQuality, result.layout, meshes) }
                     placingDistrict=false
                     if(pendingReadout){pendingReadout=false;prepareDistrict(force=true)}
                 }
@@ -783,6 +796,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 val surfaceChanged=precipitationContext?.ground?.texture?.identity!=frame.precipitationContext.ground?.texture?.identity
                 precipitationContext=frame.precipitationContext
                 districtPick=frame.scene.picking
+                districtOpeningStamp=WorldOpeningStamp(prepared.identity.database,prepared.identity.replacementGeneration,prepared.sourceSha)
                 districtSun=frame.scene.environment.sky?.sunDirection
                 districtMeshes=if(includeInterface)frame.scene.sources.filter{it.layer==com.blockcolc.world.NativePacketLayer.STATIC && it.world!=null} else emptyList()
                 districtLivestock=frame.scene.animals?.initial?.agents?.filter{it.kind=="land"}?.map{it.position}.orEmpty()

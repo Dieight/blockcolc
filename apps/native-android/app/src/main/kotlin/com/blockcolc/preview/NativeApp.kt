@@ -83,12 +83,14 @@ internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String
     val loadingChoice=remember(runtime,loadingOverride){loadingOverride?:NativeLoadingChoice()}
     val context=LocalContext.current
     val openingCache=remember(context.applicationContext){com.blockcolc.preview.world.WorldOpeningCache.get(context)}
-    val openingArt by produceState<com.blockcolc.preview.world.WorldOpeningArt?>(null,openingCache){
+    val diskOpening by produceState<com.blockcolc.preview.world.WorldOpeningArt?>(null,openingCache){
         value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){openingCache.read()}
     }
+    val openingStamp by runtime.openingStamp.collectAsState()
+    val openingArt=diskOpening?.takeIf{it.belongsTo(openingStamp)}
     val resources=snapshot.uiResources
     if(resources==null){
-        if(snapshot.preferences.interfaceStyle=="immersive" || !snapshot.ready&&openingArt!=null){
+        if(snapshot.preferences.interfaceStyle=="immersive"){
             MaterialTheme{com.blockcolc.preview.world.WorldOpeningLayer(openingArt)}
             return
         }
@@ -254,6 +256,7 @@ internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String
                      room=room,retainSurface=spec.retain,coverVisible=spec.cover,
                      interfaceScene=spec.scene,onInterfaceView={view->spec.onView(view,view)},onInterfaceAction=spec.onAction,
                      onReady=spec.onReady,onInterfaceFailure=spec.onFailure,showBuiltinHud=false,onInterfacePrepared=spec.onPrepared,
+                     inputEnabled=spec.inputEnabled,
                      worldDisplayMode=current.preferences.worldDisplayMode,
                      singleBuildingBackdrop=current.preferences.singleBuildingBackdrop,
                      activeProjectId=current.activeProject,
@@ -271,7 +274,7 @@ internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String
                                  worldPickSwitch.submit{runtime.dispatch(WorkspaceMutation.SwitchProject(targetProjectId),it)}
                              }
                          }
-                     })
+                     }, restoreOpeningPose=spec.openingPose)
         }
     }
     val exportBackup = { exporter.launch("blockcolc-backup.json") }

@@ -128,6 +128,8 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     private var achievementAttention=AchievementAttention(AndroidAchievementReceiptStorage.attention(context.filesDir))
     private val observingBirthday=java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile var committedWorld:CommittedWorldInput?=null;private set
+    private val openingIdentity = kotlinx.coroutines.flow.MutableStateFlow<com.blockcolc.preview.world.WorldOpeningStamp?>(null)
+    internal val openingStamp: kotlinx.coroutines.flow.StateFlow<com.blockcolc.preview.world.WorldOpeningStamp?> = openingIdentity
     @Volatile var latest = PreviewSnapshot(); private set
     private var initialized = false
     private var lastCloudFocus:CloudFocusMoment?=null
@@ -245,7 +247,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         if(!latest.ready&&latest.uiResources==null)publish(latest.copy(uiResources=uiResources?:UiResources.storageLoading,
             preferences=preferences.value,preferencesReadFailed=preferences.readFailed))
         val opened=try{
-            coordinator?:openDatabase()
+            coordinator?:openDatabase(preferences.value.interfaceStyle=="immersive"&&!preferences.readFailed)
         }finally{
             // Recovery screens also need the complete translations and
             // glyphs. Install the assets even if the database read failed.
@@ -261,7 +263,7 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     private fun databaseName():String = checkNotNull(prefs.getString("database","p2-state.db")).also{
         require(it.matches(Regex("p2-[a-zA-Z0-9-]+\\.db")))
     }
-    private fun openDatabase():FocusCoordinator{
+    private fun openDatabase(immersiveOpening:Boolean = false):FocusCoordinator{
         val name=databaseName()
         db?.close();val database = AndroidStateDatabase(context, name); db = database
         recordingTest=BuildConfig.NATIVE_DIAGNOSTICS&&prefs.getString("beforeTest",null)!=null
@@ -269,6 +271,9 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
         val store = (if(recordingTest)NativeStateStore(measured)else NativeStateStore(measured,domainReadCache)).also{this.store=it}
         if(recordingTest)isolatePresentation(name)
         store.bindBackupPreferences(::backupPreferenceWire)
+        openingIdentity.value = if (immersiveOpening) runCatching {
+            store.openingStamp()?.let { (generation, digest) -> com.blockcolc.preview.world.WorldOpeningStamp(name, generation, digest) }
+        }.getOrNull() else null
         P2Trace.event("database-open-start")
         NativeStartupTrace.measure("database-first-read",benchmark=true) {
             if (NativeStartupTrace.measureInitialRead{store.load()} == null) {
@@ -544,6 +549,8 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
             receipts=receipt(uiRequest,true),busy=uiPending.get(),setupRequired=!setupFinishedInProcess&&uiPrefs.getBoolean("setupRequired",false)&&projects.isEmpty()&&history.isEmpty(),tutorialPending=uiPrefs.getBoolean("tutorialPending",false),generation=state.token.replacementGeneration,dailyBackupFailed=latest.dailyBackupFailed,automaticAuthorized=state.recovery.keepDeadlineService(),blueprints=library,returnReminderKey=state.recovery.returnReminder?.takeIf{it.database==c.databaseIdentity}?.key,achievementAttention=attention.getOrDefault(emptySet()),achievementAttentionFailed=attention.isFailure,roomContext=room,
             extensionStartedAt=p?.extensionStartedAt?.takeIf{phase=="FOCUS"})
         val identity=WorldRequestIdentity(c.databaseIdentity,state.token.replacementGeneration,state.token.revision)
+        openingIdentity.value=if(preferences.value.interfaceStyle=="immersive"&&!preferences.readFailed)
+            com.blockcolc.preview.world.WorldOpeningStamp(identity.database,identity.replacementGeneration,state.domain.sha256) else null
         // Plan-only writes and the proven session splice have no world
         // changes. Keep the render request alive, but publish the new
         // document and committed revision for birthday/recovery observers.

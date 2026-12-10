@@ -24,7 +24,8 @@ import kotlinx.coroutines.delay
 internal data class WorkspaceViewport(
     val visible:Boolean, val retain:Boolean, val cover:Boolean, val quality:String, val modifier:Modifier,
     val scene:WorldInterfaceScene?=null, val onAction:(String)->Unit={}, val onView:(View,WorldInterfaceControls)->Unit={_,_->},
-    val onReady:(Boolean)->Unit={}, val onFailure:()->Unit={}, val onPrepared:(Boolean)->Unit={}
+    val onReady:(Boolean)->Unit={}, val onFailure:()->Unit={}, val onPrepared:(Boolean)->Unit={},
+    val inputEnabled:Boolean=true, val openingPose:WorldOpeningArt?=null
 )
 
 private data class WorldInputSurface(val view:View,val controls:WorldInterfaceControls)
@@ -80,6 +81,9 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     var openingFailed by remember(s.generation){mutableStateOf(false)}
     val openingCache=remember(context.applicationContext){WorldOpeningCache.get(context)}
     val preparedOpening by openingCache.prepared.collectAsState()
+    val openingStamp by runtime.openingStamp.collectAsState()
+    val quality=s.preferences.lightingQuality
+    val openingQuality=if(quality=="auto")remember(context){automaticQuality(context)}else quality
     val celebrations=runtime.celebrations
     var celebration by remember(celebrations){mutableStateOf<WorldInterfaceObject?>(null)}
     val safeToCelebrate=foreground&&frameReady&&openingReleased&&!movingClock&&page=="timer"&&memory.edit==null&&memory.draft.section.isEmpty()
@@ -165,7 +169,15 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val scene=if(burst==null)content else content.copy(objects=content.objects+burst)
     val pageDepth=WorldPageDepth.from(scene,currentDraft.section,request!=null,post.route.isNotEmpty(),s.importSummary!=null)
     val routeKey=listOf(page,currentDraft.section,request?.id.orEmpty(),post.route.toString()).joinToString("/")
-    val renderScene=if(pageDepth==WorldPageDepth.WORLD)scene else scene.copy(objects=emptyList(),timeScale=null)
+    val startupScene = if (!openingReleased && page != "timer")
+        WorldWorkspaceProjection.scene("timer",s,WorldWorkspaceDraft(),now) else scene
+    val renderScene=when {
+        !openingReleased -> startupScene
+        pageDepth==WorldPageDepth.WORLD -> scene
+        else -> scene.copy(objects=emptyList(),timeScale=null)
+    }
+    val worldInput=openingReleased && frameReady && pageDepth==WorldPageDepth.WORLD &&
+        com.blockcolc.preview.ui.LocalNativeSheetPortal.current?.top==null
 
     fun travel(key:String){
         if(key !in sites)return
@@ -251,8 +263,10 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
                 page=="timer"&&movingClock->"open/end"
                 page=="timer"&&s.reportPool!=null->"overview/open"
                 interaction.cameraMoved || page=="timer"->{
-                    surface?.controls?.reframeInterface()
-                    interaction.clearCameraMoved()
+                    if(openingReleased){
+                        surface?.controls?.reframeInterface()
+                        interaction.clearCameraMoved()
+                    }
                     return
                 }
                 else->"nav/timer"
@@ -290,13 +304,13 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     // Local function references compare by declaration, even when their captured
     // scene changed. The render thread's long-lived callback needs the current route.
     val dispatch=remember{java.util.concurrent.atomic.AtomicReference<(String)->Unit>()}
-    SideEffect{dispatch.set{if(pageDepth==WorldPageDepth.WORLD&&openingReleased)action(it)}}
+    SideEffect{dispatch.set{if(worldInput)action(it)}}
     val callback=remember{ {id:String->dispatch.get()?.invoke(id);Unit} }
     val onView=remember{ {next:View,controls:WorldInterfaceControls->
         if(surface?.view!==next || surface?.controls!==controls)surface=WorldInputSurface(next,controls)
     } }
     val currentScale=rememberUpdatedState(scene.timeScale)
-    val accessibility=remember(surface,english,pageDepth,openingReleased){surface?.takeIf{pageDepth==WorldPageDepth.WORLD&&openingReleased}
+    val accessibility=remember(surface,english,worldInput){surface?.takeIf{worldInput}
         ?.let{WorldSceneAccessibility(it.view,it.controls,callback,english){currentScale.value}}}
     DisposableEffect(accessibility){accessibility?.install();onDispose{accessibility?.close()}}
     // Refresh the virtual tree on a settled camera or changed visibility. Animation frames
@@ -339,9 +353,12 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     NativeSystemBars(true,darkStatusScrim=false)
     Box(Modifier.fillMaxSize()){
         val fullWorld=Modifier.fillMaxSize().onSizeChanged{size->backdrop.projectionHeight=size.height}
-        viewport(WorkspaceViewport(true,true,false,s.preferences.lightingQuality,fullWorld,renderScene,callback,onView,
-            {frameReady=it},{openingFailed=true},{geometryReady=it}))
-        if(!openingReleased || openingFailed) WorldOpeningLayer(cachedOpening,preparedOpening,scene,
+        val currentOutline=cachedOpening?.takeIf{!s.ready||it.view.matches(startupScene,openingQuality)}
+        val preparedOutline=preparedOpening?.takeIf{it.belongsTo(openingStamp)&&it.view.matches(startupScene,openingQuality)}
+        viewport(WorkspaceViewport(true,true,false,quality,fullWorld,renderScene,callback,onView,
+            {frameReady=it},{openingFailed=true},{geometryReady=it},inputEnabled=worldInput,
+            openingPose=if(openingReleased)null else currentOutline))
+        if(!openingReleased || openingFailed) WorldOpeningLayer(currentOutline,preparedOutline,startupScene,
             geometryReady=geometryReady&&!openingFailed,frameReady=frameReady&&s.ready&&!openingFailed,
             foreground=foreground,reduceMotion=LocalNativeUi.current.reduceMotion,
             english=english,onSettings=if(s.ready&&page=="timer"){{travel("settings")}}else null,

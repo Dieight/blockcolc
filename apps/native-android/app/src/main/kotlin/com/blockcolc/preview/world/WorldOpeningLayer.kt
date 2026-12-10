@@ -83,13 +83,12 @@ import kotlinx.coroutines.delay
             scaleY = settle.value
         }
         BoxWithConstraints(camera) {
-            val aspect = maxWidth.value / maxHeight.value.coerceAtLeast(1f)
+            val visibleArt = ink?.takeIf { it.fits(maxWidth.value,maxHeight.value) }
             Canvas(Modifier.fillMaxSize()) {
                 fun draw(path: Path?, art: WorldOpeningArt?, weight: Float, alpha: Float) {
                     val outline = art?.outline ?: return
                     if (path == null || alpha <= .005f) return
-                    val baseAspect = outline.width.toFloat() / outline.height
-                    if (kotlin.math.abs(aspect / baseAspect - 1f) > .13f) return
+                    if (!art.fits(size.width,size.height)) return
                     scale(size.width / outline.width, size.height / outline.height, Offset.Zero) {
                         drawPath(path, Color.White.copy(alpha = alpha), style = Stroke(weight, cap = StrokeCap.Round))
                     }
@@ -99,8 +98,8 @@ import kotlinx.coroutines.delay
             }
             val clock = scene?.objects?.firstOrNull { it.id in setOf("clock/idle", "clock/focus", "clock/rest") }
             val summary = scene?.objects?.firstOrNull { it.id == "clock/info" }
-            val clockAt = ink?.clock ?: WorldOpeningPosition(310, 760)
-            val summaryAt = ink?.summary ?: WorldOpeningPosition(702, 185)
+            val clockAt = visibleArt?.clock ?: WorldOpeningPosition(310, 760)
+            val summaryAt = visibleArt?.summary ?: WorldOpeningPosition(702, 185)
             if (clock != null) Column(
                 Modifier.offset(maxWidth * (clockAt.x / 1000f) - 64.dp, maxHeight * (clockAt.y / 1000f) - 31.dp)
                     .width(156.dp).graphicsLayer { rotationY = -7f; rotationX = 2f },

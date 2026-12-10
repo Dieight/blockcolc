@@ -3,9 +3,11 @@ package com.blockcolc.preview.world
 import android.content.Context
 import android.os.Process
 import android.util.AtomicFile
+import com.blockcolc.domain.StrictJson
 import com.blockcolc.world.NativePacketSource
 import com.blockcolc.world.WorldInterfaceLayout
 import com.blockcolc.world.WorldInterfaceShot
+import com.blockcolc.world.WorldInterfaceScene
 import com.blockcolc.world.WorldOpeningOutline
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,18 +16,47 @@ import java.io.File
 import java.util.concurrent.Future
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 
 internal data class WorldOpeningPosition(val x: Int, val y: Int)
+internal data class WorldOpeningStamp(val database: String, val generation: Long, val domainSha: String) {
+    val diskKey get() = StrictJson.sha(database)
+}
+internal data class WorldOpeningView(
+    val quality: String, val shot: WorldInterfaceShot, val bearing: Double,
+    val sceneBuilding: String, val physicalBuilding: String
+) {
+    fun matches(scene: WorldInterfaceScene, quality: String) =
+        this.quality == quality && shot == scene.shot && sceneBuilding == buildingKey(scene.buildingId)
+
+    companion object {
+        fun buildingKey(id: String?) = id?.let(StrictJson::sha).orEmpty()
+    }
+}
 internal data class WorldOpeningArt(
     val outline: WorldOpeningOutline,
     val clock: WorldOpeningPosition?,
-    val summary: WorldOpeningPosition?
-)
+    val summary: WorldOpeningPosition?,
+    val databaseKey: String,
+    val generation: Long,
+    val domainSha: String,
+    val view: WorldOpeningView
+) {
+    fun belongsTo(stamp: WorldOpeningStamp?) = stamp != null && databaseKey == stamp.diskKey &&
+        generation == stamp.generation && domainSha == stamp.domainSha
+
+    fun fits(width: Float, height: Float) = width > 0 && height > 0 &&
+        abs(width * outline.height / (height * outline.width) - 1f) <= .035f
+}
 
 /** App-private SVG uses only a rect and line paths. Read with a fixed grammar rather
  * than delegating to a browser or accepting arbitrary SVG content. */
 internal object WorldOpeningSvg {
-    private val header = Regex("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 (\d{2,3}) (\d{2,3})" data-format="1">""")
+    private val header = Regex("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 (\d{2,3}) (\d{2,3})" data-format="2">""")
+    private val digest = Regex("[0-9a-f]{64}")
     private val pathCommand = Regex("""\d{1,3} \d{1,3}[hv]\d{1,3}""")
     private val position = Regex("""(-?\d{1,4}),(-?\d{1,4})""")
     private const val Background = """<rect width="100%" height="100%" fill="#000"/>"""
@@ -34,10 +65,14 @@ internal object WorldOpeningSvg {
     fun encode(art: WorldOpeningArt): String {
         val outline = art.outline
         fun WorldOpeningPosition?.toWire() = this?.let { "${it.x},${it.y}" }.orEmpty()
+        val view = art.view
+        val metadata = listOf(art.clock.toWire(), art.summary.toWire(), art.databaseKey,
+            art.generation, art.domainSha, view.quality, view.shot.name, view.bearing,
+            view.sceneBuilding, view.physicalBuilding).joinToString(";")
         return listOf(
-            """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${outline.width} ${outline.height}" data-format="1">""",
+            """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${outline.width} ${outline.height}" data-format="2">""",
             Background,
-            """<metadata>${art.clock.toWire()};${art.summary.toWire()}</metadata>""",
+            """<metadata>$metadata</metadata>""",
             """<path id="settlement" fill="none" stroke="#fff" d="${outline.settlement}"/>""",
             """<path id="building" fill="none" stroke="#fff" d="${outline.building}"/>""",
             "</svg>"
@@ -67,28 +102,35 @@ internal object WorldOpeningSvg {
         }
         if (!rows[2].startsWith("<metadata>") || !rows[2].endsWith("</metadata>")) return null
         val metadata = rows[2].removeSurrounding("<metadata>", "</metadata>").split(';')
-        if (metadata.size != 2) return null
+        if (metadata.size != 10) return null
         val clock = anchor(metadata[0])
         val summary = anchor(metadata[1])
         if (metadata[0].isNotEmpty() && clock == null || metadata[1].isNotEmpty() && summary == null) return null
+        val databaseKey = metadata[2].takeIf(digest::matches) ?: return null
+        val generation = metadata[3].toLongOrNull()?.takeIf { it >= 0 } ?: return null
+        val domainSha = metadata[4].takeIf(digest::matches) ?: return null
+        val quality = metadata[5].takeIf { it in setOf("paper","performance","balanced","cinematic") } ?: return null
+        val shot = WorldInterfaceShot.entries.firstOrNull { it.name == metadata[6] && it.isOpeningShot() } ?: return null
+        val bearing = metadata[7].toDoubleOrNull()?.takeIf { it.isFinite() && abs(it) <= Math.PI } ?: return null
+        val sceneKey = metadata[8].takeIf { it.isEmpty() || digest.matches(it) } ?: return null
+        val physicalKey = metadata[9].takeIf { it.isEmpty() || digest.matches(it) } ?: return null
         val settlement = path(rows[3], "settlement") ?: return null
         val building = path(rows[4], "building") ?: return null
-        return WorldOpeningArt(WorldOpeningOutline(width, height, building, settlement), clock, summary)
+        return WorldOpeningArt(WorldOpeningOutline(width, height, building, settlement), clock, summary,
+            databaseKey, generation, domainSha, WorldOpeningView(quality, shot, bearing, sceneKey, physicalKey))
     }
 }
 
 internal class WorldOpeningCache private constructor(context: Context) {
-    private val file = AtomicFile(File(context.cacheDir, "immersive-opening-v1.svg"))
+    private val file = AtomicFile(File(context.cacheDir, "immersive-opening-v2.svg"))
     private val worker = Executors.newSingleThreadExecutor { work ->
         Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); work.run() }, "world-opening-svg")
     }
     private data class Key(
-        val identity: WorldRequestIdentity,
-        val building: String?,
-        val shot: WorldInterfaceShot,
+        val stamp: WorldOpeningStamp,
+        val view: WorldOpeningView,
         val width: Int,
         val height: Int,
-        val bearing: Int,
         val mesh: NativePacketSource?
     )
     private val current = MutableStateFlow<WorldOpeningArt?>(null)
@@ -109,15 +151,17 @@ internal class WorldOpeningCache private constructor(context: Context) {
         }
     }.getOrNull()
 
-    @Synchronized fun prepare(identity: WorldRequestIdentity, layout: WorldInterfaceLayout, meshes: List<NativePacketSource>) {
+    @Synchronized fun prepare(stamp: WorldOpeningStamp, quality: String, layout: WorldInterfaceLayout, meshes: List<NativePacketSource>) {
         val shot = layout.scene.shot
-        if (shot !in setOf(WorldInterfaceShot.QUICK, WorldInterfaceShot.ARMED, WorldInterfaceShot.FOCUS, WorldInterfaceShot.REST)) return
+        if (!shot.isOpeningShot()) return
         val projection = layout.arrival ?: return
         if (meshes.isEmpty()) return
         val id = layout.framing.anchor.subject?.id
         val subject = meshes.firstOrNull { it.owner == "building:$id" }
-        val next = Key(identity, id, shot, projection.width, projection.height,
-            (projection.frame.azimuth * 200).roundToInt(), subject)
+        val bearing = layout.framing.anchor.bearing
+        val view = WorldOpeningView(quality, shot, atan2(sin(bearing), cos(bearing)),
+            WorldOpeningView.buildingKey(layout.scene.buildingId), WorldOpeningView.buildingKey(id))
+        val next = Key(stamp, view, projection.width, projection.height, subject)
         if (key == next) return
         key = next
         pending?.cancel(true)
@@ -129,7 +173,8 @@ internal class WorldOpeningCache private constructor(context: Context) {
                     val (x, y) = projection.screen(plane.center) ?: return null
                     return WorldOpeningPosition((x * 1000 / projection.width).roundToInt(), (y * 1000 / projection.height).roundToInt())
                 }
-                val art = WorldOpeningArt(paths, point { it in setOf("clock/idle", "clock/focus", "clock/rest") }, point { it == "clock/info" })
+                val art = WorldOpeningArt(paths, point { it in setOf("clock/idle", "clock/focus", "clock/rest") },
+                    point { it == "clock/info" }, stamp.diskKey, stamp.generation, stamp.domainSha, view)
                 val svg = WorldOpeningSvg.encode(art)
                 if (svg.length <= WorldOpeningSvg.MaxBytes) adopt(next, art, svg)
             } catch (_: java.util.concurrent.CancellationException) {
@@ -160,3 +205,7 @@ internal class WorldOpeningCache private constructor(context: Context) {
         }
     }
 }
+
+internal fun WorldInterfaceShot.isOpeningShot() =
+    this == WorldInterfaceShot.QUICK || this == WorldInterfaceShot.ARMED ||
+        this == WorldInterfaceShot.FOCUS || this == WorldInterfaceShot.REST

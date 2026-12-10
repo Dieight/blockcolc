@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.blockcolc.preview.ui.LocalNativeUi
 import com.blockcolc.preview.ui.LocalNativeSheetPortal
 import com.blockcolc.preview.ui.NativeBackdrop
+import com.blockcolc.preview.ui.NativePalette
 import com.blockcolc.preview.ui.nativeScreenBounds
 import com.blockcolc.preview.ui.withGlassInk
 import com.blockcolc.world.NativeGlassMaterial
@@ -86,7 +87,7 @@ internal enum class WorldPageDepth(val frost: Float) {
     val normalized = frost / WorldPageDepth.EDITOR.frost
     val material = NativeGlassMaterial(
         blur = 29f * normalized, saturation = 1f - .44f * normalized, brightness = 1f - .42f * normalized,
-        tintAlpha = 0f, highlightAlpha = 0f, ceiling = 1f - .52f * normalized,
+        tintAlpha = 0f, highlightAlpha = 0f, ceiling = 1f - .60f * normalized,
     )
     DisposableEffect(backdrop, region) { onDispose { backdrop.remove(region) } }
     SideEffect {
@@ -97,7 +98,7 @@ internal enum class WorldPageDepth(val frost: Float) {
     val opacity = when {
         ui.reduceTransparency -> if (effectiveDepth == WorldPageDepth.WORLD) 0f else 1f
         !backdrop.ready -> normalized.coerceIn(0f, 1f)
-        else -> (frost * .27f).coerceIn(0f, .81f)
+        else -> (frost * .20f + minOf(frost,1f) * .10f).coerceIn(0f, .70f)
     }
     Box(
         Modifier.fillMaxSize().onGloballyPositioned { bounds = it.nativeScreenBounds(view) }
@@ -110,8 +111,9 @@ internal enum class WorldPageDepth(val frost: Float) {
         val pageTitle = edit?.label ?: title?.text ?: scene.title
         val rows = scene.objects.filterNot { it === title || it.action == "back" }
         CompositionLocalProvider(LocalContentColor provides Color.White) {
-            val glassTheme = MaterialTheme.colorScheme.withGlassInk(Color.White).copy(
+            val glassTheme = NativePalette.dark.withGlassInk(Color.White).copy(
                 primary = Color(0xffa9decf), onPrimary = Color(0xff10201c),
+                surface = Color(0xff162320), surfaceVariant = Color(0xff22322f),
                 outlineVariant = Color.White.copy(alpha = .16f)
             )
             MaterialTheme(colorScheme = glassTheme) {
