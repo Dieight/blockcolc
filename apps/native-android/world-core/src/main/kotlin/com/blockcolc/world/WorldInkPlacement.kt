@@ -87,9 +87,9 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 }
             }
             if(shot==WorldInterfaceShot.OVERVIEW){
-                val upper=(if(wide).083 else .078)+.079*short/height
-                if(o.id=="overview/summary")return skySlot(if(wide).196 else .265,upper,if(wide).27 else .435,
-                    if(wide).104 else .098,.82,if(wide).15 else .142)
+                val upper=(if(wide).087 else .084)+(if(wide).082 else .107)*short/height
+                if(o.id=="overview/summary")return skySlot(if(wide).208 else .302,upper,if(wide).285 else .448,
+                    if(wide).129 else .147,.82,if(wide).163 else .191)
                 if(o.id=="overview/directory")return skySlot(if(wide).774 else .739,upper-.002,if(wide).218 else .292,.096,.91,.13)
                 if(o.id=="directory/destination")return skySlot(.620,upper,if(wide).215 else .322,.118,.86,.14)
                 if(o.id=="directory/previous")return skySlot(if(wide).459 else .377,upper,if(wide).066 else .094,.104,.86,.12)
@@ -166,19 +166,27 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             return Position(projection.at(x,y,safe),m.w*width*units,m.h*short*units,bright)
         }
         val close=room==null && shot in setOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS,WorldInterfaceShot.REST)
-        val subjectOwner=if(close)framing.anchor.subject?.id?.let(world::owner) else null
-        val readoutOffset=if(subjectOwner!=null){
+        val subjectId = framing.anchor.subject?.id?.takeIf { close }
+        val facade = subjectId?.let { id -> meshes.firstOrNull { it.owner == "building:$id" && it.world != null } }
+        val silhouette = facade?.let {
+            WorldMeshDepth(projection, 96).apply { add(it, opaqueOnly = false) }
+        }
+        // A picking-only scene still knows the installed construction bounds.
+        val bounds = if (silhouette == null) subjectId?.let { world.owner(it)?.extent() } else null
+        val readoutOffset=if(silhouette!=null || bounds!=null){
             val left=if(wide).22 else .29
             val choices=if(wide)listOf(0.0 to 0.0,-.04 to .016,-.066 to .025,-.034 to .065,0.0 to .085)
                 else listOf(.019 to 0.0,.019 to .042,.019 to .076,.022 to .105,.019 to .138,.02 to .152)
-            // Test the complete reading group against the actual project mesh. A clear
-            // centre can still place the edge of the 5 or the ruler directly on its contour.
+            // Sample the same projected house for every possible clock position.
+            // Walking the building's picking tree for each sample stalls the camera handoff.
             choices.minBy{(dx,dy)->
                 var hits=0
                 val extent=if(wide).109 else .196
                 for(row in listOf(-.105,-.056,.0,.066,.142))for(col in -2..2){
-                    val ray=projection.ray((left+dx+extent*col*.5)*width,(.681+dy)*height+row*short)
-                    if(subjectOwner.hit(ray,Double.POSITIVE_INFINITY).isFinite())hits++
+                    val x=(left+dx+extent*col*.5)*width
+                    val y=(.681+dy)*height+row*short
+                    val depthAtSample = silhouette?.at(x,y) ?: bounds!!.near(projection.ray(x,y),Double.POSITIVE_INFINITY)
+                    if(depthAtSample.isFinite())hits++
                 }
                 hits+abs(dx)*.45+abs(dy)*.65
             }
@@ -201,7 +209,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
         val objects=layout.objects.map{item->
             val anchor=marks.getValue(item.obj.id);val p=anchor.position
             // The title, seven-day trace and figure open the same real statistics page.
-            val touchHeight=if(item.obj.id=="overview/summary")p.height*1.54 else p.height
+            val touchHeight=if(item.obj.id=="overview/summary")p.height*1.24 else p.height
             val touchWidth=when{
                 close && item.obj===hero->p.width*.79
                 close && item.obj.id in setOf("clock/scale","timer/start")->p.width*.87
@@ -220,16 +228,16 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 WorldInkDetail.MAIN -> when(word.type){
                     WorldInkType.TIMER -> .77 to .90
                     WorldInkType.NOTE -> .73 to .86
-                    WorldInkType.SKY_METRIC -> .44 to .60
-                    WorldInkType.SKY_NAV -> .74 to .51
+                    WorldInkType.SKY_METRIC -> .50 to .82
+                    WorldInkType.SKY_NAV -> .78 to .62
                     WorldInkType.CAPTION -> .84 to .74
                     WorldInkType.DATE -> .83 to .81
                     WorldInkType.LABEL -> .85 to .74
                     else -> .93 to .87
                 }
-                WorldInkDetail.CAPTION_ABOVE -> .77 to (if(word.sourceId=="overview/summary").265 else .25)
+                WorldInkDetail.CAPTION_ABOVE -> if(word.sourceId=="overview/summary").94 to .32 else .77 to .25
                 WorldInkDetail.CAPTION_BELOW -> .88 to .55
-                WorldInkDetail.WEEK -> .355 to .31
+                WorldInkDetail.WEEK -> .40 to .43
                 WorldInkDetail.ANCHOR -> .16 to .16
                 WorldInkDetail.AIR -> when{
                     calendarField -> 1.5 to 3.8
@@ -238,7 +246,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 }
             }
             val dy=when(word.detail){
-                WorldInkDetail.CAPTION_ABOVE -> if(word.sourceId=="overview/summary").475 else .50
+                WorldInkDetail.CAPTION_ABOVE -> if(word.sourceId=="overview/summary").52 else .50
                 WorldInkDetail.CAPTION_BELOW -> -.72
                 WorldInkDetail.WEEK -> -.065
                 WorldInkDetail.ANCHOR -> when(word.sourceId){"clock/info"->.13;"overview/directory"->0.0;else->.41}
@@ -247,8 +255,8 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             }
             val dx=when(word.detail){
                 WorldInkDetail.ANCHOR->(when(word.sourceId){"clock/info"->-.47;"overview/directory"->-.35;else->-.31})*p.width
-                WorldInkDetail.WEEK->.245*p.width
-                else->if(word.type==WorldInkType.SKY_METRIC)-.17*p.width else 0.0
+                WorldInkDetail.WEEK->.267*p.width
+                else->if(word.type==WorldInkType.SKY_METRIC)-.215*p.width else 0.0
             }
             val c=plane.corner(p.center,dx,dy*p.height)
             val separation=if(field)p.height*.073 else 0.0

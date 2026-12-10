@@ -57,13 +57,13 @@ data class WorldWeekInk(val levels:List<Int>):WorldInkGraphic {
     init { require(levels.size==7 && levels.all{it in 0..4}) }
     override fun texture(brightBackground:Boolean):NativePixelTexture {
         val width=119;val height=24;val pixels=ByteBuffer.allocate(width*height*4)
-        val color=if(brightBackground)intArrayOf(70,90,98) else intArrayOf(221,233,225)
+        val color=if(brightBackground)intArrayOf(37,55,63) else intArrayOf(221,233,225)
         val edgeColor=if(brightBackground)220 else 44
         for(y in 0 until height)for(x in 0 until width){
             val index=(x/17).coerceIn(0,6);val level=levels[index]
             val px=(x%17)-8.0;val bottom=19.0;val top=bottom-level*3.85
-            val d=hypot(px,(y.toDouble()-y.toDouble().coerceIn(top,bottom)))-1.50
-            val edge=(.72-d).coerceIn(0.0,1.0)*(if(level>0).76+.047*level else .62)
+            val d=hypot(px,(y.toDouble()-y.toDouble().coerceIn(top,bottom)))-1.76
+            val edge=(.72-d).coerceIn(0.0,1.0)*(if(level>0).86+.035*level else .78)
             val outline=(1.35-d).coerceIn(0.0,1.0)*(1.0-edge)*(if(brightBackground).29 else .23)
             val alpha=edge+outline
             for(c in color)pixels.put((if(alpha>.002)(c*edge+edgeColor*outline)/alpha else c.toDouble()).roundToInt().toByte())

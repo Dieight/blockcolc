@@ -152,7 +152,10 @@ object WorldDistrictTour {
         // Voxel walls follow the world axes. Face-on views lose the adjoining wall, while a
         // diagonal aimed at a corner can hide details. Only fall back if clear oblique routes fail.
         val (oblique,fallback)=routes.partition{facadeAngle(it) in 15.0..35.0}
-        val approaches=oblique+fallback
+        val light=sun?.takeIf{it.y>0.0 && hypot(it.x,it.z)>.25}
+        fun litSide(angle:Double)=light?.let{(cos(angle)*it.x+sin(angle)*it.z)/hypot(it.x,it.z)} ?: 1.0
+        val (warm,shade)=oblique.partition{litSide(it)>.54}
+        val approaches=warm+shade+fallback
         for(angle in approaches){
             var minimum=1.0
             // The selected side must still show the facade when a thumb moves a few degrees.
@@ -191,7 +194,7 @@ object WorldDistrictTour {
                 }
                 val view=visible.toDouble()/samples.coerceAtLeast(1)
                 val flatPenalty=max(0.0,15.0-facadeAngle(angle))*.006
-                val grade=view-min(.26,darkFaces/180.0*1.65)-flatPenalty
+                val grade=view-min(.26,darkFaces/180.0*1.65)-flatPenalty-max(0.0,.30-litSide(angle))*.025
                 minimum=min(minimum,grade)
                 if(minimum<=bestGrade)break
             }

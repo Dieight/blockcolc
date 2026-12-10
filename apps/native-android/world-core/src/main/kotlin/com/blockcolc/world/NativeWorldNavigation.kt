@@ -26,6 +26,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private var fitted=camera.fittedDistance
     private var minimum=1.0;private var maximum=1.0
     private var distance=1.0
+    private var outdoorFov=camera.fov
     private var pitch=38*PI/180
     private var azimuth=PI/4
     private var interior:NativeInteriorPose?=null
@@ -56,7 +57,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         if(leaving || value==null)statisticsView=null
         if(old?.shot!=value?.shot || old?.site!=value?.site)coastAt=0L
         district = value
-        if (value == null){userBearing=null;roomBearing=null}
+        if (value == null){userBearing=null;roomBearing=null;outdoorFov=camera.fov}
         if(value!=null && (old?.site!=value.site || old.shot!=value.shot ||
                 value.shot==WorldInterfaceShot.GALLERY && old.anchor.subject?.id!=value.anchor.subject?.id))manualComposition=false
         if (old!=null && value!=null && manualComposition && !touching && old.anchor!=value.anchor && !indoors) {
@@ -104,6 +105,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val durationNs:Long,val arcLift:Double=0.0,val isOpening:Boolean=false,
         var previous:Long?=null,var elapsed:Long=0,
         val cinematic:Boolean=false,val room:Boolean=false,val gallery:Boolean=false,
+        val fromFov:Double?=null,val toFov:Double?=null,
     )
     private var opening:CameraTransition?=null
     val openingActive:Boolean get()=opening?.isOpening==true
@@ -176,12 +178,13 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             return NativeOrbitFrame(look,e,1.0,1.0,1.0,1.0,p,a,interiorFov,null)}
         val horizontal=distance*cos(pitch)
         return NativeOrbitFrame(target,BlockPoint(target.x+horizontal*cos(azimuth),target.y+distance*sin(pitch),target.z+horizontal*sin(azimuth)),
-            distance,fitted,minimum,maximum,pitch,azimuth,camera.fov,selected)}
+            distance,fitted,minimum,maximum,pitch,azimuth,outdoorFov,selected)}
     val targetIds:List<String> get()=Collections.unmodifiableList(targets.map{it.id})
     fun adopt(camera:NativeSceneCamera,targets:List<NativeOrbitTarget>,resetSpatial:Boolean){
         val cueTarget = cue?.buildingId
         val targetChanged = cueTarget != null && this.targets.find { it.id == cueTarget } != targets.find { it.id == cueTarget }
         this.camera=camera;this.targets=owned(targets)
+        if(district==null)outdoorFov=camera.fov
         cue?.let {
             if (resetSpatial || targetChanged) {
                 if (!touching && (!manualComposition || selected != null && targets.none { it.id == selected })) {
@@ -380,7 +383,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             val district = this.district
             val districtBearing = district?.let{if(it.shot==WorldInterfaceShot.OVERVIEW)it.anchor.bearing else userBearing?:it.anchor.bearing} ?: bearing
             val districtPitch = district?.let{Math.toRadians(when(it.shot){
-                WorldInterfaceShot.OVERVIEW->16.4
+                WorldInterfaceShot.OVERVIEW->10.8
                 WorldInterfaceShot.GALLERY->34.0
                 WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS->1.35
                 WorldInterfaceShot.REST,WorldInterfaceShot.REPORT->17.0
@@ -388,6 +391,12 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             })} ?: toPitch
             val close = district?.shot in setOf(WorldInterfaceShot.QUICK, WorldInterfaceShot.ARMED, WorldInterfaceShot.FOCUS)
             val subject = district?.anchor?.subject
+            // A closer entrance pupil clears intervening terrain without losing either eave.
+            // Portrait benefits most from the wider lens; wide screens need only a small change.
+            val shotFov=if(close && subject!=null){
+                val portrait=((1.65-aspect)/.85).coerceIn(0.0,1.0)
+                max(camera.fov,min(58.0,camera.fov*(1.10+.25*portrait)))
+            } else camera.fov
             val to = if (close && district != null && subject != null) {
                 // Use the part actually constructed as the centre of the shot. The camera keeps
                 // its direction while it approaches, including a bearing chosen by touch.
@@ -401,7 +410,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
                     val halfAngle=atan(tan(camera.fov*PI/360)*min(1.0,aspect))
                     max(district.width/(2*tan(halfAngle)),district.height/(2*tan(camera.fov*PI/360)))*1.18+district.nearDepth
                 }else if(close && subject != null){
-                    val slope=tan(camera.fov*PI/360)
+                    val slope=tan(shotFov*PI/360)
                     val side=abs(sin(districtBearing))*subject.width+abs(cos(districtBearing))*subject.depth
                     val front=(abs(cos(districtBearing))*subject.width+abs(sin(districtBearing))*subject.depth)*.5
                     val envelope=max(side/(2*aspect*slope),subject.height/(2*slope))
@@ -432,14 +441,30 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
                 fitted = toDistance; minimum = toDistance * .27; maximum = max(toDistance * 4.0,fromDistance)
             }
             val gallery=district?.shot==WorldInterfaceShot.GALLERY
+            // Turn the lens up from the raised overlook while keeping the eye above the town.
+            // The closest building foot limits the shift on compact or steep settlements.
+            val aim=if(district?.shot==WorldInterfaceShot.OVERVIEW){
+                val cp=cos(districtPitch);val sp=sin(districtPitch)
+                val slope=tan(shotFov*PI/360)*.92
+                var lift=toDistance*(sin(Math.toRadians(16.4))-sp)
+                for(home in targets)if(!home.id.startsWith("reward:")){
+                    val base=(home.position.x-to.x)*cos(districtBearing)+(home.position.z-to.z)*sin(districtBearing)
+                    val radial=base+.5*(abs(cos(districtBearing))*home.width+abs(sin(districtBearing))*home.depth)
+                    val dy=home.position.y-to.y
+                    val depth=if(orthographic)toDistance else toDistance-radial*cp-dy*sp
+                    val room=dy*cp-radial*sp+slope*depth
+                    lift=min(lift,room/(if(orthographic)cp else cp-slope*sp))
+                }
+                to.copy(y=to.y+lift.coerceAtLeast(0.0))
+            }else to
             val travel=hypot(to.x-fromTarget.x,to.z-fromTarget.z)
             val arc=if(gallery)(travel*.14).coerceIn(0.0,5.8)
                 else if(district?.shot==WorldInterfaceShot.OVERVIEW)(toDistance*.025).coerceIn(.5,3.5)
                 else if(celebrate)(toDistance*.028).coerceIn(.35,2.0) else 0.0
             target = fromTarget
             distance = fromDistance
-            CameraTransition(fromTarget, to, fromDistance, toDistance, pitch, districtPitch, azimuth,
-                nearestBearing(azimuth, districtBearing), duration, arcLift = arc, cinematic = true,gallery=gallery)
+            CameraTransition(fromTarget, aim, fromDistance, toDistance, pitch, districtPitch, azimuth,
+                nearestBearing(azimuth, districtBearing), duration, arcLift = arc, cinematic = true,gallery=gallery,fromFov=outdoorFov,toFov=shotFov)
         }
         opening = transition
         val settled = transition.from == transition.to && abs(transition.fromDistance - transition.toDistance) < 1e-7 &&
@@ -464,6 +489,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             if (p >= 1.0) opening = null
             return
         }
+        if(value.fromFov!=null && value.toFov!=null)outdoorFov=value.fromFov+(value.toFov-value.fromFov)*eased
         val lift=if(value.arcLift>0.0)sin(PI*p)*value.arcLift else 0.0
         val dx=value.to.x-value.from.x;val dz=value.to.z-value.from.z
         val bend=if(value.gallery)lift*.55/max(.001,hypot(dx,dz)) else 0.0

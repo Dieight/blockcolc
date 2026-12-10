@@ -74,7 +74,7 @@ internal class AndroidWorldLettering(context: Context, style: String) : WorldLet
                 textSize = when (role) {
                     WorldInkType.TIMER -> 98f
                     WorldInkType.TITLE -> 72f
-                    WorldInkType.CAPTION -> 48f
+                    WorldInkType.CAPTION -> if(type==WorldInkType.NOTE)53f else 48f
                     WorldInkType.DATE -> 52f
                     else -> 60f
                 }
@@ -137,12 +137,12 @@ internal class AndroidWorldLettering(context: Context, style: String) : WorldLet
             // Some Android fallback CJK families have only the regular master. A fractional
             // erosion at the supersampled coverage edge gives those strokes the intended
             // optical weight, preserving counters and the user's original pixel typeface.
-            val trim=if(!pixel && content.any { it in '\u3400'..'\u9fff' }) .52f else 0f
-            val skyGuide=brightBackground && type in setOf(WorldInkType.NOTE,WorldInkType.SKY_CAPTION,WorldInkType.SKY_NAV)
-            val edgeOpacity=when { skyGuide->.27f; brightBackground && type==WorldInkType.SKY_METRIC->.88f; brightBackground->.69f; else->.21f }
+            val skyGuide=brightBackground && type in setOf(WorldInkType.NOTE,WorldInkType.SKY_CAPTION,WorldInkType.SKY_NAV,WorldInkType.SKY_METRIC)
+            val trim=if(!pixel && content.any { it in '\u3400'..'\u9fff' }) (if(skyGuide).16f else .52f) else 0f
+            val edgeOpacity=when { skyGuide->.12f; brightBackground->.69f; else->.21f }
             val coreColor=when {
-                skyGuide->intArrayOf(71,84,91)
-                brightBackground && type==WorldInkType.SKY_METRIC->intArrayOf(233,234,227)
+                skyGuide && type==WorldInkType.SKY_METRIC->intArrayOf(29,49,59)
+                skyGuide->intArrayOf(44,58,66)
                 brightBackground->intArrayOf(216,219,216)
                 else->intArrayOf(209,212,209)
             }

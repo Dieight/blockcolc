@@ -1,6 +1,7 @@
 package com.blockcolc.world
 
 import com.blockcolc.world.generation.BlockPoint
+import com.blockcolc.world.generation.AttributeBlockGeometry
 import com.blockcolc.world.generation.CuboidGeometry
 import org.junit.Assert.*
 import org.junit.Test
@@ -18,6 +19,35 @@ class WorldInterfaceTest {
         WorldInterfaceObject("clock/scale",WorldInterfaceRole.ENTRY,"Set duration",action="time/arm"),
         WorldInterfaceObject("clock/info",WorldInterfaceRole.ENTRY,"Today","2 / 4","overview/open")
     ),shot,WorldInterfaceTimeScale(45,5,120,5),house.id)
+    @Test fun timeAndRulerAvoidTheInstalledFacadeWithoutASecondPickingIndex() {
+        val width = 720
+        val height = 1440
+        val layout = WorldInterfaceArchitecture.layout(scene(WorldInterfaceShot.QUICK),
+            WorldInterfaceAnchor.place(WorldInterfaceSite.CLOCK, camera, house, null))
+        val orbit = NativeWorldNavigation(camera, listOf(house), width.toDouble()/height)
+        orbit.interfaceFraming(layout.framing)
+        orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER, house.id), true)
+        val view = orbit.projection(width, height)
+        val wall = listOf(.04 to .59, .55 to .59, .55 to .74, .04 to .74).map { (x,y) ->
+            view.at(x * width, y * height, view.frame.distance)
+        }
+        val vertices = FloatArray(12) { i -> wall[i/3][i%3].toFloat() }
+        val geometry = AttributeBlockGeometry(vertices, FloatArray(12) { i -> if (i%3 == 1) 1f else 0f },
+            index=intArrayOf(0,1,2,0,2,3))
+        val identity = FloatBuffer.wrap(FloatArray(16) { i -> if (i%5 == 0) 1f else 0f })
+        val mesh = NativePacketBuilder("building:" + house.id).also {
+            it.add(geometry, NativeRenderMaterial(), identity)
+        }.build()
+        val placement = WorldInkPlacement(camera, listOf(house), null, width, height,
+            NativeWorldPickIndex.EMPTY, WorldInterfaceOcclusion(), listOf(mesh)).place(layout)
+        val time = placement.objects.single { it.obj.id == "clock/idle" }
+        val ruler = placement.objects.single { it.obj.id == "clock/scale" }
+        val timeY = requireNotNull(view.screen(time.center)).second
+        val rulerY = requireNotNull(view.screen(ruler.center)).second
+        assertTrue("Keep the whole countdown beneath the projected wall",timeY - .105 * width > .74 * height)
+        assertTrue(rulerY > timeY && rulerY < height)
+    }
+
     @Test fun nearShotsPushInAlongTheUsersBearingAndEveryGlyphCanBePickedInBothProjections(){
         for(paper in listOf(true,false))for((w,h) in listOf(720 to 1440,1440 to 720)){
             val cam=camera(paper)
