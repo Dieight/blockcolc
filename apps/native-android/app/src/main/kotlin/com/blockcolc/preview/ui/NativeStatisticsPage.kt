@@ -24,10 +24,22 @@ import com.blockcolc.presentation.*
 import com.blockcolc.preview.WorkspaceUiState
 import java.time.LocalDate
 
-@Composable fun NativeStatisticsPage(s:WorkspaceUiState,runtime:WorkspaceActions){
+@Composable fun NativeStatisticsPage(s:WorkspaceUiState,runtime:WorkspaceActions) {
+    NativeStatisticsPage(s,runtime,null,null)
+}
+
+@Composable internal fun NativeStatisticsPage(
+    s:WorkspaceUiState,
+    runtime:WorkspaceActions,
+    worldSelection:Pair<String,String>?,
+    onOpenGallery:(()->Unit)?,
+    onRange:(String,String)->Unit={_,_->},
+){
     val ui=LocalNativeUi.current;val workspace=s.workspace?:return
     val colors=MaterialTheme.colorScheme
-    var first by rememberNativePageState("statistics/first"){workspace.today};var last by rememberNativePageState("statistics/last"){workspace.today}
+    var localFirst by rememberNativePageState("statistics/first"){workspace.today}
+    var localLast by rememberNativePageState("statistics/last"){workspace.today}
+    val (first,last)=worldSelection?:Pair(localFirst,localLast)
     val summary=remember(workspace,first,last){workspace.range(first,last)}
     val label=if(summary.start==summary.end)if(summary.end==workspace.today)ui.text("今天")else summary.end.replace('-','.')else "${summary.start.replace('-','.')} — ${summary.end.replace('-','.')}"
     var achievementsOpen by rememberSaveable{mutableStateOf(false)}
@@ -35,7 +47,7 @@ import java.time.LocalDate
 
     NativePageScroll{
         // Pure clean title, zero duplicate header actions
-        NativePageTitle(ui.text("统计"))
+        if(worldSelection==null)NativePageTitle(ui.text("统计"))
 
         // Naked hero stats + frameless 26-week heatmap directly on canvas
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -56,12 +68,18 @@ import java.time.LocalDate
                     NativeText(ui.text("活跃日"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
                 }
             }
-            NativeHeatmap(workspace,first,last){a,b->first=a;last=b}
+            NativeHeatmap(workspace,first,last){a,b->
+                if(worldSelection!=null)onRange(a,b)else{localFirst=a;localLast=b}
+            }
         }
 
         if(workspace.details!=WorkspaceDetails.READY){
             FormalCard{NativeHistoryDetailsStatus(s,runtime)}
             return@NativePageScroll
+        }
+
+        if(onOpenGallery!=null) {
+            FormalTextAction(if(ui.language=="en")"View buildings" else "看建筑","cube",onOpenGallery)
         }
 
         // Frameless L14 Golden-Angle Constellation
@@ -246,7 +264,7 @@ import java.time.LocalDate
     val start=remember(today){today.minusDays((today.dayOfWeek.value-1).toLong()+25*7)}
     val dates=remember(start){List(26*7){start.plusDays(it.toLong()).toString()}}
     val days=remember(workspace){workspace.days.associateBy{it.date}}
-    var band by rememberNativePageState<Int?>("statistics/band"){null};var cursor by rememberNativePageState("statistics/cursor"){workspace.today};var keyboardAnchor by rememberNativePageState<String?>("statistics/keyboard-anchor"){null}
+    var band by rememberNativePageState<Int?>("statistics/band"){null};var cursor by rememberNativePageState("statistics/cursor"){last};var keyboardAnchor by rememberNativePageState<String?>("statistics/keyboard-anchor"){null}
     var width by remember{mutableFloatStateOf(1f)}
     val progress=remember{Animatable(if(ui.reduceMotion)26f else 0f)};val active=LocalNativePageActive.current
     LaunchedEffect(active,ui.reduceMotion){if(active)progress.animateTo(26f,tween(if(ui.reduceMotion)0 else ((26f-progress.value).coerceAtLeast(0f)/26f*900).toInt(),easing=LinearEasing))}

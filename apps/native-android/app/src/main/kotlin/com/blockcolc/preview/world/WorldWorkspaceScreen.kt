@@ -1,6 +1,7 @@
 package com.blockcolc.preview.world
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
@@ -12,6 +13,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import com.blockcolc.presentation.TimerSurface
 import com.blockcolc.preview.*
 import com.blockcolc.preview.ui.NativeBackdrop
+import com.blockcolc.preview.ui.NativePageMemory
+import com.blockcolc.preview.ui.NativePageState
+import com.blockcolc.preview.ui.NativeStatisticsPage
 import com.blockcolc.preview.ui.LocalDateCountdownPreference
 import com.blockcolc.preview.ui.LocalNativeUi
 import com.blockcolc.preview.ui.NativeSystemBars
@@ -72,6 +76,10 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val page by pageSelection
     val english=s.preferences.language=="en"
     val countdown=WorldCountdown(LocalDateCountdownPreference.current,english)
+    val settingsScroll=remember(s.generation){ScrollState(0)}
+    val settingsMemory=remember(s.generation){NativePageMemory()}
+    val statisticsScroll=remember(s.generation){ScrollState(0)}
+    val statisticsMemory=remember(s.generation){NativePageMemory()}
     val today=s.workspace?.today?.let{java.time.LocalDate.parse(it)}?:java.time.LocalDate.now()
     val sites=listOf("timer","tasks","statistics","friends","study","settings")
     val movingClock=s.timer?.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST)
@@ -373,9 +381,25 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             onHandoff={openingReleased=true})
         val settingsPage = settings?.takeIf { s.ready && page == "settings" && currentDraft.section.isEmpty()
             && post.route.isEmpty() && request == null && s.importSummary == null }
+        val originalPage: (@Composable () -> Unit)? = when {
+            settingsPage!=null -> ({
+                NativePageState("world/settings",settingsScroll,settingsMemory) { settingsPage { post.enter() } }
+            })
+            s.ready && page=="statistics" && currentDraft.section.isEmpty() && post.route.isEmpty() &&
+                request==null && s.importSummary==null -> ({
+                NativePageState("world/statistics",statisticsScroll,statisticsMemory) {
+                    val last=currentDraft.endDay?:today.toString()
+                    val first=currentDraft.startDay?:last
+                    NativeStatisticsPage(s,runtime,first to last,onOpenGallery={action("gallery/open")}){a,b->
+                        action("day-range/$a/$b")
+                    }
+                }
+            })
+            else -> null
+        }
         WorldFrostedPage(pageDepth,routeKey,scene,backdrop,request,memory.text,memory::updateText,::action,
             startup=!openingReleased, changingWorld=changingWorld,
             retryWorld=if(openingReleased&&openingFailed)::retryWorld else null,
-            content = settingsPage?.let { draw -> { draw { post.enter() } } })
+            content = originalPage)
     }
 }

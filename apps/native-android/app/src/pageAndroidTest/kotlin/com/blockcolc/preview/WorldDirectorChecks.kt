@@ -167,14 +167,21 @@ private fun checkFrostedWorkspace(test: ImmersivePageInstrumentation, evidence: 
     }
     fun back() = check(test.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
     waitForVisual("one native full-screen glass region") { glassRegions() == 1 }
-    val day = test.labelsOnScreen().first { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
+    fun selectedDate()=test.find("专注日历","Focus calendar")?.stateDescription?.toString()
+    val initialDate=checkNotNull(selectedDate())
+    press("前一天","Previous day")
+    waitForVisual("calendar changes the selected date") { selectedDate()?.let{it!=initialDate}==true }
+    val day=checkNotNull(selectedDate())
+    val galleryBounds=Rect().also(test.waitFor("看建筑","View buildings")::getBoundsInScreen)
     evidence.still("statistics-index")
     evidence.transition("statistics", "gallery", "gallery/open", { press("看建筑", "View buildings") }, {
         directorReady(test, "GALLERY") && evidence.targets().any { it.id == "gallery/track" } && glassRegions() == 0
     })
     evidence.still("gallery")
     evidence.transition("gallery", "statistics-return", "system/back", ::back, {
-        glassRegions() == 1 && day in test.labelsOnScreen() && test.find("看建筑", "View buildings") != null
+        val gallery=test.find("看建筑","View buildings")
+        glassRegions()==1 && day==selectedDate() && gallery?.isVisibleToUser==true &&
+            Rect().also(gallery::getBoundsInScreen)==galleryBounds
     })
     evidence.still("statistics-return")
     back()
@@ -210,8 +217,21 @@ private fun checkWorldAppearanceChanges(
     fun frame() = checkNotNull(readWorldFrame(test))
     fun targets(value: JSONObject) = value.optJSONObject("navigation")?.optJSONArray("targets")?.length() ?: 0
     fun direct(value: JSONObject) = value.optJSONObject("colorPipeline")?.optJSONObject("config")?.optBoolean("direct")
-    fun change(from: String, to: String, labels: Array<String>, verify: (JSONObject) -> Boolean) {
+    fun reveal(labels:Array<String>, forward:Boolean) {
+        val size=frame()
+        val x=size.getInt("surfaceWidth")/2
+        val height=size.getInt("surfaceHeight")
+        val first=height*(if(forward)80 else 36)/100
+        val last=height*(if(forward)36 else 80)/100
+        repeat(6){
+            if(test.find(*labels)?.isVisibleToUser==true)return
+            val result=test.uiAutomation.executeShellCommand("input touchscreen swipe $x $first $x $last 340")
+            ParcelFileDescriptor.AutoCloseInputStream(result).use{it.readBytes()}
+            SystemClock.sleep(350)
+        }
         test.waitFor(*labels)
+    }
+    fun change(from: String, to: String, labels: Array<String>, verify: (JSONObject) -> Boolean) {
         val before = frame()
         evidence.transition(from, to, labels.first(), { press(labels) }, {
             val after = readWorldFrame(test)
@@ -223,8 +243,10 @@ private fun checkWorldAppearanceChanges(
         evidence.still(to)
     }
     fun environment() = readWorldWorkspace(test).domain.focusControlJson().getJSONObject("worldSettings").getString("environmentStyle")
+    reveal(arrayOf("海岛","Ocean island"),forward=true)
     change("settings-coast", "settings-island", arrayOf("海岛", "Ocean island")) { targets(it) > 1 && environment() == "ocean-island" }
     change("settings-island", "settings-coast-return", arrayOf("海岸", "Coast")) { targets(it) > 1 && environment() == "mosaic-coast" }
+    reveal(arrayOf("单体","Single"),forward=false)
     change("settings-coast-return", "settings-maquette", arrayOf("单体", "Single")) { targets(it) == 1 && direct(it) == true }
     change("settings-maquette", "settings-sky", arrayOf("天光", "Sky")) { targets(it) == 1 && direct(it) == false }
     evidence.transition("settings-sky", "overview-from-single", "system/back", back, {
