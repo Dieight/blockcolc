@@ -73,6 +73,9 @@ internal enum class WorldPageDepth(val frost: Float) {
     text: String,
     onText: (String) -> Unit,
     onAction: (String) -> Unit,
+    startup: Boolean,
+    changingWorld: Boolean,
+    retryWorld: (() -> Unit)?,
     content: (@Composable () -> Unit)? = null
 ) {
     val ui = LocalNativeUi.current
@@ -82,8 +85,14 @@ internal enum class WorldPageDepth(val frost: Float) {
     val effectiveDepth = if (topSheet == null) depth else WorldPageDepth.EDITOR
     val region = remember(backdrop) { Any() }
     var bounds by remember { mutableStateOf(Rect.Zero) }
-    val frost by animateFloatAsState(effectiveDepth.frost, if (ui.reduceMotion) snap() else tween(260), label = "workspace frost")
-    val samplesWorld = !ui.reduceTransparency && frost > .005f
+    val transitionFrost = when {
+        retryWorld != null -> WorldPageDepth.DETAIL.frost
+        changingWorld -> 2.55f
+        else -> 0f
+    }
+    val frost by animateFloatAsState(maxOf(effectiveDepth.frost,transitionFrost),
+        if (ui.reduceMotion) snap() else tween(if(changingWorld)160 else 300), label = "workspace frost")
+    val samplesWorld = !startup && !ui.reduceTransparency && frost > .005f
     val normalized = frost / WorldPageDepth.EDITOR.frost
     val material = NativeGlassMaterial(
         blur = 29f * normalized, saturation = 1f - .44f * normalized, brightness = 1f - .42f * normalized,
@@ -94,11 +103,11 @@ internal enum class WorldPageDepth(val frost: Float) {
         backdrop.requested = samplesWorld
         if (samplesWorld) backdrop.panel(region, bounds, material) else backdrop.remove(region)
     }
-    if (effectiveDepth == WorldPageDepth.WORLD && frost < .005f) return
+    if (effectiveDepth == WorldPageDepth.WORLD && transitionFrost == 0f && frost < .005f) return
     val opacity = when {
-        ui.reduceTransparency -> if (effectiveDepth == WorldPageDepth.WORLD) 0f else 1f
-        !backdrop.ready -> normalized.coerceIn(0f, 1f)
-        else -> (frost * .20f + minOf(frost,1f) * .10f).coerceIn(0f, .70f)
+        ui.reduceTransparency -> if (effectiveDepth == WorldPageDepth.WORLD && transitionFrost == 0f) 0f else 1f
+        startup -> (frost * .36f).coerceIn(0f, .94f)
+        else -> (frost * .19f + minOf(frost,1f) * .17f).coerceIn(0f, .74f)
     }
     Box(
         Modifier.fillMaxSize().onGloballyPositioned { bounds = it.nativeScreenBounds(view) }
@@ -177,6 +186,12 @@ internal enum class WorldPageDepth(val frost: Float) {
                                 verticalArrangement = Arrangement.spacedBy(entry.contentSpacing())
                             ) { entry.content(this) }
                         }
+                    }
+                }
+                if (retryWorld != null && depth == WorldPageDepth.WORLD && topSheet == null) {
+                    TextButton(retryWorld, Modifier.align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 24.dp)) {
+                        Text(ui.text("世界暂未准备好") + " · " + ui.text("重试"), color = Color.White)
                     }
                 }
             }

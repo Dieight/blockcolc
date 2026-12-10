@@ -43,6 +43,7 @@ class NativeBackdrop:AutoCloseable {
     var failed by mutableStateOf(false)
     var preparingSettlement by mutableStateOf(false)
     var preparingQuality by mutableStateOf(false)
+    internal var replacingWorld by mutableStateOf(false)
     var requestedSettlement by mutableStateOf<String?>(null)
     var requestedQuality by mutableStateOf<String?>(null)
     var requestedNarrative by mutableStateOf<String?>(null)

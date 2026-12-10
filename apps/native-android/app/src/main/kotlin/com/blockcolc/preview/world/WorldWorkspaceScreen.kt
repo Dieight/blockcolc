@@ -84,6 +84,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val openingStamp by runtime.openingStamp.collectAsState()
     val quality=s.preferences.lightingQuality
     val openingQuality=if(quality=="auto")remember(context){automaticQuality(context)}else quality
+    val openingLook=WorldOpeningLook.from(s.preferences.worldDisplayMode,s.preferences.singleBuildingBackdrop)
     val celebrations=runtime.celebrations
     var celebration by remember(celebrations){mutableStateOf<WorldInterfaceObject?>(null)}
     val safeToCelebrate=foreground&&frameReady&&openingReleased&&!movingClock&&page=="timer"&&memory.edit==null&&memory.draft.section.isEmpty()
@@ -167,7 +168,8 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     }
     val burst=celebration?.takeIf{safeToCelebrate}
     val scene=if(burst==null)content else content.copy(objects=content.objects+burst)
-    val pageDepth=WorldPageDepth.from(scene,currentDraft.section,request!=null,post.route.isNotEmpty(),s.importSummary!=null)
+    val pageDepth=WorldPageDepth.from(scene,currentDraft.section,request!=null,post.route.isNotEmpty(),
+        s.importSummary!=null&&s.backupImportIssue==null)
     val routeKey=listOf(page,currentDraft.section,request?.id.orEmpty(),post.route.toString()).joinToString("/")
     val startupScene = if (!openingReleased && page != "timer")
         WorldWorkspaceProjection.scene("timer",s,WorldWorkspaceDraft(),now) else scene
@@ -176,7 +178,10 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         pageDepth==WorldPageDepth.WORLD -> scene
         else -> scene.copy(objects=emptyList(),timeScale=null)
     }
-    val worldInput=openingReleased && frameReady && pageDepth==WorldPageDepth.WORLD &&
+    val changingWorld=openingReleased&&!openingFailed&&(backdrop.replacingWorld||
+        backdrop.requestedSettlement!=null||backdrop.requestedQuality!=null||
+        backdrop.requestedNarrative!=null||backdrop.requestedBackdrop!=null)
+    val worldInput=openingReleased && frameReady && !changingWorld && !openingFailed && pageDepth==WorldPageDepth.WORLD &&
         com.blockcolc.preview.ui.LocalNativeSheetPortal.current?.top==null
 
     fun travel(key:String){
@@ -353,20 +358,24 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     NativeSystemBars(true,darkStatusScrim=false)
     Box(Modifier.fillMaxSize()){
         val fullWorld=Modifier.fillMaxSize().onSizeChanged{size->backdrop.projectionHeight=size.height}
-        val currentOutline=cachedOpening?.takeIf{!s.ready||it.view.matches(startupScene,openingQuality)}
-        val preparedOutline=preparedOpening?.takeIf{it.belongsTo(openingStamp)&&it.view.matches(startupScene,openingQuality)}
+        val currentOutline=cachedOpening?.takeIf{!s.ready||it.view.matches(startupScene,openingQuality,openingLook)}
+        val preparedOutline=preparedOpening?.takeIf{it.belongsTo(openingStamp)&&it.view.matches(startupScene,openingQuality,openingLook)}
         viewport(WorkspaceViewport(true,true,false,quality,fullWorld,renderScene,callback,onView,
             {frameReady=it},{openingFailed=true},{geometryReady=it},inputEnabled=worldInput,
             openingPose=if(openingReleased)null else currentOutline))
-        if(!openingReleased || openingFailed) WorldOpeningLayer(currentOutline,preparedOutline,startupScene,
+        fun retryWorld(){openingFailed=false;backdrop.retryWorld()}
+        if(!openingReleased) WorldOpeningLayer(currentOutline,preparedOutline,startupScene,
             geometryReady=geometryReady&&!openingFailed,frameReady=frameReady&&s.ready&&!openingFailed,
             foreground=foreground,reduceMotion=LocalNativeUi.current.reduceMotion,
             english=english,onSettings=if(s.ready&&page=="timer"){{travel("settings")}}else null,
-            onRetry=if(openingFailed){{openingFailed=false;backdrop.retryWorld()}}else null,
+            showReadouts=pageDepth==WorldPageDepth.WORLD,
+            onRetry=if(openingFailed)::retryWorld else null,
             onHandoff={openingReleased=true})
-        val settingsPage = settings?.takeIf { openingReleased && page == "settings" && currentDraft.section.isEmpty()
+        val settingsPage = settings?.takeIf { s.ready && page == "settings" && currentDraft.section.isEmpty()
             && post.route.isEmpty() && request == null && s.importSummary == null }
         WorldFrostedPage(pageDepth,routeKey,scene,backdrop,request,memory.text,memory::updateText,::action,
+            startup=!openingReleased, changingWorld=changingWorld,
+            retryWorld=if(openingReleased&&openingFailed)::retryWorld else null,
             content = settingsPage?.let { draw -> { draw { post.enter() } } })
     }
 }

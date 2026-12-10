@@ -197,6 +197,43 @@ private fun checkFrostedWorkspace(test: ImmersivePageInstrumentation, evidence: 
     waitForVisual("back from the explanatory page") {
         test.find("界面风格说明", "About Interface style") != null && glassRegions() == 1
     }
+    checkWorldAppearanceChanges(test, evidence, ::press, ::back, overviewReady)
+}
+
+private fun checkWorldAppearanceChanges(
+    test: ImmersivePageInstrumentation,
+    evidence: WorldVisualEvidence,
+    press: (Array<out String>) -> Unit,
+    back: () -> Unit,
+    overviewReady: () -> Boolean,
+) {
+    fun frame() = checkNotNull(readWorldFrame(test))
+    fun targets(value: JSONObject) = value.optJSONObject("navigation")?.optJSONArray("targets")?.length() ?: 0
+    fun direct(value: JSONObject) = value.optJSONObject("colorPipeline")?.optJSONObject("config")?.optBoolean("direct")
+    fun change(from: String, to: String, labels: Array<String>, verify: (JSONObject) -> Boolean) {
+        test.waitFor(*labels)
+        val before = frame()
+        evidence.transition(from, to, labels.first(), { press(labels) }, {
+            val after = readWorldFrame(test)
+            after != null && after.optLong("presentationIdentity") != before.getLong("presentationIdentity") &&
+                after.optLong("gpuReadyFrames") > before.getLong("gpuReadyFrames") &&
+                after.optInt("surfaceCreations") == before.optInt("surfaceCreations") &&
+                after.optJSONObject("colorPipeline")?.optInt("glassRegions") == 1 && verify(after)
+        })
+        evidence.still(to)
+    }
+    fun environment() = readWorldWorkspace(test).domain.focusControlJson().getJSONObject("worldSettings").getString("environmentStyle")
+    change("settings-coast", "settings-island", arrayOf("海岛", "Ocean island")) { targets(it) > 1 && environment() == "ocean-island" }
+    change("settings-island", "settings-coast-return", arrayOf("海岸", "Coast")) { targets(it) > 1 && environment() == "mosaic-coast" }
+    change("settings-coast-return", "settings-maquette", arrayOf("单体", "Single")) { targets(it) == 1 && direct(it) == true }
+    change("settings-maquette", "settings-sky", arrayOf("天光", "Sky")) { targets(it) == 1 && direct(it) == false }
+    evidence.transition("settings-sky", "overview-from-single", "system/back", back, {
+        overviewReady() && targets(frame()) > 1
+    })
+    evidence.transition("overview-from-single", "timer-single", "system/back", back, {
+        directorReady(test, "QUICK") && targets(frame()) == 1 && directorSeconds(evidence, "clock/idle") == 2700
+    })
+    evidence.still("timer-single")
 }
 
 private fun checkDirectorParallax(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence): String? {

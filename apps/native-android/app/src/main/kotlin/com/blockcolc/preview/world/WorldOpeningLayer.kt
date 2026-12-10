@@ -1,6 +1,8 @@
 package com.blockcolc.preview.world
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -40,6 +42,7 @@ import kotlinx.coroutines.delay
     foreground: Boolean = true,
     reduceMotion: Boolean = false,
     english: Boolean = false,
+    showReadouts: Boolean = true,
     onSettings: (() -> Unit)? = null,
     onRetry: (() -> Unit)? = null,
     onHandoff: () -> Unit = {}
@@ -73,6 +76,8 @@ import kotlinx.coroutines.delay
     val buildings = remember(ink) { path(ink?.outline?.building) }
     val skyline = remember(prepared, current) { path((prepared ?: current)?.outline?.settlement) }
     val opacity = 1f - fade.value
+    val contourStrength by animateFloatAsState(if(showReadouts)1f else .24f,
+        if(reduceMotion)snap()else tween(220),label="opening contour depth")
     Box(
         Modifier.fillMaxSize().clipToBounds().graphicsLayer { alpha = opacity }
             .background(Color.Black).testTag("immersive-opening")
@@ -93,14 +98,14 @@ import kotlinx.coroutines.delay
                         drawPath(path, Color.White.copy(alpha = alpha), style = Stroke(weight, cap = StrokeCap.Round))
                     }
                 }
-                draw(skyline, prepared ?: current, .36f, reveal.value * .55f)
-                draw(buildings, ink, .85f, .96f - .34f * reveal.value)
+                draw(skyline, prepared ?: current, .36f, reveal.value * .55f * contourStrength)
+                draw(buildings, ink, .85f, (.96f - .34f * reveal.value) * contourStrength)
             }
             val clock = scene?.objects?.firstOrNull { it.id in setOf("clock/idle", "clock/focus", "clock/rest") }
             val summary = scene?.objects?.firstOrNull { it.id == "clock/info" }
             val clockAt = visibleArt?.clock ?: WorldOpeningPosition(310, 760)
             val summaryAt = visibleArt?.summary ?: WorldOpeningPosition(702, 185)
-            if (clock != null) Column(
+            if (clock != null && showReadouts) Column(
                 Modifier.offset(maxWidth * (clockAt.x / 1000f) - 64.dp, maxHeight * (clockAt.y / 1000f) - 31.dp)
                     .width(156.dp).graphicsLayer { rotationY = -7f; rotationX = 2f },
                 verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -108,7 +113,7 @@ import kotlinx.coroutines.delay
                 if (clock.text.isNotBlank()) Text(clock.text, color = Color.White.copy(alpha = .78f), style = MaterialTheme.typography.labelSmall)
                 Text(clock.value, color = Color.White, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Light)
             }
-            if (summary != null) Column(
+            if (summary != null && showReadouts) Column(
                 Modifier.offset(maxWidth * (summaryAt.x / 1000f) - 28.dp, maxHeight * (summaryAt.y / 1000f) - 17.dp)
                     .graphicsLayer { rotationY = 8f; rotationX = -2f }
             ) {

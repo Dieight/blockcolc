@@ -67,9 +67,12 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
 @Composable internal fun NativeWorldHost(runtime:PreviewRuntime,visible:Boolean,quality:String,modifier:Modifier=Modifier,worldColor:SourceWorldColor=SourceWorldColor(),atmosphere:NativeAtmosphereFacts?,buildingCondition:Int?=null,outlineVisibility:String="current",interaction:NativeWorldInteractionState=remember{NativeWorldInteractionState()},labels:Map<String,String> = emptyMap(),resourceSelection:ResourceWorldSelection?=ResourceWorldSelection(),onReady:(Boolean)->Unit={},room:com.blockcolc.presentation.RoomPresentation?=null,retainSurface:Boolean=false,coverVisible:Boolean=visible,worldDisplayMode:String="settlement",singleBuildingBackdrop:String="maquette",activeProjectId:String?=null,darkTheme:Boolean=false,showBuiltinHud:Boolean=false,holdConstructionUpdates:Boolean=false,immersiveCue:ImmersiveCameraCue?=null,interfaceScene:WorldInterfaceScene?=null,onInterfaceAction:(String)->Unit={},onInterfaceView:(NativeWorldView)->Unit={},onInterfaceFailure:()->Unit={},onBuildingPicked:(String)->Unit={},onInterfacePrepared:(Boolean)->Unit={},inputEnabled:Boolean=true,restoreOpeningPose:WorldOpeningArt?=null) {
     val context=LocalContext.current;val ui=LocalNativeUi.current
     val cacheTag=LocalColdWorldCacheTag.current
-    val narrative=if(interfaceScene!=null)WorldDisplayNarrative.SETTLEMENT else WorldDisplayNarrative.fromWire(worldDisplayMode)
-    val singleBackdrop=SingleBuildingBackdrop.fromWire(singleBuildingBackdrop)
-    val singleOwnerId=if(narrative==WorldDisplayNarrative.SINGLE)activeProjectId else null
+    val usesWorldPreference=interfaceScene==null || interfaceScene.site==WorldInterfaceSite.SETTINGS ||
+        interfaceScene.site==WorldInterfaceSite.CLOCK && interfaceScene.shot!=com.blockcolc.world.WorldInterfaceShot.OVERVIEW
+    val narrative=if(usesWorldPreference)WorldDisplayNarrative.fromWire(worldDisplayMode) else WorldDisplayNarrative.SETTLEMENT
+    val singleBackdrop=if(narrative==WorldDisplayNarrative.SINGLE)SingleBuildingBackdrop.fromWire(singleBuildingBackdrop)
+        else SingleBuildingBackdrop.MAQUETTE
+    val singleOwnerId=if(narrative==WorldDisplayNarrative.SINGLE)interfaceScene?.buildingId?:activeProjectId else null
     val owner=remember(context,interaction,cacheTag){NativeWorldHostOwner(context,interaction,cacheTag)}
     val pickedCallback by rememberUpdatedState(onBuildingPicked)
     val effectiveQuality=if(quality=="auto")remember(context){automaticQuality(context)}else quality
@@ -152,7 +155,8 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
     val preparingHidden=retainSurface&&foreground&&(owner.settlementChanging||owner.qualityChanging)&&!owner.error
     val wantedSettlement=backdrop?.requestedSettlement?:input?.environmentStyle
     val wantedQuality=backdrop?.requestedQuality?:effectiveQuality
-    val wantedNarrative=WorldDisplayNarrative.fromWire(backdrop?.requestedNarrative?:worldDisplayMode)
+    val wantedNarrative=if(usesWorldPreference)WorldDisplayNarrative.fromWire(backdrop?.requestedNarrative?:worldDisplayMode)
+        else WorldDisplayNarrative.SETTLEMENT
     val wantedBackdrop=SingleBuildingBackdrop.fromWire(backdrop?.requestedBackdrop?:singleBuildingBackdrop)
     val appearanceReady=owner.presentedAppearance(wantedSettlement,wantedQuality,wantedNarrative,wantedBackdrop)
     LaunchedEffect(narrative,singleBackdrop,singleOwnerId){
@@ -189,8 +193,9 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
         backdrop?.failed=owner.error
         backdrop?.preparingSettlement=owner.settlementChanging&&!owner.error
         backdrop?.preparingQuality=owner.qualityChanging&&!owner.error
+        backdrop?.replacingWorld=owner.settlementChanging||owner.qualityChanging||owner.singleSwitching
         backdrop?.worldSettingFailed=owner.error&&(owner.settlementChanging||owner.qualityChanging)
-        backdrop?.retryWorld=owner::retry
+        backdrop?.retryWorld=if(owner.roomError)owner::retryRoom else owner::retry
         if(appearanceReady&&backdrop!=null){
             if(input?.environmentStyle==backdrop.requestedSettlement)backdrop.requestedSettlement=null
             if(effectiveQuality==backdrop.requestedQuality)backdrop.requestedQuality=null
@@ -218,7 +223,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
     LaunchedEffect(owner.roomError,interfaceScene?.site){
         if(owner.roomError && interfaceScene?.site==WorldInterfaceSite.STUDY)owner.onInterfaceFailure()
     }
-    val scenePresented=owner.hasScene&&!owner.loading&&!owner.roomLoading&&!owner.error&&appearanceReady
+    val scenePresented=owner.hasScene&&!owner.loading&&!owner.roomLoading&&!owner.error&&!owner.singleSwitching&&appearanceReady
     val ready=visible&&foreground&&scenePresented&&(interfaceScene==null||owner.interfaceReady)
     val interfacePrepared=interfaceScene!=null&&owner.interfacePrepared&&!owner.error
     LaunchedEffect(interfacePrepared){onInterfacePrepared(interfacePrepared)}
@@ -401,6 +406,8 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     private var districtPackets:WorldInterfacePackets?=null
     var restoreOpeningPose:WorldOpeningArt?=null
     private var districtOpeningStamp:WorldOpeningStamp?=null
+    private var districtOpeningLook=WorldOpeningLook.SETTLEMENT
+    private var districtOpeningQuality="cinematic"
     var onInterfaceAction:(String)->Unit={}
     var onInterfaceFailure:()->Unit={}
     var interfaceReady by mutableStateOf(false);private set
@@ -442,9 +449,10 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                         com.blockcolc.world.WorldInterfaceShot.FOCUS)) com.blockcolc.world.WorldDistrictTour.constructed(selected,districtPick) else selected
             }
         val frameStamp=districtOpeningStamp
-        val frameQuality=quality
+        val frameQuality=districtOpeningQuality
+        val frameLook=districtOpeningLook
         val openingBearing=restoreOpeningPose?.takeIf{
-            it.belongsTo(frameStamp)&&it.view.matches(value,frameQuality)&&it.fits(width.toFloat(),projectionHeight.toFloat())&&
+            it.belongsTo(frameStamp)&&it.view.matches(value,frameQuality,frameLook)&&it.fits(width.toFloat(),projectionHeight.toFloat())&&
                 it.view.physicalBuilding==WorldOpeningView.buildingKey(building?.id)
         }?.view?.bearing
         val manual=arrivalBearing?:openingBearing
@@ -507,7 +515,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                     districtPackets=result
                     interfacePrepared=true
                     view?.worldInterface(result)
-                    frameStamp?.let { WorldOpeningCache.get(appContext).prepare(it, frameQuality, result.layout, meshes) }
+                    frameStamp?.let { WorldOpeningCache.get(appContext).prepare(it, frameQuality, frameLook, result.layout, meshes) }
                     placingDistrict=false
                     if(pendingReadout){pendingReadout=false;prepareDistrict(force=true)}
                 }
@@ -797,6 +805,8 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 precipitationContext=frame.precipitationContext
                 districtPick=frame.scene.picking
                 districtOpeningStamp=WorldOpeningStamp(prepared.identity.database,prepared.identity.replacementGeneration,prepared.sourceSha)
+                districtOpeningLook=WorldOpeningLook.from(key.narrative,key.singleBackdrop)
+                districtOpeningQuality=key.quality
                 districtSun=frame.scene.environment.sky?.sunDirection
                 districtMeshes=if(includeInterface)frame.scene.sources.filter{it.layer==com.blockcolc.world.NativePacketLayer.STATIC && it.world!=null} else emptyList()
                 districtLivestock=frame.scene.animals?.initial?.agents?.filter{it.kind=="land"}?.map{it.position}.orEmpty()

@@ -39,6 +39,8 @@ import com.blockcolc.domain.DomainTime
 import com.blockcolc.presentation.*
 import com.blockcolc.preview.ui.*
 import com.blockcolc.preview.world.WorldWorkspaceScreen
+import com.blockcolc.preview.world.WorldOpeningLook
+import com.blockcolc.preview.world.automaticQuality
 import com.blockcolc.preview.world.WorkspaceViewport
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.blockcolc.preview.world.NativeWorldHost
@@ -87,7 +89,10 @@ internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String
         value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){openingCache.read()}
     }
     val openingStamp by runtime.openingStamp.collectAsState()
-    val openingArt=diskOpening?.takeIf{it.belongsTo(openingStamp)}
+    val prefs=snapshot.preferences
+    val openingLook=WorldOpeningLook.from(prefs.worldDisplayMode,prefs.singleBuildingBackdrop)
+    val openingQuality=if(prefs.lightingQuality=="auto")remember(context){automaticQuality(context)}else prefs.lightingQuality
+    val openingArt=diskOpening?.takeIf{it.belongsTo(openingStamp)&&it.view.look==openingLook&&it.view.quality==openingQuality}
     val resources=snapshot.uiResources
     if(resources==null){
         if(snapshot.preferences.interfaceStyle=="immersive"){
@@ -331,6 +336,7 @@ internal val LocalSelectedFocusTask=staticCompositionLocalOf<MutableState<String
                     tutorialReturn=null
                 }){tutorial=false}
                 NativeAboutSheet(about,updateView,updates){about=false}
+                if(snapshot.backupImportIssue!=null)NativeBackupConfirmation(snapshot,runtime::confirmImport,onImport)
                 }
             }
         }else states.SaveableStateProvider("classic",classic)
