@@ -1215,6 +1215,8 @@ Android 天气插件返回格式异常，未确认服务端收到请求|Invalid 
 村庄礼拜堂|Village chapel
 拥有石砌礼拜空间、钟塔与高耸屋脊的聚落地标。|A stone village landmark with a bell tower and tall roof.
 小型工坊|Small workshop
+问号雕塑|Question Mark Sculpture
+从一点开始，用青色陶瓦拼出悬空的像素问号。|Build a floating pixel question mark from cyan terracotta, starting with its dot.
 林边工坊|Woodland workshop
 石基、木墙与陡坡屋顶组成的紧凑工坊。|A compact workshop with a stone foundation, timber walls and a steep roof.
 蓝图库暂不可用，请稍后重试|Blueprint library unavailable. Please try again.

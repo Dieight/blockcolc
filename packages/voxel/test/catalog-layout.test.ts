@@ -5,6 +5,7 @@ import {
   BUILTIN_DAILY_REWARD_BLUEPRINTS,
   BUILTIN_LOCAL_BUILDING_BLUEPRINTS,
   CORE_BUILTIN_BLUEPRINT_CATALOG,
+  QUESTION_MARK_BLUEPRINT,
   CONSTRUCTION_STAGES,
   SMALL_WORKSHOP_BLUEPRINT,
   TIMBER_HOUSE_BLUEPRINT,
@@ -25,6 +26,7 @@ describe("built-in blueprint catalog", () => {
       "builtin-small-workshop",
       "builtin-timber-house",
       "builtin-village-chapel",
+      "builtin-question-mark",
     ]);
   });
 
@@ -41,6 +43,7 @@ describe("built-in blueprint catalog", () => {
       SMALL_WORKSHOP_BLUEPRINT,
       TIMBER_HOUSE_BLUEPRINT,
       VILLAGE_CHAPEL_BLUEPRINT,
+      QUESTION_MARK_BLUEPRINT,
     ]));
     expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 0 || BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 61).toBe(true);
     expect(BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 0 || BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 15).toBe(true);
@@ -209,6 +212,18 @@ describe("built-in blueprint catalog", () => {
     for (const x of [-3, 3]) expect(hasVoxel(TIMBER_HOUSE_BLUEPRINT, x, 7, 4, "glass")).toBe(true);
     for (const x of [-3, 3]) expect(hasVoxel(VILLAGE_CHAPEL_BLUEPRINT, x, 9, 6, "glass")).toBe(true);
     for (const x of [-2, 2]) for (const z of [3, 10]) expect(hasVoxel(VILLAGE_CHAPEL_BLUEPRINT, x, 9, z, "glass")).toBe(true);
+  });
+
+  it("builds the cyan waiting glyph bottom-up as a selectable project, not a reward or missing-ID fallback", () => {
+    const { id, bounds, voxels } = QUESTION_MARK_BLUEPRINT;
+    expect(resolveBuiltinBlueprint(id)).toBe(QUESTION_MARK_BLUEPRINT);
+    expect(BUILTIN_DAILY_REWARD_BLUEPRINTS.map(reward => reward.id)).not.toContain(id);
+    expect(bounds).toEqual({ minX: -2, maxX: 2, minY: 0, maxY: 6, minZ: 0, maxZ: 0 });
+    const silhouette = Array.from({ length: 7 }, (_, row) => [-2, -1, 0, 1, 2].map(x =>
+      voxels.some(voxel => voxel.x === x && voxel.y === 6 - row) ? "#" : ".").join(""));
+    expect(silhouette).toEqual([".###.", "##.##", "...##", "..##.", "..#..", ".....", "..#.."]);
+    expect(voxels.every(voxel => voxel.sourceBlockId === "minecraft:cyan_terracotta")).toBe(true);
+    expect(voxels.map(v => v.y)).toEqual(voxels.map(v => v.y).sort((a, b) => a - b));
   });
 
   it("resolves unknown and blank IDs to a non-catalog placeholder", () => {

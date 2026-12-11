@@ -230,7 +230,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
                 .maxByOrNull{it.fact.cycleNumber?:0}
             else->world.input.buildings.find{it.fact.id==priorProject && it.fact.status=="monument"}
         }
-        val bounds=building?.blueprint?.bounds?:BlueprintBox(-2,2,0,6,0,0)
+        val bounds=building?.blueprint?.bounds?:WAITING_BLUEPRINT.bounds
         val frontal=isFrontalDioramaBlueprint(building?.blueprint?.id)
         val width=(bounds.maxX-bounds.minX+1).toDouble()
         val depth=(bounds.maxZ-bounds.minZ+1).toDouble()
@@ -295,7 +295,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val modelProject=if(completed!=null)checkNotNull(options.singleOwnerId) else building?.fact?.id
         val owner=modelProject?.let{"building:$it"}?:PacketOwners.BLUEPRINT_PLACEHOLDER
         val origin=building?.origin?:BlockPoint(0.0,0.0,0.0)
-        val recipe=building?.recipe?:UNKNOWN_BLUEPRINT
+        val recipe=building?.recipe?:WAITING_RECIPE
         val showOutline=building!=null&&options.outlines.shows(true,building.fact.completion)
         val entityPlans=if(paper||building==null)emptyMap() else entities.prepare(listOf(entityRequest(owner,recipe,building.originalGeometry,cancelled)),cancelled)
         val entityPlan=entityPlans[owner]
@@ -368,12 +368,13 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         private fun singlePlacement(bounds:BlueprintBox,rotation:Double=0.0)=NativeStructurePlacement(
             BlockPoint(0.0,-bounds.minY.toDouble(),0.0),rotation,Position2(-(bounds.minX+bounds.maxX)/2.0,-(bounds.minZ+bounds.maxZ)/2.0))
 
-        private val UNKNOWN_BLUEPRINT by lazy {
-            val rows=listOf(".###.","##.##","...##","..##.","..#..",".....","..#..")
-            val voxels=rows.flatMapIndexed{y,row->row.mapIndexedNotNull{x,mark->
-                if(mark=='.')null else RenderVoxel(x-2.0,rows.lastIndex-y.toDouble(),0.0,"accent",0,"minecraft:cyan_terracotta")
-            }}
-            BuildingPreparation.staticStructure(voxels,"preview:unknown-blueprint")
+        // Same sculpture as the picker's real project, but a separate owner:
+        // the waiting scene is always complete and has no project to settle.
+        private val WAITING_BLUEPRINT by lazy {
+            BlueprintSnapshot.read(BuiltinBlueprintCatalog.load().content(BuiltinBlueprintCatalog.QUESTION_MARK_ID).json())
+        }
+        private val WAITING_RECIPE by lazy {
+            BuildingPreparation.staticStructure(WAITING_BLUEPRINT.voxels,PacketOwners.BLUEPRINT_PLACEHOLDER)
         }
 
         internal fun maquetteEnvironment(base:NativeEnvironmentSample,quality:NativeLightingQuality,dark:Boolean):NativeEnvironmentSample {

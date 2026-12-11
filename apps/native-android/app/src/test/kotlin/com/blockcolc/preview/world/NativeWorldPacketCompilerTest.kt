@@ -392,7 +392,7 @@ class NativeWorldPacketCompilerTest {
             builder.terrain(builder.prepare(WorldFacts.from(document))),single).scene
         try {
             var document=apply(initial(),"CreateHabitProject","projectId" to habit,"title" to "Habit",
-                "blueprintId" to "builtin-small-workshop","targetRounds" to 10)
+                "blueprintId" to BuiltinBlueprintCatalog.QUESTION_MARK_ID,"targetRounds" to 10)
             fun advance(round:Int) {
                 val started=now+round*2000
                 document=apply(document,"StartFocus","sessionId" to "habit-round-$round","subtaskId" to JSONObject.NULL,
@@ -402,6 +402,11 @@ class NativeWorldPacketCompilerTest {
             repeat(9,::advance)
             val building=scene(document,1)
             advance(9)
+            // Completing a chosen question mark creates an actual monument;
+            // the visually identical waiting glyph is not a second building.
+            val saved=document.projectionJson().getJSONArray("habitBuildings")
+            assertEquals(1,saved.length())
+            assertEquals(BuiltinBlueprintCatalog.QUESTION_MARK_ID,saved.getJSONObject(0).getString("blueprintId"))
             val question=scene(document,2)
             val finished=checkNotNull(question.completedSingleBuilding)
             assertEquals("building:$habit",checkNotNull(finished.singleModel).owner)
@@ -411,10 +416,11 @@ class NativeWorldPacketCompilerTest {
             assertTrue(checkNotNull(building.singleModel).switchesBlueprintTo(question.singleModel))
             assertTrue(checkNotNull(question.singleModel).awaitingBlueprint)
             assertEquals(PacketOwners.BLUEPRINT_PLACEHOLDER,question.sources[1].owner)
-            document=apply(document,"SelectNextHabitBuilding","projectId" to habit,"blueprintId" to "builtin-small-workshop",
+            document=apply(document,"SelectNextHabitBuilding","projectId" to habit,"blueprintId" to BuiltinBlueprintCatalog.QUESTION_MARK_ID,
                 "targetRounds" to 10,at=now+20_000)
             val next=scene(document,3)
             assertTrue(checkNotNull(question.singleModel).switchesBlueprintTo(next.singleModel))
+            assertEquals("building:$habit",next.sources[1].owner)
             assertNull(next.constructionArrival)
             assertNull(next.completedSingleBuilding)
         } finally {

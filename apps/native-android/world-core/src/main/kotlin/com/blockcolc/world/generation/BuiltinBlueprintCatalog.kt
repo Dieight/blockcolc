@@ -48,9 +48,17 @@ class BuiltinBlueprintCatalog private constructor(entries:List<BuiltinBlueprintE
      * Reward callers select their already-authorized entry explicitly. */
     fun resolve(id:String)=content(if(byId[id]?.category in setOf("native","supplemental"))id else "builtin-unknown-placeholder")
     companion object {
+        const val QUESTION_MARK_ID = "builtin-question-mark"
         private val hash=Regex("[a-f0-9]{64}")
         private val categories=setOf("native","supplemental","daily","holiday","birthday","placeholder")
-        fun load(reader:(String)->ByteArray={name->BuiltinBlueprintCatalog::class.java.classLoader!!.getResourceAsStream(name)?.use{it.readBytes()}?:error("Missing bundled blueprint resource")}):BuiltinBlueprintCatalog{
+        // The APK index is immutable. Share its metadata between the picker,
+        // world generation and the waiting plinth; payloads remain lazy.
+        private val bundled:BuiltinBlueprintCatalog by lazy {
+            load { name -> BuiltinBlueprintCatalog::class.java.classLoader!!.getResourceAsStream(name)?.use{it.readBytes()}
+                ?:error("Missing bundled blueprint resource") }
+        }
+        fun load():BuiltinBlueprintCatalog = bundled
+        fun load(reader:(String)->ByteArray):BuiltinBlueprintCatalog{
             val bytes=reader("native-blueprints/catalog.json").copyOf();require(bytes.size in 1..1024*1024){"Bundled catalog budget"}
             val value=JSONObject(utf8(bytes));require(integer(value,"schema")==1L)
             val raw=value.getJSONArray("entries");require(raw.length() in 4..256)

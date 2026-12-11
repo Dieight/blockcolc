@@ -13,7 +13,7 @@ import kotlin.math.*
 /** Specimen-bottle & shallow-relief diorama blueprints read best straight-on
  * near eye level, while remaining freely rotatable across 0°..64° pitch. */
 fun isFrontalDioramaBlueprint(id:String?):Boolean =
-    id!=null&&id.startsWith("builtin-local-bottle-")
+    id==BuiltinBlueprintCatalog.QUESTION_MARK_ID || id?.startsWith("builtin-local-bottle-")==true
 
 class NativeBlueprintPreviewScene(private val rasterizer:NativeSignRasterizer?=null) {
     private val materials=NativeOriginalMaterials()
