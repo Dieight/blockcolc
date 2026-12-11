@@ -243,3 +243,72 @@ test('holiday backfill credits the actual round even with later history and a se
   assert.equal(f.offline('holiday-backfill', from, from + 80).rounds, 3);
   assert.equal(f.workspace().holidayRewards.length, 2);
 });
+
+test('idle freezes the final interval, releases native focus and retries credit exactly once', async t => {
+  const f = await fixture(t);
+  const { store, session, partner } = f;
+  f.push(splitDomain(createInitialState('UTC')).entries);
+  const frame = { state: 'focus', sessionId: 'reading', sequence: 1 };
+  const idle = { ...frame, state: 'idle', sequence: 2 };
+  store.integrations.report(partner, frame);
+  f.advance(40_000);
+  // Exercise ordinary transaction failure in isolation, even after all writes succeeded.
+  const record = store.integrations.record.bind(store.integrations);
+  t.mock.method(store.integrations, 'record', (...args) => {
+    record(...args);
+    throw new Error('simulated interrupted credit');
+  });
+  const before = store.head(session.user).revision;
+  assert.throws(() => store.integrations.report(partner, idle), { code: 'FOCUS_SETTLEMENT_PENDING', status: 503 });
+  assert.equal(store.head(session.user).revision, before);
+  assert.equal(f.workspace().focusHistory.length, 0);
+  assert.equal(store.integrations.externalBusy(session.user), false);
+  assert.deepEqual(store.integrations.nativeStart(session, { generation: store.head(session.user).execution, request: 'native-focus' }), { ok: true });
+  store.integrations.nativeCancel(session, { request: 'native-focus' });
+  const note = execute(f.workspace(), { type: 'AddQuickNote', noteId: 'memo', text: 'Still synced' }, { now: () => new Date(start + minute) });
+  assert.equal(note.ok, true);
+  f.push(splitDomain(note.state).entries);
+  assert.throws(() => store.integrations.report(partner, idle), { code: 'FOCUS_SETTLEMENT_PENDING' });
+  assert.equal(store.integrations.record.mock.callCount(), 1); // repeated requests respect backoff
+  f.advance(minute);
+  // A fresh service object can recover from disk without the integration resending times.
+  const reopened = new CloudStore(store.directory, { clock: store.clock });
+  try {
+    reopened.integrations.sweep();
+    const settled = reopened.integrations.report(partner, idle);
+    assert.equal(settled.settled, true);
+    assert.equal(settled.focusMs, 40_000);
+    const revision = reopened.head(session.user).revision;
+    assert.deepEqual(reopened.integrations.report(partner, idle), settled);
+    assert.equal(reopened.head(session.user).revision, revision);
+    assert.equal(f.workspace().focusHistory.length, 1);
+    assert.equal(f.workspace().quickNotes[0].id, 'memo');
+  } finally { reopened.close(); }
+});
+
+test('an expired run never blocks restore or applies pending credit to the restored workspace', async t => {
+  const f = await fixture(t);
+  const { store, session, partner } = f;
+  f.push(splitDomain(createInitialState('UTC')).entries);
+  store.capture(session.user);
+  const frame = { state: 'focus', sessionId: 'before-restore', sequence: 1 };
+  store.integrations.report(partner, frame);
+  f.advance(25_000);
+  store.integrations.report(partner, { ...frame, sequence: 2 });
+  f.advance(91_000);
+  assert.equal(store.integrations.externalBusy(session.user), false); // independent of the sweeper
+  const record = t.mock.method(store.integrations, 'record', () => { throw new Error('credit unavailable'); });
+  store.integrations.sweep();
+  assert.equal(record.mock.callCount(), 1);
+  const head = store.head(session.user);
+  const restored = store.restore(session, { revision: head.revision, requestId: 'restore-after-external' });
+  assert.notEqual(restored.epoch, head.epoch);
+  const next = { ...frame, sessionId: 'after-restore' };
+  assert.equal(store.integrations.report(partner, next).accepted, true);
+  const old = { ...frame, state: 'idle', sequence: 3 };
+  assert.throws(() => store.integrations.report(partner, old), { code: 'WORKSPACE_REPLACED', status: 409 });
+  assert.throws(() => store.integrations.report(partner, old), { code: 'WORKSPACE_REPLACED' });
+  assert.equal(store.integrations.runFor(session.user).session, 'after-restore');
+  assert.equal(f.workspace().focusHistory.length, 0);
+  assert.equal(record.mock.callCount(), 1);
+});
