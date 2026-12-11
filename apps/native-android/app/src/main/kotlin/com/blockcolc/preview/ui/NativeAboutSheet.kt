@@ -126,7 +126,9 @@ import kotlinx.coroutines.withContext
                 NativeText("${mib(status.received)} / ${mib(jobAsset.size)} MiB",NativeTextRole.CAPTION,Modifier.padding(bottom=10.dp),color=colors.onSurfaceVariant,accent=true)
                 NativeAction(ui.text("取消下载"),updates::cancel,Modifier.fillMaxWidth().padding(bottom=10.dp),pending=view.operating,primary=false,icon="close")
             }
-            if(status?.channel==UpdateChannel.STANDARD&&!moving){
+            if(status?.problem==UpdateProblem.RECORD_INVALID){
+                NativeAction(ui.text("重置下载记录"),updates::cancel,Modifier.fillMaxWidth().padding(bottom=10.dp),pending=view.operating,icon="reset")
+            }else if(status?.channel==UpdateChannel.STANDARD&&!moving){
                 if(status.phase==UpdatePhase.READY){
                     NativeAction(ui.text(if(status.canInstall)"安装更新"else"允许安装此来源"),if(status.canInstall)updates::install else updates::authorize,
                         Modifier.fillMaxWidth().padding(bottom=10.dp),pending=view.operating,icon="check")
@@ -159,6 +161,7 @@ private fun problemKey(problem:UpdateProblem)=when(problem){
     UpdateProblem.CHANNEL->"此通道只提示公开更新。"
     UpdateProblem.NOT_NEWER->"此更新版本不高于当前版本。"
     UpdateProblem.STORAGE->"无法保存或读取下载记录，请重试。"
+    UpdateProblem.RECORD_INVALID->"下载记录已损坏。重置记录后可重新下载，不影响任务数据。"
     UpdateProblem.TRANSFER->"下载未完成，请检查网络和存储后重试。"
     UpdateProblem.INTEGRITY->"更新文件不完整或校验失败，请重新下载。"
     UpdateProblem.IDENTITY->"更新包的应用、版本或通道不匹配。"

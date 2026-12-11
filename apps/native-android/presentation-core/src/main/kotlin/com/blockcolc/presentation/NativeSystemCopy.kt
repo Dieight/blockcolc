@@ -72,6 +72,8 @@ internal object NativeSystemCopy {
         "正在检查更新" to "Checking for updates",
         "发现新版本 {0}。" to "Version {0} is available.",
         "重新下载" to "Download again",
+        "重置下载记录" to "Reset download record",
+        "下载记录已损坏。重置记录后可重新下载，不影响任务数据。" to "The download record is damaged. Reset it to download again. Your tasks are unaffected.",
         "此通道只提示公开更新。" to "This channel only notifies about public updates.",
         "此更新版本不高于当前版本。" to "This update is not newer than the current version.",
         "无法保存或读取下载记录，请重试。" to "The download record could not be saved or read. Please retry.",

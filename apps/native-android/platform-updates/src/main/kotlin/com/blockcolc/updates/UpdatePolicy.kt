@@ -5,7 +5,7 @@ import org.json.JSONArray
 import java.io.File
 import java.security.MessageDigest
 
-enum class UpdateProblem { CHECK, DESCRIPTOR, CHANNEL, NOT_NEWER, STORAGE, TRANSFER, INTEGRITY, IDENTITY, SIGNATURE, PERMISSION, INSTALLER, CANCELLED }
+enum class UpdateProblem { CHECK, DESCRIPTOR, CHANNEL, NOT_NEWER, STORAGE, RECORD_INVALID, TRANSFER, INTEGRITY, IDENTITY, SIGNATURE, PERMISSION, INSTALLER, CANCELLED }
 class UpdateFailure(val problem:UpdateProblem):java.io.IOException(problem.name)
 data class UpdateAsset(val version:String,val url:String,val size:Long,val sha256:String)
 data class AppRelease(val version:String,val url:String,val asset:UpdateAsset?)

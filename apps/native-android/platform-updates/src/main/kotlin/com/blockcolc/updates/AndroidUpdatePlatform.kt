@@ -52,14 +52,16 @@ class AndroidUpdateJobStore(private val file:File):UpdateJobStore {
     override fun read():DownloadRecord? {
         val atomic=AtomicFile(file)
         if(!atomic.baseFile.exists()&&!File(file.path+".bak").exists())return null
+        val bytes=try{
+            atomic.openRead().use{input->val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(1024)
+                while(true){val n=input.read(buffer);if(n<0)break;if(out.size()+n>8192)throw UpdateFailure(UpdateProblem.RECORD_INVALID);out.write(buffer,0,n)};out.toByteArray()}
+        }catch(e:UpdateFailure){throw e}catch(e:Exception){throw UpdateFailure(UpdateProblem.STORAGE)}
         try{
-            val bytes=atomic.openRead().use{input->val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(1024)
-                while(true){val n=input.read(buffer);if(n<0)break;if(out.size()+n>8192)throw UpdateFailure(UpdateProblem.STORAGE);out.write(buffer,0,n)};out.toByteArray()}
-            val root=JSONObject(String(bytes,Charsets.UTF_8));check(root.getInt("schema")==1)
+            val root=JSONObject(String(bytes,Charsets.UTF_8));check(root.getInt("schema")==1 && root.has("job"))
             if(root.isNull("job"))return null
             val job=root.getJSONObject("job")
             return DownloadRecord(job.getLong("id"),job.getString("token"),asset(job.getJSONObject("asset")),if(job.isNull("failure"))null else UpdateProblem.valueOf(job.getString("failure")))
-        }catch(e:Exception){throw UpdateFailure(UpdateProblem.STORAGE)}
+        }catch(e:Exception){throw UpdateFailure(UpdateProblem.RECORD_INVALID)}
     }
     override fun write(record:DownloadRecord?){
         val root=JSONObject().put("schema",1).put("job",record?.let{r->
