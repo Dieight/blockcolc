@@ -42,10 +42,13 @@ internal class ExactReadDigest {
     private fun flush(){if(position!=0){digest.update(buffer,0,position);position=0}}
     fun table(rows:List<List<Any?>>){
         text(rows.size.toString())
-        for(row in rows){text(row.size.toString());for(cell in row){
+        rows.forEach(::row)
+    }
+    fun row(row:List<Any?>){
+        text(row.size.toString());for(cell in row){
             text(when(cell){null->"null";is String->"text";is Number->"number";else->error("Unknown stored value")})
             if(cell!=null)text(cell.toString())
-        }}
+        }
     }
     fun finish():String {flush();return com.blockcolc.domain.DigestHex.encode(digest.digest())}
 }

@@ -141,13 +141,12 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
         val digest=ExactReadDigest()
         digest.table(sql.query("SELECT * FROM backup_roots ORDER BY sequence"))
         digest.table(sql.query("SELECT root_id,sha FROM backup_links ORDER BY root_id,sha"))
-        val blockRows=sql.largeTextRows("SELECT sha,canonical,CAST(bytes AS TEXT) AS bytes FROM backup_blocks ORDER BY sha")
-        digest.table(blockRows)
+        SnapshotStore.digestBlocks(sql,digest)
         val proof=digest.finish()
         val roots=SnapshotStore.list(sql)
         if(proof!=validatedRoots){
-            val blocks=blockRows.associate{it[0] to SnapshotBlockRow(it[1],it[2])}
-            roots.forEach { SnapshotStore.read(sql,it.id,validated?.content,blocks) }
+            // Each root's domain can be released before decoding the next one.
+            roots.forEach { SnapshotStore.read(sql,it.id,validated?.content) }
             validatedRoots=proof
         }
         val result=java.util.Collections.unmodifiableList(roots.toList())
