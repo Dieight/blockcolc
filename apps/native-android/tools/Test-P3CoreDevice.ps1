@@ -231,7 +231,7 @@ try{
         Invoke-Adb @('shell','run-as','com.blockcolc.preview','cp',"/data/local/tmp/$capacityName","files/$capacityName")
     }
     $filters=@();$expected=0
-    if(-not $SkipCore){$filters+=@('com.blockcolc.preview.P3PreferencesStorageTest','com.blockcolc.preview.P3FocusIntentTest','com.blockcolc.preview.P2DeviceTest#androidJsonNullPlansSurviveTheActualSqliteRoundTrip');$expected=9}
+    if(-not $SkipCore){$filters+=@('com.blockcolc.preview.P3PreferencesStorageTest','com.blockcolc.preview.P3FocusIntentTest','com.blockcolc.preview.P2DeviceTest#androidJsonNullPlansSurviveTheActualSqliteRoundTrip');$expected=10}
     if($Pages){
         $pageFilter='com.blockcolc.preview.P3NativePagesTest'
         if($PageCase -eq 'resource-picker-import'){$pageFilter+='#resourcePickerImportAndSelectionWaitForTheVisibleWorldAndDeletionRestoresOriginals';$expected+=1}
