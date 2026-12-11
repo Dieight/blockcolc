@@ -483,6 +483,63 @@ function familyForPath(path: string): OriginalStaticShapeFamily | null {
 }
 let shapeFamilyIndex:Map<string,OriginalStaticShapeFamily>|undefined;
 
+// An explicit source state always wins. For older generated blueprints that only name
+// a fence/pane/bar, infer its four arms from known supports before slicing by progress.
+// Conservative by design: unknown blocks and partial shapes aren't guessed solid.
+const implicitFullSides = new Set((
+  "stone granite diorite andesite calcite tuff cobblestone mossy_cobblestone stone_bricks mossy_stone_bricks deepslate cobbled_deepslate " +
+  "polished_granite polished_diorite polished_andesite deepslate_bricks bricks nether_bricks red_nether_bricks blackstone obsidian " +
+  "sandstone cut_sandstone smooth_sandstone red_sandstone quartz_block smooth_quartz terracotta dirt grass_block glass tinted_glass"
+).split(" "));
+for (const wood of "oak spruce birch jungle acacia dark_oak mangrove cherry pale_oak poplar".split(" ")) {
+  for (const suffix of ["log", "wood"]) for (const prefix of ["", "stripped_"]) implicitFullSides.add(prefix+wood+"_"+suffix);
+  implicitFullSides.add(wood+"_planks");
+}
+for (const wood of ["crimson","warped"]) {
+  for (const suffix of ["stem","hyphae"]) for (const prefix of ["","stripped_"]) implicitFullSides.add(prefix+wood+"_"+suffix);
+  implicitFullSides.add(wood+"_planks");
+}
+implicitFullSides.add("bamboo_planks");
+for (const dye of "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split(" "))
+  for (const suffix of ["wool","concrete","terracotta","stained_glass"]) implicitFullSides.add(dye+"_"+suffix);
+
+export function withImplicitConnections(voxels: BlueprintVoxel[]): BlueprintVoxel[] {
+  const sides = ["north","east","south","west"] as const;
+  const dx = [0,1,0,-1], dz = [-1,0,1,0];
+  const pathOf = (v: BlueprintVoxel|undefined) => v?.sourceBlockId?.startsWith("minecraft:") ? v.sourceBlockId.slice(10) : "";
+  const key = (x:number,y:number,z:number) => x+":"+y+":"+z;
+  let index: Map<string,BlueprintVoxel>|undefined, result: BlueprintVoxel[]|undefined;
+  const masks: Record<string,string>[] = [];
+  for (let i=0;i<voxels.length;i++) {
+    const v=voxels[i]!, id=v.sourceBlockId;
+    if (v.sourceBlockState !== undefined || !id || !(id.endsWith("_fence") || id.endsWith("_pane") || id.endsWith("_bars"))) continue;
+    const path=pathOf(v), family=familyForPath(path);
+    if (family!=="fence" && family!=="pane" && family!=="iron-bars") continue;
+    if (!index) { index=new Map(); for (const n of voxels) index.set(key(n.x,n.y,n.z),n); }
+    let mask=0;
+    for (let j=0;j<4;j++) {
+      const n=index.get(key(v.x+dx[j]!,v.y,v.z+dz[j]!)); if (!n) continue;
+      const p=pathOf(n), f=familyForPath(p);
+      const compatible = family==="fence" ? f==="fence" && (p==="nether_brick_fence")===(path==="nether_brick_fence")
+        : f==="pane" || f==="iron-bars" || f==="wall";
+      let connected: boolean;
+      if (compatible) {
+        const other=n.sourceBlockState?.[sides[(j+2)%4]!];
+        connected=other===undefined || other==="true" || other==="low" || other==="tall";
+      } else if (family==="fence" && f==="fence-gate") {
+        const facing=n.sourceBlockState?.facing;
+        connected=(j%2===0) ? facing==="east" || facing==="west" : facing==="north" || facing==="south";
+      } else connected=implicitFullSides.has(p) || (f==="slab" && n.sourceBlockState?.type==="double");
+      if (connected) mask |= 1<<j;
+    }
+    const state=masks[mask] ??= Object.freeze({
+      north:String((mask&1)!==0),east:String((mask&2)!==0),south:String((mask&4)!==0),west:String((mask&8)!==0),waterlogged:"false",
+    });
+    (result??=voxels.slice())[i]={...v,sourceBlockState:state};
+  }
+  return result??voxels;
+}
+
 function canonicalState(input: Readonly<Record<string, string>> | undefined): State | null {
   if (input === undefined || input === null || typeof input !== "object" || Array.isArray(input)) return null;
   const entries = Object.entries(input);
@@ -647,10 +704,10 @@ function boxesFor(family: OriginalStaticShapeFamily, state: State): GridBox[] {
     case "stairs": return stairBoxes(state.facing as Facing, state.half!, state.shape!);
     case "slab": return state.type === "bottom" ? [box([0, 0, 0], [16, 8, 16])]
       : state.type === "top" ? [box([0, 8, 0], [16, 16, 16])] : [FULL_CELL];
-    case "fence": return connectedCross(state, 4, 14, 4, 11);
+    case "fence": return connectedCross(state, 4, 2, true);
     case "wall": return wallBoxes(state);
-    case "pane": return connectedCross(state, 2, 16, 0, 16);
-    case "iron-bars": return connectedCross(state, 4, 16, 0, 16);
+    case "pane": return connectedCross(state, 2, 2);
+    case "iron-bars": return connectedCross(state, 4, 4);
     case "door": return doorBoxes(state);
     case "trapdoor": return trapdoorBoxes(state);
     case "ladder": return ladderBoxes(state.facing as Facing);
@@ -867,15 +924,19 @@ function stairBoxes(facing: Facing, half: string, shape: string): GridBox[] {
   return boxes;
 }
 
-function connectedCross(state: State, width: number, height: number, armMinY: number, armMaxY: number): GridBox[] {
-  const inset = (16 - width) / 2;
-  const boxes = [box([inset, 0, inset], [inset + width, height, inset + width])];
+function connectedCross(state: State, postWidth: number, armWidth: number, fence = false): GridBox[] {
+  const p = (16 - postWidth) / 2, a = (16 - armWidth) / 2;
+  // No 'up' property on a fence: stacked cells touch via the full-height post.
+  const boxes = [box([p, 0, p], [16 - p, 16, 16 - p])];
   for (const side of ["north", "east", "south", "west"] as const) {
     if (state[side] !== "true") continue;
-    if (side === "north") boxes.push(box([inset, armMinY, 0], [inset + width, armMaxY, inset]));
-    if (side === "south") boxes.push(box([inset, armMinY, inset + width], [inset + width, armMaxY, 16]));
-    if (side === "west") boxes.push(box([0, armMinY, inset], [inset, armMaxY, inset + width]));
-    if (side === "east") boxes.push(box([inset + width, armMinY, inset], [16, armMaxY, inset + width]));
+    const arm = (y0: number, y1: number) => {
+      if (side === "north") boxes.push(box([a, y0, 0], [16-a, y1, p]));
+      if (side === "south") boxes.push(box([a, y0, 16-p], [16-a, y1, 16]));
+      if (side === "west") boxes.push(box([0, y0, a], [p, y1, 16-a]));
+      if (side === "east") boxes.push(box([16-p, y0, a], [16, y1, 16-a]));
+    };
+    if (fence) { arm(6, 9); arm(12, 15); } else arm(0, 16);
   }
   return boxes;
 }
@@ -886,17 +947,17 @@ function wallBoxes(state: State): GridBox[] {
   const boxes: GridBox[] = [];
   const postHeight = state.up === "true" || connected.some((side) => state[side] === "tall")
     ? 16 : 12;
-  // The post joins every arm even when the vanilla `up` property suppresses
-  // the tall central nub; omitting it would make each side a disconnected bar.
-  boxes.push(box([4, 0, 4], [12, postHeight, 12]));
+  // Keep the arms joined but don't leave a wider pillar when the post is absent.
+  const inset = state.up === "true" ? 4 : 5;
+  boxes.push(box([inset, 0, inset], [16-inset, postHeight, 16-inset]));
   for (const side of connected) {
     const tall = state[side] === "tall";
     const bottom = 0;
     const top = tall ? 16 : 12;
-    if (side === "north") boxes.push(box([5, bottom, 0], [11, top, 4]));
-    if (side === "south") boxes.push(box([5, bottom, 12], [11, top, 16]));
-    if (side === "west") boxes.push(box([0, bottom, 5], [4, top, 11]));
-    if (side === "east") boxes.push(box([12, bottom, 5], [16, top, 11]));
+    if (side === "north") boxes.push(box([5, bottom, 0], [11, top, inset]));
+    if (side === "south") boxes.push(box([5, bottom, 16-inset], [11, top, 16]));
+    if (side === "west") boxes.push(box([0, bottom, 5], [inset, top, 11]));
+    if (side === "east") boxes.push(box([16-inset, bottom, 5], [16, top, 11]));
   }
   return boxes;
 }

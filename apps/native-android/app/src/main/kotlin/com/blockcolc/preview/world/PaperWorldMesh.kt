@@ -7,7 +7,9 @@ import com.blockcolc.world.NativeFaceSide
 import com.blockcolc.world.NativeRenderMaterial
 import com.blockcolc.world.NativeStructurePlacement
 import com.blockcolc.world.generation.BlockPoint
+import com.blockcolc.world.generation.BlockBox
 import com.blockcolc.world.generation.BlockTransform
+import com.blockcolc.world.generation.OriginalBlockShapes
 import com.blockcolc.world.generation.OriginalMaterialStyles
 import com.blockcolc.world.generation.PaperFaceGeometry
 import com.blockcolc.world.generation.RenderVoxel
@@ -152,6 +154,8 @@ internal object PaperWorldMesh {
         Face(0, 0, -1, intArrayOf(0, 1, 3, 2), .72),
     )
     private val planarCorners = intArrayOf(0, 1, 2, 5)
+    private val fullCell = BlockBox(BlockPoint(-.5,-.5,-.5),BlockPoint(.5,.5,.5))
+    private val fullCellBoxes = listOf(fullCell)
 
     private fun shade(rgb: Int, ratio: Double): Int {
         fun channel(shift: Int) = (((rgb shr shift) and 255) * ratio).roundToInt().coerceIn(0, 255)
@@ -163,6 +167,10 @@ internal object PaperWorldMesh {
         private val finished = ArrayList<ByteBuffer>()
         private val pigments = HashMap<Int,Int>()
         private var writing = newChunk()
+        // Paper bakes faces (unlike the instanced main renderer). Bound the
+        // additional owner-local faces even for a deliberately huge blueprint.
+        private var remainingConnectorFaces = 262144
+        private val connectorShapes by lazy { OriginalBlockShapes() }
         var count = 0
             private set
 
@@ -225,22 +233,51 @@ internal object PaperWorldMesh {
                     (((y - origin.y) * 16).roundToInt().toLong() shl 21) +
                     ((z - origin.z) * 16).roundToInt()
             val occupied = HashSet<Long>(voxels.size * 4 / 3 + 1)
+            val connectors = HashMap<Long,List<BlockBox>>()
+            val cache = HashMap<Pair<String,Map<String,String>?>,List<BlockBox>>()
             for ((i,v) in voxels.withIndex()) {
                 if (i % 1024 == 0) checkpoint()
-                occupied += key(v.x, v.y, v.z)
+                val cell = key(v.x,v.y,v.z)
+                val id = v.sourceBlockId
+                if (id!=null && remainingConnectorFaces>0 && (id.endsWith("_fence") || id.endsWith("_fence_gate") ||
+                        id.endsWith("_wall") || id.endsWith("_pane") || id.endsWith("_bars"))) {
+                    val k=id to v.sourceBlockState
+                    val boxes=cache[k]?:connectorShapes.plan(v).let { plan ->
+                        (if (plan.family!=null) plan.boxes else emptyList()).also { if(cache.size<512)cache[k]=it }
+                    }
+                    if(boxes.isNotEmpty() && boxes.size*6<=remainingConnectorFaces) {
+                        remainingConnectorFaces-=boxes.size*6
+                        connectors[cell]=boxes
+                        continue
+                    }
+                }
+                occupied += cell
             }
             val shades = HashMap<Int, IntArray>()
+            fun covered(box:BlockBox,axis:Int,sign:Int,other:BlockBox,offset:Int):Boolean {
+                val boundary=if(sign>0) box.max[axis] else box.min[axis]
+                val opposite=if(sign>0) other.min[axis] else other.max[axis]
+                if(boundary!=opposite+offset)return false
+                return (0..2).all { it==axis || other.min[it]<=box.min[it] && other.max[it]>=box.max[it] }
+            }
             for ((at,v) in voxels.withIndex()) {
                 if (at % 1024 == 0) checkpoint()
                 val blockColor = color(v)
                 val lighting = shades.getOrPut(blockColor) { faces.map { pigment(shade(blockColor, it.shade)) }.toIntArray() }
-                for ((i, face) in faces.withIndex()) {
-                    if (key(v.x + face.x, v.y + face.y, v.z + face.z) in occupied) continue
+                val boxes=if(connectors.isEmpty())null else connectors[key(v.x,v.y,v.z)]
+                for (box in boxes?:fullCellBoxes) for ((i, face) in faces.withIndex()) {
+                    val axis=if(face.x!=0)0 else if(face.y!=0)1 else 2
+                    val sign=face.x+face.y+face.z
+                    val atEdge=box===fullCell || (if(sign>0)box.max[axis] else box.min[axis])==sign*.5
+                    if(atEdge){
+                        val adjacent=key(v.x+face.x,v.y+face.y,v.z+face.z)
+                        if(adjacent in occupied || (connectors.isNotEmpty() && connectors[adjacent]?.any { covered(box,axis,sign,it,sign) }==true))continue
+                    }else if(boxes!=null && boxes.any { it!==box && covered(box,axis,sign,it,0) })continue
                     start()
                     for (corner in face.corners) {
-                        val x = v.x - origin.x + if (corner and 1 != 0) .5 else -.5
-                        val y = v.y - origin.y + if (corner and 2 != 0) .5 else -.5
-                        val z = v.z - origin.z + if (corner and 4 != 0) .5 else -.5
+                        val x = v.x - origin.x + if (corner and 1 != 0) box.max.x else box.min.x
+                        val y = v.y - origin.y + if (corner and 2 != 0) box.max.y else box.min.y
+                        val z = v.z - origin.z + if (corner and 4 != 0) box.max.z else box.min.z
                         vertex(transform[0] * x + transform[4] * y + transform[8] * z + transform[12],
                             transform[1] * x + transform[5] * y + transform[9] * z + transform[13],
                             transform[2] * x + transform[6] * y + transform[10] * z + transform[14], lighting[i], 255)

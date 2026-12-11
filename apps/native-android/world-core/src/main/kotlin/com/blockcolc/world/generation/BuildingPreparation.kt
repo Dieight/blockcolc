@@ -26,7 +26,7 @@ class BuildingInputRecipe internal constructor(val key:String,val blueprintGeome
 }
 
 object BuildingPreparation {
-    const val REVISION=1
+    const val REVISION=2
     private val headKeys=setOf("facing","type","short");private val baseKeys=setOf("facing","extended")
     private fun checkpoint(cancelled:()->Boolean){if(cancelled()||Thread.currentThread().isInterrupted)throw CancellationException("Building preparation superseded")}
     private fun frozen(properties:Map<String,String>)=Collections.unmodifiableMap(properties.toSortedMap())
@@ -67,7 +67,7 @@ object BuildingPreparation {
             resolved+=PistonResolution(index,voxels.size);voxels+=display;additional?.let{voxels+=it}
         }
         checkpoint(cancelled)
-        return PistonDisplay(voxels,resolved,omitted)
+        return PistonDisplay(ImplicitConnections.complete(voxels,cancelled),resolved,omitted)
     }
     fun prepare(blueprint:BlueprintSnapshot,projectId:String,completion:Int,condition:Int,cancelled:()->Boolean={false}):BuildingInputRecipe{
         require(completion in 0..10000&&condition in 0..10000)

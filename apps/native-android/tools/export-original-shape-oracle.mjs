@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 const root=fileURLToPath(new URL('../../../',import.meta.url)),output=process.argv[2];assert(output,'Original-shape oracle directory required');
 const hashes={},sha=b=>createHash('sha256').update(b).digest('hex');
 const plugin={name:'expose-formal-original-box-mesher',setup(b){b.onLoad({filter:/[\\/]voxel[\\/]src[\\/]original-static-shapes\.ts$/},args=>({
- contents:readFileSync(args.path,'utf8')+'\nexport {VANILLA_SHAPE_PATHS as oracleRegistry,createGeometryFromBoxes as oracleBoxes};',loader:'ts',resolveDir:path.dirname(args.path)
+ contents:readFileSync(args.path,'utf8')+'\nexport {VANILLA_SHAPE_PATHS as oracleRegistry,createGeometryFromBoxes as oracleBoxes,implicitFullSides as connectionSupports};',loader:'ts',resolveDir:path.dirname(args.path)
 }));}};
 const compiled=await build({entryPoints:[path.join(root,'packages/voxel/src/original-static-shapes.ts')],bundle:true,write:false,platform:'node',format:'esm',metafile:true,preserveSymlinks:true,plugins:[plugin]});
 for(const input of Object.keys(compiled.metafile.inputs)){const absolute=path.resolve(input),name=path.relative(root,absolute).replaceAll('\\','/');assert(!name.startsWith('../'));hashes[name]=sha(readFileSync(absolute));}
@@ -16,7 +16,7 @@ const source=await import('data:text/javascript;base64,'+Buffer.from(compiled.ou
 const registry=Object.fromEntries(Object.entries(source.oracleRegistry).map(([family,ids])=>[family,[...ids]]));
 if(process.argv[3]==='--registry-only'){
  mkdirSync(output,{recursive:true});writeFileSync(path.join(output,'original-shape-registry.json'),JSON.stringify({schema:1,
-  sourceSha:sha(readFileSync(path.join(root,'packages/voxel/src/original-static-shapes.ts'))),families:Object.entries(registry).map(([id,blocks])=>({id,blocks}))}));
+  sourceSha:sha(readFileSync(path.join(root,'packages/voxel/src/original-static-shapes.ts'))),connectionSupports:[...source.connectionSupports].sort(),families:Object.entries(registry).map(([id,blocks])=>({id,blocks}))}));
  console.log(JSON.stringify({families:Object.keys(registry).length,blockIds:Object.values(registry).reduce((n,v)=>n+v.length,0)}));process.exit(0);
 }
 const geometries=[],byBoxes=new Map(),plans=[];

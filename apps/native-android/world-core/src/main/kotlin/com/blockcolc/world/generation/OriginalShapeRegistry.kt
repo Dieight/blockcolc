@@ -16,10 +16,11 @@ enum class OriginalShapeFamily(val wireValue:String) {
 
 /** Exact source registry data only: no enumerated state-to-model table and no
  * JS runtime. The native shape algorithms remain responsible for every state. */
-class OriginalShapeRegistry private constructor(index:Map<String,OriginalShapeFamily>,val contentSha:String,val sourceSha:String) {
+class OriginalShapeRegistry private constructor(index:Map<String,OriginalShapeFamily>,private val fullSides:Set<String>,val contentSha:String,val sourceSha:String) {
     private val index:Map<String,OriginalShapeFamily> = Collections.unmodifiableMap(LinkedHashMap(index))
     val blockIds:Set<String> = Collections.unmodifiableSet(LinkedHashSet(index.keys))
     fun family(path:String)=index[path]
+    fun fullConnectionSide(path:String)=path in fullSides
     companion object {
         val bundled:OriginalShapeRegistry by lazy {
             OriginalShapeRegistry::class.java.getResourceAsStream("/original-shape-registry.json")?.use(::read)
@@ -43,7 +44,9 @@ class OriginalShapeRegistry private constructor(index:Map<String,OriginalShapeFa
                 }
             }
             val sha=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it.toInt() and 255)}
-            return OriginalShapeRegistry(index,sha,source)
+            val supports=root.getJSONArray("connectionSupports");require(supports.length() in 1..2048)
+            val fullSides=(0 until supports.length()).map{supports.getString(it).also{id->require(id.matches(Regex("[a-z0-9_]{1,128}")))}}.toSet()
+            return OriginalShapeRegistry(index,fullSides,sha,source)
         }
     }
 }

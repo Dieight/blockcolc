@@ -168,18 +168,28 @@ class OriginalBlockShapes(private val registry:OriginalShapeRegistry=OriginalSha
             result+=if(bottom)b(x,8,z,x+8,16,z+8)else b(x,0,z,x+8,8,z+8)
         };return result
     }
-    private fun cross(s:Map<String,String>,width:Int,height:Int,y0:Int,y1:Int):List<BlockBox> {
-        val inset=(16-width)/2;val result=arrayListOf(b(inset,0,inset,inset+width,height,inset+width))
-        for(side in directions)if(s[side]=="true")result+=when(side){
-            "north"->b(inset,y0,0,inset+width,y1,inset);"south"->b(inset,y0,inset+width,inset+width,y1,16)
-            "west"->b(0,y0,inset,inset,y1,inset+width);else->b(inset+width,y0,inset,16,y1,inset+width)
-        };return result
+    private fun cross(s:Map<String,String>,postWidth:Int,armWidth:Int,fence:Boolean=false):List<BlockBox> {
+        val p=(16-postWidth)/2;val a=(16-armWidth)/2
+        // No 'up' property on a fence: stacked cells touch via the full-height post.
+        val result=arrayListOf(b(p,0,p,16-p,16,16-p))
+        fun arm(side:String,y0:Int,y1:Int) {
+            result+=when(side){
+                "north"->b(a,y0,0,16-a,y1,p);"south"->b(a,y0,16-p,16-a,y1,16)
+                "west"->b(0,y0,a,p,y1,16-a);else->b(16-p,y0,a,16,y1,16-a)
+            }
+        }
+        for(side in directions)if(s[side]=="true") {
+            if(fence){arm(side,6,9);arm(side,12,15)}else arm(side,0,16)
+        }
+        return result
     }
     private fun wall(s:Map<String,String>):List<BlockBox> {
         val connected=directions.filter{s[it]!="none"};val height=if(s["up"]=="true"||connected.any{s[it]=="tall"})16 else 12
-        val result=arrayListOf(b(4,0,4,12,height,12))
+        // A straight run without its post uses the same width as its arms.
+        val inset=if(s["up"]=="true")4 else 5
+        val result=arrayListOf(b(inset,0,inset,16-inset,height,16-inset))
         for(side in connected) {val top=if(s[side]=="tall")16 else 12
-            result+=when(side){"north"->b(5,0,0,11,top,4);"south"->b(5,0,12,11,top,16);"west"->b(0,0,5,4,top,11);else->b(12,0,5,16,top,11)}
+            result+=when(side){"north"->b(5,0,0,11,top,inset);"south"->b(5,0,16-inset,11,top,16);"west"->b(0,0,5,inset,top,11);else->b(16-inset,0,5,16,top,11)}
         };return result
     }
     private fun gate(s:Map<String,String>):List<BlockBox> {
@@ -225,10 +235,10 @@ class OriginalBlockShapes(private val registry:OriginalShapeRegistry=OriginalSha
         OriginalShapeFamily.CARPET->listOf(b(.25,.03125,.25,15.75,1.03125,15.75))
         OriginalShapeFamily.STAIRS->stairs(s)
         OriginalShapeFamily.SLAB->listOf(when(s["type"]){"bottom"->b(0,0,0,16,8,16);"top"->b(0,8,0,16,16,16);else->fullOriginalCell})
-        OriginalShapeFamily.FENCE->cross(s,4,14,4,11)
+        OriginalShapeFamily.FENCE->cross(s,4,2,fence=true)
         OriginalShapeFamily.WALL->wall(s)
-        OriginalShapeFamily.PANE->cross(s,2,16,0,16)
-        OriginalShapeFamily.IRON_BARS->cross(s,4,16,0,16)
+        OriginalShapeFamily.PANE->cross(s,2,2)
+        OriginalShapeFamily.IRON_BARS->cross(s,4,4)
         OriginalShapeFamily.DOOR->listOf(rotate(if(s["open"]=="false")b(0,0,0,16,16,2)else if(s["hinge"]=="left")b(0,0,0,2,16,16)else b(14,0,0,16,16,16),s.getValue("facing")))
         OriginalShapeFamily.TRAPDOOR->if(s["open"]=="false"){val y=if(s["half"]=="bottom")0 else 14;listOf(b(0,y,0,16,y+2,16))}else listOf(rotate(b(0,0,0,16,16,2),s.getValue("facing")))
         OriginalShapeFamily.LADDER->listOf(rotate(b(2,0,0,14,16,2),s.getValue("facing")))
