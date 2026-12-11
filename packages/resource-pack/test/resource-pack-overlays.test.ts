@@ -17,15 +17,15 @@ describe("Java resource-pack overlays", () => {
       }),
       "assets/minecraft/textures/block/stone.png": png(16, 16, 10),
       "assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/base" } } }),
-      "overlays/legacy_263/assets/minecraft/textures/block/stone.png": png(32, 32, 20),
-      "overlays/legacy_263/assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/legacy" } } }),
-      "overlays/minor_range/assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/minor_range" } } }),
-      "overlays/future/assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/future" } } }),
-      "overlays/last_wins/assets/minecraft/textures/block/stone.png": png(32, 32, 30),
-      "overlays/last_wins/assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/last_wins" } } }),
-      "overlays/last_wins/pack.mcmeta": strToU8("not metadata"),
-      "overlays/last_wins/pack.png": strToU8("not a pack icon"),
-      "overlays/unlisted/assets/minecraft/textures/block/stone.png": png(16, 16, 40),
+      "legacy_263/assets/minecraft/textures/block/stone.png": png(32, 32, 20),
+      "legacy_263/assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/legacy" } } }),
+      "minor_range/assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/minor_range" } } }),
+      "future/assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/future" } } }),
+      "last_wins/assets/minecraft/textures/block/stone.png": png(32, 32, 30),
+      "last_wins/assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/last_wins" } } }),
+      "last_wins/pack.mcmeta": strToU8("not metadata"),
+      "last_wins/pack.png": strToU8("not a pack icon"),
+      "unlisted/assets/minecraft/textures/block/stone.png": png(16, 16, 40),
     }, { level: 6 }));
 
     expect(result.textures).toHaveLength(1);
@@ -40,6 +40,28 @@ describe("Java resource-pack overlays", () => {
     expect(result.blockStates[0]?.variants[0]?.choices[0]?.model).toBe("minecraft:block/last_wins");
   });
 
+  it("prefers the Java path on conflicts, inherits legacy-only files, and then applies later layers", () => {
+    const texture = "assets/minecraft/textures/block/";
+    const result = parseJava16xResourcePack(zipSync({
+      "pack.mcmeta": json({
+        pack: { pack_format: 97, description: "mixed layouts" },
+        overlays: { entries: [{ directory: "one", formats: 97 }, { directory: "two", formats: 97 }] },
+      }),
+      [texture + "base.png"]: png(16, 16, 1),
+      ["one/" + texture + "same.png"]: png(16, 16, 2),
+      ["overlays/one/" + texture + "same.png"]: png(16, 16, 9),
+      ["overlays/one/" + texture + "legacy.png"]: png(16, 16, 3),
+      ["one/" + texture + "stack.png"]: png(16, 16, 9),
+      ["overlays/two/" + texture + "stack.png"]: png(16, 16, 4),
+    }));
+    expect(result.textures.map(({ resourceId, png: bytes }) => [resourceId, bytes])).toEqual([
+      ["minecraft:block/base", png(16, 16, 1)],
+      ["minecraft:block/legacy", png(16, 16, 3)],
+      ["minecraft:block/same", png(16, 16, 2)],
+      ["minecraft:block/stack", png(16, 16, 4)],
+    ]);
+  });
+
   it("selects 104.0 overlays when the pack declares support for 26.4", () => {
     const result = parseJava16xResourcePack(zipSync({
       "pack.mcmeta": json({
@@ -49,8 +71,8 @@ describe("Java resource-pack overlays", () => {
           { directory: "old", min_format: [97, 1], max_format: [97, 1] },
         ] },
       }),
-      "overlays/new/assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/new" } } }),
-      "overlays/old/assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/old" } } }),
+      "new/assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/new" } } }),
+      "old/assets/minecraft/blockstates/stone.json": json({ variants: { "": { model: "block/old" } } }),
     }));
 
     expect(result.blockStates[0]?.variants[0]?.choices[0]?.model).toBe("minecraft:block/new");

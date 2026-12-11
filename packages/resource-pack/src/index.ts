@@ -789,21 +789,26 @@ function applyResourcePackOverlays(
   overlays: readonly ParsedPackOverlay[],
 ): Pick<ParsedArchiveFiles, "files" | "paths"> {
   const effectiveFiles: Record<string, Uint8Array> = Object.create(null) as Record<string, Uint8Array>;
+  const directories = new Set(overlays.map((overlay) => overlay.directory));
   for (const path of physicalPaths) {
-    if (path.startsWith("overlays/")) continue;
+    const slash = path.indexOf("/");
+    const root = path.slice(0, slash);
+    if (slash !== -1 && (root === "overlays" || (root !== "assets" && root !== "data" && directories.has(root)))) continue;
     const bytes = files[path];
     if (bytes) effectiveFiles[path] = bytes;
   }
 
   for (const overlay of overlays) {
     if (!overlay.appliesToTarget) continue;
-    const prefix = `overlays/${overlay.directory}/`;
-    for (const archivePath of physicalPaths) {
-      if (!archivePath.startsWith(prefix)) continue;
-      const path = archivePath.slice(prefix.length);
-      if (!path || path === "pack.mcmeta" || path === "pack.png") continue;
-      const bytes = files[archivePath];
-      if (bytes) effectiveFiles[path] = bytes;
+    // Legacy Blockcolc layout first: the Java layout wins for the same logical resource.
+    for (const prefix of [`overlays/${overlay.directory}/`, `${overlay.directory}/`]) {
+      for (const archivePath of physicalPaths) {
+        if (!archivePath.startsWith(prefix)) continue;
+        const path = archivePath.slice(prefix.length);
+        if (!path.startsWith("assets/") && !path.startsWith("data/")) continue;
+        const bytes = files[archivePath];
+        if (bytes) effectiveFiles[path] = bytes;
+      }
     }
   }
   const paths = Object.keys(effectiveFiles).sort(comparePath);

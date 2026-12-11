@@ -50,10 +50,21 @@ class NativeResourceArchive private constructor(private val source:ArchiveInput,
                 packRequire(source.size<=limits.maxInputBytes,"INPUT_TOO_LARGE");budget(audited,limits.maxFileCount,minOf(limits.maxSingleFileBytes,4*1024*1024),minOf(limits.maxTotalUncompressedBytes,64*1024*1024)){true}
                 packRequire(root.expanded<=limits.maxPackMetadataBytes,"INVALID_PACK_MCMETA","pack.mcmeta")
                 val parsed=ResourceMetadataParser.parse(inflate(source,root,cancelled),cancelled);metadata=parsed.pack
-                for(entry in files)if(!entry.path.startsWith("overlays/"))effective[entry.path]=entry
-                for(overlay in parsed.overlays)if(overlay.applies){val prefix="overlays/${overlay.directory}/"
-                    for(entry in files)if(entry.path.startsWith(prefix)){val path=entry.path.removePrefix(prefix)
-                        if(path.isNotEmpty()&&path!="pack.mcmeta"&&path!="pack.png")effective[path]=entry}
+                val directories = parsed.overlays.map { it.directory }.toSet()
+                for (entry in files) {
+                    val directory = entry.path.substringBefore('/', "")
+                    if (directory == "overlays" || (directory != "assets" && directory != "data" && directory in directories)) continue
+                    effective[entry.path] = entry
+                }
+                for (overlay in parsed.overlays.filter { it.applies }) {
+                    // A Java root-level overlay wins over the old Blockcolc location within the same layer.
+                    for (prefix in listOf("overlays/${overlay.directory}/", "${overlay.directory}/")) {
+                        for (entry in files) {
+                            if (!entry.path.startsWith(prefix)) continue
+                            val path = entry.path.removePrefix(prefix)
+                            if (path.startsWith("assets/") || path.startsWith("data/")) effective[path] = entry
+                        }
+                    }
                 }
             }else{
                 val version=files.firstOrNull{it.path=="version.json"}
