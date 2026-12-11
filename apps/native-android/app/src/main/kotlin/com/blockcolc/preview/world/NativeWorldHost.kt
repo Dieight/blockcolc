@@ -844,8 +844,11 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 val surfaceChanged=precipitationContext?.ground?.texture?.identity!=frame.precipitationContext.ground?.texture?.identity
                 precipitationContext=frame.precipitationContext
                 districtPick=frame.scene.picking
+                val openingStamp=WorldOpeningStamp(prepared.identity.database,prepared.identity.replacementGeneration,prepared.sourceSha)
+                // A committed phase can change the opening even when scene preparation reuses every mesh.
+                val openingChanged=includeInterface&&districtOpeningStamp!=openingStamp
                 districtWorldIdentity=prepared.identity
-                districtOpeningStamp=WorldOpeningStamp(prepared.identity.database,prepared.identity.replacementGeneration,prepared.sourceSha)
+                districtOpeningStamp=openingStamp
                 districtOpeningLook=WorldOpeningLook.from(key.narrative,key.singleBackdrop)
                 districtOpeningQuality=key.quality
                 districtSun=frame.scene.environment.sky?.sunDirection
@@ -857,7 +860,8 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 if(indoors&&roomChanged)prepareRoom()
                 environmentContext=frame.environmentContext
                 cloudContext=frame.cloudContext;cloudKey=frame.clouds.key
-                cloudRandomTail=frame.clouds.randomTail;precipitationKey=frame.precipitation.key;prepareDistrict()
+                cloudRandomTail=frame.clouds.randomTail;precipitationKey=frame.precipitation.key
+                prepareDistrict(force=openingChanged)
                 if(changedDatabase||narrative==WorldDisplayNarrative.SETTLEMENT&&spatial!=frame.spatialKey)loading=true
                 val animateSingleArrival=narrative==WorldDisplayNarrative.SINGLE&&priorSpatial!=null&&priorSpatial.startsWith("single:")&&priorSpatial!=frame.spatialKey
                 if(view==null||changedDatabase||recreateNeeded){
