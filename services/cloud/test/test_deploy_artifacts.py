@@ -108,6 +108,20 @@ class DeploymentArtifactTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), b'previous')
         self.assertEqual(list(private.iterdir()), [target])
 
+    @unittest.skipIf(os.name == 'nt', 'Windows uses ACLs, not POSIX mode bits')
+    def test_posix_owner_can_still_read_after_an_unusually_restrictive_umask(self):
+        private = self.root / 'private'
+        protect_directory(private)
+        target = private / 'server.key'
+        original = os.umask(0o777)
+        try:
+            with private_output(target) as file:
+                file.write(b'fixture')
+        finally:
+            os.umask(original)
+        self.assertEqual(target.read_bytes(), b'fixture')
+        assert_private(self, private, [target])
+
 
 if __name__ == '__main__':
     unittest.main()

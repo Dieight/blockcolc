@@ -26,14 +26,25 @@ $ErrorActionPreference = 'Stop'
 $inputPaths = [Console]::In.ReadToEnd() | ConvertFrom-Json
 $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $dacl = [System.Security.AccessControl.AccessControlSections]::Access
+function Assert-PrivateAcl($acl, $flags) {
+    $rules = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
+    if (!$acl.AreAccessRulesProtected -or $rules.Count -ne 1 -or
+        $rules[0].IdentityReference.Value -ne $sid -or $rules[0].AccessControlType -ne 'Allow' -or
+        $rules[0].FileSystemRights -ne 'FullControl' -or [int]$rules[0].InheritanceFlags -ne $flags) {
+        throw 'The deployment filesystem did not apply a private ACL'
+    }
+}
 $dir = New-Object System.Security.AccessControl.DirectorySecurity
 $dir.SetSecurityDescriptorSddlForm("D:P(A;OICI;FA;;;$sid)", $dacl)
 [void][System.IO.Directory]::CreateDirectory($inputPaths.directory, $dir)
 [System.IO.Directory]::SetAccessControl($inputPaths.directory, $dir)
+$children = [System.Security.AccessControl.InheritanceFlags]'ObjectInherit,ContainerInherit'
+Assert-PrivateAcl ([System.IO.Directory]::GetAccessControl($inputPaths.directory, $dacl)) ([int]$children)
 foreach ($path in $inputPaths.files) {
     $file = New-Object System.Security.AccessControl.FileSecurity
     $file.SetSecurityDescriptorSddlForm("D:P(A;;FA;;;$sid)", $dacl)
     [System.IO.File]::SetAccessControl($path, $file)
+    Assert-PrivateAcl ([System.IO.File]::GetAccessControl($path, $dacl)) 0
 }
 """
 
@@ -76,8 +87,10 @@ def private_output(path):
     temp = Path(temp_name)
     try:
         with os.fdopen(fd, 'wb') as output:
-            if os.name != 'nt' and os.fstat(fd).st_mode & 0o077:
-                raise PermissionError('The deployment filesystem did not create an owner-only file')
+            if os.name != 'nt':
+                os.fchmod(fd, 0o600)
+                if stat.S_IMODE(os.fstat(fd).st_mode) != 0o600:
+                    raise PermissionError('The deployment filesystem did not create an owner-only file')
             yield output
         os.replace(temp, path)
     finally:
