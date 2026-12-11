@@ -222,3 +222,24 @@ test('external focus starts the next habit building with a valid decay anchor', 
   assert.equal(state.projectConditions[0].inactivityAnchorAt, stamp(350));
   assert.equal(state.projectConditions[0].assessedMissedPlannedDays, 0);
 });
+
+test('holiday backfill credits the actual round even with later history and a separate daily threshold', async t => {
+  const f = await fixture(t);
+  const holiday = Date.parse('2026-11-01T23:25:00.000Z');
+  const from = (holiday - start) / minute;
+  const configured = execute(createInitialState('UTC'), { type: 'SetDailyGoal',
+    date: '2026-11-01', targetPomodoros: 1 }, { now: () => new Date(holiday) });
+  assert.equal(configured.ok, true);
+  f.push({ ...splitDomain(configured.state).entries, '@preferences': canonical(prefs) });
+  // A later, ordinary day already exists; the November 1/2 settlement spans midnight.
+  assert.equal(f.offline('later-day', -60, -35).rounds, 1);
+  assert.equal(f.offline('holiday-backfill', from, from + 80).rounds, 3);
+  const state = f.workspace();
+  const first = state.focusHistory.find(row => row.completedLocalDate === '2026-11-01' && row.external.credited);
+  assert.ok(first);
+  assert.deepEqual(state.holidayRewards.map(reward => reward.holidayId).sort(), ['day-of-dead', 'halloween']);
+  assert.ok(state.holidayRewards.every(reward => reward.sourceSessionId === first.id && reward.awardedAt === first.completedAt));
+  assert.equal(state.dailyGoals.find(goal => goal.date === '2026-11-01').reachedAt, first.completedAt);
+  assert.equal(f.offline('holiday-backfill', from, from + 80).rounds, 3);
+  assert.equal(f.workspace().holidayRewards.length, 2);
+});
