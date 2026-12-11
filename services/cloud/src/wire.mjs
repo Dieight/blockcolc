@@ -36,13 +36,15 @@ export function splitDomain(domain){
   });
   return {entries,assets};
 }
-export function assembleDomain(entries,asset){
-  const root={},rows={};let expanded=0;
+export function assembleDomain(entries,asset,{maxEntryBytes=100*1024*1024,maxExpandedBytes=512*1024*1024}={}){
+  const root={},rows={};let entryBytes=0,expanded=0;
+  const addExpanded=bytes=>{expanded+=bytes;fail(expanded<=maxExpandedBytes,'WORKSPACE_TOO_LARGE',413);};
   for(const [key,wire] of Object.entries(entries)){
     validateKey(key);
-    if(key==='@preferences'||key==='@plan')continue;
     fail(typeof wire==='string'&&wire.length<=4*1024*1024);
-    expanded+=Buffer.byteLength(wire);fail(expanded<=100*1024*1024,'WORKSPACE_TOO_LARGE',413);
+    const bytes=Buffer.byteLength(wire);
+    entryBytes+=bytes;fail(entryBytes<=maxEntryBytes,'WORKSPACE_TOO_LARGE',413);addExpanded(bytes);
+    if(key==='@preferences'||key==='@plan')continue;
     if(key.startsWith('$/')){const name=key.slice(2);fail(singletons.has(name));root[name]=JSON.parse(wire);continue;}
     const index=key.indexOf('/'),section=key.slice(0,index),id=key.slice(index+1);
     fail(index>0&&arrays.has(section)&&id.length>0&&id.length<=512);
@@ -51,7 +53,7 @@ export function assembleDomain(entries,asset){
     const slot=assetSlot(section);
     if(slot&&value[slot]!=null){
       const reference=value[slot];fail(reference&&typeof reference==='object'&&!Array.isArray(reference)&&Object.keys(reference).join()==='$asset'&&hashPattern.test(reference.$asset));
-      const body=asset(reference.$asset);expanded+=Buffer.byteLength(body);fail(expanded<=512*1024*1024,'WORKSPACE_TOO_LARGE',413);
+      const body=asset(reference.$asset);addExpanded(Buffer.byteLength(body));
       value[slot]=JSON.parse(body);
     }
     (rows[section]??=[]).push({ordinal:row.ordinal,id,value});
