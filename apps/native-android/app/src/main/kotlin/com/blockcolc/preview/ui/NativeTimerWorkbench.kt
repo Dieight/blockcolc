@@ -33,6 +33,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -163,7 +164,7 @@ private val TIME_QUOTES = listOf(
     val view = LocalView.current
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val compact = panelHeight < 310.dp
+    val compact = compactTimerWorkbench(panelHeight, LocalDensity.current.fontScale)
     val dark = colors.background.luminance() < .5f
     val goalAccent = NativePalette.goalText(dark)
     val gildedPhase = rememberGildedPhase(goalComplete && active)

@@ -150,4 +150,8 @@ internal fun Density.normalTimerWorldHeight(availablePx: Int, wide: Boolean, win
     return maxOf(shortWorld, height - panelBudget)
 }
 
+/** Lending more space to enlarged text must not immediately re-enable the spacious chrome. */
+internal fun compactTimerWorkbench(panelHeight: Dp, fontScale: Float): Boolean =
+    panelHeight < 310.dp + 64.dp * (fontScale - 1f).coerceIn(0f, 1f)
+
 internal val LocalNativeWindowLayout = compositionLocalOf { NativeWindowLayout.Compact }

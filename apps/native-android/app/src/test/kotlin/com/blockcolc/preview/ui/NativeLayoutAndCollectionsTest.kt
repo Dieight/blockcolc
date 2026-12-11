@@ -76,6 +76,8 @@ class NativeLayoutAndCollectionsTest {
         assertEquals(1090, androidx.compose.ui.unit.Density(2.5f, 2f).normalTimerWorldHeight(2180, false, compact))
         // Short large-type phone: allow controls more than half the height while preserving the scene.
         assertEquals(560, androidx.compose.ui.unit.Density(2.5f, 2f).normalTimerWorldHeight(1400, false, compact))
+        assertTrue(compactTimerWorkbench(338.dp, 2f))
+        assertFalse(compactTimerWorkbench(352.dp, 1f))
         // A portrait tablet keeps the existing split and landscape spans the complete height.
         assertEquals(1090, density.normalTimerWorldHeight(2181, false, NativeWindowClass.TABLET_PORTRAIT))
         assertEquals(980, density.normalTimerWorldHeight(980, true, NativeWindowClass.PHONE_LANDSCAPE))
