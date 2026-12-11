@@ -1757,6 +1757,11 @@ class P3NativePagesTest {
     }
     private fun completeProjectThroughReport(minimal:Boolean)=run(initialDocument=singleTaskDocument(),configure={it.copy(minimalMode=minimal)}){
         val mode=if(minimal)PlanMode.MINIMAL else PlanMode.ROUNDS
+        val modeTransition = hasTestTag("mode-transition")
+        val normalWorkbench = hasTestTag("formal-normal-workbench")
+        val otherTasks = hasText("其他任务") and hasAnyAncestor(normalWorkbench)
+        fun modeSettled() = compose.onAllNodes(modeTransition).fetchSemanticsNodes().isEmpty()
+        fun otherTasksReady() = compose.onAllNodes(otherTasks).fetchSemanticsNodes().size == 1
         runtime.testOperation{c->c.begin("completion-flow",PlanRequest("completion-plan","work",if(minimal)null else "first",mode,1,3000,0),false,System.currentTimeMillis())}.get(30,TimeUnit.SECONDS)
         compose.waitUntil(15000){runtime.latest.phase=="REPORT"}
         if(minimal){
@@ -1817,17 +1822,20 @@ class P3NativePagesTest {
                 }
             }
             screen(if(minimal)"minimal-project-complete"else"ordinary-project-complete")
-            // Inspect the handoff a frame at a time. Both plaques play and
-            // dismiss automatically, so a large virtual-clock jump can skip
-            // the achievement plaque entirely.
+            // Step frames so we don't skip a short-lived plaque. Its label
+            // can exist before the banner unfolds or the timer accepts input.
+            val achievement = compose.onNodeWithTag("achievement-celebration-plaque")
+            val tapHeightPx = with(compose.density) { 48.dp.toPx() }
             compose.waitUntil(15000) {
                 compose.mainClock.advanceTimeByFrame()
-                compose.onAllNodesWithTag("milestone-celebration-plaque").fetchSemanticsNodes().isEmpty() &&
-                    compose.onAllNodesWithText("新的成就").fetchSemanticsNodes().isNotEmpty()
+                modeSettled() && (minimal || otherTasksReady()) &&
+                    compose.onAllNodesWithTag("milestone-celebration-plaque").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodesWithText("新的成就").fetchSemanticsNodes().isNotEmpty() &&
+                    achievement.isDisplayed() && achievement.fetchSemanticsNode().boundsInRoot.height >= tapHeightPx
             }
             compose.onNodeWithTag("milestone-celebration-plaque").assertDoesNotExist()
             compose.onNode(isDialog()).assertDoesNotExist()
-            compose.onNodeWithTag("achievement-celebration-plaque").performClick()
+            achievement.assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
         }finally{
             compose.mainClock.autoAdvance=true
         }
@@ -1839,8 +1847,12 @@ class P3NativePagesTest {
             compose.onNodeWithText("返回普通模式").assertExists()
             compose.onNodeWithText("其他任务").assertDoesNotExist()
         }else{
-            compose.onNodeWithText("其他任务").performScrollTo().assertIsDisplayed()
-            compose.onNode(hasText("Daily habit") and hasClickAction()).performScrollTo().performClick()
+            // The plaque is separate from the workbench's mode transition.
+            // Require visible controls in the ordinary workbench, not hidden nodes.
+            compose.waitUntil(5000) { modeSettled() && otherTasksReady() }
+            compose.onNode(otherTasks).performScrollTo().assertIsDisplayed()
+            compose.onNode(hasText("Daily habit") and hasClickAction() and hasAnyAncestor(normalWorkbench))
+                .performScrollTo().assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
             compose.waitUntil(15000){runtime.latest.phase=="FOCUS"}
             assertEquals("habit",runtime.latest.activeProject)
         }
