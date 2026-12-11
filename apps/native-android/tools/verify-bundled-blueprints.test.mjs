@@ -24,8 +24,9 @@ function fixture(revision = 2) {
     entry('builtin-birthday-cake-v1', 'birthday'), entry('builtin-unknown-placeholder', 'placeholder'),
     ...source.assets.map(a => entry(a.id, a.category === 'building' ? 'supplemental' : 'daily')),
   ];
-  return { manifest, entries, files, verify() {
-    files.set('native-blueprints/catalog.json', Buffer.from(JSON.stringify({schema: 1, entries})));
+  const sourceHashes = Object.fromEntries(source.assets.map(a => [a.asset, a.assetSha256]));
+  return { manifest, entries, files, sourceHashes, verify() {
+    files.set('native-blueprints/catalog.json', Buffer.from(JSON.stringify({schema: 1, entries, sourceHashes})));
     return verifyBundledBlueprints({names: [...files.keys()], read(name) {
       assert.ok(files.has(name), 'Missing packaged member'); return files.get(name);
     }}, manifest);
@@ -58,6 +59,8 @@ test('rejects missing, corrupt, extra or wrongly indexed content and invalid sou
   const missing = fixture(); missing.files.delete([...missing.files.keys()][0]); assert.throws(() => missing.verify(), /Missing/);
   const corrupt = fixture(); const [name, bytes] = [...corrupt.files][0]; corrupt.files.set(name, Buffer.alloc(bytes.length));
   assert.throws(() => corrupt.verify(), /digest/);
+  const stale = fixture(); stale.sourceHashes[stale.manifest.assets[0].asset] = '0'.repeat(64);
+  assert.throws(() => stale.verify(), /source blueprint digest/);
   const extra = fixture(); extra.files.set('native-blueprints/unlisted.json', Buffer.from('{}'));
   assert.throws(() => extra.verify(), /Unexpected or missing/);
   const dupSource = fixture(); dupSource.manifest.assets.push(dupSource.manifest.assets[0]); assert.throws(() => dupSource.verify(), /Duplicate source/);
