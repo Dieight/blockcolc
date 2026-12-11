@@ -52,6 +52,26 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
         m.clearUnstartedPlan(expectedPlanId)
         m.confirm(spec,now)
     }
+    /** Record what the user submitted, not the plan produced from mutable preferences,
+     * current time or workspace. Only a new request is prepared and validated. */
+    @Synchronized fun submitPlanDraft(requestId:String,draft:JSONObject,replace:String?,start:Boolean,now:Long,
+        backgroundReason:String?=null,prepare:(DomainDocument,RecoveryContext)->Pair<PlanRequest,Boolean>):Operation =
+        change(requestId,planDraftIntent(draft,replace,start)){m->
+            if(replace!=null)m.clearUnstartedPlan(replace)
+            val (spec,automatic)=prepare(m.doc,m.context)
+            m.confirm(spec,now)
+            if(start)m.start(requestId,automatic,now,backgroundReason)
+        }
+    private fun planDraftIntent(draft:JSONObject,replace:String?,start:Boolean)=
+        DomainEngine.command("ui-plan","draft" to draft,"replace" to replace,"start" to start)
+    /** Check without writing before asking the cloud for a new focus-start reservation. */
+    @Synchronized fun replayPlanDraft(requestId:String,draft:JSONObject,replace:String?,start:Boolean):Operation? =
+        replay(requestId,planDraftIntent(draft,replace,start))
+    @Synchronized fun replayStartFromUi(requestId:String):Operation? = replay(requestId,DomainEngine.command("ui-start-plan"))
+    private fun replay(requestId:String,intent:JSONObject):Operation? {
+        val before=load()
+        return replayReceipt(before,requestId,StrictJson.sha(StrictJson.render(intent)))
+    }
     @Synchronized fun acknowledgeReturnReminder(requestId:String,key:String):Operation=change(requestId,DomainEngine.command("ack-return-reminder","key" to key)){m->
         if(m.context.returnReminder?.let{it.database==databaseIdentity&&it.key==key}==true)m.context=m.context.copy(returnReminder=null)
     }
@@ -72,6 +92,8 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
     @Synchronized fun revokeAutomatic(requestId:String):Operation=change(requestId,DomainEngine.command("revoke-automatic")){m->
         m.context=m.context.copy(automatic=null)
     }
+    @Synchronized fun startFromUi(requestId:String,now:Long,backgroundReason:String?,automatic:()->Boolean):Operation =
+        change(requestId,DomainEngine.command("ui-start-plan")){m->m.start(requestId,automatic(),now,backgroundReason)}
     @Synchronized fun start(requestId: String, automatic: Boolean, now: Long, backgroundReason:String?=null): Operation =
         change(requestId, DomainEngine.command("start", "automatic" to automatic)) { m ->
             m.start(requestId,automatic,now,backgroundReason)
@@ -172,6 +194,17 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
         // an acknowledged creation must not consult a subsequently deleted
         // library entry, or change the original user-intent receipt identity.
         val prepared=prepareCommand?.invoke(m.doc,StrictJson.copy(command) as JSONObject)?:command
+        applyPreparedCommand(m,command,prepared,now)
+    }
+
+    @Synchronized fun submitReportDraft(requestId:String,draft:JSONObject,now:Long,
+        prepare:(DomainDocument,RecoveryContext)->JSONObject):Operation =
+        change(requestId,DomainEngine.command("ui-report","draft" to draft)){m->
+            val cmd=prepare(m.doc,m.context)
+            require(cmd.getString("type") in setOf("ReportMarathonFocus","ReportSubtaskProgress"))
+            applyPreparedCommand(m,cmd,cmd,now)
+        }
+    private fun applyPreparedCommand(m:Mutation,command:JSONObject,prepared:JSONObject,now:Long){
         val type = command.getString("type")
         require(type !in setOf("StartFocus", "CompleteFocus", "CompleteFocusEarly", "CancelFocus", "FinishExtendedRound")) { "Use plan commands for focus transitions" }
         if(type in setOf("CreateProject","CreateHabitProject","SwitchActiveProject"))require(m.context.plan==null){"A confirmed plan still owns the task context"}
@@ -240,11 +273,13 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
         // The write boundary still reloads and validates actual rows/CAS; this
         // removes only the duplicate read before mutation preparation.
         val before = current?:load(); val sha = StrictJson.sha(StrictJson.render(intent))
-        store.receipt(before.token.replacementGeneration, requestId, sha)?.let { return Operation(load(), replayed = true) }
+        replayReceipt(before,requestId,sha)?.let{return it}
         val m = Mutation(before,databaseIdentity); work(m)
         normalizeReminder(m,before)
         return persist(requestId,sha,before,m)
     }
+    private fun replayReceipt(before:StoredState,requestId:String,sha:String):Operation? =
+        store.receipt(before.token.replacementGeneration,requestId,sha)?.let{Operation(load(),replayed=true)}
     private fun normalizeReminder(m:Mutation,before:StoredState){
         m.context.returnReminder?.let{r->if(r.database!=databaseIdentity||!r.matches(m.context.plan,before.token.replacementGeneration))m.context=m.context.copy(returnReminder=null)}
     }

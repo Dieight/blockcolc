@@ -465,6 +465,7 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
         lockUi: Boolean = true,
         prepareRewardsBefore: Boolean = true,
         focusRequest: String? = null,
+        replayBeforeReservation: ((FocusCoordinator) -> Operation?)? = null,
         onFinished: (() -> Unit)? = null,
         work: (FocusCoordinator) -> Operation,
     ) {
@@ -501,7 +502,7 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
             return
         }
         val expectedFocus = focusRequest?.let { latest.focusStartContext() }
-        fun applyCommand(reservation: FocusReservation? = null, reply: Result<Boolean> = Result.success(false)) {
+        fun applyCommand(reservation: FocusReservation? = null, reply: Result<Boolean> = Result.success(false), replay: Operation? = null) {
             val begin = SystemClock.elapsedRealtimeNanos()
             val held = reservation?.takeIf { reply.getOrNull() == true }
             var acknowledged: Operation? = null
@@ -515,7 +516,7 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
             try {
                 reply.getOrThrow()
                 val c = NativeStartupTrace.measure("runtime-open", benchmark = true) { open(prepareAssets = prepareRewardsBefore) }
-                val result = NativeStartupTrace.measure("runtime-command", benchmark = true) {
+                val result = replay ?: NativeStartupTrace.measure("runtime-command", benchmark = true) {
                     val viewOnly = (!recordingTest || cloudTesting) && !cloudGate.canExecute()
                     val protected = name in setOf(
                         "confirm-plan", "start-plan", "begin-focus", "amend-plan",
@@ -560,7 +561,11 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
                         error = if (broken) "本地记录需要恢复，原文件已保留。${error.message}" else latest.error,
                         busy = uiPending.get(),
                         message = error.message ?: error.javaClass.simpleName,
-                        receipts = receipt(uiRequest, false, (error as? FocusFailure)?.reason ?: error.javaClass.simpleName),
+                        receipts = receipt(uiRequest, false, when (error) {
+                            is FocusFailure -> error.reason
+                            is StorageConflict -> error.reason
+                            else -> error.javaClass.simpleName
+                        }),
                         uiResources = uiResources,
                     ),
                 )
@@ -605,7 +610,11 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
                     dispatchedToApply = true
                     applyCommand()
                 } else try {
-                    reservation.reserve { reply -> actor.execute { applyCommand(reservation, reply) } }
+                    // An acknowledged start belongs to local history. Replaying it must not
+                    // recreate a remote hold, fail because its plan is over, or cancel a new focus.
+                    val replay = replayBeforeReservation?.invoke(open(prepareAssets = false))
+                    if (replay != null) applyCommand(replay = replay)
+                    else reservation.reserve { reply -> actor.execute { applyCommand(reservation, reply) } }
                     dispatchedToApply = true
                 } catch (error: Exception) {
                     dispatchedToApply = true
@@ -889,7 +898,7 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
     }
 
     override fun confirmPlan(draft: FocusDraft, uiRequest: String?) = enqueue("confirm-plan", uiRequest, prepareRewardsBefore = false) { c ->
-        FocusActions(c, clientPreferences).confirm(uiRequest ?: id(), id(), draft, focusNow())
+        FocusActions(c, clientPreferences).confirm(uiRequest ?: id(), draft, focusNow())
     }
 
     override fun startPlan(uiRequest: String?) = startPlan(uiRequest, onFinished = null)
@@ -897,7 +906,8 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
     internal fun startPlan(uiRequest: String?, noticeKey: String? = null, onFinished: (() -> Unit)?) {
         NativeStartupTrace.point("focus-action-accepted")
         val request = uiRequest ?: id()
-        enqueue("start-plan", uiRequest, prepareRewardsBefore = false, focusRequest = request, onFinished = onFinished) { c ->
+        enqueue("start-plan", uiRequest, prepareRewardsBefore = false, focusRequest = request,
+            replayBeforeReservation = if (uiRequest == null) null else { c -> c.replayStartFromUi(request) }, onFinished = onFinished) { c ->
             c.requireFocusNotice(noticeKey)
             FocusActions(c, clientPreferences).start(request, focusNow(), backgroundFocusReason)
         }
@@ -905,8 +915,9 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
 
     override fun beginFocus(draft: FocusDraft, uiRequest: String) {
         NativeStartupTrace.point("focus-action-accepted")
-        enqueue("begin-focus", uiRequest, prepareRewardsBefore = false, focusRequest = uiRequest) { c ->
-            FocusActions(c, clientPreferences).begin(uiRequest, id(), draft, focusNow(), backgroundFocusReason)
+        enqueue("begin-focus", uiRequest, prepareRewardsBefore = false, focusRequest = uiRequest,
+            replayBeforeReservation = { c -> FocusActions(c, clientPreferences).replayBegin(uiRequest, draft) }) { c ->
+            FocusActions(c, clientPreferences).begin(uiRequest, draft, focusNow(), backgroundFocusReason)
         }
     }
 
@@ -915,7 +926,7 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
     }
 
     override fun amendPlan(planId: String, draft: FocusDraft, uiRequest: String) = enqueue("amend-plan", uiRequest, prepareRewardsBefore = false) { c ->
-        FocusActions(c, clientPreferences).amend(uiRequest, planId, id(), draft, focusNow())
+        FocusActions(c, clientPreferences).amend(uiRequest, planId, draft, focusNow())
     }
 
     fun focus(mode: PlanMode, rounds: Int, focusMinutes: Int, restMinutes: Int, automatic: Boolean, selected: String?, endAt: Long? = null) =
@@ -937,7 +948,7 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
     override fun submitReport(draft: ReportDraft, uiRequest: String?) {
         NativeStartupTrace.point("report-input-accepted")
         enqueue("report-draft", uiRequest) { c ->
-            FocusActions(c, clientPreferences).report(uiRequest ?: id(), draft, focusNow(), ::id).also {
+            FocusActions(c, clientPreferences).report(uiRequest ?: id(), draft, focusNow()).also {
                 NativeStartupTrace.point("report-saved")
             }
         }

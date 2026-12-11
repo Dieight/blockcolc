@@ -122,6 +122,15 @@ class P3IsolationOutboxTest {
             assertEquals("screen-lock",active.getJSONObject("integrity").getString("backgroundReason"))
             assertEquals(active.getString("startedAt"),active.getJSONObject("integrity").getString("backgroundedAt"))
             assertEquals(UiReceipt("offline-start",true),runtime.latest.receipts.last())
+            // Retry exactly the same UI request after acknowledgement. The cloud
+            // is not consulted again, even if the network policy has changed.
+            runtime.beginFocus(draft,"offline-start")
+            assertEquals(offline,runtime.testRead().get(5,TimeUnit.SECONDS))
+            assertEquals(UiReceipt("offline-start",true),runtime.latest.receipts.last())
+            assertTrue(requests.isEmpty())
+            runtime.beginFocus(draft.copy(schedule=DraftSchedule.Rounds(1)),"offline-start")
+            assertEquals(offline,runtime.testRead().get(5,TimeUnit.SECONDS))
+            assertEquals(UiReceipt("offline-start",false,"REQUEST_ID_REUSED"),runtime.latest.receipts.last());assertTrue(requests.isEmpty())
             runtime.foreground(true)
             val resumed=checkNotNull(runtime.testRead().get(5,TimeUnit.SECONDS).domain.activeFocusSession())
             assertEquals(0,resumed.getJSONObject("integrity").getInt("effectiveExcursions"))
