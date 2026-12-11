@@ -810,9 +810,10 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
     override fun decideFocus(decision: FocusDecision, uiRequest: String) =
         decideFocus(decision, uiRequest, onFinished = null)
 
-    internal fun decideFocus(decision: FocusDecision, uiRequest: String, onFinished: (() -> Unit)?) {
+    internal fun decideFocus(decision: FocusDecision, uiRequest: String, noticeKey: String? = null, onFinished: (() -> Unit)?) {
         val completesRound = decision == FocusDecision.CompleteEarly || decision == FocusDecision.FinishExtension
         enqueue("focus-decision", uiRequest, prepareRewardsBefore = completesRound, onFinished = onFinished) { c ->
+            c.requireFocusNotice(noticeKey)
             val now = focusNow()
             if (!completesRound) prepareDueRewards(c, latest.ticket, now)
             WorkspaceCommands.decide(c, uiRequest, decision, now)
@@ -893,10 +894,11 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
 
     override fun startPlan(uiRequest: String?) = startPlan(uiRequest, onFinished = null)
 
-    internal fun startPlan(uiRequest: String?, onFinished: (() -> Unit)?) {
+    internal fun startPlan(uiRequest: String?, noticeKey: String? = null, onFinished: (() -> Unit)?) {
         NativeStartupTrace.point("focus-action-accepted")
         val request = uiRequest ?: id()
         enqueue("start-plan", uiRequest, prepareRewardsBefore = false, focusRequest = request, onFinished = onFinished) { c ->
+            c.requireFocusNotice(noticeKey)
             FocusActions(c, clientPreferences).start(request, focusNow(), backgroundFocusReason)
         }
     }

@@ -336,13 +336,16 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
             }
             b.setLargeIcon(fluidPixelIcon(badgeBg,badgeFg,badgeKind))
             buildFluidProgressStyle(state,remainingMs=remaining,gold=goalReached,extended=extended!=null)?.let(b::setStyle)
+            val key=state.focusNoticeKey()
+            fun actionIntent(action:String)=Intent(context,FocusDeadlineReceiver::class.java).setAction(action)
+                .setData(android.net.Uri.parse("blockcolc-preview://focus-action/$key"))
             when{
-                waitingLive->{
-                    val nextIntent=PendingIntent.getBroadcast(context,21,Intent(context,FocusDeadlineReceiver::class.java).setAction(ACTION_LIVE_START_NEXT),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                waitingLive&&key!=null->{
+                    val nextIntent=PendingIntent.getBroadcast(context,21,actionIntent(ACTION_LIVE_START_NEXT),PendingIntent.FLAG_IMMUTABLE)
                     b.addAction(Notification.Action.Builder(null,text(state,"开始下一轮","Start next"),nextIntent).build())
                 }
-                state.phase=="REST"&&ticket!=null->{
-                    val skipIntent=PendingIntent.getBroadcast(context,22,Intent(context,FocusDeadlineReceiver::class.java).setAction(ACTION_LIVE_SKIP_REST),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                state.phase=="REST"&&ticket!=null&&key!=null->{
+                    val skipIntent=PendingIntent.getBroadcast(context,22,actionIntent(ACTION_LIVE_SKIP_REST),PendingIntent.FLAG_IMMUTABLE)
                     b.addAction(Notification.Action.Builder(null,text(state,"跳过休息","Skip break"),skipIntent).build())
                 }
                 state.phase=="FOCUS"&&ticket!=null->{
@@ -397,6 +400,7 @@ class FocusDeadlineReceiver: BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action=intent.action
         if(action==FocusPlatform.ACTION_LIVE_START_NEXT||action==FocusPlatform.ACTION_LIVE_SKIP_REST){
+            val key=intent.data?.takeIf{it.scheme=="blockcolc-preview"&&it.host=="focus-action"}?.lastPathSegment ?: return
             val pending=goAsync()
             val appContext=context.applicationContext
             val runtime=PreviewRuntime.get(appContext)
@@ -415,11 +419,12 @@ class FocusDeadlineReceiver: BroadcastReceiver() {
                 var delegated=false
                 try{
                     val state=runtime.latest
+                    if(state.focusNoticeKey()!=key)return@receive
                     if(action==FocusPlatform.ACTION_LIVE_START_NEXT&&state.phase=="READY"&&state.planId!=null&&!state.busy){
-                        runtime.startPlan(null){ finishWithWidgets() }
+                        runtime.startPlan(null,key){ finishWithWidgets() }
                         delegated=true
                     }else if(action==FocusPlatform.ACTION_LIVE_SKIP_REST&&state.phase=="REST"&&state.planId!=null&&!state.busy){
-                        runtime.decideFocus(com.blockcolc.presentation.FocusDecision.EndRest,java.util.UUID.randomUUID().toString()){ finishWithWidgets() }
+                        runtime.decideFocus(com.blockcolc.presentation.FocusDecision.EndRest,java.util.UUID.randomUUID().toString(),key){ finishWithWidgets() }
                         delegated=true
                     }
                 }finally{

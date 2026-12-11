@@ -49,11 +49,21 @@ class P3ReceiverActionTest {
             }.get(30, TimeUnit.SECONDS)
             assertEquals("READY", runtime.latest.phase)
 
+            // Same phase and plan name in a replaced workspace must not start
+            // the new round. Also verify the writer-side guard independently of
+            // the receiver's preliminary snapshot check.
+            val correctKey=checkNotNull(runtime.latest.focusNoticeKey())
+            val staleKey=checkNotNull(runtime.latest.copy(roomContext="old-workspace:0").focusNoticeKey())
+            val rejected=CountDownLatch(1)
+            runtime.startPlan(null,staleKey){rejected.countDown()}
+            assertTrue(rejected.await(15,TimeUnit.SECONDS))
+            assertEquals("READY",runtime.latest.phase)
+
             // 1. startPlan(null, onFinished): callback must observe committed phase == "FOCUS"
             val startLatch = CountDownLatch(1)
             val startCalls = AtomicInteger(0)
             val startPhaseAtCallback = AtomicReference<String>()
-            runtime.startPlan(null) {
+            runtime.startPlan(null,correctKey) {
                 startCalls.incrementAndGet()
                 startPhaseAtCallback.set(runtime.latest.phase)
                 startLatch.countDown()
@@ -73,7 +83,7 @@ class P3ReceiverActionTest {
             val restLatch = CountDownLatch(1)
             val restCalls = AtomicInteger(0)
             val restPhaseAtCallback = AtomicReference<String>()
-            runtime.decideFocus(FocusDecision.EndRest, UUID.randomUUID().toString()) {
+            runtime.decideFocus(FocusDecision.EndRest, UUID.randomUUID().toString(),checkNotNull(runtime.latest.focusNoticeKey())) {
                 restCalls.incrementAndGet()
                 restPhaseAtCallback.set(runtime.latest.phase)
                 restLatch.countDown()
