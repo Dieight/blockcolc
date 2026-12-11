@@ -189,27 +189,35 @@ jobs:
       - name: Build and test the candidate
         working-directory: release-source
         env:
+          SOURCE_BRANCH: ${{ needs.plan.outputs.source_branch }}
           SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
           VERSION: ${{ needs.plan.outputs.version }}
           VERSION_CODE: ${{ needs.plan.outputs.version_code }}
           BETA_NUMBER: ${{ needs.plan.outputs.beta_number }}
           BETA_TARGET: ${{ needs.plan.outputs.beta_target }}
           REHEARSAL: ${{ needs.plan.outputs.rehearsal }}
-          WEATHER_HOST: ${{ secrets.BLOCKCOLC_WEATHER_HOST }}
-          WEATHER_KEY: ${{ secrets.BLOCKCOLC_WEATHER_KEY }}
+          WEATHER_HOST: ${{ needs.plan.outputs.source_branch != 'codex/native-beta' && secrets.BLOCKCOLC_WEATHER_HOST || '' }}
+          WEATHER_KEY: ${{ needs.plan.outputs.source_branch != 'codex/native-beta' && secrets.BLOCKCOLC_WEATHER_KEY || '' }}
           STOP_ON_TEST_FAILURE: ${{ inputs.stop_on_test_failure }}
         run: |
           [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
           umask 077
-          weather_file=$(mktemp "$RUNNER_TEMP/blockcolc-weather.XXXXXX")
-          trap 'rm -f -- "$weather_file"' EXIT
-          if [[ "$REHEARSAL" == true ]]; then
-            WEATHER_HOST=ci-rehearsal.qweatherapi.com
-            WEATHER_KEY=00000000000000000000000000000000
+          args=(-PnativeUpgradeCandidate=true -PnativeExternalSigning=true)
+          # The branch is from the protected planner; never let candidate code opt into a key.
+          if [[ "$SOURCE_BRANCH" == codex/native-beta && "$REHEARSAL" != true ]]; then
+            [[ -z "$WEATHER_HOST" && -z "$WEATHER_KEY" ]]
+            echo "Building Beta without a shared provider key. Legacy sources requiring it must not be published via this lane."
+          else
+            weather_file=$(mktemp "$RUNNER_TEMP/blockcolc-weather.XXXXXX")
+            trap 'rm -f -- "$weather_file"' EXIT
+            if [[ "$REHEARSAL" == true ]]; then
+              WEATHER_HOST=ci-rehearsal.qweatherapi.com
+              WEATHER_KEY=00000000000000000000000000000000
+            fi
+            [[ "$WEATHER_HOST" =~ ^[a-zA-Z0-9.-]+\.qweatherapi\.com$ && "$WEATHER_KEY" =~ ^[0-9a-fA-F]{32}$ ]]
+            printf 'API HOST: %s\nAPI KEY: %s\n' "$WEATHER_HOST" "$WEATHER_KEY" > "$weather_file"
+            args+=("-PnativeWeatherConfigFile=$weather_file")
           fi
-          [[ "$WEATHER_HOST" =~ ^[a-zA-Z0-9.-]+\.qweatherapi\.com$ && "$WEATHER_KEY" =~ ^[0-9a-fA-F]{32}$ ]]
-          printf 'API HOST: %s\nAPI KEY: %s\n' "$WEATHER_HOST" "$WEATHER_KEY" > "$weather_file"
-          args=(-PnativeUpgradeCandidate=true -PnativeExternalSigning=true "-PnativeWeatherConfigFile=$weather_file")
           if [[ -n "$BETA_NUMBER" ]]; then
             args+=("-PnativeBetaNumber=$BETA_NUMBER" "-PnativeBetaVersionCode=$VERSION_CODE" "-PnativeBetaTargetVersion=$BETA_TARGET")
           else
