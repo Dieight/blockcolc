@@ -64,6 +64,22 @@ class NativeLayoutAndCollectionsTest {
     }
 
     @Test
+    fun timerDividerSpendsOnlySurplusPhoneHeightOnTheWorld() {
+        val compact = NativeWindowClass.COMPACT
+        val density = androidx.compose.ui.unit.Density(2.5f)
+        // Available timer area excludes the bottom bar. Keep small phones unchanged.
+        assertEquals(700, density.normalTimerWorldHeight(1400, false, compact))
+        assertEquals(875, density.normalTimerWorldHeight(1751, false, compact))
+        // Tall phone: the controls need no more than 352dp at the regular font size.
+        assertEquals(1300, density.normalTimerWorldHeight(2180, false, compact))
+        // Large font returns room to controls, rather than borrowing more from them.
+        assertEquals(1090, androidx.compose.ui.unit.Density(2.5f, 2f).normalTimerWorldHeight(2180, false, compact))
+        // A portrait tablet keeps the existing split and landscape spans the complete height.
+        assertEquals(1090, density.normalTimerWorldHeight(2181, false, NativeWindowClass.TABLET_PORTRAIT))
+        assertEquals(980, density.normalTimerWorldHeight(980, true, NativeWindowClass.PHONE_LANDSCAPE))
+    }
+
+    @Test
     fun supplementalBlueprintsGroupIntoNineCollapsedCollectionsAndIncludeHakimiBuilds() {
         val catalog = BuiltinBlueprintCatalog.load()
         val library = NativeBlueprintLibrary(items = catalog.entries.map {

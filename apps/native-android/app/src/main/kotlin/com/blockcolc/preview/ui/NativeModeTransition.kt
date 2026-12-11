@@ -12,7 +12,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
-internal const val NORMAL_WORLD_FRACTION=.50f
 internal const val WIDE_WORLD_FRACTION=.59f
 
 internal fun minimalPanelWidth(available:Dp):Dp=

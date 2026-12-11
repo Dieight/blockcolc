@@ -312,21 +312,23 @@ private val TIME_QUOTES = listOf(
         }
         .focusable(canEditDraft)
 
+    // Measure the clock and its actions at their natural height. Only the spacers absorb
+    // leftover room; enlarged text or a short split-screen can scroll instead of clipping.
     Column(
         Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .then(panelMotion)
+            .verticalScroll(LocalNativePageScroll.current ?: rememberScrollState())
+            .heightIn(min = panelHeight)
             .padding(start = 24.dp, end = 24.dp, top = if (compact) 4.dp else 8.dp, bottom = 14.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
     ) {
+        Spacer(Modifier.weight(1f))
         // 1. Hero left-aligned clock and dual mode hairline bars.
         Column(
             Modifier
                 .fillMaxWidth()
-                .weight(1f)
                 .padding(top = if (compact) 0.dp else 16.dp)
                 .then(clockGesture),
-            verticalArrangement = Arrangement.Center,
         ) {
             val roundsBarW by animateDpAsState(if (draftMode == PlanMode.ROUNDS) 30.dp else 18.dp, tween(if (ui.reduceMotion) 0 else 220, easing = FastOutSlowInEasing), label = "rounds-bar")
             val endBarW by animateDpAsState(if (draftMode == PlanMode.MARATHON) 30.dp else 18.dp, tween(if (ui.reduceMotion) 0 else 220, easing = FastOutSlowInEasing), label = "end-bar")
@@ -429,6 +431,8 @@ private val TIME_QUOTES = listOf(
                 FormalTextAction(ui.text("取消本次计划"), "close", onCancelPlan, Modifier.padding(top = 4.dp), !startBusy && !s.busy)
             }
         }
+
+        Spacer(Modifier.weight(1f))
 
         // 2. Two-column hairline spec strip (subtask on left, countdown or quote on right).
         val canSwitchSubtask = draftMode == PlanMode.ROUNDS && !project.habit && unfinishedTasks.isNotEmpty() && !s.busy

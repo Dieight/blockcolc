@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -254,8 +255,11 @@ import kotlin.math.roundToInt
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val reportMax = maxHeight * .76f
         val focusPanelHeight = minimalPanelHeight(maxHeight)
-        val memoryHeight = maxHeight
-        val navRail = LocalNativeWindowLayout.current.useNavRail
+        val windowLayout = LocalNativeWindowLayout.current
+        val normalWorldHeight = with(LocalDensity.current) {
+            normalTimerWorldHeight(constraints.maxHeight, wide, windowLayout.windowClass).toDp()
+        }
+        val navRail = windowLayout.useNavRail
         val basePanelSides = if (wide) WindowInsetsSides.End + WindowInsetsSides.Top else WindowInsetsSides.Horizontal
         val panelInsets = WindowInsets.safeDrawing.only(if (navRail) basePanelSides + WindowInsetsSides.Bottom else basePanelSides)
         val immersiveInsets = WindowInsets.displayCutout.union(WindowInsets.waterfall)
@@ -279,6 +283,7 @@ import kotlin.math.roundToInt
             wide = wide,
             immersive = immersive,
             panelWidth = panelWidth,
+            normalWorldHeight = normalWorldHeight,
             onWorldHeight = onWorldHeight,
             worldVeil = {
                 if (!immersive && !wide && !maquetteMode) {
@@ -469,7 +474,7 @@ import kotlin.math.roundToInt
                 reward,
                 onCloseMemory,
                 if (wide) Modifier.width(wideWorld).align(Alignment.BottomStart).padding(12.dp)
-                else Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = (memoryHeight * NORMAL_WORLD_FRACTION - 76.dp).coerceAtLeast(0.dp)),
+                else Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = (normalWorldHeight - 76.dp).coerceAtLeast(0.dp)),
             )
         }
         if (active) {

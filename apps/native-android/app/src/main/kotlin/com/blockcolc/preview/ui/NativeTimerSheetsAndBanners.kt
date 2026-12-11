@@ -118,6 +118,7 @@ import java.util.Locale
     wide: Boolean,
     immersive: Boolean,
     panelWidth: Dp,
+    normalWorldHeight: Dp,
     onWorldHeight: (Int) -> Unit,
     worldVeil: @Composable BoxScope.() -> Unit = {},
     panel: @Composable (Modifier) -> Unit,
@@ -126,8 +127,9 @@ import java.util.Locale
         Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { onWorldHeight(it.height) }, content = worldVeil)
         panel(Modifier.width(panelWidth).fillMaxHeight())
     } else Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().weight(if (immersive) 1f else NORMAL_WORLD_FRACTION).onSizeChanged { onWorldHeight(it.height) }, content = worldVeil)
-        panel(if (immersive) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(1f - NORMAL_WORLD_FRACTION))
+        val world = if (immersive) Modifier.weight(1f) else Modifier.height(normalWorldHeight)
+        Box(Modifier.fillMaxWidth().then(world).onSizeChanged { onWorldHeight(it.height) }, content = worldVeil)
+        panel(if (immersive) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(1f))
     }
 }
 

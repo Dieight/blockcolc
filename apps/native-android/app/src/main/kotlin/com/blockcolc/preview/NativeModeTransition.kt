@@ -9,7 +9,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.blockcolc.preview.ui.NORMAL_WORLD_FRACTION
 import com.blockcolc.preview.ui.NativeBackdrop
 import com.blockcolc.preview.ui.NativeModeFrame
 import com.blockcolc.preview.ui.NativePresentedWindow
@@ -43,16 +42,14 @@ import kotlin.math.roundToInt
     backdrop: NativeBackdrop?,
     viewportWidth: Int,
     viewportHeight: Int,
-    navigationHeight: Int,
     normalReferenceHeight: Int,
-    wideTimer: Boolean,
     currentNormalWidth: Int,
 ): ModeTransitionState {
     val state = remember { ModeTransitionState(minimal, immersive) }
     var motionForeground by remember { mutableStateOf(true) }
     var lastModeSize by remember { mutableStateOf(IntSize.Zero) }
     val currentViewport by rememberUpdatedState(IntSize(viewportWidth, viewportHeight))
-    val currentNavigationHeight by rememberUpdatedState(navigationHeight)
+    val latestNormalHeight by rememberUpdatedState(normalReferenceHeight)
     val latestNormalWidth by rememberUpdatedState(currentNormalWidth)
 
     DisposableEffect(lifecycle) {
@@ -107,7 +104,7 @@ import kotlin.math.roundToInt
                 val presented = withTimeoutOrNull(750) {
                     snapshotFlow {
                         val height = currentViewport.height
-                        val wanted = if (immersive) height else ((height - currentNavigationHeight) * (if (wideTimer) 1f else NORMAL_WORLD_FRACTION)).toInt()
+                        val wanted = if (immersive) height else latestNormalHeight
                         val width = if (immersive) currentViewport.width else latestNormalWidth
                         wanted > 0 && backdrop?.presentedWindow == NativePresentedWindow(width, wanted, 0)
                     }.first { it }

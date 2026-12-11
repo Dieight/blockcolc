@@ -650,7 +650,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     }
     val normalWidth = if (wideTimer) swipeWorldEdge.roundToInt() else viewportWidth
     val normalReferenceHeight = if (viewportHeight > 0 && (useNavRail || effectiveNavHeight > 0)) {
-        ((viewportHeight - effectiveNavHeight) * (if (wideTimer) 1f else NORMAL_WORLD_FRACTION)).toInt().coerceAtLeast(1)
+        density.normalTimerWorldHeight(viewportHeight - effectiveNavHeight, wideTimer, rootWindowClass).coerceAtLeast(1)
     } else worldHeight
 
     val modeState = rememberModeTransition(
@@ -663,9 +663,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         backdrop = backdrop,
         viewportWidth = viewportWidth,
         viewportHeight = viewportHeight,
-        navigationHeight = effectiveNavHeight,
         normalReferenceHeight = normalReferenceHeight,
-        wideTimer = wideTimer,
         currentNormalWidth = normalWidth,
     )
     val displayedMinimal = modeState.displayedMinimal
@@ -805,7 +803,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                 val frameWide = frameViewportW > frameViewportH || with(density) { frameViewportW.toDp() } >= 840.dp
                 val frameNavHeight = if (useNavRail) 0 else if (navigationHeight > 0) navigationHeight else estimatedNavHeight
                 val frameNormalHeight = if (normalReferenceHeight > 0) normalReferenceHeight
-                else if (frameViewportH > 0) ((frameViewportH - frameNavHeight).coerceAtLeast(1) * (if (frameWide) 1f else NORMAL_WORLD_FRACTION)).toInt().coerceAtLeast(1)
+                else if (frameViewportH > 0) density.normalTimerWorldHeight(frameViewportH - frameNavHeight, frameWide, rootWindowClass).coerceAtLeast(1)
                 else 0
                 SideEffect {
                     if (frameNormalHeight > 0 || frameViewportH > 0) {
@@ -859,7 +857,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                     val worldSize = when {
                         displayedImmersive -> Modifier.fillMaxHeight()
                         frameNormalHeight > 0 -> Modifier.height(with(density) { frameNormalHeight.toDp() })
-                        else -> Modifier.fillMaxHeight(NORMAL_WORLD_FRACTION)
+                        else -> Modifier.height(0.dp) // No viewport has been measured yet.
                     }
                     val loading = ui.text("正在建造世界")
                     NativeLoadingScene(

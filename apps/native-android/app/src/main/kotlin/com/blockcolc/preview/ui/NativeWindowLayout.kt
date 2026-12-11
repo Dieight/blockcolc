@@ -2,6 +2,7 @@ package com.blockcolc.preview.ui
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -129,6 +130,21 @@ internal data class NativeWindowLayout(
             return safeLeft + (usable - rightPanel).coerceAtLeast(usable * 0.50f)
         }
     }
+}
+
+/**
+ * Keep ordinary phones at the original half/half split until the controls have enough room.
+ * On taller phones the interactive world gets the surplus. Use the same integer divider for
+ * Compose, SurfaceView clipping, input ownership, and the frozen mode-transition frame.
+ */
+internal fun Density.normalTimerWorldHeight(availablePx: Int, wide: Boolean, windowClass: NativeWindowClass): Int {
+    val height = availablePx.coerceAtLeast(0)
+    if (wide) return height
+    val half = height / 2
+    if (windowClass != NativeWindowClass.COMPACT) return half
+    // Reserve more control space for enlarged text; never take away the original half on a small window.
+    val panelBudget = (352.dp + 160.dp * (fontScale - 1f).coerceIn(0f, 1f)).roundToPx()
+    return maxOf(half, height - panelBudget)
 }
 
 internal val LocalNativeWindowLayout = compositionLocalOf { NativeWindowLayout.Compact }
