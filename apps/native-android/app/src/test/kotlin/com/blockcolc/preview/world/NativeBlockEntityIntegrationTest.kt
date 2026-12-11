@@ -12,7 +12,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-class NativeBlockEntityIntegrationTest {
+class NativeBlockEntityIntegrationTest : HostWorldTraceTest() {
     private val now=DomainTime.millis("2026-10-27T04:00:00.000Z")
     private val options=WorldRenderOptions(now,"UTC",weather=NativeWeatherOverride(NativeWeatherKind.CLEAR))
     private fun blueprint(title:String):JSONObject {

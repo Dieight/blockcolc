@@ -12,7 +12,7 @@ import org.junit.Test
 import java.util.concurrent.CancellationException
 import java.util.Base64
 
-class NativeWorldPacketCompilerTest {
+class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
     @Test fun lowTierKeepsTheTerrainCellEdgesAndTheSameWorldLayout(){
         val planner=WorldPlanBuilder()
         val optimized=NativeWorldPacketCompiler()

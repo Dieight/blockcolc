@@ -11,7 +11,7 @@ import org.junit.Test
 import java.io.IOException
 import java.util.concurrent.CancellationException
 
-class WorldSceneryPersistentCacheTest {
+class WorldSceneryPersistentCacheTest : HostWorldTraceTest() {
     private class BytesCache:SceneryCachePort {
         var bytes:ByteArray?=null;var reads=0;var writes=0
         override fun readScenery(key:String,cancelled:()->Boolean):WorldScenery? {reads++;return bytes?.let{SceneryCodec.decode(key,it.copyOf(),cancelled)}}
