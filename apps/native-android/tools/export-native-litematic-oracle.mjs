@@ -57,6 +57,10 @@ for(const count of ['Count','count'])await add('campfire-'+count,makeLitematic({
 await add('reject-item-model',makeLitematic({regions:{r:region({x:1,y:1,z:1},['minecraft:campfire'],[0],[blockTileEntity('minecraft:campfire',0,0,0,{Items:nbt.list(10,[nbt.compound({Slot:nbt.byte(0),id:nbt.string('minecraft:potato'),count:nbt.byte(1),components:nbt.compound({'minecraft:custom_model_data':nbt.int(1)})})])})])}}));
 const dense=makeLitematic({regions:{r:region({x:60,y:60,z:60},['minecraft:stone'],Array(60**3).fill(0))}});
 await add('dense-60-cubed',dense);
+const sparsePalette=['minecraft:air','minecraft:cave_air','minecraft:void_air','minecraft:stone',
+ {name:'minecraft:oxidized_copper_bulb',properties:{lit:'true'}},{name:'minecraft:oxidized_copper_bulb',properties:{lit:'false'}},'example:shelf'];
+await add('sparse-state-palette',makeLitematic({regions:{r:region({x:48,y:24,z:48},sparsePalette,
+ Array.from({length:48*24*48},(_,i)=>i%257===0?3+(i/257)%4:i%3))}}));
 await add('reject-output-limit',dense,{maxOutputVoxels:100});
 await add('reject-axis-limit',dense,{maxHorizontalAxisLength:59});
 await add('reject-inflate-limit',dense,{maxUncompressedBytes:100});
