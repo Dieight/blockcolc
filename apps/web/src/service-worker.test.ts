@@ -21,10 +21,17 @@ function setup() {
   const handlers = new Map<string, (event: WorkerEvent) => void>();
   const addAll = vi.fn(async (_entries: Request[]) => {});
   const claim = vi.fn(async () => {});
+  const entries = new Map<string, Response>();
+  const appCache = {
+    addAll,
+    put: async (key: string, response: Response) => { entries.set(key, response); },
+    match: async (key: string) => entries.get(key),
+    delete: async (key: string) => entries.delete(key),
+  };
   const shell = new Response('Blockcolc shell');
   const caches = {
     keys: vi.fn(async () => ['blockcolc-app-v1', 'blockcolc-app-v2', oldBuild, name, 'another-app', 'blockcolc-app-v4', 'blockcolc-app-v1-extra']),
-    open: vi.fn(async (_name: string) => ({ addAll })),
+    open: vi.fn(async (_name: string) => appCache),
     delete: vi.fn(async (_name: string) => true),
     match: vi.fn(async (request: RequestLike | string, options?: { cacheName: string }) => {
       if (!options) return new Response('another app');
@@ -49,9 +56,13 @@ it('installs one complete same-origin build, then retires only recognized older 
   expect(caches.open).toHaveBeenCalledWith(name);
   expect(addAll.mock.calls[0]![0].map(req => [req.url, req.cache, req.mode, req.redirect]))
     .toEqual(urls.map(url => ['https://example.test' + url, 'reload', 'same-origin', 'error']));
+  // A future worker in the same cache namespace has begun installing.
+  const future = 'blockcolc-app-v3-' + 'c'.repeat(24);
+  caches.keys.mockResolvedValue([...await caches.keys(), future]);
   handlers.get('activate')!(event);
   await completion;
   expect(caches.delete.mock.calls).toEqual([['blockcolc-app-v1'], ['blockcolc-app-v2'], [oldBuild]]);
+  expect(caches.delete).not.toHaveBeenCalledWith(future);
   expect(claim).toHaveBeenCalledOnce();
 });
 

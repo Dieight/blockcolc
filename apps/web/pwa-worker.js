@@ -3,21 +3,32 @@ const BUILD = /*__BLOCKCOLC_MANIFEST__*/null;
 const CACHE_NAME = 'blockcolc-app-v3-' + BUILD.revision;
 const priorCache = /^(?:blockcolc-app-v[12]|blockcolc-app-v3-[0-9a-f]{24})$/;
 const shellPaths = new Set(BUILD.urls);
+const retirementRecord = '/.blockcolc-pwa-predecessors';
+const canRetire = key => typeof key === 'string' && key !== CACHE_NAME && priorCache.test(key);
 
 self.addEventListener('install', event => {
   // addAll commits atomically. Do not evict the previous working shell on a
   // failed install, or take over old tabs before they have finished using it.
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(
-    BUILD.urls.map(path => new Request(new URL(path, self.location.origin), {
+  event.waitUntil((async () => {
+    // A later build may already be installing when this worker finally
+    // activates. Retire only predecessors observed *before* creating our cache.
+    const predecessors = (await caches.keys()).filter(canRetire);
+    const cache = await caches.open(CACHE_NAME);
+    await cache.addAll(BUILD.urls.map(path => new Request(new URL(path, self.location.origin), {
       mode: 'same-origin', redirect: 'error', cache: 'reload',
-    })),
-  )));
+    })));
+    // Install and activate may run in different worker processes.
+    await cache.put(retirementRecord, new Response(JSON.stringify(predecessors)));
+  })());
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
-    const keys = await caches.keys();
-    await Promise.all(keys.filter(key => key !== CACHE_NAME && priorCache.test(key)).map(key => caches.delete(key)));
+    const cache = await caches.open(CACHE_NAME);
+    const record = await cache.match(retirementRecord);
+    const predecessors = record ? await record.json().catch(() => []) : [];
+    if (Array.isArray(predecessors)) await Promise.all(predecessors.filter(canRetire).map(key => caches.delete(key)));
+    await cache.delete(retirementRecord);
     await self.clients.claim();
   })());
 });
