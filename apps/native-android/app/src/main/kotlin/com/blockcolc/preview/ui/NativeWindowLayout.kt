@@ -142,9 +142,12 @@ internal fun Density.normalTimerWorldHeight(availablePx: Int, wide: Boolean, win
     if (wide) return height
     val half = height / 2
     if (windowClass != NativeWindowClass.COMPACT) return half
-    // Reserve more control space for enlarged text; never take away the original half on a small window.
-    val panelBudget = (352.dp + 160.dp * (fontScale - 1f).coerceIn(0f, 1f)).roundToPx()
-    return maxOf(half, height - panelBudget)
+    val enlargedText = (fontScale - 1f).coerceIn(0f, 1f)
+    val panelBudget = (352.dp + 160.dp * enlargedText).roundToPx()
+    // On short phones an enlarged clock and buttons can need more than half the screen.
+    // Lend them room before resorting to scrolling, but keep at least 40% world visible.
+    val shortWorld = (height - (352.dp * enlargedText).roundToPx()).coerceIn(height * 2 / 5, half)
+    return maxOf(shortWorld, height - panelBudget)
 }
 
 internal val LocalNativeWindowLayout = compositionLocalOf { NativeWindowLayout.Compact }
