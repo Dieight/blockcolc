@@ -82,7 +82,7 @@ class NativeLayoutAndCollectionsTest {
     }
 
     @Test
-    fun supplementalBlueprintsGroupIntoNineCollapsedCollectionsAndIncludeHakimiBuilds() {
+    fun supplementalBlueprintsGroupIntoTenCollapsedCollectionsAndIncludeHakimiBuilds() {
         val catalog = BuiltinBlueprintCatalog.load()
         val library = NativeBlueprintLibrary(items = catalog.entries.map {
             NativeBlueprintItem(it.id, it.displayName, it.description, it.category, localized = true)
@@ -92,10 +92,10 @@ class NativeLayoutAndCollectionsTest {
         val originals = sections.first()
         assertEquals("原生蓝图", originals.label)
         assertTrue(originals.defaultExpanded)
-        assertEquals(64, originals.items.size)
+        assertEquals(65, originals.items.size)
         assertEquals(originals.items.map { it.id }.sorted(), originals.collections.flatMap { it.items }.map { it.id }.sorted())
         assertEquals(mapOf(
-            "native/founding" to 6,
+            "native/founding" to 7,
             "native/bottle" to 6,
             "native/redrock" to 5,
             "native/snowline" to 5,
@@ -110,6 +110,7 @@ class NativeLayoutAndCollectionsTest {
         val founding = originals.collections.single { it.key == "native/founding" }
         assertEquals("村史第一卷", founding.label)
         assertTrue(founding.items.any { it.id == "builtin-small-workshop" })
+        assertEquals(1, founding.items.count { it.id == BuiltinBlueprintCatalog.QUESTION_MARK_ID })
         assertEquals(setOf("村口驿站", "桥头杂货铺", "石墩粮仓"),
             founding.items.filter { it.id.startsWith("builtin-local-founding-") }.map { it.displayName }.toSet())
         val defaultId = NativeBlueprintLibrary.DEFAULT_PROJECT_BLUEPRINT_ID
