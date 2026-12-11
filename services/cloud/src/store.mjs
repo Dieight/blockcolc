@@ -2,9 +2,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { ApiError,fail,sha,canonical,hashPattern,assembleDomain,validateExtra,validateKey,validatePlanDomain } from './wire.mjs';
+import { ApiError,fail,sha,canonical,hashPattern,validateKey } from './wire.mjs';
 import { AuthStore } from './auth.mjs';
 import { AssetStore } from './assets.mjs';
+import { WorkspaceValidation } from './workspace-validation.mjs';
 import { BackupStore } from './backups.mjs';
 import { FriendsStore } from './friends.mjs';
 import { Integrations } from './integrations.mjs';
@@ -37,6 +38,7 @@ export class CloudStore {
     this.authInFlight=0;
     this.auth=new AuthStore(this);
     this.assets=new AssetStore(this);
+    this.workspaceValidation=new WorkspaceValidation(this.assets);
     this.backups=new BackupStore(this);
     this.social=new FriendsStore(this);
     this.integrations=new Integrations(this);
@@ -132,9 +134,7 @@ export class CloudStore {
         this.db.prepare('INSERT INTO receipts VALUES(?,?,?,?,?)').run(s.user,input.requestId,requestSha,canonical(result),this.clock());
         return response(result);
       }
-      for(const key of ['@preferences','@plan'])if(entries[key]!=null)validateExtra(key,entries[key]);
-      validatePlanDomain(entries,assembleDomain(entries,key=>this.asset(s.user,key)));
-      const size=Object.values(entries).reduce((sum,text)=>sum+Buffer.byteLength(text),0);fail(size<=100*1024*1024,'WORKSPACE_TOO_LARGE',413);
+      this.workspaceValidation.validate(s.user,entries,changes.every(change=>change.key==='@preferences'));
       if(canAcquire)this.db.prepare('UPDATE heads SET owner=?,execution=execution+1 WHERE user=?').run(s.device,s.user);
       for(const change of changes){if(change.canonical==null)this.db.prepare('DELETE FROM sync_entries WHERE user=? AND key=?').run(s.user,change.key);
         else this.db.prepare('INSERT INTO sync_entries VALUES(?,?,?,?) ON CONFLICT(user,key) DO UPDATE SET canonical=excluded.canonical,sha=excluded.sha').run(s.user,change.key,change.canonical,sha(change.canonical));}
@@ -172,8 +172,7 @@ export class CloudStore {
       fail(!this.integrations.externalBusy(s.user),'EXTERNAL_FOCUS_IN_PROGRESS',409);
       const h=this.head(s.user);fail(h.revision===revision,'SYNC_CONFLICT',409);
       if(keepExecution)fail(Number.isSafeInteger(execution)&&h.execution===execution&&h.owner===s.device,'EXECUTION_CHANGED',409);
-      for(const key of ['@preferences','@plan'])if(entries[key]!=null)validateExtra(key,entries[key]);validatePlanDomain(entries,assembleDomain(entries,k=>this.asset(s.user,k)));
-      const size=Object.values(entries).reduce((sum,text)=>sum+Buffer.byteLength(text),0);fail(size<=100*1024*1024,'WORKSPACE_TOO_LARGE',413);
+      this.workspaceValidation.validate(s.user,entries);
       const oldKeys=Object.keys(this.entries(s.user));
       this.db.prepare('DELETE FROM sync_entries WHERE user=?').run(s.user);
       for(const [key,value]of Object.entries(entries))this.db.prepare('INSERT INTO sync_entries VALUES(?,?,?,?)').run(s.user,key,value,sha(value));

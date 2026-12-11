@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync,writeFileSync,readFileSync,existsSync,renameSync,unlinkSync } from 'node:fs';
+import { mkdirSync,writeFileSync,readFileSync,existsSync,renameSync,unlinkSync,openSync,closeSync,fstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { ApiError,fail,sha,hashPattern } from './wire.mjs';
+
+// Only reuse validation of a regular file with a stable filesystem identity.
+// Bind the stamp and bytes to the same open description, not two path lookups.
+function fileStamp(fd){
+  const s=fstatSync(fd,{bigint:true});
+  return s.isFile()&&s.ino!==0n?[s.dev,s.ino,s.size,s.ctimeNs,s.mtimeNs,s.birthtimeNs,s.mode].join(':'):null;
+}
 
 export class AssetStore {
   constructor(store){this.store=store;this.db=store.db;}
@@ -29,9 +36,21 @@ export class AssetStore {
     }finally{if(existsSync(staging))unlinkSync(staging);}
     return {present:true};
   }
-  asset(user,key){fail(this.db.prepare('SELECT 1 FROM assets WHERE user=? AND sha=?').get(user,key),'MISSING_ASSET',409);
-    let bytes;try{bytes=readFileSync(this.assetPath(user,key));}catch{throw new ApiError(503,'ASSET_UNAVAILABLE');}
-    fail(sha(bytes)===key,'ASSET_CORRUPT',503);return bytes.toString('utf8');}
+  #withFile(user,key,work){
+    fail(this.db.prepare('SELECT 1 FROM assets WHERE user=? AND sha=?').get(user,key),'MISSING_ASSET',409);
+    let fd;try{fd=openSync(this.assetPath(user,key),'r');return work(fd);}
+    catch(err){if(err instanceof ApiError)throw err;throw new ApiError(503,'ASSET_UNAVAILABLE');}
+    finally{if(fd!==undefined)closeSync(fd);}
+  }
+  unchanged(user,key,stamp){return this.#withFile(user,key,fd=>fileStamp(fd)===stamp);}
+  asset(user,key,onVerified){
+    return this.#withFile(user,key,fd=>{
+      const before=onVerified&&fileStamp(fd);
+      const bytes=readFileSync(fd);fail(sha(bytes)===key,'ASSET_CORRUPT',503);
+      if(onVerified)onVerified(before!==null&&before===fileStamp(fd)?before:null);
+      return bytes.toString('utf8');
+    });
+  }
   assetStatus(s,keys){fail(Array.isArray(keys)&&keys.length<=1024&&keys.every(k=>hashPattern.test(k)));return {missing:keys.filter(key=>{
     if(!this.db.prepare('SELECT 1 FROM assets WHERE user=? AND sha=?').get(s.user,key))return true;
     try{return sha(readFileSync(this.assetPath(s.user,key)))!==key;}catch{return true;}

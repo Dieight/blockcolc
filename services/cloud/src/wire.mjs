@@ -36,7 +36,8 @@ export function splitDomain(domain){
   });
   return {entries,assets};
 }
-export function assembleDomain(entries,asset,{maxEntryBytes=100*1024*1024,maxExpandedBytes=512*1024*1024}={}){
+export const workspaceLimits=Object.freeze({maxEntryBytes:100*1024*1024,maxExpandedBytes:512*1024*1024});
+export function assembleDomain(entries,asset,{maxEntryBytes=workspaceLimits.maxEntryBytes,maxExpandedBytes=workspaceLimits.maxExpandedBytes,onSize}={}){
   const root={},rows={};let entryBytes=0,expanded=0;
   const addExpanded=bytes=>{expanded+=bytes;fail(expanded<=maxExpandedBytes,'WORKSPACE_TOO_LARGE',413);};
   for(const [key,wire] of Object.entries(entries)){
@@ -60,7 +61,9 @@ export function assembleDomain(entries,asset,{maxEntryBytes=100*1024*1024,maxExp
   }
   for(const name of singletons)fail(Object.hasOwn(root,name),'INCOMPLETE_WORKSPACE');
   for(const name of arrays)root[name]=(rows[name]??=[]).sort((a,b)=>a.ordinal-b.ordinal||(a.id<b.id?-1:a.id>b.id?1:0)).map(row=>row.value);
-  try{return parseDomainState(root);}catch{throw new ApiError(409,'DOMAIN_CONFLICT');}
+  let domain;try{domain=parseDomainState(root);}catch{throw new ApiError(409,'DOMAIN_CONFLICT');}
+  onSize?.(entryBytes,expanded);
+  return domain;
 }
 export function assetKeys(entries){
   const keys=new Set();

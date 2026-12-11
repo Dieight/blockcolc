@@ -4,6 +4,7 @@ import {existsSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {CloudStore} from '../src/store.mjs';
+import {WorkspaceValidation} from '../src/workspace-validation.mjs';
 import {createCloudServer} from '../src/server.mjs';
 import {FocusViewerStore} from '../src/focus-viewer-store.mjs';
 import {createInitialState,execute} from '../build/domain.mjs';
@@ -281,9 +282,7 @@ test('revoking a session while its request body is still arriving prevents the w
   assert.deepEqual(await response,{status:401,body:{error:'UNAUTHORIZED'}});assert.equal(store.account(session.user).name,'alice');
 });
 
-test('single-building worldDisplayMode and singleBuildingBackdrop preferences sync alongside domain edits and reject invalid values',async t=>{
-  const {store}=fixture(t),{session}=await user(store),{domain,entries}=seed(store,session);
-  const basePrefs={
+const basePrefs={
     focusMinutes:45,habitFocusMinutes:45,habitTargetRounds:10,breakMinutes:5,
     lightingQuality:'auto',constructionOutlineVisibility:'current',
     worldColorAdjustment:{saturation:100,brightness:100,contrast:100},
@@ -292,7 +291,69 @@ test('single-building worldDisplayMode and singleBuildingBackdrop preferences sy
     realWeatherEnabled:false,minimalMode:false,
     ambience:{enabled:false,primary:'forest-birds',rainEnabled:false,volume:50},
     language:'zh-CN',quickNotesEnabled:true,
+};
+
+test('v2 preferences reuse checked blueprint files without reading their bodies; quotas and restore still verify',async t=>{
+  const {store}=fixture(t),{session,login}=await user(store);
+  const domain=createInitialState('UTC');
+  for(const id of ['cabin-a','cabin-b']){
+    const blueprint={schemaVersion:1,id,title:id,bounds:{minX:0,maxX:0,minY:0,maxY:0,minZ:0,maxZ:0},
+      voxels:[{x:0,y:0,z:0,materialId:'stone',stage:'foundation',buildOrder:1}]};
+    domain.buildingBlueprintResources.push({id,displayName:id,blueprint,importedAt:'2026-11-15T10:00:00.000Z'});
+  }
+  const {entries,assets}=splitDomain(domain);
+  for(const [key,text] of Object.entries(assets))store.putAsset(session,key,Buffer.from(text));
+  const bytes=rows=>Object.values(rows).reduce((sum,text)=>sum+Buffer.byteLength(text),0);
+  const prefs=canonical(basePrefs), raw=bytes(entries)+Buffer.byteLength(prefs);
+  // Fit these exact entries + both references; an extra valid option only exceeds the expanded limit.
+  store.workspaceValidation=new WorkspaceValidation(store.assets,{maxEntryBytes:raw+1024,maxExpandedBytes:raw+bytes(assets)});
+  let reads=0;
+  const read=store.assets.asset.bind(store.assets);
+  store.assets.asset=(...args)=>{reads++;return read(...args);};
+  store.replace(session,{revision:0,entries,requestId:'initial-blueprints'});
+  assert.equal(reads,2);
+  const server=createCloudServer(store);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const setPreferences=async value=>{
+    const head=store.sync.head(session), current=store.entries(session.user)['@preferences'];
+    const input={requestId:crypto.randomUUID(),epoch:head.epoch,knownEpoch:head.epoch,known:head.packages,
+      execution:head.execution.generation,changes:[{key:'@preferences',before:current==null?null:sha(current),canonical:canonical(value)}]};
+    const result=await fetch('http://127.0.0.1:'+server.address().port+'/v1/sync/commit',{method:'POST',
+      headers:{authorization:'Bearer '+login.token,'content-type':'application/json'},body:JSON.stringify(input)});
+    return [result.status,await result.json()];
   };
+  assert.equal((await setPreferences(basePrefs))[0],200);
+  const shorter={...basePrefs,language:'en'};
+  assert.equal((await setPreferences(shorter))[0],200);
+  assert.equal(reads,2,'two preference writes did not read either blueprint body');
+  assert.deepEqual(await setPreferences({...basePrefs,worldDisplayMode:'single'}),[413,{error:'WORKSPACE_TOO_LARGE'}]);
+  assert.deepEqual(await setPreferences({...basePrefs,focusMinutes:0}),[400,{error:'INVALID_INPUT'}]);
+  assert.equal(store.entries(session.user)['@preferences'],canonical(shorter));
+  assert.equal(reads,2);
+  store.capture(session.user,'2026-11-15');
+  assert.equal(reads,4,'independent backup validation rereads both bodies');
+  store.restore(session,{revision:store.head(session.user).revision,requestId:'restore-blueprints'});
+  assert.equal(reads,6,'restore always verifies both assets');
+  const [key,text]=Object.entries(assets)[0];
+  writeFileSync(store.assetPath(session.user,key),'damaged local fixture');
+  assert.deepEqual(await setPreferences(basePrefs),[503,{error:'ASSET_CORRUPT'}]);
+  assert.equal(store.entries(session.user)['@preferences'],canonical(shorter));
+  store.putAsset(session,key,Buffer.from(text));
+  assert.equal((await setPreferences(basePrefs))[0],200);
+
+  // A process restart forgets all proofs. Revalidate this exact domain once;
+  // the raw wire quota must also hold on the next preference-only cache hit.
+  store.workspaceValidation=new WorkspaceValidation(store.assets,{maxEntryBytes:raw,maxExpandedBytes:raw+bytes(assets)+1024});
+  const cold=reads;
+  assert.equal((await setPreferences(shorter))[0],200);
+  assert.equal(reads,cold+2);
+  assert.deepEqual(await setPreferences({...basePrefs,worldDisplayMode:'single'}),[413,{error:'WORKSPACE_TOO_LARGE'}]);
+  assert.equal(reads,cold+2);
+});
+
+test('single-building worldDisplayMode and singleBuildingBackdrop preferences sync alongside domain edits and reject invalid values',async t=>{
+  const {store}=fixture(t),{session}=await user(store),{domain,entries}=seed(store,session);
   const withNote=splitDomain(note(domain,'note-sync','saved with single sky')).entries;
   const singleSkyPrefs={...basePrefs,worldDisplayMode:'single',singleBuildingBackdrop:'sky'};
   push(store,session,{...withNote,'@preferences':canonical(singleSkyPrefs)},entries);
