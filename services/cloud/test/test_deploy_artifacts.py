@@ -78,12 +78,16 @@ class DeploymentArtifactTests(unittest.TestCase):
         build = self.root / 'services/cloud/build/domain.mjs'
         build.parent.mkdir(parents=True)
         build.write_text('// test fixture')
+        formats = self.root / 'services/cloud/src/workspace-formats.json'
+        formats.parent.mkdir(parents=True)
+        formats.write_text('{"supportedMigrations":[0,2]}', encoding='utf-8')
         for reuse in [False, True]:
             bundle = private / f'cloud-test-{reuse}.tar.gz'
             with mock.patch.multiple(deploy, ROOT=self.root, PRIVATE=private):
                 deploy.write_bundle(bundle, reuse_tls=reuse, viewer_web=None)
             assert_private(self, private, [bundle])
             with tarfile.open(bundle, 'r:gz') as archive:
+                self.assertEqual(archive.extractfile('src/workspace-formats.json').read(), formats.read_bytes())
                 expected = {'build/domain.mjs'}
                 if not reuse:
                     expected.update({'tls/server.key', 'tls/server.pem'})
