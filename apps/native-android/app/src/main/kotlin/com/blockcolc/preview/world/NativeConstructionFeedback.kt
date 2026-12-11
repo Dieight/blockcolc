@@ -1,19 +1,23 @@
 package com.blockcolc.preview.world
 
 import com.blockcolc.world.NativeConstructionArrival
-import com.blockcolc.world.NativePacketBuilder
+import com.blockcolc.world.NativePacketSource
 import com.blockcolc.world.NativeStructurePlacement
-import com.blockcolc.world.PacketOwners
-import com.blockcolc.world.generation.RenderVoxel
 import java.util.concurrent.CancellationException
 
-/** Sample the new work in bounded waves, using the same geometry and materials
- * as the solid building that takes over when the final wave touches down. */
+/** Selects newly built members, not a sample of replacement voxels. Wave tags
+ * accompany the final owner while it is compiled with all its neighbours,
+ * materials and entity admission rules intact. */
 internal class NativeConstructionFeedback {
     private data class Building(val sourceId: String, val completion: Int, val geometry: String, val placement: NativeStructurePlacement)
     private data class Frame(val request: WorldRequestIdentity, val view: String, val buildings: Map<Long, Building>)
-    private data class WavePart(val building: PreparedBuilding, val pose: NativeStructurePlacement, val voxels: List<RenderVoxel>)
     private var previous: Frame? = null
+    private var staged: Frame? = null
+
+    class Selection(private val revision: Long, private val groups: Map<Long, (Int) -> Int>) {
+        fun forBuilding(building: PreparedBuilding?) = building?.let { groups[it.fact.settlementIndex] }
+        fun arrival(sources: List<NativePacketSource>) = NativeConstructionArrival.forSources(revision, sources)
+    }
 
     fun earlierSingleProject(request: WorldRequestIdentity, view: String): String? =
         compatibleFrame(request, view)?.buildings?.values?.singleOrNull()?.sourceId
@@ -23,64 +27,43 @@ internal class NativeConstructionFeedback {
             it.request.replacementGeneration == request.replacementGeneration && it.request.revision < request.revision
     }
 
-    fun prepare(
-        request: WorldRequestIdentity,
-        view: String,
-        buildings: List<Pair<PreparedBuilding, NativeStructurePlacement>>,
-        retiredPlot: Long? = null,
-        cancelled: () -> Boolean,
-        append: (NativePacketBuilder, PreparedBuilding, NativeStructurePlacement, List<RenderVoxel>, String) -> Unit,
-    ): NativeConstructionArrival? {
-        val result = compatibleFrame(request, view)?.let { arrival(it, buildings, cancelled, append) }
-        val present = buildings.filterNot { (building, _) -> building.fact.settlementIndex == retiredPlot }
-        previous = Frame(request, view, present.associate { (building, pose) ->
-            building.fact.settlementIndex to Building(building.fact.id, building.fact.completion, building.blueprint.geometrySha, pose)
-        })
-        return result
-    }
+    fun finish() { staged?.let { previous = it }; staged = null }
+    fun discard() { staged = null }
+    fun reset() { previous = null; staged = null }
 
-    private fun arrival(
-        before: Frame,
+    fun prepare(request: WorldRequestIdentity, view: String,
         buildings: List<Pair<PreparedBuilding, NativeStructurePlacement>>,
-        cancelled: () -> Boolean,
-        append: (NativePacketBuilder, PreparedBuilding, NativeStructurePlacement, List<RenderVoxel>, String) -> Unit,
-    ): NativeConstructionArrival? {
-        val changes = buildings.mapNotNull { (building, pose) ->
-            val old = before.buildings[building.fact.settlementIndex] ?: return@mapNotNull null
-            val id = building.fact.id
-            val sameOwner = old.sourceId == id || building.fact.cycleNumber?.let { id == "habit-building:${old.sourceId}:$it" } == true
-            if (!sameOwner || old.placement != pose || old.geometry != building.blueprint.geometrySha ||
-                building.fact.completion <= old.completion) null else Triple(building, pose, old.completion)
-        }.take(NativeConstructionArrival.MAX_WAVES)
-        if (changes.isEmpty()) return null
-
-        val waves = List(NativeConstructionArrival.MAX_WAVES) { ArrayList<WavePart>() }
-        val perBuilding = NativeConstructionArrival.MAX_BLOCKS / changes.size
-        for ((building, pose, progress) in changes) {
+        retiredPlot: Long? = null, cancelled: () -> Boolean): Selection? {
+        val before = compatibleFrame(request, view)
+        val groups = LinkedHashMap<Long, (Int) -> Int>()
+        val next = LinkedHashMap<Long, Building>()
+        for ((building, pose) in buildings) {
+            val fact = building.fact
+            val plot = fact.settlementIndex
+            val geometry = building.blueprint.geometrySha
+            if (plot != retiredPlot) next[plot] = Building(fact.id, fact.completion, geometry, pose)
+            val old = before?.buildings?.get(plot) ?: continue
+            val sameOwner = old.sourceId == fact.id || fact.cycleNumber?.let { fact.id == "habit-building:${old.sourceId}:$it" } == true
+            if (!sameOwner || old.placement != pose || old.geometry != geometry || fact.completion <= old.completion) continue
             val voxels = building.recipe.intact
-            val count = voxels.count { it.buildOrder > progress }
-            if (count == 0) continue
-            val stride = (count + perBuilding - 1) / perBuilding
-            val selected = ArrayList<RenderVoxel>(perBuilding)
-            var eligible = 0
-            for ((position, voxel) in voxels.withIndex()) {
-                if (position % 256 == 0 && cancelled()) throw CancellationException("Construction effect superseded")
-                if (voxel.buildOrder > progress && eligible++ % stride == 0) selected += voxel
-            }
-            // Start near ground level and let the upper work land later.
-            val ordered = selected.sortedWith(compareBy(RenderVoxel::y, RenderVoxel::buildOrder))
-            val waveSize = (ordered.size + waves.lastIndex) / waves.size
-            for ((index, group) in ordered.chunked(waveSize).withIndex()) waves[index] += WavePart(building, pose, group)
-        }
-
-        val packets = waves.mapIndexedNotNull { wave, parts ->
-            if (parts.isEmpty()) return@mapIndexedNotNull null
-            NativePacketBuilder(PacketOwners.CONSTRUCTION_WAVE).apply {
-                for ((building, pose, voxels) in parts) {
-                    append(this, building, pose, voxels, "${building.recipe.key}:arrival:$wave:${before.request.revision}")
+            var first = Int.MAX_VALUE
+            var last = Int.MIN_VALUE
+            for ((i, voxel) in voxels.withIndex()) {
+                if (i % 256 == 0 && cancelled()) throw CancellationException("Construction superseded")
+                if (voxel.buildOrder > old.completion) {
+                    first = minOf(first, voxel.buildOrder)
+                    last = maxOf(last, voxel.buildOrder)
                 }
-            }.build(cancelled).takeIf { it.world != null }
+            }
+            if (first > last) continue
+            val low = first
+            val count = last - first + 1
+            groups[plot] = { index ->
+                val order = voxels[index].buildOrder
+                if (order < low) 0 else 1 + (order - low) * NativeConstructionArrival.MAX_WAVES / count
+            }
         }
-        return if (packets.isEmpty()) null else NativeConstructionArrival(before.request.revision, packets)
+        staged = Frame(request, view, next)
+        return if (groups.isEmpty()) null else Selection(checkNotNull(before).request.revision, groups)
     }
 }

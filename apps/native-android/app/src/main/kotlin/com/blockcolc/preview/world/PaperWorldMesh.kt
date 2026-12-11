@@ -69,8 +69,8 @@ internal object PaperWorldMesh {
     private val translucent = opaque.copy(transparent = true, depthWrite = false)
     private fun Quads.appendTo(target: NativePacketBuilder, material: NativeRenderMaterial, priority: Int = 4) {
         val identity = FloatBuffer.wrap(FloatArray(16) { if (it % 5 == 0) 1f else 0f })
-        finish().forEach { bytes ->
-            target.add(PaperFaceGeometry(bytes), material, identity, castShadow = false, receiveShadow = false, priority = priority)
+        finish().forEachIndexed { i, bytes ->
+            target.add(PaperFaceGeometry(bytes), material, identity, castShadow = false, receiveShadow = false, priority = priority, vertexWaveMask = chunkMasks[i])
         }
     }
 
@@ -91,7 +91,7 @@ internal object PaperWorldMesh {
         val faces = Quads(allocator?.let { it::allocate } ?: ByteBuffer::allocateDirect, cancelled, linear = true)
         val color = blockColors()
         val transform = pose.parent(origin)
-        faces.blocks(voxels, origin, transform, { shade(color(it), 1 - weathering * .26) })
+        faces.blocks(voxels, origin, transform, { shade(color(it), 1 - weathering * .26) }, target.constructionWaveForMember)
         faces.blocks(foundation, origin, transform, color)
         faces.appendTo(target, opaque)
     }
@@ -166,6 +166,8 @@ internal object PaperWorldMesh {
         private val cancelled: () -> Boolean = { false }, private val linear: Boolean = false) {
         private val finished = ArrayList<ByteBuffer>()
         private val pigments = HashMap<Int,Int>()
+        val chunkMasks = ArrayList<Int>()
+        private var waveMask = 0
         private var writing = newChunk()
         // Paper bakes faces (unlike the instanced main renderer). Bound the
         // additional owner-local faces even for a deliberately huge blueprint.
@@ -193,6 +195,8 @@ internal object PaperWorldMesh {
             if (writing.position() == 0) return
             writing.flip()
             finished += writing.asReadOnlyBuffer().order(ByteOrder.nativeOrder())
+            chunkMasks += waveMask
+            waveMask = 0
         }
 
         fun finish(): List<ByteBuffer> {
@@ -224,7 +228,7 @@ internal object PaperWorldMesh {
             }
         }
 
-        fun blocks(voxels: List<RenderVoxel>, origin: BlockPoint, transform: BlockTransform, color: (RenderVoxel) -> Int) {
+        fun blocks(voxels: List<RenderVoxel>, origin: BlockPoint, transform: BlockTransform, color: (RenderVoxel) -> Int, waveOf: ((Int) -> Int)? = null) {
             if (voxels.isEmpty()) return
             // Round only the neighbor search. Source coordinates are still
             // used for the drawn surfaces and their real settlement transform.
@@ -262,6 +266,7 @@ internal object PaperWorldMesh {
             }
             for ((at,v) in voxels.withIndex()) {
                 if (at % 1024 == 0) checkpoint()
+                val wave = waveOf?.invoke(at) ?: 0
                 val blockColor = color(v)
                 val lighting = shades.getOrPut(blockColor) { faces.map { pigment(shade(blockColor, it.shade)) }.toIntArray() }
                 val boxes=if(connectors.isEmpty())null else connectors[key(v.x,v.y,v.z)]
@@ -274,13 +279,14 @@ internal object PaperWorldMesh {
                         if(adjacent in occupied || (connectors.isNotEmpty() && connectors[adjacent]?.any { covered(box,axis,sign,it,sign) }==true))continue
                     }else if(boxes!=null && boxes.any { it!==box && covered(box,axis,sign,it,0) })continue
                     start()
+                    if (wave != 0) waveMask = waveMask or (1 shl (wave - 1))
                     for (corner in face.corners) {
                         val x = v.x - origin.x + if (corner and 1 != 0) box.max.x else box.min.x
                         val y = v.y - origin.y + if (corner and 2 != 0) box.max.y else box.min.y
                         val z = v.z - origin.z + if (corner and 4 != 0) box.max.z else box.min.z
                         vertex(transform[0] * x + transform[4] * y + transform[8] * z + transform[12],
                             transform[1] * x + transform[5] * y + transform[9] * z + transform[13],
-                            transform[2] * x + transform[6] * y + transform[10] * z + transform[14], lighting[i], 255)
+                            transform[2] * x + transform[6] * y + transform[10] * z + transform[14], lighting[i], 255 - wave)
                     }
                 }
             }

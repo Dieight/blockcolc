@@ -23,8 +23,8 @@ class PacketRenderer(
     internal var directionalShadows: DirectionalShadowCache? = null
     private val fixtures = FixtureWorldReader(assets, fogEnabled)
     private val gpu = PacketGpuFactory(engine, assets, surfaceEffectsEnabled, surfaceOpticsEnabled, nightReflectionsEnabled, fogEnabled)
-    private var constructionWaves: List<List<PacketGpu>> = emptyList()
-    private val constructionTransform = FloatArray(16) { if (it % 5 == 0) 1f else 0f }
+    private var constructionDraws: List<PacketGpu> = emptyList()
+    private val constructionHeights = FloatArray(NativeConstructionArrival.MAX_WAVES)
     private val geometry = ResourcePool<String, GeometryGpu> { value ->
         try { engine.destroyVertexBuffer(value.vertex) } finally { engine.destroyIndexBuffer(value.index) }
     }
@@ -268,7 +268,7 @@ class PacketRenderer(
             input.textures.mapIndexed { i, t -> i to t }.toMap(),
             input.bindings, environment.surfaceState, environment.cloudColor, input.layer, ground,
             environment.sky, environment.directColor, input.owner,
-            nativePaper = camera.paper, nativeThunderstorm = environment.storm?.thunderstorm == true,
+            nativePaper = camera.paper, nativeThunderstorm = environment.storm?.thunderstorm == true, constructionSlices = input.constructionSlices,
         )
     }
 
@@ -318,37 +318,49 @@ class PacketRenderer(
     fun ownerToken(owner: String): OwnerToken? = owners?.token(owner)
 
     internal fun prepareConstruction(arrival: NativeConstructionArrival) {
-        val live = checkNotNull(nativeEnvironment)
-        val staged = ArrayList<MutableList<PacketGpu>>()
-        try {
-            for (wave in arrival.waves) {
-                val source = generatedSource(wave, live.uniforms, live.camera)
-                val draws = ArrayList<PacketGpu>()
-                staged += draws
-                for (packet in source.world.packets) draws += createPacket(source, packet)
-            }
-        } catch (error: Throwable) {
-            staged.flatten().forEach(::destroyPacket)
-            throw error
-        }
-        constructionWaves = staged
+        check(constructionDraws.isEmpty())
+        val live = checkNotNull(owners).snapshot()
+        // Stationary rows in a moving building can have faces normally
+        // hidden by the approaching blocks. They receive the same offsets
+        // uniform to expose their own cube faces until contact.
+        val draws = arrival.owners.flatMap(live::getValue)
+        check(draws.fold(0) { all, draw -> all or draw.constructionMask } == arrival.mask)
+        constructionDraws = draws
+        for (draw in draws) if (draw.constructionMask != 0) setConstructionBounds(draw, NativeConstructionArrival.MAX_HEIGHT)
+        positionConstruction(arrival, 0L)
+    }
+
+    private fun setConstructionBounds(draw: PacketGpu, rise: Float) {
+        val b = draw.packet.bounds
+        val center = FloatArray(3) { (b.min[it] + b.max[it]) * .5f }
+        val half = FloatArray(3) { max(.001f, (b.max[it] - b.min[it]) * .5f) }
+        center[1] += rise * .5f
+        half[1] += rise * .5f
+        val renderables = engine.renderableManager
+        renderables.setAxisAlignedBoundingBox(renderables.getInstance(draw.entity), Box(center, half))
     }
 
     internal fun positionConstruction(arrival: NativeConstructionArrival, elapsedMs: Long) {
-        val transforms = engine.transformManager
-        constructionWaves.forEachIndexed { wave, draws ->
-            val height = arrival.height(wave, elapsedMs) ?: return@forEachIndexed
-            constructionTransform[13] = height
-            for (draw in draws) {
-                transforms.setTransform(transforms.getInstance(draw.entity), constructionTransform)
-                attach(draw, true, updateShadows = false)
-            }
+        var changed = false
+        for (i in constructionHeights.indices) {
+            val next = if (arrival.mask and (1 shl i) != 0) arrival.height(i, elapsedMs) ?: -1f else 0f
+            if (next != constructionHeights[i]) changed = true
+            constructionHeights[i] = next
         }
+        if (!changed) return
+        val (a,b,c,d) = constructionHeights
+        for (draw in constructionDraws) draw.material.setParameter("constructionHeights", a,b,c,d)
+        if (constructionDraws.any { it.staticCaster }) directionalShadows?.invalidateMovingCasters()
     }
 
     internal fun clearConstruction() {
-        constructionWaves.flatten().forEach(::destroyPacket)
-        constructionWaves = emptyList()
+        for (draw in constructionDraws) {
+            draw.material.setParameter("constructionHeights", 0f,0f,0f,0f)
+            if (draw.constructionMask != 0) setConstructionBounds(draw, 0f)
+        }
+        if (constructionDraws.any { it.staticCaster }) directionalShadows?.invalidateMovingCasters()
+        constructionDraws = emptyList()
+        constructionHeights.fill(0f)
     }
 
     internal fun scaleSingleModel(owner: String, scale: Float) {
@@ -870,6 +882,9 @@ class PacketRenderer(
             entity = EntityManager.get().create(); engine.transformManager.create(entity)
             // One bounded staging buffer per packet, not an expanded world-sized array.
             val instanceRows = source.world.instanceRows(packet)
+            val construction = source.constructionSlices[packet.id]
+            construction?.bindInstanceRows(instanceRows)
+            instance.setParameter("constructionHeights", 0f,0f,0f,0f)
             rows.setImage(engine, 0, Texture.PixelBufferDescriptor(instanceRows, Texture.Format.RGBA, Texture.Type.FLOAT))
             instanceRowUploads++
             val nearest = TextureSampler(TextureSampler.MinFilter.NEAREST, TextureSampler.MagFilter.NEAREST, TextureSampler.WrapMode.CLAMP_TO_EDGE)
@@ -913,8 +928,7 @@ class PacketRenderer(
             if (!cachedReceiver) gpu.applyLambert(instance, lambert)
             instance.setParameter("stormFlash", stormFlash.position.x.toFloat(), stormFlash.position.y.toFloat(), stormFlash.position.z.toFloat(), stormFlash.intensity)
             if (cloud != null || night.stars > 0f || weather != null || animalKind != null || cascade != null || atlas?.animated == true) hasAnimation = true
-            instance.setParameter("skyBackdrop", optics.sky)
-            instance.setParameter("floatingSky", optics.floatingSky)
+            instance.setParameter("skyBackdrop", if (!optics.sky) 0 else if (optics.floatingSky) 2 else 1)
             instance.setParameter("normalSign", if (m.getInt("side") == 1) -1f else 1f)
             instance.setParameter("fluidSurface", optics.fluidSurface)
             instance.setParameter("distanceOpacity", optics.distanceOpacity)
@@ -986,6 +1000,7 @@ class PacketRenderer(
                 toneMapped = m.optBoolean("toneMapped", true),
                 staticCaster = staticCaster,
                 casterDepthOverride = staticCaster && !m.getBoolean("depthWrite"),
+                constructionMask = construction?.mask ?: 0,
                 receivesWeather = receivesWeather,
             )
         } catch (error: Throwable) {
@@ -1015,6 +1030,9 @@ class PacketRenderer(
         try {
             val program = gpu.program(if (material.getBoolean("transparent")) "paper-fade" else "paper-opaque").createInstance()
             instance = program
+            val construction = source.constructionSlices[packet.id]
+            program.setParameter("constructionPigment", construction != null)
+            program.setParameter("constructionHeights", 0f,0f,0f,0f)
             program.setParameter("opacity", material.getDouble("opacity").toFloat())
             val receivesWeather = receivesWeather(source, packet, material)
             bindPaperWeather(program, source.nativeSurfaceState?.weather?.takeIf { receivesWeather })
@@ -1030,7 +1048,7 @@ class PacketRenderer(
             return PacketGpu(
                 packet, entity, null, program, key, null,
                 coverage = source.surfaceCoverage[packet.material],
-                fog = material.getBoolean("fog"), lit = false, paper = true, receivesWeather = receivesWeather,
+                fog = material.getBoolean("fog"), lit = false, paper = true, receivesWeather = receivesWeather, constructionMask = construction?.mask ?: 0,
             )
         } catch (error: Throwable) {
             if (entity != 0) { engine.destroyEntity(entity); EntityManager.get().destroy(entity) }

@@ -39,6 +39,7 @@ internal data class PacketGpu(
     val staticCaster: Boolean = false,
     val casterDepthOverride: Boolean = false,
     val receivesWeather: Boolean = false,
+    val constructionMask: Int = 0,
 )
 
 internal class AtlasGpu(

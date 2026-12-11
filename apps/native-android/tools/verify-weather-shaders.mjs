@@ -24,7 +24,7 @@ uniform vec4 localPosition; uniform mat4 origin; out vec4 resultPosition;`;
       if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.deleteShader(v);gl.deleteShader(f);return p;
     }
     const nativeProgram=compile(`
-struct Parameters {int motionKind;mat4 motionData;mat4 nativeSkyData;bool fluidSurface;int billboardMode;float pointSize;vec2 viewportSize;vec2 billboardCenter;bool vertexColors;vec3 uvRowU;vec3 uvRowV;bool flipV;};
+struct Parameters {vec4 constructionHeights;int motionKind;mat4 motionData;mat4 nativeSkyData;bool fluidSurface;int billboardMode;float pointSize;vec2 viewportSize;vec2 billboardCenter;bool vertexColors;vec3 uvRowU;vec3 uvRowV;bool flipV;};
 uniform Parameters materialParams;
 uniform sampler2D materialParams_instanceData,materialParams_runtimeData,materialParams_weatherGround,materialParams_atlasLookup,materialParams_atlasBlend;
 struct MaterialVertexInputs {vec4 sourcePosition;vec4 sourceNormal;vec4 sourceAtlas;vec4 worldPosition;vec4 color;vec2 uv0;};

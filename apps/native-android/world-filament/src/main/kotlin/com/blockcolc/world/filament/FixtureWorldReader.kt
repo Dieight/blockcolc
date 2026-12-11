@@ -34,6 +34,7 @@ internal data class PacketSource(
     val nativeOwner: String? = null,
     val nativePaper: Boolean = false,
     val nativeThunderstorm: Boolean = false,
+    val constructionSlices: Map<Int, NativeConstructionSlice> = emptyMap(),
 ) {
     val animatedShadowGeometry by lazy(LazyThreadSafetyMode.NONE) { mutableMapOf<Pair<Int, Int>, Boolean>() }
     val shadowMasks by lazy(LazyThreadSafetyMode.NONE) { atlasTimelines.associate { it.texture to ShadowAtlasMask(it) } }

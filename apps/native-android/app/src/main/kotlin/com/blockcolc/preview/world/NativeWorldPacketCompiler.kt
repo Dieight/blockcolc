@@ -75,7 +75,14 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
     }
     private fun check(cancelled:()->Boolean){if(cancelled()||Thread.currentThread().isInterrupted)throw CancellationException("Generated world packing superseded")}
     fun prepare(request:WorldRequestIdentity,world:WorldTerrainPlan,options:WorldRenderOptions,cancelled:()->Boolean={false}):NativeWorldFrame =
-        preparation.batch(cancelled,enabled=options.resources==null){batch->prepare(request,world,options,batch)}
+        try {
+            preparation.batch(cancelled,enabled=options.resources==null){batch->prepare(request,world,options,batch)}.also {
+                check(cancelled); constructionFeedback.finish()
+            }
+        } catch (error: Throwable) {
+            constructionFeedback.discard()
+            throw error
+        }
     private fun prepare(request:WorldRequestIdentity,world:WorldTerrainPlan,options:WorldRenderOptions,batch:WorldPacketPreparation.Batch):NativeWorldFrame {
         val cancelled=batch::cancelled
         check(cancelled)
@@ -131,6 +138,9 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val inputs=ArrayList<NativePacketSource>()
         val entityPlans=if(paper)emptyMap() else com.blockcolc.preview.NativeStartupTrace.measure("packets-entities"){entities.prepare(world.input.buildings.map{entityRequest("building:${it.fact.id}",it.recipe,it.originalGeometry,cancelled)}+
             world.rewards.map{entityRequest("reward:${it.source.fact.rewardId}",it.source.recipe,it.source.originalGeometry,cancelled)},cancelled)}
+        val feedback=constructionFeedback.prepare(request,"settlement:${world.input.spatial.environment}:$paper",
+            world.input.buildings.map{b->val p=b.placement;b to placement(p.worldPosition,p.rotationY,p.blueprintOffset)},cancelled=cancelled)
+        val animatedOwners=ArrayList<NativePacketSource>()
         val adopted=LinkedHashMap<String,Pair<OwnerKey,NativePacketSource>>();var pendingEntities=0
         com.blockcolc.preview.NativeStartupTrace.measure("packets-buildings"){
         for(building in world.input.buildings){check(cancelled);val owner="building:${building.fact.id}"
@@ -138,7 +148,8 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             val show=options.outlines.shows(building.fact.active,building.fact.completion)
             val entityPlan=entityPlans[owner]
             val input=OwnerKey(building.recipe.key,building.origin,pose,building.recipe.weathering,materialState,outline=show,entities=entityPlan,paper=paper)
-            val source=owners[owner]?.takeIf{it.first==input}?.second?:NativePacketBuilder(owner).also{target->
+            val wave=feedback?.forBuilding(building)
+            val source=owners[owner]?.takeIf{wave==null&&it.first==input}?.second?:NativePacketBuilder(owner,constructionWaveForMember=wave).also{target->
                 if(paper)PaperWorldMesh.appendOwner(target,building.recipe.intact,emptyList(),building.origin,pose,building.recipe.weathering,allocator,cancelled)
                 else {
                     val plan=checkNotNull(entityPlan)
@@ -149,6 +160,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
                 construction.appendOutline(target,building.blueprint,building.fact.completion,show,building.origin,pose,cancelled,paper=paper)
             }.build(cancelled)
             pendingEntities+=entityPlan?.pendingBlocks?:0;adopted[owner]=input to source;inputs+=source
+            if(wave!=null)animatedOwners+=source
         }
         }
         com.blockcolc.preview.NativeStartupTrace.measure("packets-rewards"){
@@ -197,10 +209,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             picking.prepare(if(paper)inputs.filter{it.owner!="world"} else inputs,animal!=null,cancelled)
         }
         check(cancelled)
-        val arrival=prepareConstruction(request,"settlement:${world.input.spatial.environment}:$paper",
-            world.input.buildings.map{building->val p=building.placement
-                building to placement(p.worldPosition,p.rotationY,p.blueprintOffset)
-            },paper,materialState,cancelled)
+        val arrival=feedback?.arrival(animatedOwners)
         val scene=NativeGeneratedScene(inputs,sample.lighting,sample.post.copy(worldColor=options.worldColor),camera,request.replacementGeneration,request.revision,sample.surface,sample.cloudColor,sample.sky,sample.fogProjection,
             NativeStormWeather(sample.weather.thunderstorm,sample.weather.seed),stormContext,targets,pickIndex,animal?.first,arrival)
         // Cache only the current result. Failed/cancelled packing cannot replace
@@ -215,7 +224,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
      * museum architectural plinth (maquette) or a compact floating island under
      * the live atmosphere (sky). */
     private fun prepareSingleBuilding(request:WorldRequestIdentity,world:WorldTerrainPlan,options:WorldRenderOptions,
-        cancelled:()->Boolean,completed:PreparedBuilding?=null):NativeWorldFrame {
+        cancelled:()->Boolean,completed:PreparedBuilding?=null,completedFeedback:NativeConstructionFeedback.Selection?=null):NativeWorldFrame {
         check(cancelled)
         val paper=options.quality==NativeLightingQuality.PAPER
         val maquette=options.singleBackdrop==SingleBuildingBackdrop.MAQUETTE
@@ -268,13 +277,13 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val baseSample=options.atmosphere?.let(environmentContext::project)?:environmentContext.sample(options.time)
         val sample=if(maquette) maquetteEnvironment(baseSample,options.quality,options.darkSurface) else baseSample
         val materialState=NativeSurfaceState(ambientOcclusion=options.quality.ambientOcclusion)
-        val arrival=if(completed!=null)null else prepareConstruction(request,constructionView,
-            (building?:finishedBuilding)?.let{listOf(it to singlePlacement(it.blueprint.bounds))}.orEmpty(),paper,materialState,cancelled,finishedBuilding?.fact?.settlementIndex)
+        val feedback=if(completed!=null)completedFeedback else constructionFeedback.prepare(request,constructionView,
+            (building?:finishedBuilding)?.let{listOf(it to singlePlacement(it.blueprint.bounds))}.orEmpty(),finishedBuilding?.fact?.settlementIndex,cancelled)
         val nextModelId=options.singleOwnerId ?: building?.fact?.id ?: priorProject
         // Prepare the completed model while its plinth is still resident.
         // Only the final question-mark frame can replace that base.
-        val finishedFrame=finishedBuilding?.takeIf{arrival!=null}?.let{
-            prepareSingleBuilding(request,world,options.copy(singleOwnerId=nextModelId),cancelled,completed=it).scene
+        val finishedFrame=finishedBuilding?.takeIf{feedback!=null}?.let{
+            prepareSingleBuilding(request,world,options.copy(singleOwnerId=nextModelId),cancelled,completed=it,completedFeedback=feedback).scene
         }
 
         val plinthKey="single-plinth:${options.singleBackdrop.wire}:${hx}x${hz}:${options.darkSurface}:${materialState.ambientOcclusion}:$paper:${options.resources?.stack?.identity.orEmpty()}"
@@ -299,7 +308,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val showOutline=building!=null&&options.outlines.shows(true,building.fact.completion)
         val entityPlans=if(paper||building==null)emptyMap() else entities.prepare(listOf(entityRequest(owner,recipe,building.originalGeometry,cancelled)),cancelled)
         val entityPlan=entityPlans[owner]
-        val buildingSource=NativePacketBuilder(owner).also{builder->
+        val buildingSource=NativePacketBuilder(owner,constructionWaveForMember=feedback?.forBuilding(building)).also{builder->
             if(paper)PaperWorldMesh.appendOwner(builder,recipe.intact,emptyList(),origin,pose,recipe.weathering,allocator,cancelled)
             else if(building==null)originals.append(builder,compiler.compile(recipe,origin,cancelled),pose,materialState,cancelled=cancelled)
             else {
@@ -345,24 +354,15 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val post=if(maquette)SourcePost.NONE.copy(direct=true,samples=if(paper)0 else 4,worldColor=options.worldColor)
             else sample.post.copy(worldColor=options.worldColor)
         check(cancelled)
+        val arrival=if(completed!=null)null else feedback?.arrival(finishedFrame?.sources?:listOf(buildingSource))
         val singleModel=nextModelId?.let{NativeSingleModel(it,owner,options.singleBackdrop.wire)}
         val scene=NativeGeneratedScene(inputs,sample.lighting,post,camera,request.replacementGeneration,request.revision,
             sample.surface,sample.cloudColor,if(maquette)null else sample.sky,if(maquette)null else sample.fogProjection,
-            NativeStormWeather(sample.weather.thunderstorm,sample.weather.seed),stormContext,targets,pickIndex,null,arrival,singleModel,finishedFrame)
+            NativeStormWeather(sample.weather.thunderstorm,sample.weather.seed),stormContext,targets,pickIndex,null,arrival,singleModel,finishedFrame?.takeIf{arrival!=null})
         preparedResources.clear()
         val spatialKey="single:${options.singleBackdrop.wire}:${building?.fact?.id.orEmpty()}:${options.darkSurface}"
         return NativeWorldFrame(request,scene,sample,spatialKey,plinthKey,"single",entityPlan?.pendingBlocks?:0,environmentContext,cloudContext,cloud,precipitationContext,rain)
     }
-
-    private fun prepareConstruction(request:WorldRequestIdentity,view:String,buildings:List<Pair<PreparedBuilding,NativeStructurePlacement>>,
-        paper:Boolean,state:NativeSurfaceState,cancelled:()->Boolean,retiredPlot:Long?=null):NativeConstructionArrival? =
-        constructionFeedback.prepare(request,view,buildings,retiredPlot,cancelled) { target,building,pose,voxels,key ->
-            if(paper)PaperWorldMesh.appendOwner(target,voxels,emptyList(),building.origin,pose,building.recipe.weathering,allocator,cancelled)
-            else {
-                val recipe=BuildingPreparation.staticStructure(voxels,key,cancelled=cancelled)
-                appendStructure(target,PacketOwners.CONSTRUCTION_WAVE,recipe,null,pose,state,building.recipe.weathering,origin=building.origin,cancelled=cancelled)
-            }
-        }
 
     companion object {
         private fun singlePlacement(bounds:BlueprintBox,rotation:Double=0.0)=NativeStructurePlacement(
@@ -494,7 +494,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val cubeContacts = recipe.intact.takeIf { compactGeometry }
         if(pack==null){
             originals.append(target,original?:compiler.compile(recipe,origin,cancelled),placement,state,weathering,lod,excluded,cancelled,
-                cubeContacts=cubeContacts)
+                cubeContacts=cubeContacts,memberVoxels=recipe.intact)
             return
         }
         val resource=preparedResources[owner]?.takeIf{it.recipeKey==recipe.key&&it.origin==origin}?:pack.compile(recipe,origin,cancelled,excluded)
@@ -504,8 +504,8 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         check(resource.acceptedMembers.none{it in reserved})
         resourcePackets!!.append(target,owner,resource,placement,state,weathering,lod,cancelled)
         val fallback=compiler.compile(recipe,origin,cancelled,NativeSourceIndices.unionView(resource.acceptedMembers,excluded),resource.fluids?.plan?.acceptedFree.orEmpty(),resource.fluids?.plan?.acceptedWaterlogged.orEmpty())
-        originals.append(target,fallback,placement,state,weathering,lod,cancelled=cancelled,cubeContacts=cubeContacts)
+        originals.append(target,fallback,placement,state,weathering,lod,cancelled=cancelled,cubeContacts=cubeContacts,memberVoxels=recipe.intact)
     }
-    fun clear(){rootCompiler?.clear();rootCompiler=null;root=null;singlePlinth=null;singleGround=null;owners.clear();compiler.clear();preparedResources.clear();resourceCompiler?.clear();resourceCompiler=null;resourcePackets=null;resourceAssets=null;materials.clear();clouds.clear();precipitation.clear();sky.clear();lightning.clear();picking.clear();entities.clear();animals.clear();ground=null}
+    fun clear(){constructionFeedback.reset();rootCompiler?.clear();rootCompiler=null;root=null;singlePlinth=null;singleGround=null;owners.clear();compiler.clear();preparedResources.clear();resourceCompiler?.clear();resourceCompiler=null;resourcePackets=null;resourceAssets=null;materials.clear();clouds.clear();precipitation.clear();sky.clear();lightning.clear();picking.clear();entities.clear();animals.clear();ground=null}
     override fun close(){try{clear()}finally{preparation.close()}}
 }

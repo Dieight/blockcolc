@@ -116,7 +116,7 @@ object NativeResourceSpecialPackets {
             if(cancelled()||Thread.currentThread().isInterrupted)throw CancellationException("Special packets superseded")
             val first=chunk.first();val row=first.part.source;val matrices=FloatArray(chunk.size*16)
             for((i,entry)in chunk.withIndex()){val v=voxels[entry.member];val pose=parent*BlockTransform.translation(v.x-origin.x,v.y-origin.y,v.z-origin.z)*entry.pose;repeat(16){matrices[i*16+it]=pose[it].toFloat()}}
-            target.add(first.part.geometry,first.material,FloatBuffer.wrap(matrices),castShadow=row.getBoolean("castShadow"),receiveShadow=row.getBoolean("receiveShadow"),priority=if(row.getInt("order")>=12)7 else if(first.material.transparent)5 else 4,lod=lod)
+            target.add(first.part.geometry,first.material,FloatBuffer.wrap(matrices),castShadow=row.getBoolean("castShadow"),receiveShadow=row.getBoolean("receiveShadow"),priority=if(row.getInt("order")>=12)7 else if(first.material.transparent)5 else 4,lod=lod,sourceMember={i->chunk[i].member})
         }
     }
 }

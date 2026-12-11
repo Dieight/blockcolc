@@ -370,17 +370,120 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
             assertNull(motion.height(1,0L))
             assertTrue(checkNotNull(motion.height(0,400L))<checkNotNull(motion.height(0,100L)))
             assertEquals(0f,checkNotNull(motion.height(0,motion.durationMs)),.001f)
-            val last=motion.waves.lastIndex
+            val last=motion.waveCount-1
             val near=checkNotNull(motion.height(last,motion.durationMs-115))
             val closer=checkNotNull(motion.height(last,motion.durationMs-45))
             assertTrue(near in .10f..1.5f && closer in .0001f..near)
             assertEquals(0f,checkNotNull(motion.height(last,motion.durationMs)),0f)
-            assertTrue(motion.waves.any{it.textures.isNotEmpty()})
-            assertTrue(motion.waves.sumOf{it.world!!.packets.sumOf{it.count}}<=NativeConstructionArrival.MAX_BLOCKS)
+            val included=settled.sources.single{it.owner=="building:a"}
+            assertTrue(included.textures.isNotEmpty())
+            assertEquals(setOf(included.owner),motion.owners)
+            val rows=included.world!!.packets.sumOf{packet->
+                val slice=included.constructionSlices[packet.id]
+                (0 until packet.count).count{i->(slice?.waveTag(i)?:0)>0}
+            }
+            assertTrue("The workshop must not be sampled to 32 blocks: $rows", rows>32)
             assertTrue(settled.sources.none{it.owner==PacketOwners.CONSTRUCTION_WAVE})
             assertNull(frame(document,0,3).scene.constructionArrival)
             assertNull(frame(document,1,4).scene.constructionArrival)
         }finally{compiler.close();builder.clear()}
+    }
+
+    @Test fun animatedAndColdOwnersHaveIdenticalContactGeometryAndAllNewRowsArrive() {
+        // An exposed grid makes each of the 72 newly visible blocks observable.
+        // Its old 24 blocks must stay still. The model alternates actual resource
+        // models / original fallback when the synthetic resource pack is active.
+        val voxels = JSONArray()
+        repeat(96) { i -> voxels.put(JSONObject().put("x",2*(i%12)).put("y",0).put("z",2*(i/12))
+            .put("materialId","stone").put("sourceBlockId",when(i%3){0->"minecraft:test";1->"minecraft:stone";else->"minecraft:glass"})
+            .put("stage","foundation").put("buildOrder",if(i<24)0 else (i-23)*75)) }
+        val blueprint=JSONObject().put("schemaVersion",1).put("id","motion-grid").put("title","Grid")
+            .put("bounds",JSONObject().put("minX",0).put("maxX",22).put("minY",0).put("maxY",0).put("minZ",0).put("maxZ",14))
+            .put("voxels",voxels)
+        val start=apply(DomainEngine.initial("UTC"),"CreateProject","projectId" to "a","title" to "A",
+            "blueprintId" to "motion-grid","importedBlueprint" to blueprint,"subtasks" to JSONArray().put(JSONObject().put("id","t").put("title","T")))
+        var end=apply(start,"StartFocus","sessionId" to "f","subtaskId" to "t","plannedDurationMs" to 1000)
+        end=apply(end,"CompleteFocus",at=now+1000)
+        end=apply(end,"ReportSubtaskProgress","reportId" to "r","subtaskId" to "t","focusSessionIds" to JSONArray(listOf("f")),
+            "progressBasisPoints" to 6500,at=now+1000)
+        val builder=WorldPlanBuilder()
+        val ref=JSONObject(javaClass.getResource("/native-resource-blocks-oracle.json")!!.readText()).getJSONArray("cases").getJSONObject(0)
+        try { NativeResourceArchive.from(Base64.getDecoder().decode(ref.getString("zip"))).use { archive ->
+            val pack=NativeResourceWorldAssets.prepare(ResourcePackStack.of(ResourcePackAssets.prepare(archive)))
+            val before=builder.terrain(builder.prepare(WorldFacts.from(start)))
+            val after=builder.terrain(builder.prepare(WorldFacts.from(end)))
+            val single=options.copy(narrative=WorldDisplayNarrative.SINGLE,singleOwnerId="a",outlines=NativeOutlineVisibility.OFF)
+            for (style in listOf(single,single.copy(resources=pack),single.copy(quality=NativeLightingQuality.PAPER))) {
+                NativeWorldPacketCompiler().use { compiler ->
+                    compiler.prepare(WorldRequestIdentity("grid",0,1),before,style)
+                    val frame=compiler.prepare(WorldRequestIdentity("grid",0,2),after,style).scene
+                    val motion=checkNotNull(frame.constructionArrival)
+                    val source=frame.sources.single{it.owner=="building:a"}
+                    val cold=compiler.prepare(WorldRequestIdentity("grid",1,2),after,style).scene.sources.single{it.owner=="building:a"}
+                    assertTrue(cold.constructionSlices.isEmpty())
+                    val world=checkNotNull(source.world);val reference=checkNotNull(cold.world)
+                    assertEquals(reference.materials,world.materials)
+                    assertEquals(reference.geometries,world.geometries)
+                    assertEquals(reference.packets,world.packets)
+                    assertEquals(cold.textures.map{it.samplingIdentity},source.textures.map{it.samplingIdentity})
+                    if(style.resources!=null)assertTrue(source.surfaces.any{it.optics.atlas!=null})
+                    val seen=mutableSetOf<Int>()
+                    fun checkMember(x:Float,z:Float,tag:Int) {
+                        val id=Math.round((z+7f)/2f)*12+Math.round((x+11f)/2f)
+                        require(id in 0..95){"Bad landing coordinate: $x,$z"}
+                        val expected=if(id<24)0 else 1+(id-24)*75*NativeConstructionArrival.MAX_WAVES/(71*75+1)
+                        assertEquals("member $id",expected,tag)
+                        if(tag!=0) {
+                            assertEquals(0f,checkNotNull(motion.height(tag-1,motion.durationMs)),0f)
+                            seen+=id
+                        }
+                    }
+                    for(packet in world.packets) {
+                        val slice=source.constructionSlices[packet.id]
+                        val g=world.geometries[packet.geometry]
+                        assertEquals(reference.section(g.index),world.section(g.index))
+                        assertEquals(reference.section(packet.instances),world.section(packet.instances))
+                        packet.aux?.let{assertEquals(reference.section(it),world.section(it))}
+                        val actual=world.section(g.vertex);val baseline=reference.section(g.vertex)
+                        if(g.paper) {
+                            // All position and colour bytes match a cold compile;
+                            // shader decodes tagged opaque face alpha back to 255.
+                            for(i in 0 until g.vertexCount) {
+                                val pos=i*g.vertexStride
+                                for(k in 0..14)assertEquals(baseline.get(pos+k),actual.get(pos+k))
+                                assertEquals(255,baseline.get(pos+15).toInt() and 255)
+                                val tag=255-(actual.get(pos+15).toInt() and 255)
+                                checkMember(actual.getFloat(pos),actual.getFloat(pos+8),tag)
+                            }
+                        } else if (slice?.waveTag(0)==-1) {
+                            // One transparent glass union can contain stationary
+                            // and flying cells. Test each final face, not its row.
+                            assertEquals(1,packet.count)
+                            val rows=world.instanceRows(packet);slice.bindInstanceRows(rows)
+                            assertEquals(-1f,rows.getFloat(92),0f)
+                            assertFalse(JSONObject(world.materials[packet.material]).getBoolean("vertexColors"))
+                            for(i in 0 until g.vertexCount) {
+                                val pos=i*g.vertexStride
+                                for(k in 0..43)assertEquals(baseline.get(pos+k),actual.get(pos+k))
+                                assertEquals(1f,baseline.getFloat(pos+44),0f)
+                                checkMember(actual.getFloat(pos)+rows.getFloat(48),
+                                    actual.getFloat(pos+8)+rows.getFloat(56),actual.getFloat(pos+44).toInt())
+                            }
+                        } else {
+                            assertEquals(baseline,actual)
+                            val rows=world.instanceRows(packet);val expected=reference.instanceRows(packet)
+                            slice?.bindInstanceRows(rows)
+                            repeat(packet.count) { i ->
+                                val pos=i*96
+                                for(k in 0..22)assertEquals(expected.getInt(pos+k*4),rows.getInt(pos+k*4))
+                                checkMember(rows.getFloat(pos+48),rows.getFloat(pos+56),rows.getFloat(pos+92).toInt())
+                            }
+                        }
+                    }
+                    assertEquals((24 until 96).toSet(),seen)
+                }
+            }
+        } } finally { builder.clear() }
     }
 
     @Test fun finishingAHabitStagesTheFullModelBeforeTheQuestionMarkAndNextBlueprint() {

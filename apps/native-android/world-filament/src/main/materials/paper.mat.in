@@ -3,12 +3,28 @@ material {
     culling:none, requires:[color], depthWrite:@DEPTH@,
     variables:[paperDepth],
     parameters:[{type:float3,name:tint},{type:float3,name:nightFill},{type:float,name:opacity},
+        {type:bool,name:constructionPigment},{type:float4,name:constructionHeights,precision:high},
         {type:float3,name:mist},{type:float2,name:fogRange},
         {type:float2,name:surfaceWeather},{type:float4,name:weatherSurfaceBounds,precision:high},
         {type:sampler2d,name:weatherGround,precision:high}]
 }
 vertex {
     void materialVertex(inout MaterialVertexInputs material) {
+        // Only opaque building body faces opt in. Restore their exact alpha
+        // before interpolation; water, translucent outlines, and all other
+        // legitimate pigment opacities never enter this encoding.
+        if (materialParams.constructionPigment) {
+            int tag = 255 - int(floor(material.color.a * 255.0 + 0.5));
+            if (tag >= 1 && tag <= 4) {
+                material.color.a = 1.0;
+                float rise = materialParams.constructionHeights[tag - 1];
+                if (rise < 0.0) {
+                    material.worldPosition = vec4(0.0, 0.0, 0.0, 1.0);
+                    return;
+                }
+                material.worldPosition.y += rise;
+            }
+        }
         material.paperDepth = vec4(-(getViewFromWorldMatrix() * material.worldPosition).z, 0.0, 0.0, 0.0);
     }
 }

@@ -86,7 +86,7 @@ class P3WorldMotionAndWeatherTest {
         return checkNotNull(result.get())
     }
 
-    private fun capture(world: NativeWorldView, label: String) {
+    private fun capture(world: NativeWorldView, label: String): IntArray {
         val image = Bitmap.createBitmap(480, (480.0 * world.height / world.width).toInt(), Bitmap.Config.ARGB_8888)
         val ready = CountDownLatch(1)
         val copied = AtomicReference<Boolean>()
@@ -98,6 +98,7 @@ class P3WorldMotionAndWeatherTest {
             assertEquals(true, copied.get())
             val target = InstrumentationRegistry.getInstrumentation().targetContext
             File(target.filesDir, "p3-motion-weather-$label.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            return IntArray(image.width*image.height).also { image.getPixels(it,0,image.width,0,0,image.width,image.height) }
         } finally {
             image.recycle()
         }
@@ -116,12 +117,36 @@ class P3WorldMotionAndWeatherTest {
             val after = compile(builder, compiler, updated, 2, WorldDisplayNarrative.SINGLE).scene
             assertNotNull(after.constructionArrival)
             withView(before) { world ->
+                world.holdConstructionContactForCapture(true)
                 world.updateGenerated(after)
+                waitFor("the actual target owner is on screen while its blocks fall") {
+                    val live=diagnostics(world)
+                    live.optString("sceneMotion")=="FALLING" && live.getLong("presentationIdentity")==after.presentationIdentity
+                }
+                val inFlight=capture(world,"partial-flight")
+                waitFor("submitted frame at zero offsets") {
+                    val live=diagnostics(world)
+                    live.optString("sceneMotion")=="CONTACT" && live.getLong("constructionContactFrames")>0
+                }
+                assertEquals("Do not announce settled construction early",before.presentationIdentity,presented.get())
+                val contact=capture(world,"partial-contact")
+                world.holdConstructionContactForCapture(false)
                 waitFor("finished partial-progress frame") { presented.get() == after.presentationIdentity }
                 val rendered = diagnostics(world)
                 assertTrue("The exact landing pose must be displayed", rendered.getLong("constructionContactFrames") > 0)
                 assertTrue(rendered.getLong("constructionFrames") > rendered.getLong("constructionContactFrames"))
-                capture(world, "partial-progress")
+                val still=capture(world, "partial-progress")
+                fun different(a:IntArray,b:IntArray):Int = a.indices.count{i->
+                    val p=a[i]; val q=b[i]
+                    kotlin.math.abs((p ushr 16 and 255)-(q ushr 16 and 255)) +
+                        kotlin.math.abs((p ushr 8 and 255)-(q ushr 8 and 255)) +
+                        kotlin.math.abs((p and 255)-(q and 255)) > 12
+                }
+                val moving=different(inFlight,contact)
+                val jump=different(contact,still)
+                android.util.Log.i("BlockcolcMotion","workshop: moving=$moving contactDelta=$jump pixels=${contact.size}")
+                assertTrue("Moving blocks must actually move: $moving pixels", moving>contact.size/2000)
+                assertTrue("No building pop at rest: $jump / ${contact.size} pixels", jump<=contact.size/2000)
             }
         }
     }

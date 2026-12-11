@@ -63,7 +63,7 @@ out vec4 resultUv;out vec4 resultColor;out vec4 resultPosition;
       const p=gl.createProgram();gl.attachShader(p,shader(gl.VERTEX_SHADER,prologue+vertex));gl.attachShader(p,shader(gl.FRAGMENT_SHADER,'#version 300 es\nprecision highp float;out vec4 color;void main(){color=vec4(0);}'));
       gl.transformFeedbackVaryings(p,['resultUv','resultColor','resultPosition'],gl.INTERLEAVED_ATTRIBS);gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));return p;}
     const nativeProgram=compile(`
-struct Parameters {int motionKind;mat4 motionData;bool fluidSurface;int billboardMode;float pointSize;vec2 viewportSize;vec2 billboardCenter;bool vertexColors;vec3 uvRowU;vec3 uvRowV;bool flipV;};
+struct Parameters {vec4 constructionHeights;int motionKind;mat4 motionData;bool fluidSurface;int billboardMode;float pointSize;vec2 viewportSize;vec2 billboardCenter;bool vertexColors;vec3 uvRowU;vec3 uvRowV;bool flipV;};
 uniform Parameters materialParams;
 uniform sampler2D materialParams_instanceData,materialParams_runtimeData,materialParams_weatherGround,materialParams_atlasLookup,materialParams_atlasBlend;
 struct MaterialVertexInputs {vec4 sourcePosition;vec4 sourceNormal;vec4 sourceAtlas;vec4 worldPosition;vec4 color;vec2 uv0;};

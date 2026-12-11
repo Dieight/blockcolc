@@ -48,13 +48,15 @@ material {
         { type : bool, name : fogEnabled },
         { type : float3, name : fogColor, precision : high },
         { type : float2, name : fogRange, precision : high }
-        ,{ type : bool, name : skyBackdrop }
-        ,{ type : bool, name : floatingSky }
+        // 0 = no sky, 1 = ground sky, 2 = floating sky. Pack the two related
+        // flags in one slot to stay within Filament's mobile uniform count.
+        ,{ type : int, name : skyBackdrop }
         ,{ type : int, name : billboardMode }
         ,{ type : float, name : pointSize, precision : high }
         ,{ type : float2, name : billboardCenter, precision : high }
         ,{ type : float2, name : viewportSize, precision : high }
         ,{ type : int, name : motionKind }
+        ,{ type : float4, name : constructionHeights, precision : high }
         ,{ type : mat4, name : motionData, precision : high }
         @LIGHT_PARAMETERS@
         ,{ type : float4, name : stormFlash, precision : high }
@@ -73,7 +75,8 @@ vertex {
         @SOURCE_NORMAL@
         int row = int(getInstanceIndex());
         float4 auxiliary = texelFetch(materialParams_instanceData, ivec2(5, row), 0);
-        if (materialParams.motionKind == 0 && auxiliary.x >= 524288.0 && auxiliary.x < 786432.0) {
+        if (materialParams.motionKind == 0 && auxiliary.x >= 524288.0 && auxiliary.x < 786432.0 &&
+                all(equal(materialParams.constructionHeights, vec4(0.0)))) {
             int faces = (int(auxiliary.x) - 524288) >> 12;
             float3 normal = material.sourceNormal.xyz;
             int face = abs(normal.x) > 0.5 ? (normal.x > 0.0 ? 0 : 1)
@@ -89,6 +92,20 @@ vertex {
             texelFetch(materialParams_instanceData, ivec2(1, row), 0),
             texelFetch(materialParams_instanceData, ivec2(2, row), 0),
             texelFetch(materialParams_instanceData, ivec2(3, row), 0));
+        // Only generated building rows participate. A joined-glass union has
+        // one instance for many cells: its -1 marker selects the source face's
+        // tag from vertex alpha (that material does not use vertex colours).
+        // At rest we do not interpret any fixture's auxiliary data.
+        float wave = auxiliary.w == -1.0 ? material.color.a : auxiliary.w;
+        if (any(notEqual(materialParams.constructionHeights, vec4(0.0))) &&
+                (materialParams.motionKind == 0 || materialParams.motionKind == 6) && wave >= 1.0 && wave <= 4.0) {
+            float rise = materialParams.constructionHeights[int(wave) - 1];
+            if (rise < 0.0) {
+                material.worldPosition = vec4(0.0, 0.0, 0.0, 1.0);
+                return;
+            }
+            transform[3].y += rise;
+        }
         // Apply the instance in model space BEFORE Filament's camera-relative origin.
         // Rotating an already shifted worldPosition moves repeated buildings off-map.
         float4 localPosition = getPosition();
@@ -286,8 +303,8 @@ fragment {
         }
         #endif
         material.baseColor = base;
-        if (materialParams.skyBackdrop) {
-            material.baseColor.rgb += materialParams.floatingSky
+        if (materialParams.skyBackdrop != 0) {
+            material.baseColor.rgb += materialParams.skyBackdrop == 2
                 ? bcFloatingNightSky(variable_sourcePosition.xyz) : bcNightSky(variable_sourcePosition.xyz);
         }
         @LIGHTING@

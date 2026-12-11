@@ -105,28 +105,29 @@ class NativeStaticBlockEntities(private val rasterizer:NativeSignRasterizer?=nul
         }
         fun rows(transforms:List<BlockTransform>)=FloatBuffer.wrap(FloatArray(transforms.size*16){i->transforms[i/16][i%16].toFloat().also{require(it.isFinite())}})
         for((mounting,signs)in plan.signs.filter{it.fallback}.groupBy{it.mounting}){
-            checkpoint(cancelled);target.add(bodies.getValue(mounting),woodMaterial,rows(signs.map{matrix(it.voxel,it.yaw)}))}
+            checkpoint(cancelled);target.add(bodies.getValue(mounting),woodMaterial,rows(signs.map{matrix(it.voxel,it.yaw)}),sourceMember={i->signs[i].index})}
         val fallback=plan.campfires.filter{it.fallback}
         if(fallback.isNotEmpty()){
-            target.add(logs,logMaterial,rows(fallback.map{matrix(it.voxel,it.yaw)}))
-            target.add(coal,coalMaterial,rows(fallback.map{matrix(it.voxel,dy=-.3)}),castShadow=false)
+            target.add(logs,logMaterial,rows(fallback.map{matrix(it.voxel,it.yaw)}),sourceMember={i->fallback[i].index})
+            target.add(coal,coalMaterial,rows(fallback.map{matrix(it.voxel,dy=-.3)}),castShadow=false,sourceMember={i->fallback[i].index})
             for((id,color)in listOf("minecraft:campfire" to 0xe97532,"minecraft:soul_campfire" to 0x5bc2d2)){
                 val lit=fallback.filter{it.voxel.sourceBlockId==id&&it.voxel.sourceBlockState?.get("lit")!="false"};if(lit.isEmpty())continue
                 val rgb=LinearRgb.fromSrgb(color);val material=NativeRenderMaterial(color=rgb,roughness=.76f,emission=rgb,emissionStrength=if(id.endsWith(":soul_campfire")) .55f else .32f)
-                target.add(fire,material,rows(lit.map{matrix(it.voxel,dy=-.14)}),castShadow=false,receiveShadow=false)
+                target.add(fire,material,rows(lit.map{matrix(it.voxel,dy=-.14)}),castShadow=false,receiveShadow=false,sourceMember={i->lit[i].index})
             }
         }
         for(sign in plan.signs){checkpoint(cancelled)
             for((back,face)in listOf(false to sign.front,true to sign.back)){if(face==null)continue
                 val material=NativeRenderMaterial(texture=texture(face),unlit=true,side=NativeFaceSide.DOUBLE,flipY=true,toneMapped=false)
-                target.add(faceGeometry.getValue(sign.mounting to back),material,rows(listOf(matrix(sign.voxel,sign.yaw))),castShadow=false,receiveShadow=false,priority=5)
+                target.add(faceGeometry.getValue(sign.mounting to back),material,rows(listOf(matrix(sign.voxel,sign.yaw))),castShadow=false,receiveShadow=false,priority=5,sourceMember={sign.index})
             }
         }
         val transforms=ArrayList<BlockTransform>();val colors=ArrayList<Float>()
+        val tokenMembers=if(target.constructionWaveForMember==null)null else ArrayList<Int>()
         for(display in plan.campfires)for(marker in display.markers){checkpoint(cancelled);val color=marker.appearance.color()
             repeat(marker.tokens){stack->transforms+=matrix(display.voxel,marker.appearance.yaw,marker.x,marker.y+stack*.045,marker.z,.2*marker.appearance.scale)
-                colors.addAll(listOf(color.red,color.green,color.blue,1f))}}
-        if(transforms.isNotEmpty())target.add(token,itemMaterial,rows(transforms),FloatBuffer.wrap(colors.toFloatArray()))
+                colors.addAll(listOf(color.red,color.green,color.blue,1f));tokenMembers?.add(display.index)}}
+        if(transforms.isNotEmpty())target.add(token,itemMaterial,rows(transforms),FloatBuffer.wrap(colors.toFloatArray()),sourceMember=tokenMembers?.let{ids->{i->ids[i]}})
         checkpoint(cancelled)
     }
     fun clear(){faces.clear()}

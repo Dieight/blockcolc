@@ -171,7 +171,8 @@ class NativeResourcePackets(private val textures:NativeAtlasTextures,private val
                 repeat(3){colors.put(i*4+it,1-ao.get(i)*state.ambientOcclusion*.7f)};colors.put(i*4+3,1f)
                 aux.put(i*4,face.get(i).toFloat());aux.put(i*4+1,batch.response.code.toFloat())
             }
-            target.add(part.geometry,material,transformed,colors,aux,castShadow=part.alphaMode!="translucent",receiveShadow=true,priority=if(material.transparent)5 else 4,lod=lod)
+            val members=if(target.constructionWaveForMember!=null)batch.members() else null
+            target.add(part.geometry,material,transformed,colors,aux,castShadow=part.alphaMode!="translucent",receiveShadow=true,priority=if(material.transparent)5 else 4,lod=lod,sourceMember=members?.let{indices->{row->indices.get(row)}})
         }
         checkpoint()
     }

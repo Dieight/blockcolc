@@ -130,6 +130,14 @@ class NativeWorldView(
     private var generatedSingleModel: com.blockcolc.world.NativeSingleModel? = null
     private var constructionFrames = 0L
     private var constructionContactFrames = 0L
+    private var holdContactForCapture = false
+
+    /** Instrumentation may sample both sides of the real handoff even when
+     * a slow emulator's PixelCopy takes longer than the contact interval. */
+    fun holdConstructionContactForCapture(hold: Boolean) {
+        check(BuildConfig.NATIVE_DIAGNOSTICS)
+        render.post { holdContactForCapture = hold; requestFrame() }
+    }
     private var generatedGeneration = -1L
     private var generatedRevision = -1L
     private var pendingGeneratedFrame: Triple<Long, Long, Long>? = null
@@ -526,6 +534,7 @@ class NativeWorldView(
         render.post {
             if (closed || failed || !generatedMode || input.generation < generatedGeneration || input.generation == generatedGeneration && input.revision < generatedRevision) return@post
             scenePlayback?.let { interrupted ->
+                if (input.presentationIdentity == interrupted.input.presentationIdentity) return@post
                 clearScenePlayback()
                 if (interrupted.input.generation == input.generation &&
                     interrupted.input.revision < input.revision && interrupted.input.presentationIdentity != generatedPresentation
@@ -535,13 +544,24 @@ class NativeWorldView(
             if (sameWorld && active && currentInterior == null && !colorProbe && platformMotionAllowed()) {
                 val arrival = input.constructionArrival?.takeIf { it.previousRevision == generatedRevision }
                 if (arrival != null) {
+                    // Install the full canonical owner once. Before any frame
+                    // can render, lift all of its newly built members. Contact
+                    // only resets the offsets; it never swaps building meshes.
+                    val target = input.completedSingleBuilding ?: input
+                    if (!adoptGenerated(target, resetCamera && target === input, false, present = false)) return@post
                     val started = runCatching { checkNotNull(packets).prepareConstruction(arrival) }
                     if (started.isSuccess) {
                         scenePlayback = ScenePlayback(input, arrival, resetCamera)
                         requestFrame()
                         return@post
                     }
+                    packets?.clearConstruction()
                     android.util.Log.w("BlockcolcP3", "Construction motion unavailable", started.exceptionOrNull())
+                    if (target === input) {
+                        markGeneratedFrame(input)
+                        requestFrame()
+                        return@post
+                    }
                 }
                 if (generatedSingleModel?.switchesBlueprintTo(input.singleModel) == true) {
                     scenePlayback = ScenePlayback(input, null, resetCamera)
@@ -578,16 +598,14 @@ class NativeWorldView(
             }
             SceneMotion.CONTACT -> {
                 val shown = playback.contactFrame ?: return
-                if (timestamp - shown < 120_000_000L) return
-                // The frame at exact contact was submitted. Retire the waves
-                // and adopt the solid model together, even after a skipped frame.
+                if (timestamp - shown < 120_000_000L || BuildConfig.NATIVE_DIAGNOSTICS && holdContactForCapture) return
+                // A frame of the actual owner at exact contact was submitted.
                 packets?.clearConstruction()
-                val completed = input.completedSingleBuilding
-                if (completed != null && adoptGenerated(completed, false, false, present = false)) {
+                if (input.completedSingleBuilding != null) {
                     playback.enter(SceneMotion.FINISHED_BUILDING)
                 } else {
                     scenePlayback = null
-                    adoptGenerated(input, playback.resetCamera, false)
+                    markGeneratedFrame(input)
                 }
             }
             SceneMotion.FINISHED_BUILDING -> if (elapsed >= 470L) playback.enter(SceneMotion.DEPARTING)
@@ -1137,7 +1155,8 @@ class NativeWorldView(
     }
 
     private fun queryPick(x: Double, y: Double) {
-        if (navigation?.indoors == true) return
+        // Pick bounds belong to the static target, never to a flying cell.
+        if (navigation?.indoors == true || scenePlayback != null) return
         val orbit = navigation ?: return
         invalidatePicks()
         val ticket = pickGate.issue()
