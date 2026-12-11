@@ -73,8 +73,10 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 if(o.id=="clock/scale")return Mark(left,.681+.137*short/height,if(wide).26 else .43,.075,.61)
                 if(o.id=="clock/info")return Mark(if(wide).762 else .701,.186,if(wide).208 else .279,.132,.92)
                 if(o.id=="timer/start")return Mark(left,.681+.152*short/height,if(wide).26 else .43,.093,.62)
+                if(o.id=="overview/open")return Mark(.79,.756,if(wide).18 else .27,.09,.73)
+                if(o.id=="cancel/prepared")return Mark(.79,.846,if(wide).20 else .31,.087,.73)
                 if(o.action=="open/end")return Mark(if(wide).34 else .63,.755,.25,.08,.60)
-                return actions(ordinary.filterNot{it.id in setOf("clock/scale","clock/info")||it.action=="timer/start"},o,.64,.87)
+                return actions(ordinary.filterNot{it.id in setOf("clock/scale","clock/info","timer/start","overview/open","cancel/prepared")},o,.64,.87)
             }
             if(shot==WorldInterfaceShot.GALLERY){
                 return when(o.id){

@@ -50,6 +50,28 @@ class WorldCinematicInkTest {
         assertNull(layout.pick(reverse,WorldInkPlane(nav.frame)))
     }
 
+    @Test fun theSettlementEntryDoesNotCoverStartOnASavedPlan() {
+        val scene = WorldInterfaceScene(WorldInterfaceSite.CLOCK,"Planned focus",listOf(
+            WorldInterfaceObject("clock/prepared",WorldInterfaceRole.DISPLAY,"Chapter one","02:00","clock"),
+            WorldInterfaceObject("timer/start",WorldInterfaceRole.ACTION,"Enter focus",action="timer/start"),
+            WorldInterfaceObject("overview/open",WorldInterfaceRole.ACTION,"Settlement",action="overview/open"),
+            WorldInterfaceObject("cancel/prepared",WorldInterfaceRole.ACTION,"Cancel plan",action="cancel/prepared")
+        ),WorldInterfaceShot.ARMED)
+        for ((width,height) in listOf(1080 to 2340,2340 to 1080)) {
+            for (plan in listOf(scene,scene.copy(objects=scene.objects.dropLast(1)))) {
+                val layout = prepare(plan,width,height).layout
+                val nav = NativeWorldNavigation(camera,listOf(house),width.toDouble()/height)
+                nav.interfaceFraming(layout.framing)
+                nav.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,house.id),true)
+                val targets=layout.targets(nav,width,height,0,NativeWorldPickIndex.EMPTY).associateBy{it.id}
+                val start=targets.getValue("timer/start")
+                val overview=targets.getValue("overview/open")
+                assertTrue(start.right < overview.left)
+                assertEquals(plan.objects.map{it.id}.toSet(),targets.keys)
+            }
+        }
+    }
+
     @Test fun airHasNoRectangularEdgeAndChartsReflectSavedDaysWithoutExtraHitTargets() {
         for (bright in listOf(false,true)) {
             val air = WorldAirField.texture(bright)

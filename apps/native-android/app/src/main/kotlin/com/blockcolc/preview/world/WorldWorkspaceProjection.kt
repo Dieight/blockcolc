@@ -286,7 +286,9 @@ internal object WorldWorkspaceProjection {
                 b.item("clock/info", b.tr("聚落", "Settlement"), summary, WorldInterfaceRole.ENTRY, action="overview/open")
             }
         } else {
-            b.action("timer/start",if(t?.surface==TimerSurface.WAITING)"开始下一轮"else"进入专注",if(t?.surface==TimerSurface.WAITING)"Next round"else"Enter focus",enabled=p?.canStart==true)
+            val planOwner=s.choices.find{it.id==t?.projectId}
+            b.action("timer/start",if(t?.surface==TimerSurface.WAITING)"开始下一轮"else"进入专注",if(t?.surface==TimerSurface.WAITING)"Next round"else"Enter focus",
+                enabled=t?.surface in setOf(TimerSurface.PREPARED,TimerSurface.WAITING)&&planOwner?.canStart==true)
             b.action("overview/open","聚落","Settlement")
             if(t?.mayCancelUnstarted==true)b.action("cancel/prepared","取消计划","Cancel plan")
         }
