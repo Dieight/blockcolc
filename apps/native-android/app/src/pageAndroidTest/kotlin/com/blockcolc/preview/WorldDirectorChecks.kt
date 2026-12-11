@@ -265,8 +265,8 @@ private fun checkWorldAppearanceChanges(
         val size=frame()
         val x=size.getInt("surfaceWidth")/2
         val height=size.getInt("surfaceHeight")
-        val first=height*(if(forward)80 else 36)/100
-        val last=height*(if(forward)36 else 80)/100
+        val first=height*(if(forward)74 else 44)/100
+        val last=height*(if(forward)44 else 74)/100
         repeat(6){
             if(test.find(*labels)?.isVisibleToUser==true)return
             val result=test.uiAutomation.executeShellCommand("input touchscreen swipe $x $first $x $last 340")

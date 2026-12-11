@@ -410,6 +410,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
     var rememberedOpening:WorldInterfaceScene?=null
     var rememberedOpeningLook=WorldOpeningLook.SETTLEMENT
     private var districtOpeningStamp:WorldOpeningStamp?=null
+    private var districtWorldIdentity:WorldRequestIdentity?=null
     private var districtOpeningLook=WorldOpeningLook.SETTLEMENT
     private var districtOpeningQuality="cinematic"
     var onInterfaceAction:(String)->Unit={}
@@ -452,7 +453,11 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 if(value.shot in setOf(com.blockcolc.world.WorldInterfaceShot.QUICK,com.blockcolc.world.WorldInterfaceShot.ARMED,
                         com.blockcolc.world.WorldInterfaceShot.FOCUS)) com.blockcolc.world.WorldDistrictTour.constructed(selected,districtPick) else selected
             }
-        val frameStamp=districtOpeningStamp
+        // A start or deadline update may reuse the exact geometry while
+        // changing the committed timer and its startup shot.
+        val frameStamp=target?.takeIf{it.sceneIdentity==districtWorldIdentity}?.let{
+            WorldOpeningStamp(it.identity.database,it.identity.replacementGeneration,it.document.sha256)
+        }?:districtOpeningStamp
         val frameQuality=districtOpeningQuality
         val frameLook=districtOpeningLook
         val resume=rememberedOpening?.takeIf{it.shot.isOpeningShot()&&rememberedOpeningLook==frameLook}
@@ -778,6 +783,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         if(closed)return
         val changedSettlement=target!=null&&input!=null&&(target?.environmentStyle!=input.environmentStyle||this.narrative!=narrative||(narrative==WorldDisplayNarrative.SINGLE&&this.singleBackdrop!=singleBackdrop))
         val changedQuality=target!=null&&this.quality!=quality
+        val updatedOpeningState=input!=null&&input.identity!=target?.identity&&input.sceneIdentity==target?.sceneIdentity
         val switchingSingle=narrative==WorldDisplayNarrative.SINGLE&&this.narrative==WorldDisplayNarrative.SINGLE&&hasScene&&!changedSettlement&&!changedQuality&&this.singleOwnerId!=null&&singleOwnerId!=null&&this.singleOwnerId!=singleOwnerId
         if(this.buildingCondition!=buildingCondition)appliedAtmosphere=null
         if(changedSettlement)settlementChanging=true
@@ -812,7 +818,11 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         if(width<=0||height<=0||projectionHeight<=0){loading=!hasScene||changingAppearance;return}
         val effectiveDark=narrative==WorldDisplayNarrative.SINGLE&&singleBackdrop==SingleBuildingBackdrop.MAQUETTE&&darkSurface
         val includeInterface=districtScene!=null
-        val key=PreparationKey(input.sceneIdentity,input.environmentStyle,quality,buildingCondition,outlineVisibility,selectedResources,narrative,singleBackdrop,singleOwnerId,effectiveDark,includeInterface);if(queued==key)return
+        val key=PreparationKey(input.sceneIdentity,input.environmentStyle,quality,buildingCondition,outlineVisibility,selectedResources,narrative,singleBackdrop,singleOwnerId,effectiveDark,includeInterface)
+        if(queued==key){
+            if(updatedOpeningState&&includeInterface)prepareDistrict(force=true)
+            return
+        }
         if(hasScene&&view!=null&&!recreateNeeded&&!error&&residentKey==key&&pendingKey==key){
             queued=key;loading=false;loadProgress=1f;singleSwitching=false;settlementChanging=false;qualityChanging=false
             if(visible){playOpening();startEnvironment(pendingPresentation)}else view?.pause()
@@ -833,6 +843,7 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
                 val surfaceChanged=precipitationContext?.ground?.texture?.identity!=frame.precipitationContext.ground?.texture?.identity
                 precipitationContext=frame.precipitationContext
                 districtPick=frame.scene.picking
+                districtWorldIdentity=prepared.identity
                 districtOpeningStamp=WorldOpeningStamp(prepared.identity.database,prepared.identity.replacementGeneration,prepared.sourceSha)
                 districtOpeningLook=WorldOpeningLook.from(key.narrative,key.singleBackdrop)
                 districtOpeningQuality=key.quality

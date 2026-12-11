@@ -54,6 +54,7 @@ import kotlinx.coroutines.withTimeoutOrNull
     val latestHandoff by rememberUpdatedState(onHandoff)
     val reveal = remember { Animatable(0f) }
     val fade = remember { Animatable(0f) }
+    val readouts = remember { Animatable(1f) }
     val settle = remember { Animatable(1f) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     fun WorldOpeningArt.fitsViewport() = fits(viewport.width.toFloat(),viewport.height.toFloat())
@@ -61,6 +62,10 @@ import kotlinx.coroutines.withTimeoutOrNull
     val fresh = prepared?.takeIf { it.fitsViewport() }
     val hasBuilding = !current?.outline?.building.isNullOrBlank()
     val canRevealWorld = geometryReady && !(fresh ?: current)?.outline?.settlement.isNullOrBlank()
+    val settingsVisible = !frameReady && onSettings != null
+    LaunchedEffect(settingsVisible) {
+        if(settingsVisible){withFrameNanos{};openingPoint("opening-settings-visible")}
+    }
     LaunchedEffect(hasBuilding,reduceMotion) {
         if(!hasBuilding||reduceMotion){settle.snapTo(1f);return@LaunchedEffect}
         openingPoint("opening-building-visible")
@@ -76,14 +81,20 @@ import kotlinx.coroutines.withTimeoutOrNull
         if(reduceMotion)reveal.snapTo(1f)else reveal.animateTo(1f,tween(220))
     }
     LaunchedEffect(frameReady, foreground, reduceMotion) {
-        if (!frameReady || !foreground) return@LaunchedEffect
+        if (!frameReady) {
+            fade.snapTo(0f)
+            readouts.snapTo(1f)
+            return@LaunchedEffect
+        }
+        if (!foreground) return@LaunchedEffect
         openingPoint("opening-world-frame")
         if (reduceMotion) {
             if(canRevealWorld)reveal.snapTo(1f)
         } else {
             val outlined=withTimeoutOrNull(360){snapshotFlow{reveal.value}.first{it>=.82f}}!=null
-            if(outlined)delay(105)
-            fade.animateTo(1f,tween(310))
+            if(outlined)delay(70)
+            if(showReadouts)readouts.animateTo(0f,tween(105))
+            fade.animateTo(1f,tween(265))
         }
         openingPoint("opening-gpu-handoff")
         latestHandoff()
@@ -128,7 +139,7 @@ import kotlinx.coroutines.withTimeoutOrNull
                     .width(156.dp).graphicsLayer {
                         rotationY = -7f
                         rotationX = 2f
-                        alpha = (1f - 1.35f*fade.value).coerceAtLeast(0f)
+                        alpha = readouts.value
                     },
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
@@ -140,7 +151,7 @@ import kotlinx.coroutines.withTimeoutOrNull
                     .graphicsLayer {
                         rotationY = 8f
                         rotationX = -2f
-                        alpha = (1f - 1.35f*fade.value).coerceAtLeast(0f)
+                        alpha = readouts.value
                     }
             ) {
                 Text(summary.text, color = Color.White, style = MaterialTheme.typography.labelMedium)
@@ -154,7 +165,7 @@ import kotlinx.coroutines.withTimeoutOrNull
             if (onRetry != null) TextButton(onRetry) {
                 Text(if (english) "Retry settlement" else "重新加载聚落", color = Color.White)
             }
-            if (onSettings != null) TextButton(onSettings) {
+            if (onSettings != null) TextButton({openingPoint("opening-settings-clicked");onSettings()}) {
                 Text(if (english) "Settings" else "设置", color = Color.White)
             }
         }

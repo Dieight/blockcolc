@@ -76,6 +76,7 @@ class ImmersivePageInstrumentation : Instrumentation() {
     }
 
     private fun nodes(): List<AccessibilityNodeInfo> {
+        if(android.os.Build.VERSION.SDK_INT>=34)uiAutomation.clearCache()
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         uiAutomation.rootInActiveWindow?.let(queue::add)
         val found = mutableListOf<AccessibilityNodeInfo>()

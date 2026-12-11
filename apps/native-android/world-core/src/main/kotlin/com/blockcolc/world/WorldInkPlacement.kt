@@ -81,7 +81,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                     "gallery/subject" -> Mark(if(wide).255 else .38,.738,if(wide).40 else .65,.255,.72)
                     "gallery/previous" -> Mark(.17,.79,if(wide).16 else .28,.15,.73)
                     "gallery/next" -> Mark(.82,.79,if(wide).16 else .28,.15,.73)
-                    "gallery/track" -> Mark(.822,.173,if(wide).19 else .29,.090,.91)
+                    "gallery/track" -> Mark(.822,if(wide).154 else .122,if(wide).19 else .25,.083,.91)
                     "gallery/exit" -> Mark(.50,.915,.37,.103,.69)
                     else -> actions(ordinary.filterNot{it.id in setOf("gallery/previous","gallery/next","gallery/track","gallery/exit")},o,.65,.705)
                 }
