@@ -54,10 +54,17 @@ Android 的上传队列与本地保存分开。包头读取有 8 秒期限，失
 用 `node tools/probe-external.mjs <配置文件>` 在隔离数据库中核对真实接口，只输出状态和数量。配置格式见 `external-focus.example.json`。通过后执行 `python tools/configure-external.py --configuration <私有配置路径> --apply`：先校验，备份数据库和旧配置，再更新独立配置并重启本服务。生产服务从 `/etc/blockcolc-cloud/external-focus.json` 读取，访客 Cookie 不写入配置或日志。
 
 
-## Optional authenticated Android weather relay
+## Optional QWeather short-lived credential issuer
 
-Disabled by default. Configure a **separate server-side** QWeather project host (`BLOCKCOLC_WEATHER_HOST`), key (`BLOCKCOLC_WEATHER_KEY`) and positive UTC daily request budget (`BLOCKCOLC_WEATHER_DAILY_LIMIT`, 1–10000) in the service secret store, not Actions, the APK or client source. Do not reuse the old Android-restricted credential. Allow the service host only for the fixed weather endpoints, keep provider quotas/alerts in place, and use one service data directory for the persistent quota. The operator must verify provider entitlement and attribution, then perform an authorized staging smoke test before promising live weather. Existing published APKs require a separate key rotation/revocation decision; revocation affects those versions. No production rollout is performed by the beta build.
+Weather has no server proxy. A signed-in Android user can obtain a five-minute EdDSA JWT from `POST /v1/weather/token` (no location, request body or parameters). A device must opt in separately. It sends the grid coordinate and provider JWT directly to its specific HTTPS API host, not to this service. The service stores only issuance budget counters, not tokens or weather traffic.
 
-Optional rollout: leave all three unset to serve `enabled:false`. New clients continue local weather on old, disabled or unavailable services. An authenticated capability probe carries **no location**; extra consent on the device is required before grid coordinates are sent. Turning the relay off on the server does not require re-signing the app. Keep any proxy/access logging restricted to paths and statuses (never authorization, bodies or grid data).
+To enable, provision a **dedicated QWeather JWT credential** in your service secret store: follow the [QWeather Ed25519 registration and authentication guide](https://dev.qweather.com/docs/configuration/authentication/) and upload only the public key to QWeather. Configure:
+- `BLOCKCOLC_QWEATHER_HOST`: lower-case developer API host under `.qweatherapi.com`, no scheme, port or path.
+- `BLOCKCOLC_QWEATHER_KID`, `BLOCKCOLC_QWEATHER_DEVELOPER_ID`, `BLOCKCOLC_QWEATHER_PROJECT_ID`: credential, developer and project IDs.
+- `BLOCKCOLC_QWEATHER_PRIVATE_KEY_FILE`: an **absolute pathname** to a protected Ed25519 PKCS#8 private PEM, readable by the service only (e.g. Unix 0400). Never place it in Actions, build output, the app, a repo checkout, logs or ordinary backups.
+- `BLOCKCOLC_QWEATHER_TOKEN_DAILY_LIMIT`: total persisted UTC-day token issuance allowance (1–10000).
+- `BLOCKCOLC_QWEATHER_ACCOUNT_DAILY_LIMIT`: per-account UTC-day issuance allowance (1–200, default 96).
 
-Rehearse without provider access: see [isolated client/server and emulator checks](../../docs/assets/weather-relay-verification.md).
+Keep provider credentials restricted to the two weather APIs and the intended Android release identity where possible ([QWeather security guide](https://dev.qweather.com/docs/best-practices/security-guidelines/)). Set provider-side request quotas, cost caps and alerts: the authenticated signer limits **issuance**, not the number of times an unexpired bearer can be used at QWeather; sign-out only clears the app's cache and does not revoke a token already issued. Separate release and test credentials. Never reuse the old APK-embedded credential; revocation would affect existing APKs, independently of this upgrade. Keep backend clocks synchronized. Do not log request headers or token responses.
+
+Unset all new configuration to keep the issuer disabled; partially/incorrectly configured services still start with the signer disabled. Operator-driven staging verification is required for live provider entitlement. See [reproducible simulated tests](../../docs/assets/weather-jwt-verification.md); running those tests or building the app neither configures nor deploys a service.

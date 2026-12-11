@@ -84,7 +84,11 @@ internal class NativeCloudController private constructor(
     private val listeners = CopyOnWriteArrayList<(CloudView) -> Unit>()
     private val viewGate = Any()
     @Volatile private var value = CloudView()
-    @Volatile private var session: CloudSession? = null
+    private class SignedIn(val session:CloudSession,val weatherScope:Any=Any())
+    @Volatile private var signedIn:SignedIn?=null
+    private var session:CloudSession?
+        get()=signedIn?.session
+        set(value){signedIn=value?.let{SignedIn(it)}}
     @Volatile private var execution = 0L
     @Volatile private var started = false
     @Volatile private var foreground = false
@@ -156,16 +160,15 @@ internal class NativeCloudController private constructor(
         },
     )
 
-    // Weather callers learn the account scope but never receive the session bearer.
-    internal fun weatherAccount() = session?.account
-    internal fun requestWeather(path:String, body:String?, scope:String, request:com.blockcolc.weather.WeatherRequest):String{
-        require(path=="/v1/weather/status"&&body==null||path in setOf("/v1/weather/current","/v1/weather/daily")&&body!=null)
-        val active=session?.takeIf{it.account==scope}?:throw com.blockcolc.weather.RelayFailure.fromCloud("UNAUTHORIZED")
+    // The weather controller gets a process-local scope, never a Blockcolc bearer.
+    internal fun weatherScope()=signedIn?.weatherScope
+    internal fun requestWeatherToken(scope:Any,request:com.blockcolc.weather.WeatherRequest):String{
+        val active=signedIn?.takeIf{it.weatherScope===scope}?:throw com.blockcolc.weather.WeatherTokenFailure.fromCloud("UNAUTHORIZED")
         try{
-            val value=transport.text(path,if(body==null)"GET" else "POST",active.token,body,10000,65536,request::bind,request::release)
-            if(session!==active)throw com.blockcolc.weather.RelayFailure.fromCloud("UNAUTHORIZED")
+            val value=transport.text("/v1/weather/token","POST",active.session.token,null,8000,4096,request::bind,request::release)
+            if(signedIn!==active)throw com.blockcolc.weather.WeatherTokenFailure.fromCloud("UNAUTHORIZED")
             return value
-        }catch(e:CloudFailure){throw com.blockcolc.weather.RelayFailure.fromCloud(e.code)}
+        }catch(e:CloudFailure){throw com.blockcolc.weather.WeatherTokenFailure.fromCloud(e.code)}
     }
 
     fun snapshot() = value

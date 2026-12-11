@@ -1,84 +1,80 @@
+import { createPrivateKey, sign } from 'node:crypto';
+import { constants, closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { join } from 'node:path';
-import { ApiError, fail } from './wire.mjs';
+import { isAbsolute, join } from 'node:path';
+import { ApiError } from './wire.mjs';
 
-const unavailable=()=>new ApiError(503,'WEATHER_PROVIDER_UNAVAILABLE');
-const MAX_BYTES=64*1024, MAX_CACHE=256, MAX_IN_FLIGHT=4;
-const astroFields='astronomicalDawn nauticalDawn civilDawn sunrise solarNoon sunset civilDusk nauticalDusk astronomicalDusk solarMidnight moonrise moonset moonTransit moonUnderfoot moonPhase'.split(' ');
-const bounded=(v,max)=>typeof v==='string'&&v.trim().length>0&&v.length<=max?v.trim():undefined;
+const DAY=86_400_000, TTL=300, CLOCK_SKEW=30;
+const hostPattern=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+qweatherapi\.com$/;
+const validId=value=>typeof value==='string'&&value===value.trim()&&/^[A-Za-z0-9]{1,64}$/.test(value);
+const b64=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
+const configError=()=>new Error('Invalid weather signer configuration');
 
-// Publish only the visual/weather fields supported by the versioned Android adapter.
-// Neither error text, account metadata, provider response headers nor arbitrary records are returned.
-function project(kind,raw){
-  const a=raw?.metadata?.attributions;
-  if(!Array.isArray(a))throw unavailable();
-  const attributions=a.slice(0,12).map(v=>bounded(v,256)).filter(Boolean);
-  if(!attributions.length)throw unavailable();
-  const metadata={attributions};
-  if(kind==='daily'){
-    if(!Array.isArray(raw.days))throw unavailable();
-    const days=raw.days.slice(0,7).filter(d=>bounded(d?.forecastStartTime,48)&&bounded(d?.forecastEndTime,48)).map(d=>({
-      forecastStartTime:d.forecastStartTime,forecastEndTime:d.forecastEndTime,
-      astro:Object.fromEntries(astroFields.filter(k=>bounded(d.astro?.[k],48)).map(k=>[k,d.astro[k]])),
-    }));
-    if(!days.length)throw unavailable();
-    return {metadata,days};
-  }
-  const c=raw.current??raw;const code=bounded(typeof c.condition?.code==='number'?String(c.condition.code):c.condition?.code,16),text=bounded(c.condition?.text,120);
-  if(!code||!text)throw unavailable();
-  const p=c.precipitation,i=p?.intensity;
-  return {metadata,condition:{code,text},obsTime:bounded(c.obsTime??c.observedTime,64),
-    cloudCover:Number.isFinite(c.cloudCover)?c.cloudCover:undefined,
-    precipitation:p?{type:bounded(p.type,16),intensity:Number.isFinite(i?.value)&&bounded(i?.unit,16)?{value:i.value,unit:i.unit}:undefined}:undefined};
-}
-async function readBounded(response){
-  if(!response.ok){void response.body?.cancel().catch(()=>{});throw response.status===429?new ApiError(429,'WEATHER_BUDGET'):unavailable();}
-  if(!response.body)throw unavailable();
-  const reader=response.body.getReader(),chunks=[];let size=0;
+function readPrivateKey(file){
+  if(typeof file!=='string'||!isAbsolute(file))throw configError();
+  const fd=openSync(file,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
+  const bytes=Buffer.alloc(4097);
   try{
-    for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;
-      if(size>MAX_BYTES)throw unavailable();chunks.push(value);}
-    return JSON.parse(Buffer.concat(chunks,size).toString('utf8'));
-  }finally{void reader.cancel().catch(()=>{});}
+    const stat=fstatSync(fd);
+    if(!stat.isFile()||stat.size<1||stat.size>=bytes.length||(process.platform!=='win32'&&(stat.mode&0o077)!==0))throw configError();
+    let n=0;while(n<bytes.length){const amount=readSync(fd,bytes,n,bytes.length-n,null);if(amount===0)break;n+=amount;}
+    if(n!==stat.size)throw configError();
+    return createPrivateKey(bytes.subarray(0,n));
+  }finally{bytes.fill(0);closeSync(fd);}
 }
 
-// The only persistent record is a single UTC day and number of upstream attempts.
-// Charge before dispatch, including failed calls; restarts, parallel requests and clock rollback do not refill today's allowance.
+/** Only issue counts persist. A single DB transaction consumes both allowances. Active account
+ * rows are bounded by the global budget and replaced on a new UTC day. No tokens/queries/locations. */
 export function weatherBudget(directory){
-  const db=new DatabaseSync(join(directory,'weather-budget.sqlite'));
-  db.exec('CREATE TABLE IF NOT EXISTS budget(id INTEGER PRIMARY KEY CHECK(id=1), day INTEGER NOT NULL, used INTEGER NOT NULL)');
-  const reserve=db.prepare(`INSERT INTO budget VALUES(1,?,1) ON CONFLICT(id) DO UPDATE SET day=excluded.day,
-    used=CASE WHEN budget.day<excluded.day THEN 1 ELSE budget.used+1 END
-    WHERE budget.day<excluded.day OR (budget.day=excluded.day AND budget.used<?)`);
-  return {take:(time,cap)=>reserve.run(Math.floor(time/86400000),cap).changes===1,close:()=>db.close()};
+  const db=new DatabaseSync(join(directory,'weather-issuance.sqlite'));
+  db.exec(`CREATE TABLE IF NOT EXISTS quota(id INTEGER PRIMARY KEY CHECK(id=1), day INTEGER NOT NULL, issued INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS account_quota(account TEXT PRIMARY KEY, issued INTEGER NOT NULL);`);
+  const current=db.prepare('SELECT day,issued FROM quota WHERE id=1');
+  const count=db.prepare('SELECT issued FROM account_quota WHERE account=?');
+  const reset=db.prepare('INSERT INTO quota VALUES(1,?,0) ON CONFLICT(id) DO UPDATE SET day=excluded.day,issued=0');
+  const charge=db.prepare('INSERT INTO account_quota VALUES(?,1) ON CONFLICT(account) DO UPDATE SET issued=issued+1');
+  const bump=db.prepare('UPDATE quota SET issued=issued+1 WHERE id=1');
+  const take=(time,account,total,perAccount)=>{
+    const day=Math.floor(time/DAY);
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const row=current.get();
+      if(row&&row.day>day){db.exec('ROLLBACK');return false;}
+      if(!row||row.day<day){db.exec('DELETE FROM account_quota');reset.run(day);}
+      else if(row.issued>=total||(count.get(account)?.issued??0)>=perAccount){db.exec('ROLLBACK');return false;}
+      charge.run(account);bump.run();db.exec('COMMIT');return true;
+    }catch(error){db.exec('ROLLBACK');throw error;}
+  };
+  return {take,close:()=>db.close()};
 }
 
-export function createWeatherRelay({host,key,dayLimit,budget,request=fetch,clock=Date.now}){
-  // Only an operator can set this project host. No port, path, IP, query, redirect or client-selected upstream.
-  if(typeof host!=='string'||typeof key!=='string'||host!==host.trim()||key!==key.trim()||!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+qweatherapi\.com$/.test(host)||!/^([a-f0-9]{32})$/i.test(key)
-      ||!Number.isSafeInteger(dayLimit)||dayLimit<1||dayLimit>10000)throw new Error('Invalid server weather configuration');
-  const cache=new Map(),inFlight=new Map();
-  async function obtain(kind,body){
-    const curr=kind==='current';
-    fail(curr||kind==='daily');const fields=Object.keys(body).sort().join(',');
-    fail(fields===(curr?'language,latitudeTenths,longitudeTenths':'latitudeTenths,longitudeTenths'));
-    const {latitudeTenths:lat,longitudeTenths:lon,language:lang}=body;
-    fail(Number.isInteger(lat)&&Math.abs(lat)<=900&&Number.isInteger(lon)&&Math.abs(lon)<=1800&&(!curr||lang==='zh'||lang==='en'));
-    const id=[kind,lat,lon,lang??''].join(':');const now=clock(),cached=cache.get(id);
-    if(cached&&now>=cached.at&&now-cached.at<(curr?15*60000:6*3600000))return cached.value;
-    if(inFlight.has(id))return inFlight.get(id);
-    fail(inFlight.size<MAX_IN_FLIGHT,'WEATHER_BUSY',503);fail(budget.take(now,dayLimit),'WEATHER_BUDGET',429);
-    const url=`https://${host}/weather/v1/${kind}/${(lat/10).toFixed(1)}/${(lon/10).toFixed(1)}?${curr?'lang='+lang:'days=7&localTime=false'}`;
-    const operation=(async()=>{
-      try{
-        const response=await request(url,{method:'GET',headers:{Accept:'application/json','X-QW-Api-Key':key},redirect:'error',signal:AbortSignal.timeout(8000)});
-        const value=project(kind,await readBounded(response));
-        if(!cache.has(id)&&cache.size>=MAX_CACHE)cache.delete(cache.keys().next().value);
-        cache.set(id,{at:clock(),value});return value;
-      }catch(error){if(error instanceof ApiError)throw error;throw unavailable();}
-    })();
-    inFlight.set(id,operation);
-    try{return await operation;}finally{inFlight.delete(id);}
-  }
-  return {obtain};
+export function createWeatherIssuer({host,kid,developerId,projectId,privateKey,budget,dailyLimit,accountDailyLimit=96,clock=Date.now}){
+  if(typeof host!=='string'||host.length>253||host!==host.trim()||!hostPattern.test(host)||
+     !validId(kid)||typeof developerId!=='string'||!/^Q[A-Za-z0-9]{9}$/.test(developerId)||!validId(projectId)||
+     privateKey?.type!=='private'||privateKey.asymmetricKeyType!=='ed25519'||
+     !Number.isSafeInteger(dailyLimit)||dailyLimit<1||dailyLimit>10_000||
+     !Number.isSafeInteger(accountDailyLimit)||accountDailyLimit<1||accountDailyLimit>200)
+    throw configError();
+  const header=b64({alg:'EdDSA',kid});
+  return {issue(account){
+    const now=clock(),second=Math.floor(now/1000);
+    if(!budget.take(now,account,dailyLimit,accountDailyLimit))throw new ApiError(429,'WEATHER_TOKEN_BUDGET');
+    const iat=second-CLOCK_SKEW,exp=iat+TTL;
+    const unsigned=header+'.'+b64({iss:developerId,sub:projectId,iat,exp});
+    const signature=sign(null,Buffer.from(unsigned),privateKey).toString('base64url');
+    return {host,token:unsigned+'.'+signature,expiresIn:exp-second};
+  }};
+}
+
+// A separate, operator-supplied Ed25519 key. No Android APK key or legacy API key is ever loaded.
+export function openWeatherIssuer(env,directory){
+  const {BLOCKCOLC_QWEATHER_HOST:host,BLOCKCOLC_QWEATHER_KID:kid,BLOCKCOLC_QWEATHER_DEVELOPER_ID:developerId,
+    BLOCKCOLC_QWEATHER_PROJECT_ID:projectId,BLOCKCOLC_QWEATHER_PRIVATE_KEY_FILE:file,
+    BLOCKCOLC_QWEATHER_TOKEN_DAILY_LIMIT:global,BLOCKCOLC_QWEATHER_ACCOUNT_DAILY_LIMIT:account}=env;
+  if(![host,kid,developerId,projectId,file,global,account].some(v=>v!==undefined))return null;
+  const privateKey=readPrivateKey(file),budget=weatherBudget(directory);
+  try{
+    const issuer=createWeatherIssuer({host,kid,developerId,projectId,privateKey,budget,dailyLimit:Number(global),accountDailyLimit:account===undefined?96:Number(account)});
+    return {issuer,close:budget.close};
+  }catch(error){budget.close();throw error;}
 }

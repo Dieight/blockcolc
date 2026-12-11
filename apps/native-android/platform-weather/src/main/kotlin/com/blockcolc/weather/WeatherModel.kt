@@ -12,7 +12,7 @@ class WeatherCoordinates(val latitude:Double,val longitude:Double) {
     override fun toString()="WeatherCoordinates"
 }
 enum class WeatherFailure(val wire:String) {
-    RELAY_CONSENT_REQUIRED("relay_consent_required"),RELAY_LOGIN_REQUIRED("relay_login_required"),RELAY_DISABLED("relay_disabled"),
+    DIRECT_CONSENT_REQUIRED("direct_consent_required"),WEATHER_LOGIN_REQUIRED("weather_login_required"),WEATHER_TOKEN_UNAVAILABLE("weather_token_unavailable"),
     NOT_CONFIGURED("not_configured"),SIGNING_IDENTITY_UNAVAILABLE("signing_identity_unavailable"),
     REQUEST_CANCELLED("request_cancelled"),NETWORK_UNAVAILABLE("network_unavailable"),REQUEST_TIMEOUT("request_timeout"),
     RESPONSE_TOO_LARGE("response_too_large"),UNSUPPORTED_RESPONSE_ENCODING("unsupported_response_encoding"),

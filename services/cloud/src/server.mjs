@@ -42,7 +42,7 @@ export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
         }
         throw new ApiError(405,'METHOD_NOT_ALLOWED');
       }
-      const session=store.authenticate(header.slice(7),{touch:path!=='/v1/sync/head'&&path!=='/v1/weather/status'});limit('user:'+session.user,240,60000);
+      const session=store.authenticate(header.slice(7),{touch:path!=='/v1/sync/head'&&path!=='/v1/weather/token'});limit('user:'+session.user,240,60000);
       if((path==='/v1/workspace'||path.startsWith('/v1/workspace/')||path==='/v1/backup/restore') &&
           req.headers['x-blockcolc-focus-credits']!=='1' && store.integrations.hasSettledFocus(session.user)){
         throw new ApiError(409,'CLIENT_UPDATE_REQUIRED');
@@ -50,11 +50,13 @@ export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
       const authorizedJson=async(max)=>{const input=await json(req,max);store.assertSession(session);return input;};
       const authorizedRead=async(max)=>{const input=await read(req,max);store.assertSession(session);return input;};
       let result;
-      if(req.method==='GET'&&path==='/v1/weather/status')result={enabled:weather!=null};
-      else if(req.method==='POST'&&(path==='/v1/weather/current'||path==='/v1/weather/daily')){
-        fail(weather!=null,'WEATHER_DISABLED',503);limit('weather-peer:'+peer,24,60000);limit('weather-user:'+session.user,12,60000);
-        const input=await authorizedJson(256);result=await weather.obtain(path.slice('/v1/weather/'.length),input);
-        store.assertSession(session);
+      if(req.method==='POST'&&path==='/v1/weather/token'){
+        // The client should not send any data for a weather credential; in particular, never read a body.
+        fail(req.url===path&&(!req.headers['content-length']||req.headers['content-length']==='0')
+          &&!req.headers['transfer-encoding']&&!req.headers['content-encoding'],'WEATHER_TOKEN_NO_INPUT');
+        fail(weather!=null,'WEATHER_TOKEN_DISABLED',503);
+        limit('weather-peer:'+peer,12,60000);limit('weather-user:'+session.user,4,60000);limit('weather-global',120,60000);
+        result=weather.issue(session.user);
       }else if(req.method==='GET'&&path==='/v1/account')result=store.account(session.user);
       else if(req.method==='PATCH'&&path==='/v1/account')result=store.updateAccount(session,await authorizedJson());
       else if(req.method==='POST'&&path==='/v1/password'){limit('password:'+session.user,12,600000);await store.changePassword(session,await authorizedJson());result={ok:true};}

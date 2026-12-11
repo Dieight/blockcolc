@@ -158,7 +158,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     val updates = remember(context.applicationContext) { NativeUpdateController.get(context) }
     val cloud = remember(runtime) { NativeCloudController.get(context, runtime) }
     DisposableEffect(realWeather,cloud){val stop=realWeather.bindCloud(cloud);onDispose{stop()}}
-    var relayConsent by remember(realWeather){mutableStateOf(realWeather.consented())}
+    var directConsent by remember(realWeather){mutableStateOf(realWeather.consented())}
     var updateView by remember(updates) { mutableStateOf(updates.snapshot()) }
     DisposableEffect(updates) {
         val unsubscribe = updates.subscribe { updateView = it }
@@ -319,12 +319,12 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                     snapshot.preferencesSaving,
                     weatherView,
                     onEnabled = { value ->
-                        if(!value){realWeather.setConsent(false);relayConsent=false}
+                        if(!value){realWeather.setConsent(false);directConsent=false}
                         askWeatherPermission = value && realWeather.mayRequestLocation()
                         runtime.updatePreferences { it.copy(realWeatherEnabled = value) }
                     },
-                    relayConsented = relayConsent,
-                    onRelayConsent = { realWeather.setConsent(true);relayConsent=realWeather.consented()
+                    directConsented = directConsent,
+                    onDirectConsent = { realWeather.setConsent(true);directConsent=realWeather.consented()
                         askWeatherPermission=realWeather.mayRequestLocation() },
                     onRetry = {
                         if (weatherView.clearFailed) realWeather.retry()

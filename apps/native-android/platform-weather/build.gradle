@@ -27,13 +27,13 @@ tasks.register('prepareWeatherRuntime',Exec) {
 }
 tasks.named('preBuild').configure {dependsOn 'prepareWeatherRuntime'}
 
-// The Kotlin relay contract starts an isolated Node client/service/upstream on loopback.
+// The Kotlin weather JWT contract starts an isolated Node client/service/upstream on loopback.
 // Its only generated prerequisite is the same domain module the service's own tests build.
-def prepareRelayFixture=tasks.register('prepareRelayFixture',Exec) {
+def prepareWeatherJwtFixture=tasks.register('prepareWeatherJwtFixture',Exec) {
     workingDir rootProject.file('../..')
     commandLine 'node','services/cloud/tools/build.mjs'
     inputs.dir rootProject.file('../../packages/domain/src')
     inputs.file rootProject.file('../../services/cloud/tools/build.mjs')
     outputs.file rootProject.file('../../services/cloud/build/domain.mjs')
 }
-tasks.withType(Test).configureEach {dependsOn prepareRelayFixture}
+tasks.withType(Test).configureEach {dependsOn prepareWeatherJwtFixture}

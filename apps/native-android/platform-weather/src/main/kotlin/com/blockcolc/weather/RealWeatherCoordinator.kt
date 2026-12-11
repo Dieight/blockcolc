@@ -128,8 +128,8 @@ class RealWeatherCoordinator(private val ports:RealWeatherPorts,private val elap
                 is WeatherResult.Available->fetch(version,result.value,wantWeather,wantAstronomy)
                 is WeatherResult.Unavailable->{
                     val fallback=latest.location
-                    if(fallback!=null&&result.reason !in setOf(WeatherFailure.LOCATION_PERMISSION_DENIED,WeatherFailure.RELAY_DISABLED,
-                            WeatherFailure.RELAY_CONSENT_REQUIRED,WeatherFailure.RELAY_LOGIN_REQUIRED)){
+                    if(fallback!=null&&result.reason !in setOf(WeatherFailure.LOCATION_PERMISSION_DENIED,WeatherFailure.WEATHER_TOKEN_UNAVAILABLE,
+                            WeatherFailure.DIRECT_CONSENT_REQUIRED,WeatherFailure.WEATHER_LOGIN_REQUIRED)){
                         fetch(version,fallback.copy(source=WeatherLocationSource.CACHED),wantWeather,wantAstronomy)
                     }else{lastWeather=elapsed();lastAstronomy=lastWeather
                         emit(latest.copy(location=null,current=null,calendar=null,weather=WeatherSync.FALLBACK,astronomy=AstronomySync.UNAVAILABLE,

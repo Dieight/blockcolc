@@ -20,22 +20,22 @@ class NativeRealWeatherController private constructor(private val application:Ap
     private val network=Executors.newFixedThreadPool(2){Thread(it,"blockcolc-weather-network-${number.incrementAndGet()}")}
     private val cancellations=Executors.newSingleThreadExecutor{Thread(it,"blockcolc-weather-cancel")}
     // Device-local, excluded from Android backup and never part of synced Blockcolc preferences.
-    private val consentStore=application.getSharedPreferences("weather-relay-opt-in-v1",Context.MODE_PRIVATE)
+    private val consentStore=application.getSharedPreferences("weather-direct-opt-in-v1",Context.MODE_PRIVATE)
     @Volatile private var consent=consentStore.getBoolean("allow",false)
     @Volatile private var cloud:NativeCloudController?=null
-    private var scope:String?=null
-    private val relay=WeatherRelay({consent},{cloud?.weatherAccount()}){path,body,account,request->
-        cloud?.requestWeather(path,body,account,request)?:throw RelayFailure(WeatherFailure.RELAY_LOGIN_REQUIRED)
+    private var scope:Any?=null
+    private val tokens=WeatherTokenAccess({consent},{cloud?.weatherScope()},SystemClock::elapsedRealtime){account,request->
+        cloud?.requestWeatherToken(account,request)?:throw WeatherTokenFailure(WeatherFailure.WEATHER_LOGIN_REQUIRED)
     }
-    private val client=QWeatherClient(relay)
+    private val client=QWeatherClient(tokens,{AndroidWeatherIdentity.read(application)})
     private val owners=IdentityHashMap<Any,Boolean>();private val listeners=linkedSetOf<(RealWeatherView)->Unit>()
     private var settingsReady=false;private var enabled=false;private var language="zh-CN"
     private val ports=object:RealWeatherPorts {
         override fun permissionGranted()=location.permissionGranted()
-        override fun accessFailure()=relay.accessFailure()
+        override fun accessFailure()=tokens.accessFailure()
         override fun locate(done:(WeatherResult<WeatherLocationFix>)->Unit):()->Unit {
             val request=WeatherRequest();var stop:(()->Unit)?=null
-            network.execute{val ready=relay.status(request);main.post{
+            network.execute{val ready=client.preflight(request);main.post{
                 if(!request.cancelled)when(ready){
                     is WeatherResult.Unavailable->done(ready)
                     is WeatherResult.Available->stop=location.request(done)
@@ -55,23 +55,23 @@ class NativeRealWeatherController private constructor(private val application:Ap
                 .getOrElse{WeatherResult.Unavailable(WeatherFailure.REQUEST_FAILED)};main.post{done(value)}}
             return {request.cancelAsync{cancellations.execute(it)}}
         }
-        override fun clear(done:(Boolean)->Unit){client.clearCalendarCache();location.clearCache(done)}
+        override fun clear(done:(Boolean)->Unit){client.clearCaches();location.clearCache(done)}
     }
     private val policy=RealWeatherCoordinator(ports,SystemClock::elapsedRealtime,System::currentTimeMillis,
         {delay,task->main.postDelayed(task,delay);{main.removeCallbacks(task)}},::publish)
     internal fun bindCloud(next:NativeCloudController):()->Unit {
         checkMain();cloud=next
         return next.subscribe{
-            val current=next.weatherAccount()
-            if(scope!=current){scope=current;client.clearCalendarCache();policy.accessChanged()}
+            val current=next.weatherScope()
+            if(scope!==current){scope=current;client.clearCaches();policy.accessChanged()}
         }
     }
     fun consented()=consent
-    fun mayRequestLocation()=relay.accessFailure()==null
+    fun mayRequestLocation()=tokens.accessFailure()==null
     fun setConsent(allow:Boolean){
         checkMain();if(consent==allow)return
         consent=allow;consentStore.edit().putBoolean("allow",allow).apply()
-        client.clearCalendarCache();policy.accessChanged()
+        client.clearCaches();policy.accessChanged()
     }
     fun acquire(owner:Any){checkMain();check(!owners.containsKey(owner));owners[owner]=false}
     fun foreground(owner:Any,value:Boolean){checkMain();if(!owners.containsKey(owner))return;owners[owner]=value;sync()}

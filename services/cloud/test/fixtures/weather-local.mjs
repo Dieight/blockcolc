@@ -1,55 +1,100 @@
-// Loopback-only fixture shared by Node HTTP and Android JVM tests. Never reads the machine's
-// credentials/preferences/location or uses a public network origin. Synthetic key for the mock only.
+// Loopback-only synthetic signer + fake QWeather; used by Node, JVM and Android instrumentation.
+// No operator configuration, production network, device location or real QWeather keys.
 import {createServer} from 'node:http';
 import {createServer as createTlsServer} from 'node:https';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {generateKeyPairSync,randomBytes,verify} from 'node:crypto';
+import {mkdirSync,mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {CloudStore} from '../../src/store.mjs';
-import {createCloudServer,createCloudHandler} from '../../src/server.mjs';
-import {createWeatherRelay,weatherBudget} from '../../src/weather.mjs';
-const loop=async(s,port=0,scheme='http')=>{await new Promise((ok,no)=>{s.once('error',no);s.listen(port,'127.0.0.1',ok)});return scheme+'://127.0.0.1:'+s.address().port;};
-const close=s=>new Promise(ok=>{s.close(ok);s.closeAllConnections();});
-export async function localWeatherFixture({dayLimit=10,tls,port=0,offPort=0}={}){
-  const dir=mkdtempSync(join(tmpdir(),'blockcolc-weather-test-')),store=new CloudStore(dir);
-  const budget=weatherBudget(dir),seen=[];const key='c'.repeat(32),project='fixture.qweatherapi.com';
-  let time=Date.UTC(2026,0,1),failure=false;
-  const upstream=createServer((req,res)=>{
-    if(req.headers['x-qw-api-key']!==key||req.headers.authorization){res.writeHead(403).end();return;}
-    seen.push(req.url);if(failure||req.url.includes('/42.1/')){res.writeHead(503).end();return;}
-    const metadata={attributions:['QWeather'],privateNote:'not for clients'};
-    const current={metadata,condition:{code:'305',text:'Fixture rain'},cloudCover:0.8,privateNote:'not for clients'};
-    const days=Array.from({length:7},(_,i)=>({forecastStartTime:new Date(time+i*86400000).toISOString(),
-      forecastEndTime:new Date(time+(i+1)*86400000).toISOString(),astro:{moonPhase:'full-moon',ignored:'private fixture'}}));
-    res.setHeader('Content-Type','application/json');
-    res.end(JSON.stringify(req.url.includes('/daily/')?{metadata,days,privateNote:'not for clients'}:current));
-  });
-  const mock=await loop(upstream);
-  const weather=createWeatherRelay({host:project,key,dayLimit,budget,clock:()=>time,request:(url,init)=>{
-    const u=new URL(url);if(u.origin!=='https://'+project||init.redirect!=='error')throw new Error('Only the fixed fake upstream is permitted');
-    return fetch(mock+u.pathname+u.search,init);
-  }});
-  const cloud=createCloudServer(store,{handler:createCloudHandler(store,{weather})});
-  const off=createCloudServer(store,{handler:createCloudHandler(store)});
-  const address=await loop(cloud),disabled=await loop(off);
-  const secure=[],device=[];
-  if(tls)for(const [relay,p] of [[weather,port],[null,offPort]]){
-    const s=createTlsServer(tls,createCloudHandler(store,{weather:relay}));secure.push(s);device.push(await loop(s,p,'https'));
-  }
-  const body={username:'weatherfixture',name:'fixture',password:'not-a-real-account-password',deviceId:'fixture_device_123456',deviceName:'fixture',timeZone:'UTC'};
-  const auth=async path=>{const r=await fetch(address+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(!r.ok)throw Error('Local fixture login failed');return r.json();};
-  await auth('/v1/register');const session=await auth('/v1/login');
-  const request=(path,data,token=session.token,origin=address)=>fetch(origin+path,
-    {method:data==null?'GET':'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json'},
-      body:data==null?undefined:JSON.stringify(data)});
-  return {address,disabled,device,session,seen,request,day:ms=>{time+=ms;},offline:()=>{failure=true;},
-    close:async()=>{await Promise.all([cloud,off,upstream,...secure].map(close));budget.close();store.close();rmSync(dir,{recursive:true,force:true});}};
+import {createCloudHandler} from '../../src/server.mjs';
+import {createWeatherIssuer,weatherBudget} from '../../src/weather.mjs';
+
+export const fixtureProject={host:'fixture.qweatherapi.com',kid:'MOCKKID001',developerId:'QTEST00001',projectId:'MOCKPRJ001'};
+export const fixtureEpoch=Date.UTC(2026,0,1);
+const loop=async(s,port=0,scheme='http')=>{
+  await new Promise((resolve,reject)=>{s.once('error',reject);s.listen(port,'127.0.0.1',resolve)});
+  return scheme+'://127.0.0.1:'+s.address().port;
+};
+const close=s=>new Promise(resolve=>{s.close(resolve);s.closeAllConnections();});
+const json=(res,value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value));};
+
+export function fixtureTls(assets){
+  const dir=mkdtempSync(join(tmpdir(),'blockcolc-weather-tls-'));
+  const certs=assets??dir;mkdirSync(certs,{recursive:true});
+  const records={};
+  const cleanup=()=>{if(assets)for(const e of Object.values(records))rmSync(e.cert,{force:true});rmSync(dir,{recursive:true,force:true});};
+  try{
+    const kt=process.env.JAVA_HOME?join(process.env.JAVA_HOME,'bin',process.platform==='win32'?'keytool.exe':'keytool'):'keytool';
+    for(const [name,publicFile]of[['cloud','blockcolc-cloud-ca.pem'],['provider','qweather-loopback-ca.pem']]){
+      const pass=randomBytes(24).toString('hex'),pfx=join(dir,name+'.p12'),cert=join(certs,publicFile);
+      const quiet={stdio:['ignore','ignore','pipe']};
+      execFileSync(kt,['-J-Xmx128m','-genkeypair','-alias','mock','-dname','CN=localhost','-keyalg','RSA','-keysize','2048','-validity','2',
+        '-ext','SAN=IP:127.0.0.1,DNS:localhost','-ext','BC=ca:true','-storetype','PKCS12','-keystore',pfx,'-storepass',pass],quiet);
+      records[name]={cert};
+      execFileSync(kt,['-J-Xmx128m','-exportcert','-rfc','-alias','mock','-keystore',pfx,'-storepass',pass,'-file',cert],quiet);
+      records[name].options={pfx:readFileSync(pfx),passphrase:pass,minVersion:'TLSv1.2'};
+    }
+    return {...records,close:cleanup};
+  }catch(error){cleanup();throw error;}
 }
+
+export function jwtClaims(token,key){
+  const parts=token?.split('.')??[];
+  if(parts.length!==3||!verify(null,Buffer.from(parts[0]+'.'+parts[1]),key,Buffer.from(parts[2],'base64url')))return null;
+  return {header:JSON.parse(Buffer.from(parts[0],'base64url')),claims:JSON.parse(Buffer.from(parts[1],'base64url'))};
+}
+
+export async function localWeatherFixture({dayLimit=20,accountDailyLimit=16,tls,port=0,offPort=0,providerPort=0}={}){
+  const dir=mkdtempSync(join(tmpdir(),'blockcolc-weather-test-')),store=new CloudStore(dir);
+  const budget=weatherBudget(dir),seen={issuer:[],provider:[]};
+  const {privateKey,publicKey}=generateKeyPairSync('ed25519');let time=fixtureEpoch,issued=0;
+  const instance=createWeatherIssuer({...fixtureProject,privateKey,budget,dailyLimit:dayLimit,accountDailyLimit,
+    clock:()=>time+issued*1000});
+  const weather={issue(account){const result=instance.issue(account);issued++;return result;}};
+  const service=createCloudHandler(store,{weather}),disabled=createCloudHandler(store);
+  const server=(handler,kind)=>tls?createTlsServer(tls[kind].options,handler):createServer(handler);
+  const cloud=server((req,res)=>{if(req.url.startsWith('/v1/weather'))seen.issuer.push({path:req.url,method:req.method,length:req.headers['content-length']??'0'});
+    return service(req,res);},'cloud');
+  const off=server(disabled,'cloud');
+  const upstream=server((req,res)=>{
+    // Bearer verification is sufficient to prove Cloud auth never reaches this side.
+    if(req.method!=='GET'||req.headers['x-qw-api-key']||req.headers['x-blockcolc-focus-credits']||req.headers['x-blockcolc-sync-protocol']
+      ||!req.headers['x-android-package-name']||!req.headers['x-android-cert'])return json(res,{},403);
+    const token=req.headers.authorization?.startsWith('Bearer ')?req.headers.authorization.slice(7):null;
+    const jwt=jwtClaims(token,publicKey),second=Math.floor(time/1000)+issued;
+    const {header,claims}=jwt??{};
+    if(header?.kid!==fixtureProject.kid||header.alg!=='EdDSA'||claims?.iss!==fixtureProject.developerId||claims.sub!==fixtureProject.projectId
+       ||claims.exp-claims.iat!==300||second<claims.iat||second>=claims.exp)return json(res,{},401);
+    const path=req.url,kind=path.match(/^\/weather\/v1\/(current|daily)\/-?\d{1,2}\.\d\/-?\d{1,3}\.\d\?(?:lang=(zh|en)|days=7&localTime=false)$/)?.[1];
+    if(!kind)return json(res,{},400);
+    seen.provider.push({path,issuedAt:claims.iat});
+    if(path.includes('/42.1/'))return json(res,{},503);
+    const metadata={attributions:['QWeather']};
+    const days=Array.from({length:7},(_,i)=>({forecastStartTime:new Date(fixtureEpoch+i*86400000).toISOString(),
+      forecastEndTime:new Date(fixtureEpoch+(i+1)*86400000).toISOString(),astro:{moonPhase:'full-moon'}}));
+    return json(res,kind==='daily'?{metadata,days}:{metadata,condition:{code:'305',text:'Fixture rain'},cloudCover:0.8});
+  },'provider');
+  const protocol=tls?'https':'http',servers=[cloud,off,upstream];
+  const cleanup=async()=>{await Promise.all(servers.filter(s=>s.listening).map(close));budget.close();store.close();rmSync(dir,{recursive:true,force:true});};
+  try{
+    const [address,offAddress,provider]=await Promise.all([loop(cloud,port,protocol),loop(off,offPort,protocol),loop(upstream,providerPort,protocol)]);
+    const body={username:'weatherfixture',name:'fixture',password:'not-a-real-account-password',deviceId:'fixture_device_123456',deviceName:'fixture',timeZone:'UTC'};
+    await store.register(body);const session=await store.login(body);
+    return {address,disabled:offAddress,provider,session,seen,publicKey,body,
+      advance:ms=>{time+=ms;},close:cleanup};
+  }catch(error){await cleanup();throw error;}
+}
+
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
-  const f=await localWeatherFixture();
-  // Only private pipe to a child of the JVM test; scope dies with stdin. No signed-in developer account involved.
-  console.log(JSON.stringify({address:f.address,disabled:f.disabled,token:f.session.token,account:f.session.account.id}));
-  process.stdin.resume();process.stdin.on('end',async()=>{await f.close()});
+  const tls=fixtureTls();let f;
+  try{
+    f=await localWeatherFixture({tls});
+    // Only writes to the JVM test's child process pipe, never to GitHub/logs.
+    console.log(JSON.stringify({address:f.address,disabled:f.disabled,provider:f.provider,cloudCert:tls.cloud.cert,
+      providerCert:tls.provider.cert,token:f.session.token}));
+    process.stdin.resume();await new Promise(resolve=>process.stdin.once('end',resolve));
+  }finally{await f?.close();tls.close();}
 }

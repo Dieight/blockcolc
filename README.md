@@ -58,7 +58,7 @@ Minecraft 是 Mojang Studios 的商标。本项目与 Mojang Studios 或 Microso
 | Lucide | 界面图标 | [Lucide](https://github.com/lucide-icons/lucide) |
 | Vite、Vitest、Playwright | 构建、单元测试和浏览器交互验证 | [Vite](https://github.com/vitejs/vite)、[Vitest](https://github.com/vitest-dev/vitest)、[Playwright](https://github.com/microsoft/playwright) |
 
-现实天气为可选：登录并在本机明确授权后，方块时钟云可代查 [和风天气](https://dev.qweather.com/docs/)，仅转交 0.1° 网格位置；未登录、未授权、服务未启用或离线时使用本地天气。
+现实天气为可选：登录并在本机明确授权后，手机直接向 [和风天气](https://dev.qweather.com/docs/) 发送 0.1° 网格位置。方块时钟云只签发短期令牌，不接收位置或天气查询；未登录、未授权、服务未启用或离线时使用本地天气。
 世界生成和装饰布局由项目实现，参考 Minecraft 的方块形态与环境构成；
 不是 Minecraft 世界生成器，也不随包分发其原版资源。用户导入的材质包与蓝图按原作者许可使用。
 视觉参考见 [设计来源](docs/assets/design-sources.md)；补充蓝图见[来源与稳定 ID](docs/assets/local-blueprints.md)。
