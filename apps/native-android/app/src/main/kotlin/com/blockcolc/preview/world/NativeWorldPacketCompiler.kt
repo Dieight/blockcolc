@@ -246,7 +246,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val sceneDepth=max(padDepth,depth)
         val target=BlockPoint(0.0,if(frontal)max(1.2,height*0.48) else max(1.2,height*0.42),0.0)
         val halfY=max(target.y+2.5,height-target.y)
-        val framing=if(frontal)max(4.5,max(sceneWidth*0.54,(height+2.0)*0.52))
+        val framing=if(frontal)max(SourceCamera.MIN_FRAMING_RADIUS,max(sceneWidth*0.54,(height+2.0)*0.52))
             else max(5.5,sqrt((sceneWidth/2.0).pow(2)+(sceneDepth/2.0).pow(2)+halfY.pow(2)))
         val fov=if(frontal)28.0 else 36.0
         val vertical=fov*PI/180
