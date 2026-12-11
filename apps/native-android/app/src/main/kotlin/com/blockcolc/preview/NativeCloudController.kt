@@ -42,6 +42,7 @@ internal data class CloudView(
     val accountPending: Boolean = false,
     val receipt: CloudReceipt? = null,
     val friendsError: String? = null,
+    val revocationUnconfirmed: Boolean = false,
     val friendOrder: List<String> = emptyList(),
     val syncRetry: CloudSyncRetry = CloudSyncRetry(),
 ) {
@@ -436,17 +437,19 @@ internal class NativeCloudController private constructor(
 
     fun logout() = worker.execute {
         perform {
-            runCatching { session?.account?.takeIf { accountOutbox.pending(it) != null }?.let { refreshAccount() } }
-            if (session != null) try {
-                api("logout", "POST", JSONObject())
-            } catch (error: CloudFailure) {
-                if (error.code != "UNAUTHORIZED") throw error
+            // Pending preferences are already persisted per-account. Do not let a
+            // failed flush or server revocation keep syncing on a signed-out device.
+            val revoked = signOutCloudDevice(session?.token, detach = {
+                storage.write(null)
+                session = null
+                publish { CloudView(ready = true) }
+                resetSyncState()
+                runtime.cloudPermission(owned = true, bound = false).get()
+            }) { token ->
+                check(runtime.cloudIoAllowed(isolatedTransport))
+                transport.request("/v1/logout", "POST", token, "{}", timeoutMillis = 8000)
             }
-            storage.write(null)
-            session = null
-            resetSyncState()
-            runtime.cloudPermission(owned = true, bound = false).get()
-            publish { CloudView(ready = true) }
+            if (!revoked) publish { it.copy(revocationUnconfirmed = true) }
         }
     }
 

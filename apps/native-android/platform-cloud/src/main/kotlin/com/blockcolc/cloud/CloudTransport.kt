@@ -95,7 +95,14 @@ class CloudSessionStorage(context:Context,directory:File=context.noBackupFilesDi
         }catch(error:Exception){throw CloudFailure("LOCAL_CREDENTIALS_UNAVAILABLE")}
     }
     fun write(session:CloudSession?) {
-        if(session==null){file.delete();return}
+        if(session==null){
+            file.delete()
+            // AtomicFile.delete has no success return. A surviving backup would
+            // otherwise restore the supposedly signed-out account on next launch.
+            if(file.baseFile.exists()||File(file.baseFile.path+".bak").exists()||File(file.baseFile.path+".new").exists())
+                throw CloudFailure("LOCAL_CREDENTIALS_UNAVAILABLE")
+            return
+        }
         val clear=JSONObject().put("token",session.token).put("account",session.account).put("username",session.username).put("device",session.device).toString()
         val cipher=Cipher.getInstance("AES/GCM/NoPadding").apply{init(Cipher.ENCRYPT_MODE,key())}
         val wire=JSONObject().put("iv",Base64.encodeToString(cipher.iv,Base64.NO_WRAP)).put("data",Base64.encodeToString(cipher.doFinal(clear.toByteArray(Charsets.UTF_8)),Base64.NO_WRAP)).toString()

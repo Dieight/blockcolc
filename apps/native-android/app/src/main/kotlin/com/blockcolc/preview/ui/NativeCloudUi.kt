@@ -219,6 +219,7 @@ import java.util.concurrent.atomic.AtomicReference
         contentSpacing=if(view.account==null)12.dp else 0.dp){
         if(view.account==null){
             SideEffect{commitAccount.set({})}
+            if(view.revocationUnconfirmed) Text(tr("已退出本机并停止同步。服务器未确认撤销会话；你可以在其他已登录设备上撤销此设备。","Signed out on this device and sync has stopped. The server did not confirm revocation; you can revoke this device from another signed-in device."),style=MaterialTheme.typography.bodySmall)
             Text(tr("不登录也能完整使用方块钟。登录后同步记录和偏好，导入的材质包、音频留在本机。","All features work without an account. Sync records and preferences; imported textures and audio stay on this device."),style=MaterialTheme.typography.bodySmall)
             NativeSegments(listOf("login" to tr("登录","Sign in"),"register" to tr("注册","Register")),if(registration)"register"else"login",{registration=it=="register"},!view.busy)
             CloudField(tr("用户名","Username"),username,{username=it})
