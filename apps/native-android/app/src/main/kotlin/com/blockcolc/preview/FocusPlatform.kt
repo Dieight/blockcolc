@@ -25,6 +25,14 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
     private val colorOsDevice=listOf(Build.MANUFACTURER,Build.BRAND).any{it.lowercase() in setOf("oppo","oneplus","realme")}
     private fun english(state:PreviewSnapshot)=state.preferences.language=="en"
     private fun text(state:PreviewSnapshot,zh:String,en:String)=if(english(state))en else zh
+    // Public and vendor surfaces must not receive free-form task or habit names.
+    private fun publicStage(state:PreviewSnapshot)=when(state.phase){
+        "FOCUS"->if(state.extensionStartedAt!=null)text(state,"加时专注","Extended focus") else text(state,"专注中","Focus")
+        "REST"->text(state,"休息中","Break")
+        "READY"->text(state,"准备下一轮","Ready for the next round")
+        "REPORT"->text(state,"本次专注已完成","Focus completed")
+        else->text(state,"方块钟","blockcolc")
+    }
     private fun surfaceKey(state:PreviewSnapshot)="${state.generation}:${state.planId}"
     internal fun compactFocusLabel(state:PreviewSnapshot):String?{
         val total=maxOf(1,state.rounds)
@@ -252,7 +260,8 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
     internal fun notification(state:PreviewSnapshot,ticket:DeadlineTicket?,waitingLive:Boolean=false,colorOs:Boolean=colorOsDevice):Notification {
         if (Build.VERSION.SDK_INT >= 26) notifications.createNotificationChannel(NotificationChannel(CHANNEL, "方块钟 · 专注与休息", NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null); enableVibration(false) })
         val intent = PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        @Suppress("DEPRECATION") val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context)
+        @Suppress("DEPRECATION") fun builder() = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context)
+        val b = builder()
         val extended=state.extensionStartedAt?.takeIf{ticket!=null}
         val goalReached=state.todayGoalReached||state.workspace?.todayGoal?.isComplete==true
         val total=maxOf(1,state.rounds)
@@ -278,17 +287,12 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
         }
         val live=ticket!=null||waitingLive
         val colorOsFluid=live&&colorOs&&Build.VERSION.SDK_INT>=36
-        // ColorOS 16 Fluid Cloud replaces contentText with the ticking chronometer
-        // and shows subText on line 3. Never repeat "cur/total" (already in heading
-        // and the segmented progress bar), and omit contentText when surfaced in subText
-        // so the standard notification shade never displays the same line twice.
+        // ColorOS 16 Fluid Cloud replaces contentText with a ticking chronometer
+        // and can show subText independently of the private notification body.
         val subtext=when{
-            colorOsFluid->when{
-                contextLabel!=null&&goalReached->"$contextLabel · ${text(state,"已达标","Goal met")}"
-                contextLabel!=null->contextLabel
-                goalReached->text(state,"今日已达标","Goal met")
-                else->null
-            }
+            // A promoted capsule may present subText separately from the
+            // framework lock-screen version. Keep that field stage-only too.
+            colorOsFluid->null
             extended!=null->text(state,"等待手动结束","Manual finish")
             goalReached&&live->text(state,"已达标","Goal met")
             total>1&&state.phase=="REST"->"$cur/$total"
@@ -302,14 +306,19 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
         val now=focusClock()
         val wallNow=System.currentTimeMillis()
         val remaining = ticket?.let { DomainTime.millis(it.end) - now } ?: 0
-        b.setSmallIcon(if(colorOs)R.drawable.ic_focus_coloros else R.drawable.ic_focus).setContentTitle(heading)
+        val smallIcon = if(colorOs)R.drawable.ic_focus_coloros else R.drawable.ic_focus
+        val category = if(live)"stopwatch" else Notification.CATEGORY_REMINDER
+        val redacted = builder().setSmallIcon(smallIcon).setContentTitle(publicStage(state))
+            .setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(category)
+            .setOnlyAlertOnce(true).setOngoing(live).setShowWhen(false).build()
+        b.setSmallIcon(smallIcon).setContentTitle(heading)
             .setContentText(if(colorOsFluid)null else contextLabel)
             .setContentIntent(intent)
             .setColor(accentColor)
-            .setCategory(if(live)"stopwatch" else Notification.CATEGORY_REMINDER)
+            .setCategory(category)
             .setGroup("blockcolc-focus-audio")
             .apply{if(subtext!=null)setSubText(subtext)}
-            .setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(true).setOngoing(live).setShowWhen(false)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(redacted).setOnlyAlertOnce(true).setOngoing(live).setShowWhen(false)
         val promoted=live&&promotedAllowed()
         if(colorOsFluid){
             compactFocusLabel(state)?.let{label->
@@ -362,7 +371,7 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
             putBoolean("oplus_smallicon_use_app_icon",false)
         }
         if(ticket!=null){
-            extras.putAll(OriginOsTimerSurface.extras(context,intent,heading,contextLabel.orEmpty(),subtext.orEmpty()))
+            extras.putAll(OriginOsTimerSurface.extras(context,intent,publicStage(state),"",compactFocusLabel(state).orEmpty()))
             if(extras.containsKey("notification.superx.scene")&&notifications.activeNotifications.any{
                 it.id==LIVE&&it.notification.extras.getString("blockcolc.focus.ticket")==ticket.json().toString()&&it.notification.extras.containsKey("notification.superx.scene")
             })extras.putInt("notification.superx.operation",1)

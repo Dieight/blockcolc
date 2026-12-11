@@ -57,6 +57,30 @@ class P3NotificationContractTest {
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,power.action)
         assertEquals("package:${context.packageName}",power.data.toString())
     }
+    @Test fun publicFocusAndReminderNoticesOnlyExposeTheStage(){
+        for((phase,expected) in mapOf("FOCUS" to "Focus","REST" to "Break","READY" to "Ready for the next round","REPORT" to "Focus completed")){
+            val state=PreviewSnapshot(phase=phase,heading="Private heading",detail="Study notes",planId="p",preferences=ClientPreferences(language="en"))
+            val live=phase=="FOCUS"||phase=="REST"
+            val full=platform.notification(state,ticket().takeIf{live},colorOs=false)
+            assertEquals(Notification.VISIBILITY_PRIVATE,full.visibility)
+            assertEquals("Study notes",full.extras.getCharSequence(Notification.EXTRA_TEXT))
+            val redacted=checkNotNull(full.publicVersion)
+            assertEquals(Notification.VISIBILITY_PUBLIC,redacted.visibility)
+            assertEquals(expected,redacted.extras.getCharSequence(Notification.EXTRA_TITLE))
+            assertNull(redacted.extras.getCharSequence(Notification.EXTRA_TEXT))
+            assertNull(redacted.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
+            assertFalse(redacted.extras.containsKey("blockcolc.focus.ticket"))
+            assertFalse(redacted.extras.containsKey("notification.superx.island"))
+            assertTrue(redacted.actions.isNullOrEmpty())
+        }
+    }
+    @Test fun promotedCapsuleNeverReceivesTaskText(){
+        if(android.os.Build.VERSION.SDK_INT<36)return
+        val state=PreviewSnapshot(phase="FOCUS",detail="Study notes",planId="p",todayGoalReached=true)
+        val full=platform.notification(state,ticket(),colorOs=true)
+        assertNull(full.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
+        assertNull(full.extras.getCharSequence(Notification.EXTRA_TEXT))
+    }
     @Test fun fluidSegmentWeightsOmitZeroRestAndScaleProportionalBreaks(){
         assertEquals(listOf(true to 60,true to 60,true to 60),platform.fluidSegmentWeights(3,3600_000L,0L))
         assertEquals(listOf(true to 60,false to 12,true to 60),platform.fluidSegmentWeights(2,25*60_000L,5*60_000L))
