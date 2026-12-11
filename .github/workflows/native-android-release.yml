@@ -7,6 +7,10 @@ on:
         description: Approved source branch (leave empty to build main)
         required: false
         type: string
+      expected_source_sha:
+        description: Reviewed 40-character source commit (required for real non-main candidates)
+        required: false
+        type: string
       publish_test_release:
         description: Publish the verified prerelease to its test channel
         default: false
@@ -16,7 +20,7 @@ on:
         default: false
         type: boolean
       stop_on_test_failure:
-        description: Stop at the first failure when retrying the stable host checks
+        description: Stop at the first failure when retrying the host checks
         default: false
         type: boolean
       verify_credentials:
@@ -133,12 +137,29 @@ jobs:
           REHEARSE: ${{ inputs.rehearse }}
           PUBLISH_TEST: ${{ inputs.publish_test_release }}
         run: node apps/native-android/tools/plan-native-release.mjs
+      - name: Bind the release to the reviewed commit
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_source_sha }}
+          PLANNED_SHA: ${{ steps.plan.outputs.source_sha }}
+          SOURCE_BRANCH: ${{ steps.plan.outputs.source_branch }}
+          REHEARSAL: ${{ steps.plan.outputs.rehearsal }}
+        run: |
+          if [[ "$REHEARSAL" != true && "$SOURCE_BRANCH" != main && -z "$EXPECTED_SHA" ]]; then
+            echo "::error::Set expected_source_sha to the reviewed source commit."
+            exit 1
+          fi
+          if [[ -n "$EXPECTED_SHA" ]]; then
+            [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$PLANNED_SHA" ]] || {
+              echo "::error::The branch head differs from the reviewed commit."
+              exit 1
+            }
+          fi
 
   compile:
     name: Test and build unsigned candidate
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     environment: ${{ needs.plan.outputs.rehearsal == 'true' && 'native-ci-rehearsal' || 'native-release-build' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -153,9 +174,12 @@ jobs:
         with:
           working_directory: release-source
           cache_dependencies: 'false'
-      - name: Run checkpoint and cloud tests
+      - name: Run checkpoint and cloud tests at the candidate commit
         working-directory: release-source
+        env:
+          SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
         run: |
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
           npm run test:fast
           npm --prefix services/cloud test
       - name: Build and test the candidate
@@ -187,25 +211,17 @@ jobs:
           else
             args+=("-PnativeReleaseVersionCode=$VERSION_CODE")
           fi
-          checks=(
-            :domain-core:test :state-store:test :focus-core:test :presentation-core:test :export-core:test :world-core:test
-            :platform-audio:testReleaseUnitTest :platform-weather:testReleaseUnitTest
-            :platform-updates:testReleaseUnitTest :platform-cloud:testReleaseUnitTest
-            :world-filament:testReleaseUnitTest :app:testReleaseUnitTest
-          )
-          if [[ -z "$BETA_NUMBER" ]]; then
-            checks=(:nativeReleaseHostChecks)
-            if [[ "$STOP_ON_TEST_FAILURE" != true && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
-              args+=(--continue)
-            fi
+          if [[ "$STOP_ON_TEST_FAILURE" != true && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
+            args+=(--continue)
           fi
           bash apps/android/android/gradlew -p apps/native-android --no-daemon --max-workers=2 \
-            -PmatcPath="$BLOCKCOLC_MATC" "${args[@]}" "${checks[@]}" :app:assembleRelease
+            -PmatcPath="$BLOCKCOLC_MATC" "${args[@]}" :nativeReleaseHostChecks :app:assembleRelease
           mkdir -p "$RUNNER_TEMP/unsigned"
           cp apps/native-android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned/unsigned.apk"
           sha=$(sha256sum "$RUNNER_TEMP/unsigned/unsigned.apk" | cut -d ' ' -f 1)
           jq -n --arg commit "$SOURCE_SHA" --arg version "$VERSION" --arg code "$VERSION_CODE" --arg sha "$sha" \
-            '{commit:$commit, version:$version, versionCode:$code, unsignedSha256:$sha}' \
+            '{commit:$commit, version:$version, versionCode:$code, unsignedSha256:$sha,
+              checks:{commit:$commit, checkpoint:true, cloud:true, nativeReleaseHostChecks:true}}' \
             > "$RUNNER_TEMP/unsigned/candidate.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -252,7 +268,8 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           receipt="$RUNNER_TEMP/unsigned/candidate.json"
           jq -e --arg sha "$SOURCE_SHA" --arg version "$VERSION" --arg code "$VERSION_CODE" \
-            '.commit == $sha and .version == $version and .versionCode == $code' "$receipt" >/dev/null
+            '.commit == $sha and .version == $version and .versionCode == $code and
+             .checks == {commit:$sha, checkpoint:true, cloud:true, nativeReleaseHostChecks:true}' "$receipt" >/dev/null
           source_sha=$(jq -er '.unsignedSha256 | select(test("^[0-9a-f]{64}$"))' "$receipt")
           echo "$source_sha  $RUNNER_TEMP/unsigned/unsigned.apk" | sha256sum -c -
           directory=$(mktemp -d "$RUNNER_TEMP/blockcolc-signing.XXXXXX")

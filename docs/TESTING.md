@@ -61,13 +61,13 @@ npm run package:local-builtins -w @blockcolc/litematic -- <输入目录>
 
 在受保护 **`main`** 分支手动 `workflow_dispatch` 触发，按最小权限拆分为 4 段作业：
 1. **plan**：运行 `apps/native-android/tools/plan-native-release.mjs`（Node 24），按仓库变量 `BLOCKCOLC_SIGNED_SOURCE_BRANCHES` 解析白名单分支与 `source_sha`（`codex/native-beta` → `beta`、`issue-1-iris-rendering` → `iris-rendering`），读取 `source_sha` 的 `version.json`，并**对照 GitHub 已发布 Releases 校验 `version_code` 严格递增**（高于历史最高已发构建号）。
-2. **compile**（`native-release-build`，关闭依赖缓存 `cache_dependencies: 'false'`）：检出 `source_sha`，注入和风天气凭据，运行 `npm run test:fast` 与 `npm --prefix services/cloud test`；Beta 跑 11 个核心/平台/宿主模块单测，正式版跑完整 `:nativeReleaseHostChecks`，输出无签名 APK 与 `candidate.json`。
+2. **compile**（`native-release-build`，关闭依赖缓存 `cache_dependencies: 'false'`）：检出 `source_sha`，注入和风天气凭据，运行 `npm run test:fast` 与 `npm --prefix services/cloud test`；所有渠道在同一候选 SHA 上跑完整 `:nativeReleaseHostChecks`（包括 world-core、state-store-android、Android lint、JSON ABI），输出无签名 APK 与 `candidate.json`。
 3. **sign**（`native-release-signing`）：在 `main` 检出下复核 `unsignedSha256`，执行 16 KiB `zipalign` 与正式证书签名，并由 `check-user-preview-package.mjs` 核验包名、证书指纹、版本（从 `source_sha` 读取 `version.json` 与 `local-blueprints-manifest.json`）、诊断符号已移除、16 KiB 对齐及内嵌云端根 CA（`blockcolc-cloud-ca.pem` **固定对照受保护 `main` 校验**，轮换 CA 需先合入 `main`）。
 4. **draft**（唯一持 `contents: write` 权限）：运行 `verify-native-release-draft.mjs`（Node 24），自动生成规范标题（如 `v3.2.0 Beta 14`）与含 `versionCode` 的元数据页脚，上传 APK 后立即回下载逐字节核对 SHA-256；勾选 `publish_test_release` 时公开为 Pre-release。
 
 辅助开关：勾选 `verify_credentials` 可单独核验天气与签名凭据；勾选 `rehearse` 使用 `native-ci-rehearsal` 测试证书演练全流程并在核验后自动清理临时草稿。
 
-> **跳过重复等待**：推送 `codex/native-beta` 会自动触发 `Native Android CI`。直接发 Beta 时，`Native Android signed candidate` 的 `compile` 会在干净无缓存环境独立重跑 `test:fast`、云端单测与核心原生单测，以签名候选工作流结果为准即可，无需先等推送 CI 跑完。
+> **跳过重复等待**：推送 `codex/native-beta` 会自动触发 `Native Android CI`。直接发 Beta 时，`Native Android signed candidate` 的 `compile` 会在干净无缓存环境独立重跑 `test:fast`、云端单测与全部原生宿主发布门禁，以签名候选工作流结果为准即可，无需先等推送 CI 跑完。
 
 ## Beta 发布
 
@@ -77,6 +77,7 @@ npm run package:local-builtins -w @blockcolc/litematic -- <输入目录>
 2. 将提交推送到受保护分支 `codex/native-beta`（Ruleset 放行 `@Dieight` 直推，协作者走 PR 审批）。
 3. 在 GitHub Actions 运行 **Native Android signed candidate**（workflow 分支固定选 `main`）：
    - `source_branch`: `codex/native-beta`
+   - `expected_source_sha`: 已审查并验收的完整 40 位提交 SHA；分支移动后需重新验收
    - `version_code`: 高于历史所有已发布 APK 的整数（`plan` 自动校验）
    - `beta_number`: 递增的 Beta 序号
    - `beta_target`: 目标正式版本线（如 `3.2.0`，与 `version.json` 一致时可留空）
