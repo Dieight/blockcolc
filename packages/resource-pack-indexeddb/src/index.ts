@@ -108,7 +108,8 @@ export class IndexedDbResourcePackRepository implements ResourcePackRepository {
   async save(input: SaveResourcePackInput): Promise<ResourcePackListItem> {
     // Detach caller-owned buffers before the first await. IndexedDB reads below
     // already supply isolated clones; do not clone them again during migration.
-    const record = structuredClone(parseStoredResourcePack({ ...input, schemaVersion: 1 }));
+    const validated = parseStoredResourcePack({ ...input, schemaVersion: 1 });
+    const record = { ...validated, archive: new Uint8Array(validated.archive), manifest: structuredClone(validated.manifest) };
     const summary = toSummary(record);
     const selectionRevision = newSelectionRevision();
     const db = await this.database();
@@ -409,7 +410,13 @@ function isPackSummary(value: unknown): value is PackSummary {
 
 function parseStoredResourcePackOrUndefined(value: unknown): StoredResourcePack | undefined {
   try {
-    return parseStoredResourcePack(value);
+    const record = parseStoredResourcePack(value);
+    // A raw legacy view can point into a larger buffer. Expose only its
+    // archive bytes, and avoid copying already compact IndexedDB results.
+    if (record.archive.byteOffset || record.archive.byteLength !== record.archive.buffer.byteLength) {
+      record.archive = new Uint8Array(record.archive);
+    }
+    return record;
   } catch {
     return undefined;
   }

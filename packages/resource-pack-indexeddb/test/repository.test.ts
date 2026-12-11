@@ -746,6 +746,24 @@ describe("IndexedDbResourcePackRepository", () => {
     repo.close();
   });
 
+  it("stores only the selected archive view and detaches it from caller-owned bytes", async () => {
+    const name = databaseName();
+    const repo = repository(name);
+    const value = fixture("view", "2026-07-26T01:00:00.000Z");
+    const backing = Uint8Array.from([99, 1, 2, 88]);
+    value.archive = backing.subarray(1, 3);
+    const saving = repo.save(value);
+    backing.fill(0);
+    await saving;
+    const db = await openRaw(name);
+    const raw = await requestResult(db.transaction("resourcePacks").objectStore("resourcePacks").get("view"));
+    expect(raw.archive).toEqual(Uint8Array.from([1, 2]));
+    expect(raw.archive.byteOffset).toBe(0);
+    expect(raw.archive.buffer.byteLength).toBe(2);
+    db.close();
+    repo.close();
+  });
+
   it("settings list, unrelated save and deletion never fetch archive bodies", async () => {
     const name = databaseName();
     const repo = repository(name);
