@@ -202,3 +202,23 @@ test('out-of-order focusHistory never double-counts overlapping external backfil
   const total = f.workspace().focusHistory.reduce((sum, row) => sum + row.actualDurationMs, 0);
   assert.equal(total, 130 * minute);
 });
+
+
+test('external focus starts the next habit building with a valid decay anchor', async t => {
+  const f = await fixture(t);
+  const setup = execute(createInitialState('UTC'), { type: 'EnableDecay',
+    damagePerMissedPlannedDayBasisPoints: 100, gracePlannedDays: 0 }, { now: () => new Date(start) });
+  assert.equal(setup.ok, true);
+  f.push({ ...splitDomain(setup.state).entries, '@preferences': canonical({ ...prefs, habitTargetRounds: 10 }) });
+  f.advance(400 * minute);
+  const first = f.offline('first-building', 100, 350);
+  assert.equal(first.rounds, 10);
+  assert.equal(f.workspace().projectConditions[0].inactivityAnchorAt, null);
+  // Backfilling an earlier round must not date the new building before its predecessor.
+  assert.equal(f.offline('next-building', 0, 25).rounds, 1);
+  const state = f.workspace();
+  assert.equal(state.projects[0].habit.cycleNumber, 2);
+  assert.equal(state.projects[0].habit.awaitingNextBuilding, false);
+  assert.equal(state.projectConditions[0].inactivityAnchorAt, stamp(350));
+  assert.equal(state.projectConditions[0].assessedMissedPlannedDays, 0);
+});
