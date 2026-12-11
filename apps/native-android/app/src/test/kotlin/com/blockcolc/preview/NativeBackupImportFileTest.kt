@@ -44,4 +44,19 @@ class NativeBackupImportFileTest {
         val original=temporary.newFile();original.writeBytes(archive().also{it[0]=' '.code.toByte()})
         assertFalse(capture.matches(original));original.appendText(" ");assertFalse(capture.matches(original))
     }
+    @Test fun startupSweepDropsOnlyOldPreviewFilesInTheStagingDirectory(){
+        val staging=temporary.newFolder("import-pending")
+        val retained=temporary.newFolder("import-originals")
+        val old=NativeBackupImportFile.capture(staging,archive().inputStream())
+        val unrelated=File(staging,"keep.json").apply{writeText("keep")}
+        val subdirectory=File(staging,"backup-dir.pending").apply{check(mkdir())}
+        val nested=File(subdirectory,"backup-1.pending").apply{writeText("other")}
+        val source=File(retained,"backup-2.pending").apply{writeText("retained")}
+        NativeBackupImportFile.discardAbandoned(staging)
+        NativeBackupImportFile.discardAbandoned(staging)
+        assertFalse(old.file.exists())
+        assertEquals("keep",unrelated.readText());assertEquals("other",nested.readText());assertEquals("retained",source.readText())
+        val current=NativeBackupImportFile.capture(staging,archive().inputStream())
+        assertEquals(BackupCodec.read(archive()).domain,current.read().domain)
+    }
 }

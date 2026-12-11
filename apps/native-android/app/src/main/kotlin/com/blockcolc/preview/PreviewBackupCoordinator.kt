@@ -41,6 +41,19 @@ internal class PreviewBackupCoordinator(
 
     private var pendingImport: PendingBackup? = null
     private var importIssue: BackupImportIssue? = null
+    private val stagingDirectory = File(context.filesDir, "import-pending")
+
+    init {
+        // Runs ahead of capture/confirmation on the same actor, once per
+        // process. Never sweep retained originals or a current preview.
+        actor.execute {
+            try {
+                NativeBackupImportFile.discardAbandoned(stagingDirectory)
+            } catch (error: Exception) {
+                android.util.Log.w("BlockcolcStorage", "Import staging cleanup deferred", error)
+            }
+        }
+    }
 
     val hasPendingImport: Boolean get() = pendingImport != null
     val summary: String? get() = pendingImport?.summary
@@ -137,7 +150,7 @@ internal class PreviewBackupCoordinator(
             try {
                 discardPending()
                 val staged = context.contentResolver.openInputStream(uri)!!.use {
-                    NativeBackupImportFile.capture(File(context.filesDir, "import-pending"), it)
+                    NativeBackupImportFile.capture(stagingDirectory, it)
                 }
                 capture = staged
                 val backup = staged.read()
