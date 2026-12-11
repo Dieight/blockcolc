@@ -1,6 +1,7 @@
 import { openSecondarySetting } from './settings-controls';
 import { expect, test } from '@playwright/test';
 import { strToU8, zipSync } from 'fflate';
+import { parseJava16xResourcePack } from '@blockcolc/resource-pack';
 import { existsSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { basename, resolve } from 'node:path';
@@ -11,6 +12,15 @@ import { waitForPreparedWorld } from './world-ready';
 
 test('imports, persists, switches and safely deletes a local Java resource pack', async ({page}) => {
   const archive=Buffer.from(makePack());
+  // Import, render, select and delete through the real settings panel. None
+  // of these user actions is allowed to bulk-clone all archive bodies.
+  await page.addInitScript(() => {
+    const getAll = IDBObjectStore.prototype.getAll;
+    IDBObjectStore.prototype.getAll = function (...args) {
+      if (this.name === 'resourcePacks') throw new Error('Unexpected archive bulk read');
+      return getAll.apply(this, args);
+    };
+  });
   // F17: resource-pack settings are an existing-user surface.  An empty
   // workspace after the first setup is still allowed to visit settings; do
   // not accidentally exercise the first-project navigation gate here.
@@ -57,6 +67,46 @@ test('imports, persists, switches and safely deletes a local Java resource pack'
   await page.getByRole('button',{name:'设置'}).click(); await openSecondarySetting(page,'方块材质包');
   await expect(page.locator('.resource-pack-current')).toContainText('正在使用');
   await expect(page.locator('.resource-pack-setting-list li')).toHaveCount(0);
+});
+
+test('Settings upgrades an authentic v1 resource library in place', async ({ page }) => {
+  const archive = makePack();
+  const manifest = parseJava16xResourcePack(archive);
+  // Create the predecessor database before the production application opens
+  // this isolated test origin. Both records contain actual synthetic ZIPs.
+  await page.route('**/__seed_legacy', route => route.fulfill({ contentType: 'text/html', body: '<title>Legacy fixture</title>' }));
+  await page.goto('/__seed_legacy');
+  await page.evaluate(async ({ archive, manifest }) => {
+    localStorage.setItem('blockcolc-first-project-setup-v1', '1');
+    const opening = indexedDB.open('blockcolc-resource-packs-v1', 1);
+    opening.onupgradeneeded = () => {
+      const bodies = opening.result.createObjectStore('resourcePacks', { keyPath: 'id' });
+      const metadata = opening.result.createObjectStore('metadata', { keyPath: 'key' });
+      for (const id of ['legacy-active', 'legacy-base']) bodies.put({
+        schemaVersion: 1, id, name: id, importedAt: '2026-08-20T01:00:00.000Z', archive, manifest,
+      });
+      metadata.put({ key: 'active-pack', packId: 'legacy-active' });
+      metadata.put({ key: 'base-pack', packId: 'legacy-base' });
+    };
+    await new Promise<void>((resolve, reject) => {
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => { opening.result.close(); resolve(); };
+    });
+  }, { archive, manifest });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await openSecondarySetting(page, '方块材质包');
+  const rows = page.locator('.resource-pack-setting-list li');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: 'legacy-active' }).getByRole('button', { name: '使用中' })).toBeDisabled();
+  const base = rows.filter({ hasText: 'legacy-base' });
+  await expect(base).toContainText('1 张纹理');
+  await expect(base.getByText('基础层', { exact: true })).toBeVisible();
+  await base.getByRole('button', { name: '删除“legacy-base”' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '删除资源包' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.getByRole('button', { name: '使用中' })).toBeDisabled();
 });
 
 test('a selected base completes a separate active appearance pack across the renderer boundary', async ({page}) => {

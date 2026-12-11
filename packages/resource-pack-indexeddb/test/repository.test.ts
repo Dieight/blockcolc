@@ -692,22 +692,103 @@ describe("IndexedDbResourcePackRepository", () => {
     repaired.close();
   });
 
-  it("keeps legacy version-1 storage valid when no base metadata exists", async () => {
+  it("migrates a real v1 database one row at a time without changing blobs or choosing a new pack", async () => {
     const name = databaseName();
-    const legacy = repository(name);
-    await legacy.save(fixture("legacy", "2026-07-26T01:00:00.000Z"));
-    legacy.close();
+    const opening = indexedDb.open(name, 1);
+    opening.onupgradeneeded = () => {
+      opening.result.createObjectStore("resourcePacks", { keyPath: "id" });
+      opening.result.createObjectStore("metadata", { keyPath: "key" });
+    };
+    const v1 = await requestResult(opening);
+    const tx = v1.transaction(["resourcePacks", "metadata"], "readwrite");
+    const old = { ...fixture("older", "2026-07-26T01:00:00.000Z"), schemaVersion: 1 };
+    tx.objectStore("resourcePacks").put(old);
+    tx.objectStore("resourcePacks").put({ ...fixture("newer", "2026-08-26T01:00:00.000Z"), schemaVersion: 1 });
+    tx.objectStore("resourcePacks").put({ id: "unsupported", schemaVersion: 77, archive: "retained" });
+    tx.objectStore("metadata").put({ key: "active-pack", packId: "older" });
+    // Early versions have no base-pack key or selection-revision.
+    await transactionDone(tx);
+    v1.close();
 
-    const reloaded = repository(name);
-    expect(await reloaded.getBase()).toBeUndefined();
-    expect(await reloaded.list()).toEqual([
-      expect.objectContaining({ id: "legacy", active: true, base: false }),
+    const migrated = repository(name);
+    expect((await migrated.list()).map(({ id, active, base }) => [id, active, base])).toEqual([
+      ["newer", false, false], ["older", true, false],
     ]);
-    reloaded.close();
-
+    expect(await migrated.getActive()).toEqual(old);
+    expect(await migrated.getBase()).toBeUndefined();
+    migrated.close();
     const database = await openRaw(name);
-    expect(database.version).toBe(1);
+    expect(database.version).toBe(2);
+    const read = database.transaction(["resourcePackSummaries", "resourcePacks"], "readonly");
+    const [summaries, unsupported] = await Promise.all([
+      requestResult(read.objectStore("resourcePackSummaries").getAll()),
+      requestResult(read.objectStore("resourcePacks").get("unsupported")),
+    ]);
+    expect(summaries).toHaveLength(2);
+    expect(summaries[0]).not.toHaveProperty("archive");
+    expect(summaries[0]).not.toHaveProperty("manifest");
+    expect(unsupported.archive).toBe("retained");
     database.close();
+  });
+
+  it("can retry an upgrade on the same repository after an old open tab closes", async () => {
+    const name = databaseName();
+    const opening = indexedDb.open(name, 1);
+    opening.onupgradeneeded = () => {
+      opening.result.createObjectStore("resourcePacks", { keyPath: "id" });
+      opening.result.createObjectStore("metadata", { keyPath: "key" });
+    };
+    const legacy = await requestResult(opening);
+    const repo = repository(name);
+    await expect(repo.list()).rejects.toThrow(/blocked/);
+    legacy.close();
+    expect(await repo.list()).toEqual([]);
+    repo.close();
+  });
+
+  it("settings list, unrelated save and deletion never fetch archive bodies", async () => {
+    const name = databaseName();
+    const repo = repository(name);
+    const pack = fixture("selected", "2026-07-26T01:00:00.000Z");
+    pack.archive = new Uint8Array(2 * 1024 * 1024);
+    await repo.save(pack);
+    await repo.selectBase("selected");
+    const db = await openRaw(name);
+    const proto = Object.getPrototypeOf(db.transaction("resourcePacks").objectStore("resourcePacks")) as IDBObjectStore;
+    const fullReads = [vi.spyOn(proto, "get"), vi.spyOn(proto, "getAll"), vi.spyOn(proto, "openCursor")];
+    try {
+      await repo.save(fixture("other", "2026-07-26T01:00:00.000Z"));
+      expect((await repo.list()).find(row => row.id === "selected")).toMatchObject({
+        archiveBytes: 2 * 1024 * 1024, active: true, base: true,
+      });
+      expect(await repo.delete("other")).toBe("selected");
+      expect(await repo.getSelectionMetadata()).toMatchObject({ activeId: "selected", baseId: "selected" });
+      expect(fullReads.flatMap(spy => spy.mock.contexts.map(store => (store as IDBObjectStore).name))).not.toContain("resourcePacks");
+    } finally {
+      fullReads.forEach(spy => spy.mockRestore());
+      db.close();
+      repo.close();
+    }
+  });
+
+  it("deletion rolls back the archive, summary and both selections if the final write fails", async () => {
+    const name = databaseName();
+    const repo = repository(name);
+    await repo.save(fixture("selected", "2026-07-26T01:00:00.000Z"));
+    await repo.selectBase("selected");
+    const before = await repo.getSelectionMetadata();
+    const db = await openRaw(name);
+    const proto = Object.getPrototypeOf(db.transaction("metadata").objectStore("metadata")) as IDBObjectStore;
+    const original = proto.put;
+    const spy = vi.spyOn(proto, "put").mockImplementation(function(this: IDBObjectStore, value, key) {
+      if (this.name === "metadata" && value.key === "selection-revision") throw new Error("late write failed");
+      return original.call(this, value, key);
+    });
+    try { await expect(repo.delete("selected")).rejects.toThrow("late write failed"); }
+    finally { spy.mockRestore(); db.close(); }
+    expect(await repo.getSelectionMetadata()).toEqual(before);
+    expect((await repo.get("selected"))?.archive).toHaveLength(4);
+    expect(await repo.list()).toEqual([expect.objectContaining({ id: "selected", active: true, base: true })]);
   });
 
   it("ignores unsupported or corrupt records and repairs a broken active pointer", async () => {
@@ -901,7 +982,7 @@ function crc32(bytes: Uint8Array): number {
 
 function openRaw(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDb.open(name, 1);
+    const request = indexedDb.open(name);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });

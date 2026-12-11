@@ -9,7 +9,8 @@ import {
   type ResourcePackManifest,
 } from "@blockcolc/resource-pack";
 
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+const SUMMARY_STORE = "resourcePackSummaries";
 const PACK_STORE = "resourcePacks";
 const METADATA_STORE = "metadata";
 const ACTIVE_KEY = "active-pack";
@@ -50,6 +51,8 @@ export interface ResourcePackListItem {
   active: boolean;
   base?: boolean;
 }
+
+type PackSummary = Omit<ResourcePackListItem, "active" | "base">;
 
 export interface ResourcePackSelectionMetadata {
   revision: string;
@@ -103,32 +106,29 @@ export class IndexedDbResourcePackRepository implements ResourcePackRepository {
   }
 
   async save(input: SaveResourcePackInput): Promise<ResourcePackListItem> {
-    const record = parseStoredResourcePack({ ...input, schemaVersion: 1 });
+    // Detach caller-owned buffers before the first await. IndexedDB reads below
+    // already supply isolated clones; do not clone them again during migration.
+    const record = structuredClone(parseStoredResourcePack({ ...input, schemaVersion: 1 }));
+    const summary = toSummary(record);
     const selectionRevision = newSelectionRevision();
     const db = await this.database();
-    const transaction = db.transaction([PACK_STORE, METADATA_STORE], "readwrite");
+    const transaction = db.transaction([PACK_STORE, SUMMARY_STORE, METADATA_STORE], "readwrite");
     const done = transactionDone(transaction);
     try {
       const packStore = transaction.objectStore(PACK_STORE);
       const metadataStore = transaction.objectStore(METADATA_STORE);
       packStore.put(record);
+      transaction.objectStore(SUMMARY_STORE).put(summary);
       const current = await requestResult<unknown>(metadataStore.get(ACTIVE_KEY));
       const currentBase = await requestResult<unknown>(metadataStore.get(BASE_KEY));
       const activeId = parseActiveId(current);
-      const activeRecord = activeId === null
-        ? undefined
-        : parseStoredResourcePackOrUndefined(await requestResult<unknown>(packStore.get(activeId)));
-      const selectedId = !isActiveRecord(current)
-        ? record.id
-        : current.packId === null
-          ? null
-          : (activeRecord?.id ?? null);
+      const selectedId = isActiveRecord(current) ? await existingSummaryId(transaction, activeId) : record.id;
       if (selectedId !== activeId || !isActiveRecord(current)) {
         metadataStore.put({ key: ACTIVE_KEY, packId: selectedId } satisfies ActivePackRecord);
       }
       metadataStore.put(selectionRevision);
       await done;
-      return toListItem(record, selectedId, parseBaseId(currentBase));
+      return { ...summary, active: record.id === selectedId, base: record.id === parseBaseId(currentBase) };
     } catch (error) {
       abort(transaction, done);
       throw error;
@@ -137,7 +137,7 @@ export class IndexedDbResourcePackRepository implements ResourcePackRepository {
 
   async list(): Promise<ResourcePackListItem[]> {
     const { records, activeId, baseId } = await this.readAndRepairSelections();
-    return records.map((record) => toListItem(record, activeId, baseId));
+    return records.map(summary => ({ ...summary, active: summary.id === activeId, base: summary.id === baseId }));
   }
 
   async get(id: string): Promise<StoredResourcePack | undefined> {
@@ -208,10 +208,9 @@ export class IndexedDbResourcePackRepository implements ResourcePackRepository {
 
   async getSelectionMetadata(): Promise<ResourcePackSelectionMetadata> {
     const db = await this.database();
-    const transaction = db.transaction([PACK_STORE, METADATA_STORE], "readwrite");
+    const transaction = db.transaction([PACK_STORE, SUMMARY_STORE, METADATA_STORE], "readwrite");
     const done = transactionDone(transaction);
     try {
-      const packs = transaction.objectStore(PACK_STORE);
       const metadata = transaction.objectStore(METADATA_STORE);
       const [rawActive, rawBase, rawRevision] = await Promise.all([
         requestResult<unknown>(metadata.get(ACTIVE_KEY)),
@@ -220,12 +219,9 @@ export class IndexedDbResourcePackRepository implements ResourcePackRepository {
       ]);
       const requestedActiveId = parseActiveId(rawActive);
       const requestedBaseId = parseBaseId(rawBase);
-      const [activeExists, baseExists] = await Promise.all([
-        requestedActiveId === null ? Promise.resolve(true) : requestResult(packs.getKey(requestedActiveId) as unknown as IDBRequest<unknown>).then(value => value !== undefined),
-        requestedBaseId === null ? Promise.resolve(true) : requestResult(packs.getKey(requestedBaseId) as unknown as IDBRequest<unknown>).then(value => value !== undefined),
+      const [activeId, baseId] = await Promise.all([
+        existingSummaryId(transaction, requestedActiveId), existingSummaryId(transaction, requestedBaseId),
       ]);
-      const activeId = activeExists && isActiveRecord(rawActive) ? requestedActiveId : null;
-      const baseId = baseExists && isBaseRecord(rawBase) ? requestedBaseId : null;
       const activeNeedsRepair = rawActive !== undefined
         && (activeId !== requestedActiveId || !isActiveRecord(rawActive));
       const baseNeedsRepair = rawBase !== undefined
@@ -250,24 +246,18 @@ export class IndexedDbResourcePackRepository implements ResourcePackRepository {
     assertId(id);
     const selectionRevision = newSelectionRevision();
     const db = await this.database();
-    const transaction = db.transaction([PACK_STORE, METADATA_STORE], "readwrite");
+    const transaction = db.transaction([PACK_STORE, SUMMARY_STORE, METADATA_STORE], "readwrite");
     const done = transactionDone(transaction);
     try {
-      const packStore = transaction.objectStore(PACK_STORE);
-      packStore.delete(id);
-      const rawRecords = await requestResult<unknown[]>(packStore.getAll());
-      const records = validRecords(rawRecords);
-      const current = await requestResult<unknown>(transaction.objectStore(METADATA_STORE).get(ACTIVE_KEY));
-      const currentId = parseActiveId(current);
-      const nextId = currentId !== id && records.some((record) => record.id === currentId)
-        ? currentId
-        : null;
+      transaction.objectStore(PACK_STORE).delete(id);
+      transaction.objectStore(SUMMARY_STORE).delete(id);
       const metadataStore = transaction.objectStore(METADATA_STORE);
-      const currentBase = await requestResult<unknown>(metadataStore.get(BASE_KEY));
-      const currentBaseId = parseBaseId(currentBase);
-      const nextBaseId = currentBaseId !== id && records.some((record) => record.id === currentBaseId)
-        ? currentBaseId
-        : null;
+      const [current, currentBase] = await Promise.all([
+        requestResult<unknown>(metadataStore.get(ACTIVE_KEY)), requestResult<unknown>(metadataStore.get(BASE_KEY)),
+      ]);
+      const [nextId, nextBaseId] = await Promise.all([
+        existingSummaryId(transaction, parseActiveId(current)), existingSummaryId(transaction, parseBaseId(currentBase)),
+      ]);
       metadataStore.put({ key: ACTIVE_KEY, packId: nextId } satisfies ActivePackRecord);
       metadataStore.put({ key: BASE_KEY, packId: nextBaseId } satisfies BasePackRecord);
       metadataStore.put(selectionRevision);
@@ -282,18 +272,24 @@ export class IndexedDbResourcePackRepository implements ResourcePackRepository {
   async clear(): Promise<void> {
     const selectionRevision = newSelectionRevision();
     const db = await this.database();
-    const transaction = db.transaction([PACK_STORE, METADATA_STORE], "readwrite");
+    const transaction = db.transaction([PACK_STORE, SUMMARY_STORE, METADATA_STORE], "readwrite");
     const done = transactionDone(transaction);
-    transaction.objectStore(PACK_STORE).clear();
-    const metadata = transaction.objectStore(METADATA_STORE);
-    metadata.put({ key: ACTIVE_KEY, packId: null } satisfies ActivePackRecord);
-    metadata.put({ key: BASE_KEY, packId: null } satisfies BasePackRecord);
-    metadata.put(selectionRevision);
-    await done;
+    try {
+      transaction.objectStore(PACK_STORE).clear();
+      transaction.objectStore(SUMMARY_STORE).clear();
+      const metadata = transaction.objectStore(METADATA_STORE);
+      metadata.put({ key: ACTIVE_KEY, packId: null } satisfies ActivePackRecord);
+      metadata.put({ key: BASE_KEY, packId: null } satisfies BasePackRecord);
+      metadata.put(selectionRevision);
+      await done;
+    } catch (error) {
+      abort(transaction, done);
+      throw error;
+    }
   }
 
   close(): void {
-    if (this.databasePromise) void this.databasePromise.then((database) => database.close());
+    if (this.databasePromise) void this.databasePromise.then((database) => database.close(), () => {});
     this.databasePromise = undefined;
   }
 
@@ -302,7 +298,7 @@ export class IndexedDbResourcePackRepository implements ResourcePackRepository {
    * whenever the resident world refreshed its pack layers. */
   private async readSelected(key: typeof ACTIVE_KEY | typeof BASE_KEY): Promise<StoredResourcePack | undefined> {
     const db = await this.database();
-    const transaction = db.transaction([PACK_STORE, METADATA_STORE], "readwrite");
+    const transaction = db.transaction([PACK_STORE, SUMMARY_STORE, METADATA_STORE], "readwrite");
     const done = transactionDone(transaction);
     try {
       const metadataStore = transaction.objectStore(METADATA_STORE);
@@ -311,6 +307,8 @@ export class IndexedDbResourcePackRepository implements ResourcePackRepository {
       const selected = requestedId === null ? undefined : parseStoredResourcePackOrUndefined(
         await requestResult<unknown>(transaction.objectStore(PACK_STORE).get(requestedId)),
       );
+      // A reader that detects damage should not leave a stale list entry.
+      if (requestedId !== null && !selected) transaction.objectStore(SUMMARY_STORE).delete(requestedId);
       const validSelection = key === ACTIVE_KEY ? isActiveRecord(rawSelection) : isBaseRecord(rawSelection);
       if (!validSelection || (requestedId !== null && !selected)) {
         metadataStore.put({ key, packId: selected?.id ?? null });
@@ -325,26 +323,30 @@ export class IndexedDbResourcePackRepository implements ResourcePackRepository {
   }
 
   private async readAndRepairSelections(): Promise<{
-    records: StoredResourcePack[];
+    records: PackSummary[];
     activeId: string | null;
     baseId: string | null;
   }> {
     const db = await this.database();
-    const transaction = db.transaction([PACK_STORE, METADATA_STORE], "readwrite");
+    const transaction = db.transaction([PACK_STORE, SUMMARY_STORE, METADATA_STORE], "readwrite");
     const done = transactionDone(transaction);
     try {
       const packStore = transaction.objectStore(PACK_STORE);
       const metadataStore = transaction.objectStore(METADATA_STORE);
-      const rawRecords = await requestResult<unknown[]>(packStore.getAll());
-      const records = validRecords(rawRecords);
-      const rawActive = await requestResult<unknown>(metadataStore.get(ACTIVE_KEY));
+      const [rows, keys, rawActive, rawBase] = await Promise.all([
+        requestResult<unknown[]>(transaction.objectStore(SUMMARY_STORE).getAll()),
+        requestResult(packStore.getAllKeys()),
+        requestResult<unknown>(metadataStore.get(ACTIVE_KEY)), requestResult<unknown>(metadataStore.get(BASE_KEY)),
+      ]);
+      const bodyKeys = new Set(keys);
+      const records = rows.filter(isPackSummary).filter(item => bodyKeys.has(item.id))
+        .sort((left, right) => right.importedAt.localeCompare(left.importedAt) || left.id.localeCompare(right.id));
       const requestedActiveId = parseActiveId(rawActive);
       const activeId = records.some((record) => record.id === requestedActiveId) ? requestedActiveId : null;
       let repaired = requestedActiveId !== activeId || !isActiveRecord(rawActive);
       if (repaired) {
         metadataStore.put({ key: ACTIVE_KEY, packId: activeId } satisfies ActivePackRecord);
       }
-      const rawBase = await requestResult<unknown>(metadataStore.get(BASE_KEY));
       const requestedBaseId = parseBaseId(rawBase);
       const baseId = records.some((record) => record.id === requestedBaseId) ? requestedBaseId : null;
       if (requestedBaseId !== baseId || !isBaseRecord(rawBase)) {
@@ -363,9 +365,10 @@ export class IndexedDbResourcePackRepository implements ResourcePackRepository {
   private database(): Promise<IDBDatabase> {
     if (!this.databasePromise) {
       let pending!: Promise<IDBDatabase>;
-      pending = openDatabase(this.indexedDb, this.databaseName, () => {
-        if (this.databasePromise === pending) this.databasePromise = undefined;
-      });
+      const forget = () => { if (this.databasePromise === pending) this.databasePromise = undefined; };
+      pending = openDatabase(this.indexedDb, this.databaseName, forget);
+      // A blocked/failed v1 upgrade can be retried after the old tab closes.
+      void pending.catch(forget);
       this.databasePromise = pending;
     }
     return this.databasePromise;
@@ -385,11 +388,23 @@ function isSelectionRevisionRecord(value: unknown): value is SelectionRevisionRe
     && typeof value.revision === "string" && /^[0-9a-f]{32}$/.test(value.revision);
 }
 
-function validRecords(values: unknown[]): StoredResourcePack[] {
-  return values
-    .map(parseStoredResourcePackOrUndefined)
-    .filter((record): record is StoredResourcePack => record !== undefined)
-    .sort((left, right) => right.importedAt.localeCompare(left.importedAt) || left.id.localeCompare(right.id));
+// Check only scalar metadata and the primary key, never the archive or manifest.
+async function existingSummaryId(tx: IDBTransaction, id: string | null): Promise<string | null> {
+  if (id === null) return null;
+  const [key, summary] = await Promise.all([
+    requestResult(tx.objectStore(PACK_STORE).getKey(id)),
+    requestResult<unknown>(tx.objectStore(SUMMARY_STORE).get(id)),
+  ]);
+  return key !== undefined && isPackSummary(summary) ? id : null;
+}
+
+function isPackSummary(value: unknown): value is PackSummary {
+  return isRecord(value) && typeof value.id === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(value.id)
+    && typeof value.name === "string" && value.name.trim() !== "" && value.name.length <= 160
+    && validInstant(value.importedAt) && Number.isSafeInteger(value.archiveBytes) && (value.archiveBytes as number) > 0
+    && Number.isSafeInteger(value.packFormat) && (value.packFormat as number) > 0
+    && Number.isSafeInteger(value.textureCount) && (value.textureCount as number) >= 0
+    && Array.isArray(value.namespaces) && value.namespaces.every(entry => typeof entry === "string");
 }
 
 function parseStoredResourcePackOrUndefined(value: unknown): StoredResourcePack | undefined {
@@ -410,22 +425,18 @@ function parseStoredResourcePack(value: unknown): StoredResourcePack {
   if (!(value.archive instanceof Uint8Array) || value.archive.byteLength === 0) {
     throw new Error("Resource-pack archive must be a non-empty Uint8Array.");
   }
-  const manifest = parseManifest(value.manifest);
-  // parseManifest already returns a validated defensive copy. Cloning the
-  // entire record again copied every PNG byte array a second time on each
-  // active/base-pack read; copy the archive buffer explicitly and retain the
-  // normalized manifest copy instead.
+  validateManifest(value.manifest);
   return {
     schemaVersion: 1,
     id: value.id,
     name: value.name.trim(),
     importedAt: value.importedAt,
-    archive: new Uint8Array(value.archive),
-    manifest,
+    archive: value.archive,
+    manifest: value.manifest,
   };
 }
 
-function parseManifest(value: unknown): StoredResourcePackManifest {
+function validateManifest(value: unknown): asserts value is StoredResourcePackManifest {
   if (
     !isRecord(value) || value.schemaVersion !== 1 || !isRecord(value.pack) ||
     !Array.isArray(value.textures) || !Array.isArray(value.blockStates) || !Array.isArray(value.models)
@@ -474,7 +485,6 @@ function parseManifest(value: unknown): StoredResourcePackManifest {
   validateSpecialTextures(value.specialTextures);
   for (const blockState of value.blockStates) validateBlockState(blockState);
   for (const model of value.models) validateBlockModel(model);
-  return structuredClone(value) as unknown as StoredResourcePackManifest;
 }
 
 const specialTextureNamespacePattern = /^[a-z0-9_.-]+$/;
@@ -825,7 +835,7 @@ function normalizedResourceLocation(value: unknown): value is string {
   return typeof value === "string" && value.length <= 512 && resourceLocationPattern.test(value);
 }
 
-function toListItem(record: StoredResourcePack, activeId: string | null, baseId: string | null = null): ResourcePackListItem {
+function toSummary(record: StoredResourcePack): PackSummary {
   return {
     id: record.id,
     name: record.name,
@@ -834,8 +844,6 @@ function toListItem(record: StoredResourcePack, activeId: string | null, baseId:
     packFormat: record.manifest.pack.packFormat,
     textureCount: record.manifest.textures.length + (record.manifest.specialTextures?.length ?? 0),
     namespaces: [...record.manifest.summary.namespaces],
-    active: record.id === activeId,
-    base: record.id === baseId,
   };
 }
 
@@ -883,10 +891,24 @@ function openDatabase(indexedDb: IDBFactory, name: string, onVersionChange: () =
   return new Promise((resolve, reject) => {
     let settled = false;
     const request = indexedDb.open(name, DB_VERSION);
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = event => {
+      if (settled) { request.transaction!.abort(); return; }
       const database = request.result;
       if (!database.objectStoreNames.contains(PACK_STORE)) database.createObjectStore(PACK_STORE, { keyPath: "id" });
       if (!database.objectStoreNames.contains(METADATA_STORE)) database.createObjectStore(METADATA_STORE, { keyPath: "key" });
+      const summaries = database.createObjectStore(SUMMARY_STORE, { keyPath: "id" });
+      if (event.oldVersion === 1) {
+        // Validate one legacy row at a time, without rewriting or duplicating
+        // archive bodies. Schema change and backfill commit (or abort) together.
+        const rows = request.transaction!.objectStore(PACK_STORE).openCursor();
+        rows.onsuccess = () => {
+          const cursor = rows.result;
+          if (!cursor) return;
+          const pack = parseStoredResourcePackOrUndefined(cursor.value);
+          if (pack) summaries.put(toSummary(pack));
+          cursor.continue();
+        };
+      }
     };
     request.onsuccess = () => {
       const database = request.result;
