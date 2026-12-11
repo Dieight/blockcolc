@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import com.blockcolc.weather.*
+import com.blockcolc.preview.NativeCloudController
 import java.util.IdentityHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -18,12 +19,30 @@ class NativeRealWeatherController private constructor(private val application:Ap
     private val number=AtomicInteger()
     private val network=Executors.newFixedThreadPool(2){Thread(it,"blockcolc-weather-network-${number.incrementAndGet()}")}
     private val cancellations=Executors.newSingleThreadExecutor{Thread(it,"blockcolc-weather-cancel")}
-    private val client=QWeatherClient(WeatherCredentials.fromLocalBuild(),{AndroidWeatherIdentity.read(application)})
+    // Device-local, excluded from Android backup and never part of synced Blockcolc preferences.
+    private val consentStore=application.getSharedPreferences("weather-relay-opt-in-v1",Context.MODE_PRIVATE)
+    @Volatile private var consent=consentStore.getBoolean("allow",false)
+    @Volatile private var cloud:NativeCloudController?=null
+    private var scope:String?=null
+    private val relay=WeatherRelay({consent},{cloud?.weatherAccount()}){path,body,account,request->
+        cloud?.requestWeather(path,body,account,request)?:throw RelayFailure(WeatherFailure.RELAY_LOGIN_REQUIRED)
+    }
+    private val client=QWeatherClient(relay)
     private val owners=IdentityHashMap<Any,Boolean>();private val listeners=linkedSetOf<(RealWeatherView)->Unit>()
     private var settingsReady=false;private var enabled=false;private var language="zh-CN"
     private val ports=object:RealWeatherPorts {
         override fun permissionGranted()=location.permissionGranted()
-        override fun locate(done:(WeatherResult<WeatherLocationFix>)->Unit)=location.request(done)
+        override fun accessFailure()=relay.accessFailure()
+        override fun locate(done:(WeatherResult<WeatherLocationFix>)->Unit):()->Unit {
+            val request=WeatherRequest();var stop:(()->Unit)?=null
+            network.execute{val ready=relay.status(request);main.post{
+                if(!request.cancelled)when(ready){
+                    is WeatherResult.Unavailable->done(ready)
+                    is WeatherResult.Available->stop=location.request(done)
+                }
+            }}
+            return {request.cancelAsync{cancellations.execute(it)};stop?.invoke()}
+        }
         override fun weather(location:WeatherLocationFix,language:String,done:(WeatherResult<CurrentWeather>)->Unit):()->Unit {
             val request=WeatherRequest()
             network.execute{val value=runCatching{client.current(location.coordinates,language,request)}
@@ -40,6 +59,20 @@ class NativeRealWeatherController private constructor(private val application:Ap
     }
     private val policy=RealWeatherCoordinator(ports,SystemClock::elapsedRealtime,System::currentTimeMillis,
         {delay,task->main.postDelayed(task,delay);{main.removeCallbacks(task)}},::publish)
+    internal fun bindCloud(next:NativeCloudController):()->Unit {
+        checkMain();cloud=next
+        return next.subscribe{
+            val current=next.weatherAccount()
+            if(scope!=current){scope=current;client.clearCalendarCache();policy.accessChanged()}
+        }
+    }
+    fun consented()=consent
+    fun mayRequestLocation()=relay.accessFailure()==null
+    fun setConsent(allow:Boolean){
+        checkMain();if(consent==allow)return
+        consent=allow;consentStore.edit().putBoolean("allow",allow).apply()
+        client.clearCalendarCache();policy.accessChanged()
+    }
     fun acquire(owner:Any){checkMain();check(!owners.containsKey(owner));owners[owner]=false}
     fun foreground(owner:Any,value:Boolean){checkMain();if(!owners.containsKey(owner))return;owners[owner]=value;sync()}
     fun release(owner:Any){checkMain();owners.remove(owner);sync()}

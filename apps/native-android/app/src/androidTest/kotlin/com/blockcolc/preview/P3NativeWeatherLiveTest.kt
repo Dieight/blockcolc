@@ -34,8 +34,9 @@ class P3NativeWeatherLiveTest {
         val identity=checkNotNull(AndroidWeatherIdentity.read(context));assertEquals("com.blockcolc.preview",identity.packageName)
         val started=SystemClock.elapsedRealtime();var settled:RealWeatherView?=null;var cleaned=false
         try{
-            assertTrue("Live scope needs the authorized local Android build configuration",WeatherCredentials.fromLocalBuild().configured)
+            org.junit.Assume.assumeTrue("Live-provider manual acceptance only",InstrumentationRegistry.getArguments().getString("approvedRealWeather")=="true")
             main{controller=NativeRealWeatherController.get(context)}
+            org.junit.Assume.assumeTrue("Use an explicitly consenting test account",controller!!.mayRequestLocation())
             assertFalse("The known restore package has no location permission",controller!!.permissionGranted())
             foreground.scenario.onActivity{it.requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION),4089)}
             // Follow the actual runtime permission dialog. This device denies

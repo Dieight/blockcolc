@@ -9,6 +9,7 @@ data class RealWeatherView(val enabled:Boolean=false,val weather:WeatherSync=Wea
 /** Ports deliver callbacks asynchronously on the same owner lane. The two
  * network requests have independent results and cancellation handles. */
 interface RealWeatherPorts {
+    fun accessFailure():WeatherFailure?=null
     fun permissionGranted():Boolean
     fun locate(done:(WeatherResult<WeatherLocationFix>)->Unit):()->Unit
     fun weather(location:WeatherLocationFix,language:String,done:(WeatherResult<CurrentWeather>)->Unit):()->Unit
@@ -44,6 +45,7 @@ class RealWeatherCoordinator(private val ports:RealWeatherPorts,private val elap
             return
         }
         emit(latest.copy(enabled=true))
+        ports.accessFailure()?.let{blocked(it);return}
         if(!permission){invalidate();permissionDenied();return}
         if(!foreground){invalidate();settle();return}
         if(first||turnOn||granted){invalidate();lastWeather=null;lastAstronomy=null;kick(force=true);return}
@@ -58,7 +60,7 @@ class RealWeatherCoordinator(private val ports:RealWeatherPorts,private val elap
         if(closed)return
         if(latest.clearFailed){clear();return}
         if(!enabled||!foreground)return
-        invalidate();if(!ports.permissionGranted()){permissionDenied();return};kick(force=true)
+        ports.accessFailure()?.let{blocked(it);return};invalidate();if(!ports.permissionGranted()){permissionDenied();return};kick(force=true)
     }
     private fun invalidate(){
         epoch++;if(weatherPending)lastWeather=null;if(astronomyPending)lastAstronomy=null
@@ -67,6 +69,17 @@ class RealWeatherCoordinator(private val ports:RealWeatherPorts,private val elap
     }
     private fun settle(){emit(latest.copy(weather=if(latest.current!=null)WeatherSync.AVAILABLE else WeatherSync.NOT_SYNCED,
         astronomy=if(latest.calendar!=null)AstronomySync.CALENDAR else if(latest.location!=null)AstronomySync.EPHEMERIS_ONLY else AstronomySync.NOT_SYNCED))}
+    fun accessChanged(){
+        if(closed||!initialized)return
+        invalidate();lastWeather=null;lastAstronomy=null;lastLocationAttempt=null
+        emit(RealWeatherView(enabled=enabled,clearing=latest.clearing,clearFailed=latest.clearFailed))
+        configure(enabled,foreground,language)
+    }
+    private fun blocked(reason:WeatherFailure){
+        invalidate()
+        emit(RealWeatherView(enabled=enabled,weather=WeatherSync.FALLBACK,astronomy=AstronomySync.UNAVAILABLE,
+            weatherFailure=reason,astronomyFailure=reason,clearing=latest.clearing,clearFailed=latest.clearFailed))
+    }
     private fun permissionDenied(){
         lastWeather=elapsed();lastAstronomy=lastWeather
         emit(latest.copy(location=null,current=null,calendar=null,weather=WeatherSync.FALLBACK,astronomy=AstronomySync.UNAVAILABLE,
@@ -94,6 +107,7 @@ class RealWeatherCoordinator(private val ports:RealWeatherPorts,private val elap
     }
     private fun kick(force:Boolean=false,refreshLocation:Boolean=true){
         if(closed||!enabled||!foreground||latest.clearing||latest.clearFailed||locating||weatherPending||astronomyPending)return
+        ports.accessFailure()?.let{blocked(it);return}
         if(!ports.permissionGranted()){permissionDenied();return}
         val wantWeather=force||weatherDue()==0L;val wantAstronomy=force||astronomyDue()==0L
         if(!wantWeather&&!wantAstronomy){wake();return}
@@ -114,7 +128,8 @@ class RealWeatherCoordinator(private val ports:RealWeatherPorts,private val elap
                 is WeatherResult.Available->fetch(version,result.value,wantWeather,wantAstronomy)
                 is WeatherResult.Unavailable->{
                     val fallback=latest.location
-                    if(fallback!=null&&result.reason!=WeatherFailure.LOCATION_PERMISSION_DENIED){
+                    if(fallback!=null&&result.reason !in setOf(WeatherFailure.LOCATION_PERMISSION_DENIED,WeatherFailure.RELAY_DISABLED,
+                            WeatherFailure.RELAY_CONSENT_REQUIRED,WeatherFailure.RELAY_LOGIN_REQUIRED)){
                         fetch(version,fallback.copy(source=WeatherLocationSource.CACHED),wantWeather,wantAstronomy)
                     }else{lastWeather=elapsed();lastAstronomy=lastWeather
                         emit(latest.copy(location=null,current=null,calendar=null,weather=WeatherSync.FALLBACK,astronomy=AstronomySync.UNAVAILABLE,
@@ -125,6 +140,7 @@ class RealWeatherCoordinator(private val ports:RealWeatherPorts,private val elap
     }
     private fun accept(version:Long):Boolean {
         if(!current(version))return false
+        ports.accessFailure()?.let{blocked(it);return false}
         if(!ports.permissionGranted()){invalidate();permissionDenied();return false}
         return true
     }

@@ -15,7 +15,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.blockcolc.weather.*
 
-@Composable fun NativeWeatherSettings(enabled:Boolean,saving:Boolean,view:RealWeatherView,onEnabled:(Boolean)->Unit,onRetry:()->Unit){
+@Composable fun NativeWeatherSettings(enabled:Boolean,saving:Boolean,view:RealWeatherView,onEnabled:(Boolean)->Unit,onRetry:()->Unit,relayConsented:Boolean=true,onRelayConsent:()->Unit={}){
     val ui=LocalNativeUi.current;val uri=LocalUriHandler.current
     var linkFailed by remember{mutableStateOf(false)}
     fun open(link:String){runCatching{uri.openUri(link);linkFailed=false}.onFailure{linkFailed=true}}
@@ -56,6 +56,11 @@ import com.blockcolc.weather.*
     if(enabled&&condition==null&&view.weather==WeatherSync.FALLBACK&&view.weatherFailure!=null){
         Text(weatherFailureLabel(view.weatherFailure),Modifier.padding(bottom=4.dp),style=MaterialTheme.typography.bodySmall)
     }
+    if(enabled&&!relayConsented){
+        Text(ui.text("登录并同意后，方块时钟云仅将约 0.1° 网格位置转交和风天气，不发送精确定位。不同意将继续使用本地天气。"),
+            style=MaterialTheme.typography.bodySmall)
+        NativeAction(ui.text("允许天气中转"),onRelayConsent,primary=false,enabled=!saving)
+    }
     if(linkFailed)Text(ui.text("无法打开链接"),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
     if(view.clearFailed){Text(ui.text("位置缓存未能清除"),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
         if(!enabled)NativeAction(ui.text("重试"),onRetry,primary=false,icon="reset",pending=view.clearing)}
@@ -66,6 +71,10 @@ import com.blockcolc.weather.*
         WeatherFailure.LOCATION_PERMISSION_DENIED->"需要定位权限"
         WeatherFailure.LOCATION_SERVICES_DISABLED->"请开启系统定位"
         WeatherFailure.LOCATION_UNAVAILABLE->"定位暂不可用"
+        WeatherFailure.RELAY_CONSENT_REQUIRED->"未授权位置中转，使用本地天气"
+        WeatherFailure.RELAY_LOGIN_REQUIRED->"登录方块时钟云后可同步；当前使用本地天气"
+        WeatherFailure.RELAY_DISABLED->"天气中转尚未启用，使用本地天气"
+        WeatherFailure.PROVIDER_UNAVAILABLE->"天气服务暂不可用，使用本地天气"
         WeatherFailure.NOT_CONFIGURED->"此安装包未配置天气"
         WeatherFailure.SIGNING_IDENTITY_UNAVAILABLE->"无法读取应用签名"
         WeatherFailure.AUTHENTICATION_FAILED,WeatherFailure.SECURITY_RESTRICTION,WeatherFailure.ACCESS_DENIED->"应用或 API 限制拒绝请求"

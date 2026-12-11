@@ -53,7 +53,7 @@
 
 **推荐方式**：推送 `codex/native-beta` 后，在 GitHub Actions 运行 **Native Android signed candidate**（运行分支选 `main`，详见 [Beta 发布](../../docs/TESTING.md#beta-发布)）。
 
-**离线本机签名回退**：配置 `BLOCKCOLC_STORE_FILE`、`BLOCKCOLC_STORE_PASSWORD`、`BLOCKCOLC_KEY_ALIAS`、`BLOCKCOLC_KEY_PASSWORD` 与天气凭据文件（默认仓库根目录 `weather_api.txt`，独立 worktree 传 `-PnativeWeatherConfigFile=<绝对路径>`），执行：
+**离线本机签名回退**：配置 `BLOCKCOLC_STORE_FILE`、`BLOCKCOLC_STORE_PASSWORD`、`BLOCKCOLC_KEY_ALIAS`、`BLOCKCOLC_KEY_PASSWORD`（新原生客户端无需天气凭据文件），执行：
 
 ```powershell
 .\apps\android\android\gradlew.bat -p apps/native-android :app:recordUpgradeCandidate `

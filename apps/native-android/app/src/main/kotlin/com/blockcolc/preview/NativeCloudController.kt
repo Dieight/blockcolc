@@ -156,6 +156,18 @@ internal class NativeCloudController private constructor(
         },
     )
 
+    // Weather callers learn the account scope but never receive the session bearer.
+    internal fun weatherAccount() = session?.account
+    internal fun requestWeather(path:String, body:String?, scope:String, request:com.blockcolc.weather.WeatherRequest):String{
+        require(path=="/v1/weather/status"&&body==null||path in setOf("/v1/weather/current","/v1/weather/daily")&&body!=null)
+        val active=session?.takeIf{it.account==scope}?:throw com.blockcolc.weather.RelayFailure.fromCloud("UNAUTHORIZED")
+        try{
+            val value=transport.text(path,if(body==null)"GET" else "POST",active.token,body,10000,65536,request::bind,request::release)
+            if(session!==active)throw com.blockcolc.weather.RelayFailure.fromCloud("UNAUTHORIZED")
+            return value
+        }catch(e:CloudFailure){throw com.blockcolc.weather.RelayFailure.fromCloud(e.code)}
+    }
+
     fun snapshot() = value
     fun subscribe(listener: (CloudView) -> Unit): () -> Unit {
         listeners.add(listener)

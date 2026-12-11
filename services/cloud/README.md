@@ -52,3 +52,12 @@ Android 的上传队列与本地保存分开。包头读取有 8 秒期限，失
 每个来源分配一个不能登录的只读账号，账号和好友码持久化。用户启用好友后主动添加其好友码即可查看，不需要模拟对方确认，也不会向对方披露本机内容。普通用户之间仍需邀请确认及独立的分享授权。移除来源配置后停止展示，保留已有好友关系；不自动给所有用户添加这个好友。
 
 用 `node tools/probe-external.mjs <配置文件>` 在隔离数据库中核对真实接口，只输出状态和数量。配置格式见 `external-focus.example.json`。通过后执行 `python tools/configure-external.py --configuration <私有配置路径> --apply`：先校验，备份数据库和旧配置，再更新独立配置并重启本服务。生产服务从 `/etc/blockcolc-cloud/external-focus.json` 读取，访客 Cookie 不写入配置或日志。
+
+
+## Optional authenticated Android weather relay
+
+Disabled by default. Configure a **separate server-side** QWeather project host (`BLOCKCOLC_WEATHER_HOST`), key (`BLOCKCOLC_WEATHER_KEY`) and positive UTC daily request budget (`BLOCKCOLC_WEATHER_DAILY_LIMIT`, 1–10000) in the service secret store, not Actions, the APK or client source. Do not reuse the old Android-restricted credential. Allow the service host only for the fixed weather endpoints, keep provider quotas/alerts in place, and use one service data directory for the persistent quota. The operator must verify provider entitlement and attribution, then perform an authorized staging smoke test before promising live weather. Existing published APKs require a separate key rotation/revocation decision; revocation affects those versions. No production rollout is performed by the beta build.
+
+Optional rollout: leave all three unset to serve `enabled:false`. New clients continue local weather on old, disabled or unavailable services. An authenticated capability probe carries **no location**; extra consent on the device is required before grid coordinates are sent. Turning the relay off on the server does not require re-signing the app. Keep any proxy/access logging restricted to paths and statuses (never authorization, bodies or grid data).
+
+Rehearse without provider access: see [isolated client/server and emulator checks](../../docs/assets/weather-relay-verification.md).

@@ -52,24 +52,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify-weather:
-    name: Verify weather credentials are available
-    if: github.event_name == 'workflow_dispatch' && inputs.verify_credentials && github.ref == 'refs/heads/main' && github.ref_protected
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    environment: native-release-build
-    steps:
-      - name: Check weather credential format
-        env:
-          WEATHER_HOST: ${{ secrets.BLOCKCOLC_WEATHER_HOST }}
-          WEATHER_KEY: ${{ secrets.BLOCKCOLC_WEATHER_KEY }}
-        run: |
-          if [[ ! "$WEATHER_HOST" =~ ^[a-zA-Z0-9.-]+\.qweatherapi\.com$ || ! "$WEATHER_KEY" =~ ^[0-9a-fA-F]{32}$ ]]; then
-            echo "::error::The weather host or key is missing or invalid."
-            exit 1
-          fi
-          echo "Weather credentials are configured."
-
   verify-signing:
     name: Verify the official signing key
     if: github.event_name == 'workflow_dispatch' && inputs.verify_credentials && github.ref == 'refs/heads/main' && github.ref_protected
@@ -190,22 +172,10 @@ jobs:
           VERSION_CODE: ${{ needs.plan.outputs.version_code }}
           BETA_NUMBER: ${{ needs.plan.outputs.beta_number }}
           BETA_TARGET: ${{ needs.plan.outputs.beta_target }}
-          REHEARSAL: ${{ needs.plan.outputs.rehearsal }}
-          WEATHER_HOST: ${{ secrets.BLOCKCOLC_WEATHER_HOST }}
-          WEATHER_KEY: ${{ secrets.BLOCKCOLC_WEATHER_KEY }}
           STOP_ON_TEST_FAILURE: ${{ inputs.stop_on_test_failure }}
         run: |
           [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
-          umask 077
-          weather_file=$(mktemp "$RUNNER_TEMP/blockcolc-weather.XXXXXX")
-          trap 'rm -f -- "$weather_file"' EXIT
-          if [[ "$REHEARSAL" == true ]]; then
-            WEATHER_HOST=ci-rehearsal.qweatherapi.com
-            WEATHER_KEY=00000000000000000000000000000000
-          fi
-          [[ "$WEATHER_HOST" =~ ^[a-zA-Z0-9.-]+\.qweatherapi\.com$ && "$WEATHER_KEY" =~ ^[0-9a-fA-F]{32}$ ]]
-          printf 'API HOST: %s\nAPI KEY: %s\n' "$WEATHER_HOST" "$WEATHER_KEY" > "$weather_file"
-          args=(-PnativeUpgradeCandidate=true -PnativeExternalSigning=true "-PnativeWeatherConfigFile=$weather_file")
+          args=(-PnativeUpgradeCandidate=true -PnativeExternalSigning=true)
           if [[ -n "$BETA_NUMBER" ]]; then
             args+=("-PnativeBetaNumber=$BETA_NUMBER" "-PnativeBetaVersionCode=$VERSION_CODE" "-PnativeBetaTargetVersion=$BETA_TARGET")
           else

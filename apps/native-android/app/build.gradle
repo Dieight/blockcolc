@@ -118,6 +118,8 @@ tasks.register('prepareNativeLauncherResources',Sync){
     }
     into launcherResources
 }
+// Optional synthetic CA for the opt-in loopback instrumentation test, never included in the application APK.
+android.sourceSets.androidTest.assets.srcDir layout.buildDirectory.dir('generated/mock-weather-test-assets')
 android.sourceSets.main.res.srcDir launcherResources
 tasks.named('preBuild').configure{dependsOn 'prepareNativeLauncherResources'}
 def cloudPolicyAssets=layout.buildDirectory.dir('generated/cloud-policy')

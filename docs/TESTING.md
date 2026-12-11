@@ -61,11 +61,11 @@ npm run package:local-builtins -w @blockcolc/litematic -- <输入目录>
 
 在受保护 **`main`** 分支手动 `workflow_dispatch` 触发，按最小权限拆分为 4 段作业：
 1. **plan**：运行 `apps/native-android/tools/plan-native-release.mjs`（Node 24），按仓库变量 `BLOCKCOLC_SIGNED_SOURCE_BRANCHES` 解析白名单分支与 `source_sha`（`codex/native-beta` → `beta`、`issue-1-iris-rendering` → `iris-rendering`），读取 `source_sha` 的 `version.json`，并**对照 GitHub 已发布 Releases 校验 `version_code` 严格递增**（高于历史最高已发构建号）。
-2. **compile**（`native-release-build`，关闭依赖缓存 `cache_dependencies: 'false'`）：检出 `source_sha`，注入和风天气凭据，运行 `npm run test:fast` 与 `npm --prefix services/cloud test`；所有渠道在同一候选 SHA 上跑完整 `:nativeReleaseHostChecks`（包括 world-core、state-store-android、Android lint、JSON ABI），输出无签名 APK 与 `candidate.json`。
+2. **compile**（`native-release-build`，关闭依赖缓存 `cache_dependencies: 'false'`）：检出 `source_sha`，新 Beta 不注入和风天气凭据，运行 `npm run test:fast` 与 `npm --prefix services/cloud test`；所有渠道在同一候选 SHA 上跑完整 `:nativeReleaseHostChecks`（包括 world-core、state-store-android、Android lint、JSON ABI），输出无签名 APK 与 `candidate.json`。
 3. **sign**（`native-release-signing`）：在 `main` 检出下复核 `unsignedSha256`，执行 16 KiB `zipalign` 与正式证书签名，并由 `check-user-preview-package.mjs` 核验包名、证书指纹、版本（从 `source_sha` 读取 `version.json` 与 `local-blueprints-manifest.json`）、诊断符号已移除、16 KiB 对齐及内嵌云端根 CA（`blockcolc-cloud-ca.pem` **固定对照受保护 `main` 校验**，轮换 CA 需先合入 `main`）。
 4. **draft**（唯一持 `contents: write` 权限）：运行 `verify-native-release-draft.mjs`（Node 24），自动生成规范标题（如 `v3.2.0 Beta 14`）与含 `versionCode` 的元数据页脚，上传 APK 后立即回下载逐字节核对 SHA-256；勾选 `publish_test_release` 时公开为 Pre-release。
 
-辅助开关：勾选 `verify_credentials` 可单独核验天气与签名凭据；勾选 `rehearse` 使用 `native-ci-rehearsal` 测试证书演练全流程并在核验后自动清理临时草稿。
+辅助开关：勾选 `verify_credentials` 可单独核验签名凭据；勾选 `rehearse` 使用 `native-ci-rehearsal` 测试证书演练全流程并在核验后自动清理临时草稿。
 
 > **跳过重复等待**：推送 `codex/native-beta` 会自动触发 `Native Android CI`。直接发 Beta 时，`Native Android signed candidate` 的 `compile` 会在干净无缓存环境独立重跑 `test:fast`、云端单测与全部原生宿主发布门禁，以签名候选工作流结果为准即可，无需先等推送 CI 跑完。
 
@@ -100,7 +100,7 @@ npm run package:local-builtins -w @blockcolc/litematic -- <输入目录>
 
 ## 原生构筑类型与门禁
 
-- **用户预览**（默认）：`:app:recordUserPreview -PmatcPath=<matc>`，产出 `release/app-release.apk`（`com.blockcolc.preview`、非 debuggable、启用 R8、使用 `src/userPreview`），自动运行 `verifyUserPreviewPackage` 核验 manifest、DEX 类定义（确认诊断入口已剥离）、内嵌 CA 与全部 101 份蓝图，并写入 `p3-user-preview.json`。
+- **用户预览**（默认）：`:app:recordUserPreview -PmatcPath=<matc>`，产出 `release/app-release.apk`（`com.blockcolc.preview`、非 debuggable、启用 R8、使用 `src/userPreview`），自动运行 `verifyUserPreviewPackage` 核验 manifest、DEX 类定义（确认诊断入口已剥离）、内嵌 CA 与全部已注册内置蓝图，并写入 `p3-user-preview.json`。
 - **诊断 / 仪器构筑**：显式传 `-PnativeDiagnostics=true` 运行 `:app:assembleP3DebugPair`（按需附 `-PworldInputs` / `-PconstructionInputs` / `-PmatcPath`），成对产出主包与 `androidTest` APK 及 `p3-diagnostic-pair.json`。改动 `src/main` 后始终成对重编，保持主包与测试包一致。
 - **Benchmark 构筑**：`:app:recordBenchmarkPreview`（Release 优化 + 非 debuggable），用于排除 Debug 开销的性能采样，仅作测试用途。
 - **JSON ABI 门禁**：`checkAndroidJsonAbi` 挂在 `:app:preBuild` 之前，先运行自身反例测试，再校验 `domain-core`、`state-store`、`focus-core`、`presentation-core`、`world-core`、`export-core` 六个 JVM 模块的字节码 `org.json` 调用是否均存在于目标 Android SDK。
