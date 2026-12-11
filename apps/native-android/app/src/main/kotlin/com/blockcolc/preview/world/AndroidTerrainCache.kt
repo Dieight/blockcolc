@@ -7,8 +7,9 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
 
-class AndroidTerrainCache(context:Context,directory:File=File(context.cacheDir,"native-world"),maximumBytes:Int=TerrainMeshCodec.MAX_BYTES):TerrainCachePort,AutoCloseable {
-    private val files=AndroidDerivedFile(context,directory,Format,maximumBytes)
+class AndroidTerrainCache(context:Context,directory:File=File(context.cacheDir,"native-world"),maximumBytes:Int=TerrainMeshCodec.MAX_BYTES,
+    retainPrevious:Boolean=false):TerrainCachePort,AutoCloseable {
+    private val files=AndroidDerivedFile(context,directory,Format,maximumBytes,retainPrevious=retainPrevious)
     val stats get()=files.stats
     override fun read(key:String,cancelled:()->Boolean)=files.read(key,cancelled)
     override fun write(key:String,mesh:TerrainMesh)=files.write(key,mesh)

@@ -5,6 +5,7 @@ import android.util.AtomicFile
 import android.util.Log
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.security.MessageDigest
@@ -29,9 +30,9 @@ internal interface DerivedFileFormat<T:Any> {
     fun decode(key:String,bytes:ByteBuffer,cancelled:()->Boolean):T?
 }
 
-/** Only a recomputable current artifact in app-private cache storage. No
- * archives, user imports, backup roots or business database are touched. A
- * bounded latest-write queue retains at most the running and next snapshot. */
+/** Recomputable artifacts in app-private cache storage. A bounded latest-write
+ * queue retains at most the running and next snapshot. World caches can keep
+ * one additional disk entry for a quick return to the previous world. */
 internal class AndroidDerivedFile<T:Any>(
     context:Context,
     directory:File,
@@ -39,10 +40,11 @@ internal class AndroidDerivedFile<T:Any>(
     private val maximumBytes:Int=format.maximumBytes,
     private val sharedExecutor:ScheduledThreadPoolExecutor?=null,
     private val ioGate:Any=Any(),
-    private val mapReadOnly:Boolean=false
+    private val mapReadOnly:Boolean=false,
+    private val retainPrevious:Boolean=false
 ):AutoCloseable {
     private val gate=Any()
-    private val file:AtomicFile
+    private val slots:List<AtomicFile>
     private val folder:File
     private val buffers=AndroidPacketBuffers(context)
     private val executor=sharedExecutor?:ScheduledThreadPoolExecutor(1){r->Thread(r,"blockcolc-${format.kind}-cache").apply{isDaemon=true}}.apply{removeOnCancelPolicy=true}
@@ -54,31 +56,49 @@ internal class AndroidDerivedFile<T:Any>(
         require(format.fileName.matches(Regex("[a-z0-9-]+\\.bin")))
         val root=context.cacheDir.canonicalFile;folder=directory.canonicalFile
         require(folder.path.startsWith(root.path+File.separator)){"Derived cache must stay in a private cache subdirectory"}
-        file=AtomicFile(File(folder,format.fileName))
+        val current=AtomicFile(File(folder,format.fileName))
+        slots=if(retainPrevious)listOf(current,AtomicFile(File(folder,format.fileName.removeSuffix(".bin")+"-previous.bin")))
+            else listOf(current)
     }
     private fun checkpoint(cancelled:()->Boolean){if(cancelled()||Thread.currentThread().isInterrupted)throw CancellationException("Derived cache superseded")}
     private fun readFully(input:FileInputStream,bytes:ByteArray,start:Int,end:Int,cancelled:()->Boolean) {
         var offset=start
         while(offset<end){checkpoint(cancelled);val n=input.read(bytes,offset,minOf(65536,end-offset));require(n>0){"Truncated derived cache"};offset+=n}
     }
+    private fun AtomicFile.available()=baseFile.exists()||File(baseFile.path+".bak").exists()
+    private fun matchingHeader(input:FileInputStream,key:String,cancelled:()->Boolean):ByteArray? {
+        val length=input.channel.size()
+        if(length !in format.headerBytes.toLong()..maximumBytes.toLong())return null
+        val header=ByteArray(format.headerBytes)
+        readFully(input,header,0,header.size,cancelled)
+        return header.takeIf{format.isCandidate(key,it,length)}
+    }
+    private fun writeSlot(key:String,cancelled:()->Boolean):AtomicFile {
+        if(!retainPrevious)return slots.single()
+        return slots.firstOrNull{slot->
+            slot.available()&&try{slot.openRead().use{matchingHeader(it,key,cancelled)!=null}}
+            catch(_:IOException){false}
+        }?:slots.firstOrNull{!it.available()}?:slots.minBy{it.baseFile.lastModified()}
+    }
     fun read(key:String,cancelled:()->Boolean):T? {
         checkpoint(cancelled);if(synchronized(gate){closed})return null;reads.incrementAndGet()
         try {
             val bytes=synchronized(ioGate) {
-                if(!file.baseFile.exists()&&!File(file.baseFile.path+".bak").exists())return null
-                file.openRead().use{input->
-                    val length=input.channel.size();if(length>maximumBytes||length<format.headerBytes)return null
-                    val header=ByteArray(format.headerBytes);readFully(input,header,0,header.size,cancelled)
-                    if(!format.isCandidate(key,header,length))return null
-                    // Atomic replacement moves whole files. A mapped reader
-                    // keeps its own inode after a later cache is published.
-                    if(mapReadOnly)return@use input.channel.map(FileChannel.MapMode.READ_ONLY,0,length)
-                    val data=buffers.allocate(length.toInt());data.put(header)
-                    while(data.hasRemaining()){checkpoint(cancelled);val end=minOf(data.limit(),data.position()+65536);val limit=data.limit();data.limit(end)
-                        try{require(input.channel.read(data)>0){"Truncated derived cache"}}finally{data.limit(limit)}}
-                    require(input.read()== -1);data.flip();data.asReadOnlyBuffer()
+                slots.firstNotNullOfOrNull{slot->
+                    if(!slot.available())return@firstNotNullOfOrNull null
+                    slot.openRead().use{input->
+                        val header=matchingHeader(input,key,cancelled)?:return@use null
+                        val length=input.channel.size()
+                        if(retainPrevious)slot.baseFile.setLastModified(System.currentTimeMillis())
+                        // A mapped reader keeps its inode after atomic replacement.
+                        if(mapReadOnly)return@use input.channel.map(FileChannel.MapMode.READ_ONLY,0,length)
+                        val data=buffers.allocate(length.toInt());data.put(header)
+                        while(data.hasRemaining()){checkpoint(cancelled);val end=minOf(data.limit(),data.position()+65536);val limit=data.limit();data.limit(end)
+                            try{require(input.channel.read(data)>0){"Truncated derived cache"}}finally{data.limit(limit)}}
+                        require(input.read()== -1);data.flip();data.asReadOnlyBuffer()
+                    }
                 }
-            }
+            }?:return null
             return format.decode(key,bytes,cancelled)?.also{hits.incrementAndGet()}
         }catch(error:CancellationException){throw error}
         catch(error:OutOfMemoryError){failures.incrementAndGet();Log.w("BlockcolcWorld","Derived cache read exceeded available memory; regenerate",error);return null}
@@ -102,6 +122,7 @@ internal class AndroidDerivedFile<T:Any>(
                     val size=length.toInt();val expectedHeader=ByteArray(format.headerBytes).also{parts.first().duplicate().get(it)}
                     synchronized(ioGate) {
                         checkpoint(::cancelled);check(folder.isDirectory||folder.mkdirs()){"Cannot create derived cache folder"}
+                        val file=writeSlot(key,::cancelled)
                         val output=file.startWrite()
                         try {
                             val chunk=ByteArray(65536)
