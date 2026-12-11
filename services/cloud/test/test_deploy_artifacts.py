@@ -88,7 +88,7 @@ class DeploymentArtifactTests(unittest.TestCase):
             assert_private(self, private, [bundle])
             with tarfile.open(bundle, 'r:gz') as archive:
                 self.assertEqual(archive.extractfile('src/workspace-formats.json').read(), formats.read_bytes())
-                expected = {'build/domain.mjs'}
+                expected = {'build/domain.mjs', 'src/workspace-formats.json'}
                 if not reuse:
                     expected.update({'tls/server.key', 'tls/server.pem'})
                     key = archive.getmember('tls/server.key')
