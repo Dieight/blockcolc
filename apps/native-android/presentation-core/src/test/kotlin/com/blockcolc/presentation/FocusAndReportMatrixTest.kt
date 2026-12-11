@@ -190,6 +190,43 @@ class FocusAndReportMatrixTest {
         assertEquals(CelebrationKind.GOAL, celebrations.take(worldReady = true)?.kind)
     }
 
+    @Test fun finishingOverdueExtensionYieldsTheWriterAndRecoversTheExactTapTimeAfterRestart(){
+        val path=temporary.newFolder().toPath().resolve("finish.db")
+        val minute=60_000L
+        val cutoff=now+minute+112*minute+minute/2
+        val prefs=PreferencesController(MemoryPrefs())
+        prefs.update{it.copy(focusMinutes=1,breakMinutes=0,autoExtendFocus=true)}
+        JdbcStateDatabase(path).use{db->
+            val store=NativeStateStore(db);store.initialize(twoProjects())
+            val c=FocusCoordinator(store,"device")
+            FocusActions(c,prefs).begin("begin","plan",FocusDraft("large-1",null,PlanMode.MINIMAL,DraftSchedule.Rounds(1)),now)
+            c.reconcile("extend",now+minute)
+            val first=WorkspaceCommands.decide(c,"tap",FocusDecision.FinishExtension,cutoff)
+            assertEquals(50,first.state.recovery.plan!!.extensionRounds)
+            assertEquals(DomainTime.format(cutoff),first.state.recovery.plan!!.extensionFinishAt)
+            assertNull(first.reachedDeadline)
+            val duplicate=WorkspaceCommands.decide(c,"tap",FocusDecision.FinishExtension,cutoff+4*minute)
+            assertTrue(duplicate.replayed);assertEquals(first.state.token,duplicate.state.token)
+        }
+        JdbcStateDatabase(path,create=false).use{db->
+            val c=FocusCoordinator(NativeStateStore(db),"device")
+            val ticket=checkNotNull(c.deadline(c.load()))
+            assertEquals(0L,ticket.delayMillis(now)) // even across a wall-clock rollback
+            val second=c.reconcile("next-batch",now,ticket)
+            assertEquals(100,second.state.recovery.plan!!.extensionRounds)
+            assertTrue(c.reconcile("stale-alarm",cutoff+minute,ticket).replayed)
+            val done=c.resume(cutoff+24*60*minute){"resume"}.state
+            val plan=checkNotNull(done.recovery.plan)
+            assertEquals(PlanPhase.REPORT,plan.phase);assertNull(plan.extensionFinishAt)
+            assertNull(c.deadline(done));assertEquals(113,plan.extensionRounds)
+            val pool=checkNotNull(ReportPool.from(done.domain,done.recovery))
+            assertEquals(114,pool.totalRounds);assertEquals(cutoff-now,pool.totalDurationMs)
+            assertEquals(pool.totalRounds,pool.sessions.map{it.id}.distinct().size)
+            assertTrue(WorkspaceCommands.decide(c,"tap",FocusDecision.FinishExtension,cutoff+minute).replayed)
+            assertEquals(done.token,c.load().token)
+        }
+    }
+
     @Test fun normalEndTimeIntegrityAbortReturnsToNormalEvenWhenMinimalEnabled() = withWorkspace { c, actions, prefs ->
         prefs.update { it.copy(minimalMode = true) }
         c.command("pol", DomainEngine.command("ConfigureFocusIntegrity", "enabled" to true, "maxEffectiveExcursions" to 1, "excursionThresholdSeconds" to 1), now)

@@ -189,7 +189,7 @@ class FocusPlatform(private val context: Context,private val focusClock:()->Long
         previous = pending
         // Add a small 120ms cushion past exact deadline so AlarmManager arrives
         // at or after ticket.end rather than waking a few ms early in background.
-        val delay = (DomainTime.millis(ticket.end) - now).coerceAtLeast(0L) + 120L
+        val delay = ticket.delayMillis(now) + 120L
         val at = android.os.SystemClock.elapsedRealtime() + delay
         val alarmType = AlarmManager.ELAPSED_REALTIME_WAKEUP
         try {

@@ -433,7 +433,7 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
     }
 
     private fun prepareDueRewards(c: FocusCoordinator, ticket: DeadlineTicket?, now: Long) {
-        if (ticket != null && now >= DomainTime.millis(ticket.end)) prepareRewards(c)
+        if (ticket != null && ticket.delayMillis(now)==0L) prepareRewards(c)
     }
 
     private fun publish(value: PreviewSnapshot) {
@@ -751,7 +751,7 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
                         NativeStartupTrace.point("receiver-stale-ticket")
                         return@execute
                     }
-                    if (now < DomainTime.millis(ticket.end)) {
+                    if (ticket.delayMillis(now)>0) {
                         NativeStartupTrace.point("receiver-early-ticket")
                         platformProjector.rescheduleEarly(expected, now)
                         return@execute

@@ -42,7 +42,7 @@ internal class PreviewPlatformProjector(
     }
 
     fun rescheduleEarly(expected: DeadlineTicket, now: Long) {
-        val remaining = (DomainTime.millis(expected.end) - now).coerceAtLeast(100L)
+        val remaining = expected.delayMillis(now).coerceAtLeast(100L)
         platform.scheduleAlarm(expected, now)
         cancelDeadline()
         future = actor.schedule({ onDeadlineTick(expected.json().toString()) }, remaining + 120L, TimeUnit.MILLISECONDS)
@@ -122,7 +122,7 @@ internal class PreviewPlatformProjector(
             publish(display.copy(message = "记录已保存，系统提醒暂不可用"))
         }
         display.ticket?.let { ticket ->
-            val delay = maxOf(0, DomainTime.millis(ticket.end) - focusNow())
+            val delay = ticket.delayMillis(focusNow())
             future = actor.schedule({ onDeadlineTick(ticket.json().toString()) }, delay, TimeUnit.MILLISECONDS)
         }
         return false
