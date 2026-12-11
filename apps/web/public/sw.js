@@ -1,4 +1,6 @@
-const CACHE_NAME = 'blockcolc-app-v1';
+const CACHE_VERSION = 2;
+const CACHE_NAME = `blockcolc-app-v${CACHE_VERSION}`;
+const OWN_CACHE = /^blockcolc-app-v([1-9]\d*)$/;
 const APP_SHELL = ['/', '/manifest.webmanifest', '/icons/blockcolc-192.png', '/icons/blockcolc-512.png'];
 
 self.addEventListener('install', event => {
@@ -7,8 +9,15 @@ self.addEventListener('install', event => {
 });
 
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key)))));
-  self.clients.claim();
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    const old = keys.filter(key => {
+      const version = OWN_CACHE.exec(key);
+      return version !== null && Number(version[1]) < CACHE_VERSION;
+    });
+    await Promise.all(old.map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener('fetch', event => {
@@ -21,9 +30,9 @@ self.addEventListener('fetch', event => {
     }
     return response;
   }).catch(async () => {
-    const cached = await caches.match(request);
+    const cached = await caches.match(request, { cacheName: CACHE_NAME });
     if (cached) return cached;
-    if (request.mode === 'navigate') return (await caches.match('/')) ?? Response.error();
+    if (request.mode === 'navigate') return (await caches.match('/', { cacheName: CACHE_NAME })) ?? Response.error();
     return Response.error();
   }));
 });
