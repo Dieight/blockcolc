@@ -471,7 +471,7 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
                             }
                         } else {
                             assertEquals(baseline,actual)
-                            val rows=world.instanceRows(packet);val expected=reference.instanceRows(packet)
+                            val rows=world.instanceRows(packet);val expected=reference.instanceRows(reference.packets[packet.id])
                             slice?.bindInstanceRows(rows)
                             repeat(packet.count) { i ->
                                 val pos=i*96
