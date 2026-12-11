@@ -4,6 +4,8 @@ Node 24 LTS，使用内置 HTTPS、密码派生和 SQLite。领域验证直接�
 
 ## 本地验证
 
+在本目录运行 `python -m unittest discover -s test -p test_deploy_artifacts.py` 可离线检查部署文件权限（需要 Python 和 `cryptography`）。测试只使用临时目录，不连接服务器。部署脚本会在写入前收紧专用目录及已有密钥、归档和日志的访问权限：POSIX 使用目录 `0700` 和文件 `0600`，Windows 使用仅当前账户可访问的 ACL。此操作不会撤销已复制到其他位置的数据。
+
 在本目录执行 `npm test`。测试使用临时目录、合成账号和模拟公开来源，退出后清理。HTTP 工厂仅供回环测试；生产入口要求明确的数据目录、TLS 证书和密钥。
 
 `node tools/build.mjs` 生成可重建的 `build/domain.mjs`。`python tools/deploy.py --reuse-tls` 更新现有独立 systemd 服务，沿用带 IP SAN 的 HTTPS 证书。续签服务端证书时需要原账户服务 CA 与私钥。Android 使用仓库中的公开 CA 证书 `blockcolc-cloud-ca.pem`，出包时核对其已正确封装。私钥和部署包保存在忽略目录中。

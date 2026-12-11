@@ -7,10 +7,10 @@ from cryptography.x509.oid import NameOID
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 import ipaddress
+from deployment_artifacts import private_output, protect_directory, write_private_bytes
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 PRIVATE = ROOT / 'artifacts/experiments/v3.0.0/cloud-deployment-private'
-PRIVATE.mkdir(parents=True, exist_ok=True)
 KEY = pathlib.Path.home() / '.ssh/codex_vps_107_150_98_105'
 KNOWN_HOSTS = KEY.with_name(KEY.name + '_known_hosts')
 SSH = ['ssh', '-i', str(KEY), '-o', 'IdentitiesOnly=yes', '-o', f'UserKnownHostsFile={KNOWN_HOSTS}',
@@ -18,6 +18,7 @@ SSH = ['ssh', '-i', str(KEY), '-o', 'IdentitiesOnly=yes', '-o', f'UserKnownHosts
 VIEWER_FILES = ['account.html', 'account.js', 'account.css', 'viewer.js', 'viewer.css']
 
 def certificates():
+    protect_directory(PRIVATE)
     now = datetime.datetime.now(datetime.timezone.utc)
     root_key_path = PRIVATE/'ca.key'
     root_cert_path = PRIVATE/'ca.pem'
@@ -31,8 +32,8 @@ def certificates():
                 .serial_number(x509.random_serial_number()).not_valid_before(now-datetime.timedelta(days=1)).not_valid_after(now+datetime.timedelta(days=3650))
                 .add_extension(x509.BasicConstraints(ca=True,path_length=0),True)
                 .add_extension(x509.KeyUsage(False,False,False,False,False,True,True,False,False),True).sign(key, hashes.SHA256()))
-        root_key_path.write_bytes(key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
-        root_cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+        write_private_bytes(root_key_path, key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+        write_private_bytes(root_cert_path, cert.public_bytes(serialization.Encoding.PEM))
     ca_key = serialization.load_pem_private_key(root_key_path.read_bytes(),None)
     ca = x509.load_pem_x509_certificate(root_cert_path.read_bytes())
     if public.exists() and x509.load_pem_x509_certificate(public.read_bytes()).fingerprint(hashes.SHA256()) != ca.fingerprint(hashes.SHA256()):
@@ -44,14 +45,37 @@ def certificates():
             .add_extension(x509.BasicConstraints(ca=False,path_length=None),True)
             .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address('107.150.98.105'))]),False)
             .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]),False).sign(ca_key,hashes.SHA256()))
-    (PRIVATE/'server.key').write_bytes(leaf_key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
-    (PRIVATE/'server.pem').write_bytes(leaf.public_bytes(serialization.Encoding.PEM)+ca.public_bytes(serialization.Encoding.PEM))
+    write_private_bytes(PRIVATE/'server.key', leaf_key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+    write_private_bytes(PRIVATE/'server.pem', leaf.public_bytes(serialization.Encoding.PEM)+ca.public_bytes(serialization.Encoding.PEM))
     if not public.exists():
         public.parent.mkdir(parents=True,exist_ok=True)
         public.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
 
+def private_tar_key(info):
+    # Set archive metadata independently of the host filesystem (including NTFS).
+    info.mode = 0o600
+    info.uid = info.gid = 0
+    info.uname = info.gname = 'root'
+    return info
+
+
+def write_bundle(bundle, *, reuse_tls, viewer_web):
+    files=(list((ROOT/'services/cloud/src').glob('*.mjs')) +
+           list((ROOT/'services/cloud/policy').glob('*.md')) + [ROOT/'services/cloud/build/domain.mjs'])
+    with private_output(bundle) as output, tarfile.open(fileobj=output, mode='w:gz') as tar:
+        for file in files: tar.add(file,arcname=file.relative_to(ROOT/'services/cloud'))
+        if not reuse_tls:
+            tar.add(PRIVATE/'server.key',arcname='tls/server.key',filter=private_tar_key)
+            tar.add(PRIVATE/'server.pem',arcname='tls/server.pem')
+        if viewer_web:
+            for name in VIEWER_FILES:
+                tar.add(viewer_web / name, arcname='viewer/' + name)
+
+
 def deploy(*, reuse_tls, viewer_web):
-    if not reuse_tls:
+    if reuse_tls:
+        protect_directory(PRIVATE)
+    else:
         certificates()
     if viewer_web is not None:
         viewer_web = viewer_web.resolve(strict=True)
@@ -62,16 +86,7 @@ def deploy(*, reuse_tls, viewer_web):
     subprocess.run(['node','tools/build.mjs'],cwd=ROOT/'services/cloud',check=True)
     label=time.strftime('%Y%m%d-%H%M%S')
     bundle=PRIVATE/('cloud-'+label+'.tar.gz')
-    files=(list((ROOT/'services/cloud/src').glob('*.mjs')) +
-           list((ROOT/'services/cloud/policy').glob('*.md')) + [ROOT/'services/cloud/build/domain.mjs'])
-    with tarfile.open(bundle,'w:gz') as tar:
-        for file in files: tar.add(file,arcname=file.relative_to(ROOT/'services/cloud'))
-        if not reuse_tls:
-            tar.add(PRIVATE/'server.key',arcname='tls/server.key')
-            tar.add(PRIVATE/'server.pem',arcname='tls/server.pem')
-        if viewer_web:
-            for name in VIEWER_FILES:
-                tar.add(viewer_web / name, arcname='viewer/' + name)
+    write_bundle(bundle, reuse_tls=reuse_tls, viewer_web=viewer_web)
     digest=hashlib.sha256(bundle.read_bytes()).hexdigest()
     remote='/tmp/blockcolc-cloud-'+label+'.tar.gz'
     with bundle.open('rb') as stream:
@@ -182,7 +197,8 @@ sudo -n ss -ltnp | awk 'NR==1 || /:443 |:8443 /'
 rm -- {remote}
 '''
     result=subprocess.run(SSH+['bash -s'],input=script.encode('utf-8'),capture_output=True,timeout=540)
-    (PRIVATE/('deploy-'+label+'.log')).write_text(result.stdout.decode('utf-8',errors='replace')+'\n'+result.stderr.decode('utf-8',errors='replace'),encoding='utf-8')
+    log = result.stdout.decode('utf-8', errors='replace') + '\n' + result.stderr.decode('utf-8', errors='replace')
+    write_private_bytes(PRIVATE/('deploy-'+label+'.log'), log.encode('utf-8'))
     print(json.dumps({'label':label,'returnCode':result.returncode,'bundleSha256':digest}))
     if result.returncode: raise SystemExit(result.returncode)
 
