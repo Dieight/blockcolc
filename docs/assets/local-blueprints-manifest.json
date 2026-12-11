@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "nativeCoreRevision": 2,
   "converter": "packages/litematic/scripts/package-local-builtins.ts",
   "metadata": "packages/voxel/src/local-blueprint-sources.ts",
   "sourceSnapshot": "artifacts/blueprints/supplemental-sources-20261205-bottles",
