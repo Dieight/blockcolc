@@ -230,7 +230,9 @@ class NativeColorPipeline(private val engine:Engine,private val assets:AssetMana
     }
     fun exposure(value:Float){check(!closed);require(value.isFinite()&&value in .01f..100f);terminal.instance.setParameter("exposure",value)}
     fun diagnostics():JSONObject=JSONObject().put("closed",closed).put("targetsCreated",targetsCreated).put("targetsDestroyed",targetsDestroyed)
-        .put("liveTargets",targetsCreated-targetsDestroyed).put("glassRegions",regions.size).put("glassSampling","same-frame-gpu").put("config",state.current?.let{value->JSONObject().put("width",value.shape.width).put("height",value.shape.height)
+        .put("liveTargets",targetsCreated-targetsDestroyed).put("glassRegions",regions.size).put("glassSampling","same-frame-gpu")
+        .put("glassFullscreen",regions.singleOrNull()?.let{it.left==0f&&it.bottom==0f&&it.right==1f&&it.top==1f}==true)
+        .put("config",state.current?.let{value->JSONObject().put("width",value.shape.width).put("height",value.shape.height)
             .put("outputWidth",value.shape.outputWidth).put("outputHeight",value.shape.outputHeight)
             .put("bloom",value.shape.bloom).put("hdr",value.shape.hdr).put("sampleCount",value.post.sceneSamples)
             .put("direct",value.post.direct&&!probe)

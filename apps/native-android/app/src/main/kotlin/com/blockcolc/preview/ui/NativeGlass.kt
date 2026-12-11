@@ -23,7 +23,7 @@ import kotlin.coroutines.resume
 class NativeBackdrop:AutoCloseable {
     private val main=Handler(Looper.getMainLooper())
     private var source:NativeWorldView?=null;private var active=false;private var closed=false
-    private data class Panel(val bounds:Rect,val material:com.blockcolc.world.NativeGlassMaterial)
+    private data class Panel(val bounds:Rect?,val material:com.blockcolc.world.NativeGlassMaterial)
     private val panels=LinkedHashMap<Any,Panel>()
     private var sent:List<com.blockcolc.world.NativeGlassRegion> = emptyList()
     private var diagnosticSignature=""
@@ -55,7 +55,8 @@ class NativeBackdrop:AutoCloseable {
         if(source!==view){source?.glassRegions(emptyList());source=view;sent=emptyList()}
         this.active=active;bounds=rect;publish()
     }
-    fun panel(id:Any,rect:Rect,material:com.blockcolc.world.NativeGlassMaterial){
+    /** A null rectangle follows the entire world viewport, including during a resize. */
+    fun panel(id:Any,rect:Rect?,material:com.blockcolc.world.NativeGlassMaterial){
         if(closed)return
         val panel=Panel(rect,material);if(panels[id]==panel)return
         panels[id]=panel;publish()
@@ -63,7 +64,7 @@ class NativeBackdrop:AutoCloseable {
     fun remove(id:Any){if(panels.remove(id)!=null)publish()}
     private fun publish(){
         val next=if(!active||bounds.width<=0||bounds.height<=0)emptyList()else panels.values.mapNotNull{panel->
-            val r=panel.bounds.intersect(bounds)
+            val r=panel.bounds?.intersect(bounds)?:bounds
             if(r.width<=0||r.height<=0)null else panel.material.let{m->com.blockcolc.world.NativeGlassRegion(
                 ((r.left-bounds.left)/bounds.width).coerceIn(0f,1f),(1-(r.bottom-bounds.top)/bounds.height).coerceIn(0f,1f),
                 ((r.right-bounds.left)/bounds.width).coerceIn(0f,1f),(1-(r.top-bounds.top)/bounds.height).coerceIn(0f,1f),

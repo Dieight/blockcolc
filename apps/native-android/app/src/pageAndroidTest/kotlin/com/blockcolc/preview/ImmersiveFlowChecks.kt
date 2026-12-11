@@ -671,19 +671,33 @@ private fun checkRotation(test:ImmersivePageInstrumentation,runtime:PreviewRunti
         hideKeyboard(test)
         waitForFact("visible draft"){test.find(draft)?.isEditable==true}
         val identity=facts(test).sha256
+        fun checkGlassCoverage(landscape:Boolean){
+            waitForFact("full world glass after rotation"){
+                val frame=readWorldFrame(test)?:return@waitForFact false
+                val color=frame.optJSONObject("colorPipeline")?:return@waitForFact false
+                val config=color.optJSONObject("config")?:return@waitForFact false
+                (config.optInt("outputWidth")>config.optInt("outputHeight"))==landscape&&color.optBoolean("glassFullscreen")
+            }
+        }
         rotate(1)
         waitForFact("landscape draft"){test.find(draft)?.isEditable==true}
+        checkGlassCoverage(landscape=true)
         evidence.still("note-landscape")
         rotate(0)
         waitForFact("portrait draft restored"){test.find(draft)?.isEditable==true}
+        checkGlassCoverage(landscape=false)
         check(facts(test).sha256==identity)
         pressWorkspaceLabel(test,"取消","Cancel")
-        waitForFact("return to notes"){test.find(noteLabel)?.isClickable==true}
+        waitForFact("return to notes"){test.find("便签","Notes")?.isVisibleToUser==true&&test.find(draft)==null}
         test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         test.waitFor("施工清单","Construction list")
         test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         evidence.awaitTarget("overview/directory")
         test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        waitForFact("quick timer returned after leaving the editor",30_000){
+            readWorldFrame(test)?.let{it.optString("interfaceShot")=="QUICK"&&worldTravelSettled(it)}==true&&
+                evidence.targets().any{it.id=="clock/idle"}&&evidence.targets().any{it.id=="clock/scale"}
+        }
         checkQuickCommit(test,evidence)
         waitForFact("active timer"){runtime.latest.phase=="FOCUS"}
         val id=runtime.latest.planId

@@ -21,13 +21,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -41,7 +38,6 @@ import com.blockcolc.preview.ui.LocalNativeUi
 import com.blockcolc.preview.ui.LocalNativeSheetPortal
 import com.blockcolc.preview.ui.NativeBackdrop
 import com.blockcolc.preview.ui.NativePalette
-import com.blockcolc.preview.ui.nativeScreenBounds
 import com.blockcolc.preview.ui.withGlassInk
 import com.blockcolc.world.NativeGlassMaterial
 import com.blockcolc.world.WorldInterfaceObject
@@ -83,7 +79,6 @@ internal enum class WorldPageDepth(val frost: Float) {
     content: (@Composable () -> Unit)? = null
 ) {
     val ui = LocalNativeUi.current
-    val view = LocalView.current
     val portal = LocalNativeSheetPortal.current
     val topSheet = portal?.top
     val effectiveDepth = when {
@@ -92,7 +87,6 @@ internal enum class WorldPageDepth(val frost: Float) {
         else -> maxOf(depth, WorldPageDepth.DETAIL)
     }
     val region = remember(backdrop) { Any() }
-    var bounds by remember { mutableStateOf(Rect.Zero) }
     val transitionFrost = when {
         retryWorld != null -> WorldPageDepth.DETAIL.frost
         changingWorld -> 2.55f
@@ -111,7 +105,7 @@ internal enum class WorldPageDepth(val frost: Float) {
     DisposableEffect(backdrop, region) { onDispose { backdrop.remove(region) } }
     SideEffect {
         backdrop.requested = samplesWorld
-        if (samplesWorld) backdrop.panel(region, bounds, material) else backdrop.remove(region)
+        if (samplesWorld) backdrop.panel(region, null, material) else backdrop.remove(region)
     }
     if (effectiveDepth == WorldPageDepth.WORLD && transitionFrost == 0f && frost < .005f) return
     val arrival = remember(route, depth, topSheet?.key, ui.reduceMotion) {
@@ -130,7 +124,7 @@ internal enum class WorldPageDepth(val frost: Float) {
         else -> glassShade + (.90f - glassShade) * diffusion * normalized
     }
     Box(
-        Modifier.fillMaxSize().onGloballyPositioned { bounds = it.nativeScreenBounds(view) }
+        Modifier.fillMaxSize()
             .background(Color(0xff101719).copy(alpha = opacity))
             .then(if (effectiveDepth == WorldPageDepth.WORLD) Modifier else Modifier.pointerInput(Unit) {
                 awaitPointerEventScope { while (true) awaitPointerEvent() }
