@@ -1,59 +1,87 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { expect, it, vi } from 'vitest';
+import { isBuildAsset } from '../pwa-build';
 
-const worker = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
+const urls = ['/', '/manifest.webmanifest', '/assets/index-abc.js', '/assets/index-def.css'];
+const revision = 'a'.repeat(24);
+const name = 'blockcolc-app-v3-' + revision;
+const oldBuild = 'blockcolc-app-v3-' + 'b'.repeat(24);
+const worker = readFileSync(new URL('../pwa-worker.js', import.meta.url), 'utf8')
+  .replace('/*__BLOCKCOLC_MANIFEST__*/null', JSON.stringify({ revision, urls }));
 
+type RequestLike = { url: string; method: string; mode: string };
 type WorkerEvent = {
-  request?: { url: string; method: string; mode: string };
+  request?: RequestLike;
   waitUntil?: (result: Promise<void>) => void;
   respondWith?: (result: Promise<Response>) => void;
 };
 
 function setup() {
   const handlers = new Map<string, (event: WorkerEvent) => void>();
-  const addAll = vi.fn(async (_entries: string[]) => {});
+  const addAll = vi.fn(async (_entries: Request[]) => {});
   const claim = vi.fn(async () => {});
   const shell = new Response('Blockcolc shell');
   const caches = {
-    keys: vi.fn(async () => ['blockcolc-app-v1', 'blockcolc-app-v2', 'blockcolc-app-v3', 'another-app', 'blockcolc-app-v1-extra']),
+    keys: vi.fn(async () => ['blockcolc-app-v1', 'blockcolc-app-v2', oldBuild, name, 'another-app', 'blockcolc-app-v4', 'blockcolc-app-v1-extra']),
     open: vi.fn(async (_name: string) => ({ addAll })),
     delete: vi.fn(async (_name: string) => true),
-    match: vi.fn(async (request: WorkerEvent['request'] | string, options?: { cacheName: string }) => {
+    match: vi.fn(async (request: RequestLike | string, options?: { cacheName: string }) => {
       if (!options) return new Response('another app');
-      return request === '/' && options.cacheName === 'blockcolc-app-v2' ? shell : undefined;
+      return request === '/' && options.cacheName === name ? shell : undefined;
     }),
   };
+  const fetch = vi.fn(async () => { throw new Error('offline'); });
   runInNewContext(worker, {
     self: { addEventListener: (name: string, handler: (event: WorkerEvent) => void) => handlers.set(name, handler),
-      skipWaiting: vi.fn(), location: { origin: 'https://example.test' }, clients: { claim } },
-    caches, URL, Response, fetch: async () => { throw new Error('offline'); },
+      location: { origin: 'https://example.test' }, clients: { claim } },
+    caches, URL, Request, Response, fetch,
   });
-  return { handlers, caches, addAll, claim, shell };
+  return { handlers, caches, addAll, claim, shell, fetch };
 }
 
-it('precaches the app shell and retires only the older Blockcolc cache', async () => {
+it('installs one complete same-origin build, then retires only recognized older Blockcolc caches', async () => {
   const { handlers, caches, addAll, claim } = setup();
-  const promises: Promise<void>[] = [];
-  const event = { waitUntil: (promise: Promise<void>) => promises.push(promise) };
+  let completion: Promise<void> | undefined;
+  const event = { waitUntil: (promise: Promise<void>) => { completion = promise; } };
   handlers.get('install')!(event);
+  await completion;
+  expect(caches.open).toHaveBeenCalledWith(name);
+  expect(addAll.mock.calls[0]![0].map(req => [req.url, req.cache, req.mode, req.redirect]))
+    .toEqual(urls.map(url => ['https://example.test' + url, 'reload', 'same-origin', 'error']));
   handlers.get('activate')!(event);
-  await Promise.all(promises);
-  expect(promises).toHaveLength(2);
-  expect(caches.open).toHaveBeenCalledWith('blockcolc-app-v2');
-  expect(addAll).toHaveBeenCalledWith(expect.arrayContaining(['/', '/manifest.webmanifest']));
-  expect(caches.delete.mock.calls).toEqual([['blockcolc-app-v1']]);
+  await completion;
+  expect(caches.delete.mock.calls).toEqual([['blockcolc-app-v1'], ['blockcolc-app-v2'], [oldBuild]]);
   expect(claim).toHaveBeenCalledOnce();
 });
 
-it('looks only in the current app cache for an offline request and navigation fallback', async () => {
+it('does not activate or retire the previous shell when a required asset is unavailable', async () => {
+  const { handlers, addAll, caches, claim } = setup();
+  addAll.mockRejectedValueOnce(new Error('asset unavailable'));
+  let install: Promise<void> | undefined;
+  handlers.get('install')!({ waitUntil: value => { install = value; } });
+  await expect(install).rejects.toThrow('asset unavailable');
+  expect(caches.delete).not.toHaveBeenCalled();
+  expect(claim).not.toHaveBeenCalled();
+});
+
+it('uses only the current shell for offline navigation and leaves unlisted resources alone', async () => {
   const { handlers, caches, shell } = setup();
-  const request = { url: 'https://example.test/scene', method: 'GET', mode: 'navigate' };
   let response: Promise<Response> | undefined;
-  handlers.get('fetch')!({ request, respondWith: value => { response = value; } });
+  handlers.get('fetch')!({ request: { url: 'https://example.test/scene', method: 'GET', mode: 'navigate' },
+    respondWith: value => { response = value; } });
   await expect(response).resolves.toBe(shell);
-  expect(caches.match.mock.calls).toEqual([
-    [request, { cacheName: 'blockcolc-app-v2' }],
-    ['/', { cacheName: 'blockcolc-app-v2' }],
-  ]);
+  expect(caches.match.mock.calls).toEqual([['/', { cacheName: name }]]);
+  for (const url of ['https://other.example/assets/index-abc.js', 'https://example.test/private']) {
+    const respondWith = vi.fn();
+    handlers.get('fetch')!({ request: { url, method: 'GET', mode: 'cors' }, respondWith });
+    expect(respondWith).not.toHaveBeenCalled();
+  }
+});
+
+it('only accepts safe output filenames from Vite', () => {
+  expect(isBuildAsset('assets/index-a_b9.js')).toBe(true);
+  for (const path of ['index.html', 'assets/../api', '//outside/a.js', 'assets//outside.js', 'https://outside/a.js', 'assets/foo.js.map', 'assets/a%2fb.js', 'assets/path?a.js']) {
+    expect(isBuildAsset(path)).toBe(false);
+  }
 });
