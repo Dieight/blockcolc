@@ -30,6 +30,7 @@ async function add(name,bytes,limits){let result=null,error=null;try{result=awai
  const blueprint=result?{...result.blueprint,voxels:stages}:null;
  cases.push({name,input:Buffer.from(bytes).toString('base64'),limits:limits??{},error,sha:blueprint?sha(canonical(blueprint)):null,preview:result?.preview??null});}
 const region=(size,palette,values,tiles=[])=>makeRegion({position:{x:0,y:0,z:0},size,palette,values,tileEntities:tiles});
+await add('java-utf-metadata',makeLitematic({name:'Lantern 🏮',author:'𠮷田',regions:{'一层 🧱':region({x:1,y:1,z:1},['minecraft:stone'],[0])}}));
 const palette=['minecraft:stone','minecraft:oak_planks','minecraft:red_wool','minecraft:glass',{name:'minecraft:oak_stairs',properties:{facing:'north',half:'bottom',shape:'inner_left'}},{name:'minecraft:lantern',properties:{hanging:'false'}},{name:'minecraft:oak_log',properties:{axis:'z'}},'example:unknown'];
 for(let mask=0;mask<8;mask++)await add('direction-'+mask,makeLitematic({regions:{selection:makeRegion({position:{x:10+(mask&1?1:0),y:20+(mask&2?1:0),z:30+(mask&4?1:0)},size:{x:mask&1?-2:2,y:mask&2?-2:2,z:mask&4?-2:2},palette,values:[0,1,2,3,4,5,6,7]})}}));
 await add('overlap-air',makeLitematic({regions:{'a-base':region({x:4,y:1,z:1},['minecraft:stone'],[0,0,0,0]),'b-overlay':makeRegion({position:{x:1,y:0,z:0},size:{x:-2,y:1,z:1},palette:['minecraft:air','minecraft:glass'],values:[0,1]})}}));

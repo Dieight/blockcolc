@@ -30,7 +30,6 @@ export function writeJavaNbt(root: TestNbtTag, name = ""): Uint8Array {
 class TestNbtWriter {
   private readonly chunks: Uint8Array[] = [];
   private length = 0;
-  private readonly encoder = new TextEncoder();
 
   payload(tag: TestNbtTag): void {
     switch (tag.type) {
@@ -65,7 +64,15 @@ class TestNbtWriter {
   }
 
   string(value: string): void {
-    const encoded = this.encoder.encode(value);
+    // Match DataOutputStream.writeUTF, including surrogate code units.
+    const bytes: number[] = [];
+    for (let i = 0; i < value.length; i++) {
+      const unit = value.charCodeAt(i);
+      if (unit >= 1 && unit <= 0x7f) bytes.push(unit);
+      else if (unit <= 0x7ff) bytes.push(0xc0 | (unit >> 6), 0x80 | (unit & 0x3f));
+      else bytes.push(0xe0 | (unit >> 12), 0x80 | ((unit >> 6) & 0x3f), 0x80 | (unit & 0x3f));
+    }
+    const encoded = Uint8Array.from(bytes);
     if (encoded.byteLength > 65_535) throw new Error("Test NBT string is too long");
     const header = new Uint8Array(2);
     new DataView(header.buffer).setUint16(0, encoded.byteLength, false);
