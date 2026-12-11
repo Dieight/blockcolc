@@ -1,5 +1,6 @@
 
 import assert from 'node:assert/strict';
+import { checkPublishedApkCode } from './check-published-apk-code.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -63,6 +64,7 @@ async function request(url, { method = 'GET', body, contentType = 'application/j
   return octets ? Buffer.from(await response.arrayBuffer()) : response.json();
 }
 
+if (!rehearsal) checkPublishedApkCode(candidate.versionCode, repository);
 const tagRef = base + '/git/ref/tags/' + encodeURIComponent(tag);
 const releaseForTag = base + '/releases/tags/' + encodeURIComponent(tag);
 assert.equal(await request(tagRef, { missingOk: true }), null, 'The release tag already exists');
@@ -101,6 +103,7 @@ try {
   assert.equal(hash(downloaded), candidate.apkSha256, 'The downloaded release file differs from the signed candidate');
 
   if (publish) {
+    checkPublishedApkCode(candidate.versionCode, repository);
     publishStarted = true;
     draft = await request(`${base}/releases/${draft.id}`, {
       method: 'PATCH',

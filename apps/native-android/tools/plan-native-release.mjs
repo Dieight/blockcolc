@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkPublishedApkCode } from './check-published-apk-code.mjs';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 
@@ -65,6 +66,8 @@ if (betaNumber) {
   assert.equal(sourceBranch, 'main', 'Branches other than main require a Beta number');
   assert.equal(betaTargetInput, '', 'A Beta base version needs a Beta number');
 }
+
+if (!rehearsal) checkPublishedApkCode(versionCode, repository);
 
 const version = betaNumber ? betaTarget + '-beta.' + betaNumber : base.versionName;
 const publish = PUBLISH_TEST === 'true';

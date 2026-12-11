@@ -4,7 +4,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {X509Certificate} from 'node:crypto';
 import {apkIdentity,dexClassNames} from './native-apk-identity.mjs';
-import {LOCAL_BUILTIN_SOURCES} from '../../../packages/voxel/src/local-blueprint-sources.ts';
+import {verifyBundledBlueprints} from './verify-bundled-blueprints.mjs';
 const upgrade=process.argv.includes('--upgrade-candidate');
 const rehearsalSigner=process.argv.find(arg=>arg.startsWith('--rehearsal-signer='))?.split('=')[1];
 if(rehearsalSigner!==undefined) assert.ok(upgrade&&/^[0-9a-f]{64}$/.test(rehearsalSigner),'A rehearsal requires an explicit certificate SHA-256');
@@ -84,19 +84,8 @@ if(!launcherNames.every(name=>apk.names.some(n=>new RegExp('^res/mipmap-[^/]+/'+
  }
  for(const [name,files]of resolved){assert.equal(files.length,5,'Missing density variants: '+name);for(const file of files)assert.ok(apk.names.includes(file),'Missing resolved launcher bitmap: '+file);}
 }
-const catalog=JSON.parse(apk.read('native-blueprints/catalog.json'));
-const entries=catalog.entries;
-const sourceManifest=process.env.BLOCKCOLC_BLUEPRINT_MANIFEST;
-const supplemental=sourceManifest
- ? JSON.parse(fs.readFileSync(sourceManifest,'utf8')).assets
- : Object.values(LOCAL_BUILTIN_SOURCES);
-assert.ok(Array.isArray(supplemental),'Missing source blueprint catalog');
-assert.equal(new Set(supplemental.map(entry=>entry.id)).size,supplemental.length,'Repeated source blueprint ID');
-assert.equal(entries.length,25+supplemental.length,'Bundled catalog must remain intact');
-for(const source of supplemental){
- const category=source.category==='building'?'supplemental':'daily';
- assert.ok(entries.some(entry=>entry.id===source.id&&entry.category===category),'Missing registered blueprint: '+source.id);
-}
+const sourceManifest=process.env.BLOCKCOLC_BLUEPRINT_MANIFEST || new URL('../../../docs/assets/local-blueprints-manifest.json', import.meta.url);
+const bundledBlueprints=verifyBundledBlueprints(apk,JSON.parse(fs.readFileSync(sourceManifest,'utf8')));
 assert.ok(apk.names.some(n=>n.endsWith('.filamat')),'Runtime shaders missing');assert.ok(apk.names.includes('native-original-materials/materials.json'),'Original materials missing');assert.ok(apk.names.some(n=>n.includes('licenses/fusion-pixel/')),'Font licenses missing');assert.ok(apk.names.some(n=>n.endsWith('.ogg')),'Recordings missing');
 for(const marker of ['NativeWorldView','NativeApp'])assert.ok(dex.includes(Buffer.from(marker)),'Real application/runtime missing');
 assert.equal(dex.includes(Buffer.from('legacyWorkspaceSha')),upgrade,'Missing or unexpected first-start upgrade path');
@@ -116,4 +105,4 @@ if(upgrade){
  signingEvidence.signerSha256=signers[0];
  signingEvidence.alignedFor16KiB=true;
 }
-console.log(JSON.stringify({userPreviewPackageVerified:!upgrade,upgradeCandidateVerified:upgrade&&rehearsalSigner===undefined,rehearsalVerified:rehearsalSigner!==undefined,configuration:identity,debuggable,deliveryEligible:!debuggable&&!upgrade,bundledBlueprints:entries.length,entries:apk.names.length,diagnosticAssets:0,diagnosticImplementations:0,cloudCaFingerprint:certificate.fingerprint256,...signingEvidence}));
+console.log(JSON.stringify({userPreviewPackageVerified:!upgrade,upgradeCandidateVerified:upgrade&&rehearsalSigner===undefined,rehearsalVerified:rehearsalSigner!==undefined,configuration:identity,debuggable,deliveryEligible:!debuggable&&!upgrade,bundledBlueprints,entries:apk.names.length,diagnosticAssets:0,diagnosticImplementations:0,cloudCaFingerprint:certificate.fingerprint256,...signingEvidence}));

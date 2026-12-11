@@ -1,0 +1,401 @@
+{
+  "schema": 1,
+  "assets": [
+    {
+      "tag": "v1.0.0",
+      "sha256": "593ad77d8224c6ad425ddc99b8b611344f9a8d234ee424a2987cccfbe8a65ed4",
+      "package": "com.blockcolc.app",
+      "versionCode": 1
+    },
+    {
+      "tag": "v1.0.1",
+      "sha256": "16e36cd1103041e8e8c2aede5c2f43f98fe39092f74efb26dfd1fd85ebe9be80",
+      "package": "com.blockcolc.app",
+      "versionCode": 2
+    },
+    {
+      "tag": "v1.0.2",
+      "sha256": "44c6ca6a50f0f4a236bc89d2bd6f1ec0a345b791e4e6ab3a84671bea5d1c93c9",
+      "package": "com.blockcolc.app",
+      "versionCode": 3
+    },
+    {
+      "tag": "v1.0.3",
+      "sha256": "56e74ad40521063fcff7b7f682ba42847e2dec893e0b7b8bc306094f0ec371ed",
+      "package": "com.blockcolc.app",
+      "versionCode": 4
+    },
+    {
+      "tag": "v1.0.4",
+      "sha256": "9990563da86b4ffc8dee42fcc385ec46331034490a50bfd8cfd2a057aa7c27b2",
+      "package": "com.blockcolc.app",
+      "versionCode": 8
+    },
+    {
+      "tag": "v1.0.5",
+      "sha256": "9156ebf71e14b92f3bdeb1203decc424e74386cf0a9c28ccd53bb3f70fef6f12",
+      "package": "com.blockcolc.app",
+      "versionCode": 9
+    },
+    {
+      "tag": "v1.0.6",
+      "sha256": "816f9df8d922f1b9326ae0cbbac1587d7cc2d631a6318481954833a9beaf27be",
+      "package": "com.blockcolc.app",
+      "versionCode": 10
+    },
+    {
+      "tag": "v1.0.7",
+      "sha256": "f645ce138a228b28f5835315f18f2ee64c252c19c7dd37b8b2dd878c631ab2d8",
+      "package": "com.blockcolc.app",
+      "versionCode": 11
+    },
+    {
+      "tag": "v1.1.0",
+      "sha256": "d9034da11cd773cbddc3addb07865f80284936e500a5f194e36713748ac62e76",
+      "package": "com.blockcolc.app",
+      "versionCode": 12
+    },
+    {
+      "tag": "v1.1.1",
+      "sha256": "10b1b880e489ff67f3cf632b1524cb21f495fd6ca1e0922df13a2d2bbf95f213",
+      "package": "com.blockcolc.app",
+      "versionCode": 13
+    },
+    {
+      "tag": "v1.1.2",
+      "sha256": "6833ff3e0447e70b85ed7248aadfe7f32c70e3c22a05fe7b169a5877c8c640a1",
+      "package": "com.blockcolc.app",
+      "versionCode": 14
+    },
+    {
+      "tag": "v1.2.0",
+      "sha256": "e48f54e79fe81ae87f714e01a5acc46d2082ce1c975763e361140dfd9054b87c",
+      "package": "com.blockcolc.app",
+      "versionCode": 15
+    },
+    {
+      "tag": "v1.3.0",
+      "sha256": "aad8a5102fe9d38f6e8b96d579ac7f69e0680a45947aadea96c3a3662cee6283",
+      "package": "com.blockcolc.app",
+      "versionCode": 16
+    },
+    {
+      "tag": "v1.3.2",
+      "sha256": "a5bb7d6b1f665297b7507e251b49148de74708b3e2d3bb154b46a20c975bf09c",
+      "package": "com.blockcolc.app",
+      "versionCode": 18
+    },
+    {
+      "tag": "v1.4.0",
+      "sha256": "141091fc3c6f20f8abd90666b6aa004f8aa95487b96b586b403c54ae9053a457",
+      "package": "com.blockcolc.app",
+      "versionCode": 19
+    },
+    {
+      "tag": "v1.5.0",
+      "sha256": "c4165dcfa3ecd5ebbccf9278a4f48f01027b13a35910706d1600fa5036088f60",
+      "package": "com.blockcolc.app",
+      "versionCode": 20
+    },
+    {
+      "tag": "v1.6.0",
+      "sha256": "b04cbe8a6e59107334d25b7ea8e34429fe97ad8a5e14398747e9c25b8d813b01",
+      "package": "com.blockcolc.app",
+      "versionCode": 21
+    },
+    {
+      "tag": "v1.7.0",
+      "sha256": "4e69a0ea20f7c3bc7f4c4b499e483cf45783f92ab507655fb941d1c904f7d1ae",
+      "package": "com.blockcolc.app",
+      "versionCode": 22
+    },
+    {
+      "tag": "v1.8.0",
+      "sha256": "095bcb75f9772956b90f9452154c929e8a285b7dc65d76d299afcde455f8905a",
+      "package": "com.blockcolc.app",
+      "versionCode": 23
+    },
+    {
+      "tag": "v1.9.0",
+      "sha256": "af3eea1db510c4415d136ab4ae728e741f61ea7fc560adcb0432e4e641fe0bab",
+      "package": "com.blockcolc.app",
+      "versionCode": 24
+    },
+    {
+      "tag": "v1.10.0",
+      "sha256": "94db2c95f520d0d1ee8a8b11751cee00bcc5aff4377c6c20143089e25d5f6e3c",
+      "package": "com.blockcolc.app",
+      "versionCode": 25
+    },
+    {
+      "tag": "v1.11.0",
+      "sha256": "8b7e7382bc9fa2a0535c4783ed19db54e87e8a8f2b98e522ea0aa15d4998770b",
+      "package": "com.blockcolc.app",
+      "versionCode": 26
+    },
+    {
+      "tag": "v2.0.0",
+      "sha256": "092c255371d203d3c1597130c142297ee1617b0e0d083af23c99c3b80614b032",
+      "package": "com.blockcolc.app",
+      "versionCode": 41
+    },
+    {
+      "tag": "v2.1.0",
+      "sha256": "a17500125f3f39f5ee18d2a181614bfb5b2483df0f7a1948ce517a3216957951",
+      "package": "com.blockcolc.app",
+      "versionCode": 43
+    },
+    {
+      "tag": "v2.2.0",
+      "sha256": "c56b8f67543345facf67a7acf625675213d9ff3c8f1b511a59bd7a8c218e296f",
+      "package": "com.blockcolc.app",
+      "versionCode": 44
+    },
+    {
+      "tag": "v2.3.0",
+      "sha256": "f19c5e4b33ea9ce88b8e6bb1c6b7294b102a720a5c7d77ca3b519aaf0b160846",
+      "package": "com.blockcolc.app",
+      "versionCode": 46
+    },
+    {
+      "tag": "v2.4.0",
+      "sha256": "c2ad0fd65706d8d2b7c2d2464b6e0c9535bc2f0bd29bfa9c407e9a9ad199aaeb",
+      "package": "com.blockcolc.app",
+      "versionCode": 50
+    },
+    {
+      "tag": "v2.5.6",
+      "sha256": "b3d551895699aac202cdd926aee6156c7f9eaef8b4b2f5ec85e821040985a1a4",
+      "package": "com.blockcolc.app",
+      "versionCode": 55
+    },
+    {
+      "tag": "v2.6.0",
+      "sha256": "92f61a6ae341e020c3d3cc3f2754dcee6a58c867997c435938421780d70aa3d0",
+      "package": "com.blockcolc.app",
+      "versionCode": 61
+    },
+    {
+      "tag": "v2.7.0",
+      "sha256": "bf1b2e1dd57247efb7cbfa34943612ff7450c3368d76c1fb0427eacca718ebb6",
+      "package": "com.blockcolc.app",
+      "versionCode": 84
+    },
+    {
+      "tag": "v2.8.0",
+      "sha256": "65e509e27f69fa92dedb0bee6f694121e3f408a7fe2c6001735b3cbdba2bc816",
+      "package": "com.blockcolc.app",
+      "versionCode": 99
+    },
+    {
+      "tag": "v3.0.0-beta.1",
+      "sha256": "fa648ae14111e71acfbd8820752622f715ea38468ce48b521e4737220c22b473",
+      "package": "com.blockcolc.app",
+      "versionCode": 108
+    },
+    {
+      "tag": "v3.0.0-beta.2",
+      "sha256": "a8db191b2dcc18f584c6854f69a9fa96de42e0e3de2581c02c6af610fdfcad16",
+      "package": "com.blockcolc.app",
+      "versionCode": 110
+    },
+    {
+      "tag": "v3.0.0",
+      "sha256": "fbd2b44167add997e3e9f74ca39f591bb8ca80fba2a08d978827363eb1724270",
+      "package": "com.blockcolc.app",
+      "versionCode": 112
+    },
+    {
+      "tag": "v3.1.0-beta.1",
+      "sha256": "a847f4a7a0407350883e648ced23561cbea11b04f7739bf619df02e782604e36",
+      "package": "com.blockcolc.app",
+      "versionCode": 113
+    },
+    {
+      "tag": "v3.1.0-beta.2",
+      "sha256": "6a2c57bcb348ef37bc2180f2e65358d1d7887ed5e5bc2635c7c5257e25b27049",
+      "package": "com.blockcolc.app",
+      "versionCode": 114
+    },
+    {
+      "tag": "v3.1.0-beta.3",
+      "sha256": "088a1e38e48e238e6311762df8473131da3ceddc7cea2391d0da22341a6f2a88",
+      "package": "com.blockcolc.app",
+      "versionCode": 115
+    },
+    {
+      "tag": "v3.1.0-beta.4",
+      "sha256": "30467cb74fccd53939becc1b676816abeaef3a01c4700227bc557ce71456792a",
+      "package": "com.blockcolc.app",
+      "versionCode": 116
+    },
+    {
+      "tag": "v3.1.0-beta.5",
+      "sha256": "46e9040004e96868d635ca90c2eb615d38d65636edf9526bb50cadbbae9a6caf",
+      "package": "com.blockcolc.app",
+      "versionCode": 117
+    },
+    {
+      "tag": "v3.1.0-beta.6",
+      "sha256": "661de28dda9644e5cc778efed2a6e3ec987d8c560998bc433744f2f58ba8197b",
+      "package": "com.blockcolc.app",
+      "versionCode": 118
+    },
+    {
+      "tag": "v3.1.0-beta.7",
+      "sha256": "fd608d770bdd6ba51cd1172ad21d8500bed3a05109676250dedbf859813f08db",
+      "package": "com.blockcolc.app",
+      "versionCode": 119
+    },
+    {
+      "tag": "v3.1.0-beta.8",
+      "sha256": "1d6c15f72f4647e366554adb70b35da651bd78b100ebe7e64a13b702d1bbda67",
+      "package": "com.blockcolc.app",
+      "versionCode": 120
+    },
+    {
+      "tag": "v3.1.0-beta.9",
+      "sha256": "3b6993e58339ee69378c79f04eb4df8fe462e0c7507235a617b8765ef2ff7b70",
+      "package": "com.blockcolc.app",
+      "versionCode": 121
+    },
+    {
+      "tag": "v3.1.0-beta.10",
+      "sha256": "20458891f6ab5555bf6c11a9cfef0d82cdbcd32218e713781c88e793cf7799c7",
+      "package": "com.blockcolc.app",
+      "versionCode": 122
+    },
+    {
+      "tag": "v3.1.0-beta.11",
+      "sha256": "23a5b4edad3d1684c3e1d39dd83e0b0b0c87e2fa79da2662c50270a4b7fa2f11",
+      "package": "com.blockcolc.app",
+      "versionCode": 123
+    },
+    {
+      "tag": "v3.1.0-beta.12",
+      "sha256": "4a7f748de1280cbb8749287eb0d795a1047a832e3bdb139c8c1d7463c1d23643",
+      "package": "com.blockcolc.app",
+      "versionCode": 124
+    },
+    {
+      "tag": "v3.1.0-beta.13",
+      "sha256": "342d56c951312c9f4d81f55d9172e9ca539a742792c86d0ae9ac0ca72a87e3e1",
+      "package": "com.blockcolc.app",
+      "versionCode": 125
+    },
+    {
+      "tag": "v3.1.0-beta.14",
+      "sha256": "bde4918f764720c012494a604e8af710d1dfe1c61664a8a17e9179818cec3f31",
+      "package": "com.blockcolc.app",
+      "versionCode": 126
+    },
+    {
+      "tag": "v3.1.0",
+      "sha256": "3ba336d7e117d46f09a1c78752d4dd82f1c6b8e4f56a7a7879ef8006c2459896",
+      "package": "com.blockcolc.app",
+      "versionCode": 127
+    },
+    {
+      "tag": "v3.2.0-beta.1",
+      "sha256": "831f92c6ef8809052aa0a1bdb33daeeb6f4ea59d2d13099a9e16433af0026492",
+      "package": "com.blockcolc.app",
+      "versionCode": 128
+    },
+    {
+      "tag": "v3.2.0-beta.2",
+      "sha256": "6a24f8a90efc23599345a0622d8a462168fc74501873a445a22dc419b3f8dc5c",
+      "package": "com.blockcolc.app",
+      "versionCode": 129
+    },
+    {
+      "tag": "v3.2.0-beta.3",
+      "sha256": "18c0006e82af2d6419fc1faf36af330cff4495bb25d0ff8710b3f307358082ad",
+      "package": "com.blockcolc.app",
+      "versionCode": 130
+    },
+    {
+      "tag": "v3.2.0-beta.4",
+      "sha256": "19ec703fc7d71c983fd76118caa5abf3a9d1d040a3de60df661b79268b37c434",
+      "package": "com.blockcolc.app",
+      "versionCode": 131
+    },
+    {
+      "tag": "v3.2.0-beta.5",
+      "sha256": "bae5048c3df3bfec42525037be1dca1c7d60c7cc911cca731fd2ed79885d2fbc",
+      "package": "com.blockcolc.app",
+      "versionCode": 132
+    },
+    {
+      "tag": "v3.2.0-beta.6",
+      "sha256": "3b6822bcb27cc5d71dcb84326f90c2c2c0821ee2bcb48a862cbdf3daa7597eeb",
+      "package": "com.blockcolc.app",
+      "versionCode": 133
+    },
+    {
+      "tag": "v3.2.0-beta.7",
+      "sha256": "641d5c9bdd1a197e201a77e71bf41652793fb2dda052243778684001f6ad6250",
+      "package": "com.blockcolc.app",
+      "versionCode": 134
+    },
+    {
+      "tag": "v3.2.0-beta.8",
+      "sha256": "7ae2dbcb5e9691817d14178ddebbcc5597344d9fd2342db4e52083e91f160cd1",
+      "package": "com.blockcolc.app",
+      "versionCode": 135
+    },
+    {
+      "tag": "v3.2.0-beta.9",
+      "sha256": "8bf2247a60ab170ab589e352697fbb0364f9ef6436cf0d0c55290095cdc3651d",
+      "package": "com.blockcolc.app",
+      "versionCode": 136
+    },
+    {
+      "tag": "v3.2.0-beta.10",
+      "sha256": "08380abcf89fa29e7b1bbb65e660b855a9aedb8b81c8ba12354cd9ab3a8de02e",
+      "package": "com.blockcolc.app",
+      "versionCode": 137
+    },
+    {
+      "tag": "v3.2.0-beta.11",
+      "sha256": "432fde957231a123d5f2d5c97a11db05ef5dcfb3700fc64a67f37442d297554f",
+      "package": "com.blockcolc.app",
+      "versionCode": 138
+    },
+    {
+      "tag": "v3.2.0-beta.12",
+      "sha256": "3f9f0858233ce7a33382360e05c8cc804e79ae8004592966a224351efa606997",
+      "package": "com.blockcolc.app",
+      "versionCode": 139
+    },
+    {
+      "tag": "v3.2.0-beta.13",
+      "sha256": "e5b8e4f6cb43b6dea3329b68921234f36ea4094231dd660d59c9cea08511936f",
+      "package": "com.blockcolc.app",
+      "versionCode": 140
+    },
+    {
+      "tag": "v3.2.0-beta.14",
+      "sha256": "801a92d51b7a133c1d0390d5f8472de582d16fdb666719d6a378acbb8b5eb70b",
+      "package": "com.blockcolc.app",
+      "versionCode": 141
+    },
+    {
+      "tag": "v3.2.0-beta.15",
+      "sha256": "fd4bbc765a7d99a35298eeafb0c2087637fa04ff9d411721594a85057de4ffce",
+      "package": "com.blockcolc.app",
+      "versionCode": 142
+    },
+    {
+      "tag": "v3.2.0-beta.16",
+      "sha256": "2f7849e26d1fea388fd7a83e4b807bc69a33bf71d307e3e3f46bbc5caa4f89ba",
+      "package": "com.blockcolc.app",
+      "versionCode": 143
+    },
+    {
+      "tag": "v3.2.0-beta.17",
+      "sha256": "c7f307a25204c6d1a41500f38154ea88ee274ace0ac6e883fa214ef5aabe5e42",
+      "package": "com.blockcolc.app",
+      "versionCode": 144
+    }
+  ]
+}
