@@ -34,6 +34,12 @@ export function verifyBundledBlueprints(apk, manifest) {
   const directory = 'native-blueprints/';
   const catalog = JSON.parse(apk.read(directory + 'catalog.json'));
   assert.equal(catalog.schema, 1, 'Unsupported packaged blueprint catalog');
+  for (const source of manifest.assets) {
+    const group = source.category === 'building' ? 'buildings' : 'daily-rewards';
+    assert.equal(source.asset, `packages/voxel/src/local-blueprints/${group}/${source.id}.json`, 'Invalid source blueprint path');
+    assert.match(source.assetSha256, /^[0-9a-f]{64}$/);
+    assert.equal(catalog.sourceHashes?.[source.asset], source.assetSha256, 'Wrong source blueprint digest: ' + source.id);
+  }
   assert.ok(Array.isArray(catalog.entries), 'APK must include a blueprint catalog');
   assert.equal(catalog.entries.length, expected.size, 'Wrong number of registered blueprints');
   const files = [directory + 'catalog.json'];
