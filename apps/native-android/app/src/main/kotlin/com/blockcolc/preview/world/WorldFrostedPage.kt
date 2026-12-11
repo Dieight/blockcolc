@@ -1,6 +1,8 @@
 package com.blockcolc.preview.world
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -22,6 +24,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
@@ -100,9 +103,10 @@ internal enum class WorldPageDepth(val frost: Float) {
     val samplesWorld = !startup && !ui.reduceTransparency && frost > .005f
     val normalized = frost / WorldPageDepth.EDITOR.frost
     val diffusion = 1f - clarity.coerceIn(0,100) / 100f
+    val glassShade=(frost*.19f+minOf(frost,1f)*.17f).coerceAtMost(.68f)
     val material = NativeGlassMaterial(
         blur = (29f + 16f * diffusion) * normalized, saturation = 1f - .44f * normalized, brightness = 1f - .42f * normalized,
-        tintAlpha = 0f, highlightAlpha = 0f, ceiling = 1f - .60f * normalized,
+        tintAlpha = 0f, highlightAlpha = 0f, ceiling = 1f - .55f * normalized,
     )
     DisposableEffect(backdrop, region) { onDispose { backdrop.remove(region) } }
     SideEffect {
@@ -110,10 +114,20 @@ internal enum class WorldPageDepth(val frost: Float) {
         if (samplesWorld) backdrop.panel(region, bounds, material) else backdrop.remove(region)
     }
     if (effectiveDepth == WorldPageDepth.WORLD && transitionFrost == 0f && frost < .005f) return
+    val arrival = remember(route, depth, topSheet?.key, ui.reduceMotion) {
+        Animatable(if (ui.reduceMotion) 1f else 0f)
+    }
+    LaunchedEffect(arrival) {
+        if (!ui.reduceMotion) arrival.animateTo(1f, tween(220, easing = LinearOutSlowInEasing))
+    }
+    val arrivingInk = Modifier.graphicsLayer {
+        alpha = .64f + .36f * arrival.value
+        translationY = 5.dp.toPx() * (1f - arrival.value)
+    }
     val opacity = when {
         ui.reduceTransparency -> if (effectiveDepth == WorldPageDepth.WORLD && transitionFrost == 0f) 0f else 1f
         startup -> (frost * .36f).coerceIn(0f, .94f)
-        else -> (frost * .19f + minOf(frost,1f) * (.17f + .23f * diffusion)).coerceIn(0f, .90f)
+        else -> glassShade + (.90f - glassShade) * diffusion * normalized
     }
     Box(
         Modifier.fillMaxSize().onGloballyPositioned { bounds = it.nativeScreenBounds(view) }
@@ -135,7 +149,7 @@ internal enum class WorldPageDepth(val frost: Float) {
                 if (depth != WorldPageDepth.WORLD) Column(
                     Modifier.fillMaxSize().testTag("world-page-${depth.name.lowercase()}")
                         .windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
-                        .then(if (topSheet == null) Modifier else Modifier.alpha(0f).clearAndSetSemantics {})
+                        .then(if (topSheet == null) arrivingInk else Modifier.alpha(0f).clearAndSetSemantics {})
                 ) {
                     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 24.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { onAction("gesture/back") }, modifier = Modifier.semantics {
@@ -173,7 +187,7 @@ internal enum class WorldPageDepth(val frost: Float) {
                         val active = entry === topSheet
                         Column(
                             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
-                                .then(if (active) Modifier.pointerInput(Unit) {
+                                .then(if (active) arrivingInk.pointerInput(Unit) {
                                     awaitPointerEventScope { while (true) awaitPointerEvent() }
                                 } else Modifier.alpha(0f).clearAndSetSemantics {})
                                 .testTag("world-page-${effectiveDepth.name.lowercase()}-sheet")

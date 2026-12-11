@@ -240,4 +240,4 @@ internal class WorldOpeningCache private constructor(context: Context) {
 
 internal fun WorldInterfaceShot.isOpeningShot() =
     this == WorldInterfaceShot.QUICK || this == WorldInterfaceShot.ARMED ||
-        this == WorldInterfaceShot.FOCUS || this == WorldInterfaceShot.REST
+        this == WorldInterfaceShot.FOCUS || this == WorldInterfaceShot.REST || this == WorldInterfaceShot.REPORT

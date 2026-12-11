@@ -82,7 +82,7 @@ internal fun prepareImmersiveWorkspace(test: ImmersivePageInstrumentation) {
             val mode = when (suite) {
                 "flow-marathon", "flow-phase-switch" -> PlanMode.MARATHON
                 "flow-minimal" -> PlanMode.MINIMAL
-                "flow-habit","flow-regular" -> PlanMode.ROUNDS
+                "flow-habit","flow-regular","flow-report-opening" -> PlanMode.ROUNDS
                 else -> error("Unknown flow suite: "+suite)
             }
             val restMs = if (suite == "flow-phase-switch") 180_000L else 30_000L
@@ -246,6 +246,12 @@ private fun hideKeyboard(test:ImmersivePageInstrumentation){
     test.worldUi{manager.hideSoftInputFromWindow(test.activity.window.decorView.windowToken,0)}
 }
 
+private fun pressWorkspaceLabel(test:ImmersivePageInstrumentation,vararg labels:String){
+    val bounds=Rect().also(test.waitFor(*labels)::getBoundsInScreen)
+    check(!bounds.isEmpty)
+    test.tap(bounds.exactCenterX(),bounds.exactCenterY())
+}
+
 /** Use the same InputConnection as the system IME on the focused native editor. */
 private fun enterWorldText(test:ImmersivePageInstrumentation,value:String){
     waitForFact("focused native editor"){test.worldUi{test.activity.currentFocus is android.widget.EditText}}
@@ -260,6 +266,7 @@ private fun enterWorldText(test:ImmersivePageInstrumentation,value:String){
 internal fun readyStart(evidence: WorldVisualEvidence): String {
     var target: PhysicalObject? = null
     waitForFact("visible action for the prepared round", 120_000) {
+        if (!evidence.worldInputReady()) return@waitForFact false
         target = evidence.targets().firstOrNull { it.action in setOf("start", "timer/start") }
         target != null
     }
@@ -462,6 +469,13 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
     }
     val habit=suite=="flow-habit"
     val pooled=suite in setOf("flow-marathon","flow-minimal")
+    fun reportReady()=runtime.latest.phase=="REPORT"&&(if(pooled)test.find("轮次如何记录")else
+        test.find("这次工作推进到哪里？"))?.isVisibleToUser==true
+    fun submitReport() {
+        val pool=checkNotNull(runtime.latest.reportPool)
+        val label=if(pooled)"一次提交本次推进" else "保持 ${pool.targets.single().progress/100}%"
+        pressWorkspaceLabel(test,label)
+    }
     val firstStart=readyStart(evidence)
     evidence.transition("prepared","focus",firstStart,{evidence.tap(firstStart)},{runtime.latest.phase=="FOCUS"&&evidence.targets().any{it.id=="clock/focus"}})
     waitForFact("first round"){runtime.latest.phase=="FOCUS"}
@@ -469,16 +483,26 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
     evidence.still("focus")
     val firstFocus = evidence.database("focus")
     if(!habit&&!pooled){
-        deadlineTransition(test,evidence,"focus","report"){runtime.latest.phase=="REPORT"&&evidence.targets().any{it.id.startsWith("report/")}}
-        evidence.awaitTarget("report/save",120_000)
+        deadlineTransition(test,evidence,"focus","report",reached=::reportReady)
         evidence.still("report")
-        evidence.transition("report","rest","report/save",{evidence.tap("report/save")},{runtime.latest.phase=="REST"&&evidence.targets().any{it.id=="clock/rest"}})
+        if(suite=="flow-report-opening"){
+            evidence.database("opening-from-report")
+            val stamp=checkNotNull(runtime.openingStamp.value)
+            val cache=com.blockcolc.preview.world.WorldOpeningCache.get(test.targetContext)
+            waitForFact("committed report contour cached",45_000){
+                val art=cache.read()
+                art!=null&&art.view.shot==com.blockcolc.world.WorldInterfaceShot.REPORT&&art.belongsTo(stamp)
+            }
+            evidence.finish()
+            return
+        }
+        evidence.transition("report","rest","report/save",::submitReport,{runtime.latest.phase=="REST"&&evidence.targets().any{it.id=="clock/rest"}})
     } else deadlineTransition(test,evidence,"focus","rest"){runtime.latest.phase=="REST"&&evidence.targets().any{it.id=="clock/rest"}}
     waitForFact("rest",150000){runtime.latest.phase=="REST"}
-    evidence.awaitTarget("clock")
+    evidence.awaitTarget("open/end")
+    val restDeadline=evidence.database("rest").getJSONObject("plan").getString("endsAt")
     evidence.still("rest")
-    evidence.database("rest")
-    deadlineTransition(test,evidence,"rest","waiting"){runtime.latest.timer?.surface==com.blockcolc.presentation.TimerSurface.WAITING}
+    deadlineTransition(test,evidence,"rest","waiting",restDeadline){runtime.latest.timer?.surface==com.blockcolc.presentation.TimerSurface.WAITING}
     waitForFact("next round ready",90000){runtime.latest.timer?.surface==com.blockcolc.presentation.TimerSurface.WAITING}
     check(runtime.latest.timer!!.completedRounds==1)
     val nextStart=readyStart(evidence)
@@ -514,30 +538,26 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
                 val absoluteEnd = afterFocus.getString("exactEndAt")
                 check(afterFocus.getBoolean("terminalRest") && afterFocus.getString("endsAt") == absoluteEnd)
                 deadlineTransition(test, evidence, "terminal-rest", "report", absoluteEnd) {
-                    runtime.latest.phase == "REPORT" && evidence.targets().any { it.id.startsWith("report/") }
+                    reportReady()
                 }
                 evidence.database("terminal-rest-completed")
             }
         } else {
-            deadlineTransition(test,evidence,"focus","report"){runtime.latest.phase=="REPORT"&&evidence.targets().any{it.id.startsWith("report/")}}
+            deadlineTransition(test,evidence,"focus","report",reached=::reportReady)
         }
         waitForFact("final report",150000){runtime.latest.phase=="REPORT"}
-        evidence.awaitTarget("report/save")
+        waitForFact("report controls",30_000,::reportReady)
         evidence.still("report")
         if(pooled){
             check(runtime.latest.reportPool!!.totalRounds==2)
-            val target="report/target"
-            repeat(runtime.latest.reportPool!!.targets.size){if(!evidence.awaitTarget(target).text.contains("阅读习惯")){
-                evidence.tap(target);SystemClock.sleep(260)
-            }}
-            check(evidence.awaitTarget(target).text.contains("阅读习惯"))
-            evidence.tapObject("report/plus")
-            waitForFact("one assigned round"){evidence.targets().any{it.id=="report/face"&&it.text.contains("1/2")}}
-            evidence.tapObject("report/plus")
-            waitForFact("both assigned rounds"){evidence.targets().any{it.id=="report/face"&&it.text.contains("2/2")}}
+            pressWorkspaceLabel(test,"阅读习惯")
+            pressWorkspaceLabel(test,"增加轮数")
+            waitForFact("one assigned round"){test.find("已分配 1 / 2 轮")!=null}
+            pressWorkspaceLabel(test,"增加轮数")
+            waitForFact("both assigned rounds"){test.find("已分配 2 / 2 轮")!=null}
         }
         evidence.database("report")
-        evidence.transition("report","quick","report/save",{evidence.tap("report/save")},{runtime.latest.planId==null&&evidence.targets().any{it.id=="clock/scale"}})
+        evidence.transition("report","quick","report/save",::submitReport,{runtime.latest.planId==null&&evidence.targets().any{it.id=="clock/scale"}})
     } else deadlineTransition(test,evidence,"focus","quick"){runtime.latest.planId==null&&evidence.targets().any{it.id=="clock/scale"}}
     waitForFact("committed settlement"){runtime.latest.planId==null&&!runtime.latest.busy}
     val doc=facts(test).json()
@@ -632,18 +652,38 @@ private fun checkRotation(test:ImmersivePageInstrumentation,runtime:PreviewRunti
     }
     try{
         rotate(0)
-        evidence.visitPage(test,"tasks");evidence.tapObject("open/notes");evidence.tapObject("text/note-add")
+        waitForFact("startup world input",120000){evidence.worldInputReady()}
+        evidence.tapObject("overview/open")
+        waitForFact("overview has finished the camera move",30_000){
+            readWorldFrame(test)?.let{it.optString("interfaceShot")=="OVERVIEW"&&worldTravelSettled(it)}==true&&
+                evidence.targetFor("overview/directory")!=null
+        }
+        evidence.tapObject("overview/directory")
+        waitForFact("task destination can be touched",30_000){
+            readWorldFrame(test)?.let(::worldTravelSettled)==true&&evidence.targetFor("nav/tasks")!=null
+        }
+        evidence.tapObject("nav/tasks")
+        pressWorkspaceLabel(test,"便签","Notes")
+        val noteLabel="写一条便签"
+        pressWorkspaceLabel(test,noteLabel)
         val draft="转屏继续输入"
-        enterWorldText(test,draft);hideKeyboard(test)
-        waitForFact("visible draft"){evidence.targets().any{it.id=="input"&&it.text.contains(draft)}}
+        test.setText(noteLabel,draft)
+        hideKeyboard(test)
+        waitForFact("visible draft"){test.find(draft)?.isEditable==true}
         val identity=facts(test).sha256
         rotate(1)
-        waitForFact("landscape draft"){evidence.targets().any{it.id=="input"&&it.text.contains(draft)}}
+        waitForFact("landscape draft"){test.find(draft)?.isEditable==true}
         evidence.still("note-landscape")
         rotate(0)
-        waitForFact("portrait draft restored"){evidence.targets().any{it.id=="input"&&it.text.contains(draft)}}
+        waitForFact("portrait draft restored"){test.find(draft)?.isEditable==true}
         check(facts(test).sha256==identity)
-        evidence.tapObject("input/cancel");evidence.visitPage(test,"timer")
+        pressWorkspaceLabel(test,"取消","Cancel")
+        waitForFact("return to notes"){test.find(noteLabel)?.isClickable==true}
+        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        test.waitFor("施工清单","Construction list")
+        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        evidence.awaitTarget("overview/directory")
+        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         checkQuickCommit(test,evidence)
         waitForFact("active timer"){runtime.latest.phase=="FOCUS"}
         val id=runtime.latest.planId

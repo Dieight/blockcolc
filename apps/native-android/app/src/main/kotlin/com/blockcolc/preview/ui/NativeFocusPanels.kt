@@ -232,7 +232,7 @@ internal fun Modifier.focusExitGestures(controls: FocusExitControls, enabled: Bo
 internal val LocalSharedReportDraft=staticCompositionLocalOf<MutableState<ReportDraft>?>{null}
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun NativeReportPanel(pool:ReportPool,pending:Boolean,delivered:Boolean,onSubmit:(ReportDraft)->Unit){
+@Composable fun NativeReportPanel(pool:ReportPool,pending:Boolean,delivered:Boolean,onSubmit:(ReportDraft)->Unit,interactive:Boolean=true){
     val ui=LocalNativeUi.current
     val feedbackDraw = if (BuildConfig.BUILD_TYPE == "benchmark" && (pending || delivered)) {
         remember(pool.planId, pending, delivered) {
@@ -249,6 +249,7 @@ internal val LocalSharedReportDraft=staticCompositionLocalOf<MutableState<Report
     var localDraft by rememberNativePageState("report/${pool.planId}/draft",stateSaver=reportDraftSaver()){ReportDraft(pool.planId)}
     val shared=LocalSharedReportDraft.current
     val draft=shared?.value?.takeIf{it.planId==pool.planId}?:localDraft
+    val immersed = LocalNativeSheetPortal.current != null
     fun updateDraft(next:ReportDraft){localDraft=next;if(shared!=null)shared.value=next}
     val ordinary=pool.mode==PlanMode.ROUNDS
     val valid=runCatching{draft.validate(pool)}.isSuccess
@@ -269,17 +270,20 @@ internal val LocalSharedReportDraft=staticCompositionLocalOf<MutableState<Report
             Column(Modifier.padding(vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally){NativeText(target.title,NativeTextRole.BODY);NativeText(ui.text("当前")+" ${target.progress/100}%",NativeTextRole.CAPTION)}
             for(value in listOf(target.progress,2500,5000,7500,10000).distinct().filter{it>=target.progress}){
                 val label=if(selected==value&&delivered)ui.text("材料已送达！")else if(selected==value&&pending)ui.text("正在保存…")else if(value==target.progress)ui.text("保持 {0}%",value/100)else if(value==10000)ui.text("完成小任务")else ui.text("推进至 {0}%",value/100)
-                val enabled=!pending&&!delivered
+                val enabled=interactive&&!pending&&!delivered
                 val colors=MaterialTheme.colorScheme
                 val interaction=remember{MutableInteractionSource()}
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(enabled=enabled,role=Role.Button,interactionSource=interaction,indication=null){
                     selected=value;onSubmit(ReportDraft(pool.planId,listOf(TaskAllocation(target.projectId,target.taskId!!,value,pool.totalRounds))))
-                }.nativePressMotion(interaction,enabled).border(1.dp,if(value==10000)colors.primary else colors.outlineVariant)
-                    .background(colors.surface.copy(alpha=.8f)).padding(12.dp).then(if(selected==value)feedbackDraw else Modifier),
+                }.nativePressMotion(interaction,enabled).then(
+                    if(immersed)Modifier else Modifier.border(1.dp,if(value==10000)colors.primary else colors.outlineVariant)
+                        .background(colors.surface.copy(alpha=.8f))
+                ).padding(12.dp).then(if(selected==value)feedbackDraw else Modifier),
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp,Alignment.CenterHorizontally)){
                     if(pending&&selected==value)NativeBusy()
                     Text(label,color=if(value==10000)colors.primary else colors.onSurface,style=MaterialTheme.typography.bodyLarge)
                 }
+                if(immersed)NativeSeparator()
             }
         }
         return
@@ -347,7 +351,7 @@ internal val LocalSharedReportDraft=staticCompositionLocalOf<MutableState<Report
             FormalRoundPips(pool.totalRounds,draft.allocated.toInt(),cell=10.dp)
             Text(ui.text("已分配 {0} / {1} 轮",draft.allocated,pool.totalRounds),style=MaterialTheme.typography.bodySmall)
         }
-        FormalGlassAction(ui.text(if(delivered)"材料已送达！" else if(pending)"正在保存…" else "一次提交本次推进"),{onSubmit(draft)},modifier=feedbackDraw.semantics{liveRegion=androidx.compose.ui.semantics.LiveRegionMode.Polite},pending=pending,enabled=valid&&!delivered)
+        FormalGlassAction(ui.text(if(delivered)"材料已送达！" else if(pending)"正在保存…" else "一次提交本次推进"),{onSubmit(draft)},modifier=feedbackDraw.semantics{liveRegion=androidx.compose.ui.semantics.LiveRegionMode.Polite},pending=pending,enabled=interactive&&valid&&!delivered)
     }else if(delivered||pending)Text(ui.text(if(delivered)"材料已送达！" else "保存中…"),style=MaterialTheme.typography.bodyLarge)
 }
 

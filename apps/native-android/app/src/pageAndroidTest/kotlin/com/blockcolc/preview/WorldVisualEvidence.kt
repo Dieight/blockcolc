@@ -80,6 +80,10 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
 
     fun targets(): List<PhysicalObject> = projectedWorldObjects(test)
 
+    fun worldInputReady(): Boolean = test.worldUi {
+        nativeWorld(test.activity.window.decorView)?.accessibilityNodeProvider != null
+    }
+
     fun targetFor(action: String): PhysicalObject? {
         val shown = targets()
         return shown.find { it.id == action && it.action == action } ?: shown.find { it.action == action }

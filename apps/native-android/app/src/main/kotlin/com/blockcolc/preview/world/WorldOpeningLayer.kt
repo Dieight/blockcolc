@@ -61,10 +61,14 @@ import kotlinx.coroutines.withTimeoutOrNull
     val current = cached?.takeIf { it.fitsViewport() } ?: prepared?.takeIf { it.fitsViewport() }
     val fresh = prepared?.takeIf { it.fitsViewport() }
     val hasBuilding = !current?.outline?.building.isNullOrBlank()
+    val showingCachedBuilding = hasBuilding && current === cached
     val canRevealWorld = geometryReady && !(fresh ?: current)?.outline?.settlement.isNullOrBlank()
     val settingsVisible = !frameReady && onSettings != null
     LaunchedEffect(settingsVisible) {
         if(settingsVisible){withFrameNanos{};openingPoint("opening-settings-visible")}
+    }
+    LaunchedEffect(showingCachedBuilding) {
+        if (showingCachedBuilding) openingPoint("opening-cached-building-visible")
     }
     LaunchedEffect(hasBuilding,reduceMotion) {
         if(!hasBuilding||reduceMotion){settle.snapTo(1f);return@LaunchedEffect}

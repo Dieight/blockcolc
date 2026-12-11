@@ -68,6 +68,7 @@ internal val LocalColdWorldCacheTag=staticCompositionLocalOf<String?>{null}
     val context=LocalContext.current;val ui=LocalNativeUi.current
     val cacheTag=LocalColdWorldCacheTag.current
     val usesWorldPreference=interfaceScene==null || interfaceScene.site==WorldInterfaceSite.SETTINGS ||
+        interfaceScene.site==WorldInterfaceSite.REPORT ||
         interfaceScene.site==WorldInterfaceSite.CLOCK && interfaceScene.shot!=com.blockcolc.world.WorldInterfaceShot.OVERVIEW
     val narrative=if(usesWorldPreference)WorldDisplayNarrative.fromWire(worldDisplayMode) else WorldDisplayNarrative.SETTLEMENT
     val singleBackdrop=if(narrative==WorldDisplayNarrative.SINGLE)SingleBuildingBackdrop.fromWire(singleBuildingBackdrop)

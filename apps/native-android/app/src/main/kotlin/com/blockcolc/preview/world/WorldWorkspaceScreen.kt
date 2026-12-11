@@ -15,7 +15,11 @@ import com.blockcolc.preview.*
 import com.blockcolc.preview.ui.NativeBackdrop
 import com.blockcolc.preview.ui.NativePageMemory
 import com.blockcolc.preview.ui.NativePageState
+import com.blockcolc.preview.ui.NativePageScroll
+import com.blockcolc.preview.ui.NativeReportPanel
+import com.blockcolc.preview.ui.NativeRequestError
 import com.blockcolc.preview.ui.NativeStatisticsPage
+import com.blockcolc.preview.ui.rememberNativeRequest
 import com.blockcolc.preview.ui.LocalDateCountdownPreference
 import com.blockcolc.preview.ui.LocalNativeUi
 import com.blockcolc.preview.ui.NativeSystemBars
@@ -81,6 +85,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val settingsMemory=remember(s.generation){NativePageMemory()}
     val statisticsScroll=remember(s.generation){ScrollState(0)}
     val statisticsMemory=remember(s.generation){NativePageMemory()}
+    val reportRequest=rememberNativeRequest(s)
     val today=s.workspace?.today?.let{java.time.LocalDate.parse(it)}?:java.time.LocalDate.now()
     val sites=listOf("timer","tasks","statistics","friends","study","settings")
     val movingClock=s.timer?.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST)
@@ -387,9 +392,18 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             onHandoff={openingReleased=true})
         val settingsPage = settings?.takeIf { s.ready && page == "settings" && currentDraft.section.isEmpty()
             && post.route.isEmpty() && request == null }
+        val report=s.reportPool?.takeIf{scene.shot==WorldInterfaceShot.REPORT&&request==null}
         val originalPage: (@Composable () -> Unit)? = when {
             settingsPage!=null -> ({
                 NativePageState("world/settings",settingsScroll,settingsMemory) { settingsPage { post.enter() } }
+            })
+            report!=null -> ({
+                NativePageScroll {
+                    NativeReportPanel(report,reportRequest.busy||s.busy,false,onSubmit={ draft ->
+                        reportRequest.submit{runtime.submitReport(draft,it)}
+                    },interactive=openingReleased)
+                    NativeRequestError(reportRequest)
+                }
             })
             s.ready && page=="statistics" && currentDraft.section.isEmpty() && post.route.isEmpty() &&
                 request==null -> ({

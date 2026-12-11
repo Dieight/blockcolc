@@ -220,6 +220,27 @@ private fun checkFrostedSettings(test: ImmersivePageInstrumentation,evidence: Wo
         test.find("界面风格说明", "About Interface style") != null && glassRegions() == 1
     }
     checkBackupSheets(test,evidence,::back,::glassRegions)
+    val runtime=PreviewRuntime.get(test.targetContext)
+    press("减少透明度","Reduce transparency")
+    waitForVisual("reading accessibility disables GPU frosting"){
+        runtime.latest.preferences.reduceTransparency&&glassRegions()==0
+    }
+    press("减少动态效果","Reduce motion")
+    waitForVisual("reduced motion stops animated scenes"){
+        runtime.latest.preferences.reduceMotion&&readWorldFrame(test)?.optBoolean("sceneMotionEnabled")==false
+    }
+    press("English")
+    waitForVisual("English settings keep the accessible surface"){
+        runtime.latest.preferences.language=="en"&&test.find("Reduce motion")?.isVisibleToUser==true&&glassRegions()==0
+    }
+    evidence.still("settings-accessible-en")
+    press("简体中文")
+    waitForVisual("Chinese labels restored"){runtime.latest.preferences.language=="zh-CN"&&test.find("减少动态效果")!=null}
+    press("减少动态效果")
+    press("减少透明度")
+    waitForVisual("restore animated world and glass"){
+        !runtime.latest.preferences.reduceMotion&&!runtime.latest.preferences.reduceTransparency&&glassRegions()==1
+    }
     checkWorldAppearanceChanges(test, evidence, ::press, ::back, overviewReady)
 }
 

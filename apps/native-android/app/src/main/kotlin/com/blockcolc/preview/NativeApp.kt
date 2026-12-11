@@ -844,11 +844,24 @@ private data class BackupSheetContent(val summary:String?,val issue:BackupImport
 @Composable private fun NativeBackupConfirmation(s:WorkspaceUiState,onConfirmImport:(Boolean)->Unit,onImport:()->Unit){
     val ui=LocalNativeUi.current
     fun tr(zh:String,en:String)=if(ui.language=="en")en else zh
+    val immersed=LocalNativeSheetPortal.current!=null
+    @Composable fun action(label:String,trigger:()->Unit,commit:Boolean=false,icon:String="check",danger:Boolean=false){
+        if(immersed){
+            val colors=MaterialTheme.colorScheme
+            TextButton(trigger,enabled=!s.busy,contentPadding=PaddingValues(horizontal=0.dp,vertical=10.dp),
+                colors=ButtonDefaults.textButtonColors(contentColor=if(danger)colors.error else colors.primary)){
+                if(commit&&s.busy)NativeBusy(Modifier.padding(end=8.dp))
+                else PixelGlyph(icon,Modifier.padding(end=8.dp).size(16.dp))
+                Text(label,style=MaterialTheme.typography.bodyLarge)
+            }
+        }else NativeAction(label,trigger,Modifier.fillMaxWidth(),enabled=commit||!s.busy,
+            pending=commit&&s.busy,primary=!commit||danger,danger=danger,icon=icon)
+    }
     val model=if(s.importSummary==null&&s.backupImportIssue==null)null else BackupSheetContent(s.importSummary,s.backupImportIssue)
     NativeSheet(model,{if(it.issue==null)ui.text("恢复备份")else tr("导入未完成","Import not completed")},{onConfirmImport(false)},!s.busy,editing=true){state->
         if(state.issue==null){
             Text(checkNotNull(state.summary))
-            NativeAction(ui.text("确认恢复"),{onConfirmImport(true)},Modifier.fillMaxWidth(),pending=s.busy,danger=true)
+            action(ui.text("确认恢复"),{onConfirmImport(true)},commit=true,danger=true)
         }else{
             val reason=when(state.issue){
                 BackupImportIssue.MEMORY->tr("可用内存不足，请稍后重试。","Not enough memory. Please try again.")
@@ -861,8 +874,8 @@ private data class BackupSheetContent(val summary:String?,val issue:BackupImport
             }
             Text(reason,color=MaterialTheme.colorScheme.error)
             Text(tr("本次导入未替换当前记录。","This import has not replaced your records."))
-            if(state.summary!=null)NativeAction(tr("重试恢复","Retry restore"),{onConfirmImport(true)},Modifier.fillMaxWidth(),pending=s.busy,primary=false)
-            NativeAction(tr("重新选择文件","Choose another file"),{onConfirmImport(false);onImport()},Modifier.fillMaxWidth(),enabled=!s.busy,icon="plus")
+            if(state.summary!=null)action(tr("重试恢复","Retry restore"),{onConfirmImport(true)},commit=true)
+            action(tr("重新选择文件","Choose another file"),{onConfirmImport(false);onImport()},icon="plus")
         }
     }
 }
