@@ -180,13 +180,18 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
         if (state.token != expected) throw StorageConflict("REVISION_CONFLICT")
         val today = com.blockcolc.domain.DomainTime.localDate(at, state.domain.focusControlJson().getJSONObject("calendar").getString("timeZone"))
         val date = targetDate?.let { com.blockcolc.domain.DomainTime.date(it).also { value -> require(value <= today) } } ?: today
+        // An explicitly stale backfill must not displace a newer root. But a
+        // future-dated root (clock/time-zone correction) is not evidence that
+        // today's or yesterday's scheduled capture already contains current facts.
+        val staleRequest = date < com.blockcolc.domain.DomainTime.addDays(today, -1)
+        fun alreadyCovered(root: BackupRoot) = root.date == date || (staleRequest && root.date!! > date)
         // A completed backup for this date needs no new blueprint expansion.
         // Still inspect and validate the actual recovery rows before returning.
         val existing=db.transaction{sql->
             if(meta(sql)?.token!=expected)throw StorageConflict("REVISION_CONFLICT")
             val roots=checkedBackupRoots(sql).filter{it.kind=="daily"}
             if(roots.size>1)throw StorageCorruption("Multiple daily roots")
-            roots.singleOrNull()?.takeIf{it.date!!>=date}
+            roots.singleOrNull()?.takeIf(::alreadyCovered)
         }
         if(existing!=null)return DailyCapture(existing,false)
         val prepared = SnapshotStore.prepare(state.domain, backupPreferences())
@@ -198,7 +203,14 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
             val roots = checkedBackupRoots(sql).filter{it.kind=="daily"}
             if (roots.size > 1) throw StorageCorruption("Multiple daily roots")
             val previous = roots.singleOrNull()
-            if (previous != null && previous.date!! >= date) return@transaction DailyCapture(previous, false)
+            if (previous != null && alreadyCovered(previous)) return@transaction DailyCapture(previous, false)
+            if (previous != null && previous.date!! > date) {
+                // Reuse a verified future root only when it represents exactly
+                // this domain *and* the backed-up preferences. Otherwise save
+                // the corrected-day root before retiring the old one, atomically.
+                val manifest = sql.query("SELECT manifest_sha FROM backup_roots WHERE id=?", listOf(previous.id)).single()[0]
+                if (manifest == prepared.manifestSha) return@transaction DailyCapture(previous, false)
+            }
             val bytes = prepared.bytes + SnapshotStore.metadataBytes("daily:$date", "daily", at, date, expected.revision, "daily-merged", null, prepared.domainSha, prepared.manifestSha)
             if (bytes > maximumBytes) return@transaction DailyCapture(previous, false, true)
             val next = SnapshotStore.save(sql, "daily:$date", "daily", at, date, expected.revision, "daily-merged", null, prepared)
