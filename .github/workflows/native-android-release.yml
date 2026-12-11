@@ -188,7 +188,7 @@ jobs:
             args+=("-PnativeReleaseVersionCode=$VERSION_CODE")
           fi
           checks=(
-            :domain-core:test :state-store:test :focus-core:test :presentation-core:test :export-core:test
+            :domain-core:test :state-store:test :focus-core:test :presentation-core:test :export-core:test :world-core:test
             :platform-audio:testReleaseUnitTest :platform-weather:testReleaseUnitTest
             :platform-updates:testReleaseUnitTest :platform-cloud:testReleaseUnitTest
             :world-filament:testReleaseUnitTest :app:testReleaseUnitTest
