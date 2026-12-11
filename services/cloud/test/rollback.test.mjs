@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+import { CloudStore } from '../src/store.mjs';
+import { createInitialState, execute } from '../build/domain.mjs';
+import { splitDomain } from '../src/wire.mjs';
+
+const currentRelease = fileURLToPath(new URL('../', import.meta.url));
+const guard = fileURLToPath(new URL('../src/check-rollback.mjs', import.meta.url));
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'blockcolc-rollback-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dbPath = join(dir, 'cloud.db');
+  const previous = join(dir, 'previous');
+  mkdirSync(join(previous, 'src'), { recursive: true });
+  writeFileSync(join(previous, 'src/main.mjs'), 'throw new Error("must not execute the previous binary")');
+  const check = (release = previous) => {
+    const result = spawnSync(process.execPath, [guard, dbPath, release], { encoding: 'utf8' });
+    assert.ifError(result.error);
+    return result;
+  };
+  return { dir, dbPath, previous, check };
+}
+
+test('a rollback target must read post-migration writes, including committed WAL frames', async t => {
+  const f = fixture(t);
+  const store = new CloudStore(f.dir);
+  try {
+    const login = await store.register({ username: 'reader', password: 'offline-fixture-only', name: 'Reader',
+      deviceId: 'rollback-device-01', deviceName: 'Test', timeZone: 'UTC' });
+    const s = store.authenticate(login.token);
+    const base = createInitialState('UTC');
+    store.replace(s, { revision: 0, entries: splitDomain(base).entries, requestId: 'initial-data' });
+    store.db.exec('CREATE TABLE entries AS SELECT user,key,canonical,sha FROM sync_entries');
+    const added = execute(base, { type: 'AddQuickNote', noteId: 'after', text: 'new write' },
+      { now: () => new Date('2026-11-26T01:00:00Z') });
+    assert.equal(added.ok, true);
+    store.replace(s, { revision: 1, entries: splitDomain(added.state).entries, requestId: 'after-migration' });
+
+    assert.equal(store.db.prepare("SELECT 1 FROM entries WHERE key='quickNotes/after'").get(), undefined);
+    const refused = f.check();
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /does not declare read\/write support for workspace migration 3/);
+    const safe = f.check(currentRelease);
+    assert.equal(safe.status, 0, safe.stderr);
+    assert.ok(store.workspace(s).entries['quickNotes/after']);
+  } finally { store.close(); }
+});
+
+test('checking a missing or legacy DB does not create or change its schema', t => {
+  const f = fixture(t);
+  assert.equal(f.check().status, 0);
+  assert.equal(existsSync(f.dbPath), false);
+  const db = new DatabaseSync(f.dbPath);
+  try {
+    db.exec('CREATE TABLE accounts(id TEXT); CREATE TABLE entries(key TEXT);');
+    const schema = db.prepare('SELECT * FROM sqlite_schema ORDER BY name').all();
+    assert.equal(f.check().status, 0);
+    assert.deepEqual(db.prepare('SELECT * FROM sqlite_schema ORDER BY name').all(), schema);
+  } finally { db.close(); }
+});
+
+test('unknown migrations, ambiguous DB state, invalid declarations and unreadable data fail closed', t => {
+  const f = fixture(t);
+  const db = new DatabaseSync(f.dbPath);
+  try {
+    db.exec('CREATE TABLE accounts(id TEXT); CREATE TABLE sync_entries(key TEXT); INSERT INTO sync_entries VALUES(1);');
+    assert.match(f.check(currentRelease).stderr, /without a migration marker/);
+    db.exec('CREATE TABLE sync_v2_migrations(version INTEGER PRIMARY KEY); INSERT INTO sync_v2_migrations VALUES(2),(4);');
+    assert.match(f.check(currentRelease).stderr, /migration 4/);
+    db.exec('DELETE FROM sync_v2_migrations WHERE version=4');
+    assert.equal(f.check(currentRelease).status, 0);
+    writeFileSync(join(f.previous, 'src/workspace-formats.json'), '{"supportedMigrations":"anything"}');
+    assert.equal(f.check().status, 1);
+  } finally { db.close(); }
+  writeFileSync(f.dbPath, 'not a SQLite database');
+  assert.equal(f.check(currentRelease).status, 1);
+});

@@ -61,7 +61,8 @@ def private_tar_key(info):
 
 def write_bundle(bundle, *, reuse_tls, viewer_web):
     files=(list((ROOT/'services/cloud/src').glob('*.mjs')) +
-           list((ROOT/'services/cloud/policy').glob('*.md')) + [ROOT/'services/cloud/build/domain.mjs'])
+           list((ROOT/'services/cloud/policy').glob('*.md')) +
+           [ROOT/'services/cloud/build/domain.mjs', ROOT/'services/cloud/src/workspace-formats.json'])
     with private_output(bundle) as output, tarfile.open(fileobj=output, mode='w:gz') as tar:
         for file in files: tar.add(file,arcname=file.relative_to(ROOT/'services/cloud'))
         if not reuse_tls:
@@ -123,9 +124,11 @@ if sudo -n test -s "$release/tls/server.key"; then
 fi
 sudo -n test -s /etc/blockcolc-cloud/server.key
 sudo -n test -s /etc/blockcolc-cloud/server.pem
+{(ROOT/'services/cloud/tools/rollback-preflight.sh').read_text(encoding='utf-8')}
 restore() {{
   result=$?
   if [ "$result" -ne 0 ] && [ -n "$old" ] && [ -d "$old" ] && [ -f "$release/previous.service" ]; then
+    if ! stop_for_rollback; then return "$result"; fi
     echo "Restoring previous API release" >&2
     sudo -n ln -sfn -- "$old" /opt/blockcolc-cloud/current
     sudo -n install -m 644 "$release/previous.service" "$unit"
