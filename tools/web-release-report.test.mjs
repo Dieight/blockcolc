@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { collectReportEvidence, summarizePlaywrightReport } from './web-release-report.mjs';
+import { assertFullReleaseArguments, collectReportEvidence, releaseCoverageError, summarizePlaywrightReport } from './web-release-report.mjs';
+
+test('full release evidence rejects test filters, alternate workers and report overrides', () => {
+  assert.doesNotThrow(() => assertFullReleaseArguments([]));
+  for (const args of [['--grep', 'settlement'], ['tests/one.spec.ts'], ['--shard=1/2'], ['--project=desktop'],
+    ['--last-failed'], ['--workers=1'], ['--reporter=line'], ['--pass-with-no-tests']]) {
+    assert.throws(() => assertFullReleaseArguments(args), /targeted run/);
+  }
+});
+
+test('a green partial or empty Playwright report is not full release evidence', () => {
+  assert.equal(releaseCoverageError(3, 3), null);
+  for (const [planned, reported] of [[3, 1], [3, 0], [3, 4], [0, 0]]) {
+    assert.match(releaseCoverageError(planned, reported), /Incomplete release evidence/);
+  }
+});
 
 const report = {
   stats: { expected: 2, skipped: 2, flaky: 1, unexpected: 0 },
