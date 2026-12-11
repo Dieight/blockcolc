@@ -1,9 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  highestPublishedVersionCode,
   parseReleaseBranches,
-  parseReleaseVersionCode,
   planRelease,
 } from './plan-native-release.mjs';
 import { formatReleaseBody, formatReleaseTitle } from './verify-native-release-draft.mjs';
@@ -17,21 +15,7 @@ const BRANCH_MAP = JSON.stringify({
   'issue-1-iris-rendering': 'iris-rendering',
 });
 
-const PUBLISHED = [
-  { tag_name: 'v3.2.0-beta.13', draft: false, body: '构建号 `140`\nSource branch codex/native-beta.' },
-  { tag_name: 'v3.1.0', draft: false, body: 'Android versionCode 127' },
-  { tag_name: 'v3.2.0-beta.99', draft: true, body: 'versionCode 999' },
-  { tag_name: 'ci-native-rehearsal-1-1', draft: false, body: 'versionCode 900001' },
-];
-
-test('parseReleaseVersionCode extracts labeled English and Chinese codes and skips rehearsal range', () => {
-  assert.equal(parseReleaseVersionCode('Source branch main, commit abc, versionCode 141. APK SHA-256 00.'), 141);
-  assert.equal(parseReleaseVersionCode('Android 构建号：140'), 140);
-  assert.equal(parseReleaseVersionCode('v3.2.0 Beta 12（build 139）'), 139);
-  assert.equal(parseReleaseVersionCode('Released 2026-12-06 on port 8443 without code'), null);
-  assert.equal(parseReleaseVersionCode('versionCode 900001'), null);
-  assert.deepEqual(highestPublishedVersionCode(PUBLISHED), { code: 140, tag: 'v3.2.0-beta.13' });
-});
+const checkPublishedCode = code => assert.ok(code > 140, 'must exceed the highest published APK versionCode (140)');
 
 test('parseReleaseBranches enforces channel reservation and uniqueness', () => {
   assert.deepEqual(parseReleaseBranches(BRANCH_MAP), {
@@ -53,7 +37,7 @@ test('planRelease plans beta, custom channel, stable, and rehearsal builds', () 
     releaseBranchesRaw: BRANCH_MAP,
     resolveBranchSha: b => (b === 'codex/native-beta' ? BETA_SHA : IRIS_SHA),
     readSourceVersion: () => ({ versionName: '3.1.0', versionCode: 127 }),
-    listReleases: () => PUBLISHED,
+    checkPublishedCode,
   };
 
   const beta = planRelease({
@@ -104,7 +88,7 @@ test('planRelease rejects versionCode regressions, unapproved branches, push tri
     releaseBranchesRaw: BRANCH_MAP,
     resolveBranchSha: () => BETA_SHA,
     readSourceVersion: () => ({ versionName: '3.1.0', versionCode: 127 }),
-    listReleases: () => PUBLISHED,
+    checkPublishedCode,
   };
 
   assert.throws(
@@ -116,7 +100,7 @@ test('planRelease rejects versionCode regressions, unapproved branches, push tri
         betaNumberInput: '14',
         betaTargetInput: '3.2.0',
       }),
-    /must exceed the highest published release versionCode \(140/,
+    /must exceed the highest published APK versionCode \(140/,
   );
   assert.throws(() =>
     planRelease({
@@ -182,7 +166,7 @@ test('formatReleaseTitle and formatReleaseBody produce clean titles and parseabl
     versionCode: '141',
     apkSha256: '0'.repeat(64),
   });
-  assert.equal(parseReleaseVersionCode(body), 141);
+  assert.ok(body.includes('versionCode 141.'));
 });
 
 test('validateUpgradeVersion enforces version.json baseline for stable and beta candidates', () => {

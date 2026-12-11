@@ -60,7 +60,7 @@ npm run package:local-builtins -w @blockcolc/litematic -- <输入目录>
 ### 2. `Native Android signed candidate`（正式签名候选）
 
 在受保护 **`main`** 分支手动 `workflow_dispatch` 触发，按最小权限拆分为 4 段作业：
-1. **plan**：运行 `apps/native-android/tools/plan-native-release.mjs`（Node 24），按仓库变量 `BLOCKCOLC_SIGNED_SOURCE_BRANCHES` 解析白名单分支与 `source_sha`（`codex/native-beta` → `beta`、`issue-1-iris-rendering` → `iris-rendering`），读取 `source_sha` 的 `version.json`，并**对照 GitHub 已发布 Releases 校验 `version_code` 严格递增**（高于历史最高已发构建号）。
+1. **plan**：运行 `apps/native-android/tools/plan-native-release.mjs`（Node 24），按仓库变量 `BLOCKCOLC_SIGNED_SOURCE_BRANCHES` 解析白名单分支与 `source_sha`（`codex/native-beta` → `beta`、`issue-1-iris-rendering` → `iris-rendering`），读取 `source_sha` 的 `version.json`，并**按 APK 摘要和真实 AndroidManifest（不靠 release notes）对照受保护台账及 GitHub 所有已发布渠道，校验 `version_code` 严格递增**（高于历史最高已发构建号）。
 2. **compile**（`native-release-build`，关闭依赖缓存 `cache_dependencies: 'false'`）：检出 `source_sha`，新 Beta 不注入和风天气凭据，运行 `npm run test:fast` 与 `npm --prefix services/cloud test`；所有渠道在同一候选 SHA 上跑完整 `:nativeReleaseHostChecks`（包括 world-core、state-store-android、Android lint、JSON ABI），输出无签名 APK 与 `candidate.json`。
 3. **sign**（`native-release-signing`）：在 `main` 检出下复核 `unsignedSha256`，执行 16 KiB `zipalign` 与正式证书签名，并由 `check-user-preview-package.mjs` 核验包名、证书指纹、版本（从 `source_sha` 读取 `version.json` 与 `local-blueprints-manifest.json`）、诊断符号已移除、16 KiB 对齐及内嵌云端根 CA（`blockcolc-cloud-ca.pem` **固定对照受保护 `main` 校验**，轮换 CA 需先合入 `main`）。
 4. **draft**（唯一持 `contents: write` 权限）：运行 `verify-native-release-draft.mjs`（Node 24），自动生成规范标题（如 `v3.2.0 Beta 14`）与含 `versionCode` 的元数据页脚，上传 APK 后立即回下载逐字节核对 SHA-256；勾选 `publish_test_release` 时公开为 Pre-release。
@@ -83,7 +83,11 @@ npm run package:local-builtins -w @blockcolc/litematic -- <输入目录>
    - `beta_target`: 目标正式版本线（如 `3.2.0`，与 `version.json` 一致时可留空）
    - `publish_test_release`: 确认即刻公开预发布时选 `true`
 4. 等待工作流通过（自动完成签名、16 KiB 对齐、蓝图清单、CA 指纹、上传与回下载 SHA-256 校验）。
-5. 按需用 `gh release edit` 润色面向用户的中文更新要点，**保留**末尾自动生成的 `Source branch ..., commit ..., versionCode ..., APK SHA-256 ...` 元数据行（供后续 `versionCode` 单调递增校验使用），并确认 `Latest` 标签仍指向当前正式版。
+5. 按需用 `gh release edit` 润色面向用户的中文更新要点，**保留**末尾自动生成的 `Source branch ..., commit ..., versionCode ..., APK SHA-256 ...` 元数据行（供读者追溯；构建门禁使用实际 APK，不从说明文字猜测），并确认 `Latest` 标签仍指向当前正式版。
+
+发布前如需人工验收：先生成草稿（`publish_test_release=false`），用草稿内同一 APK 核对真机与 SHA-256；公开之前，从**已审查的 main** 再执行 `GITHUB_REPOSITORY=Dieight/blockcolc node apps/native-android/tools/check-published-apk-code.mjs <versionCode>` 并复核 tag/commit。若期间其他渠道发了相同或更大的号，丢弃旧候选，用更大号重新构建和验收。自动公开路径会在公开前再次执行相同检查。
+
+`tools/published-apk-ledger.json` 只存已复核的公开 APK 的 SHA-256、包名、构建号和 tag。首次遇到新摘要，门禁从 GitHub 下载、对照 API 的文件大小/摘要并用 Android SDK 的 aapt2 读取 manifest；若无法验证，停止发布。删除/替换已公开的 APK 前，先把核实过的旧摘要、包名和构建号留在受保护台账，避免已安装版本丢失历史下限。
 
 如需离线本机签名回退（不走 Actions），参数见 [原生工程 Beta 通道](../apps/native-android/README.md#beta-通道)。
 

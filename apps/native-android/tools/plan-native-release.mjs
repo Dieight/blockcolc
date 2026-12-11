@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkPublishedApkCode } from './check-published-apk-code.mjs';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -6,40 +7,6 @@ import { fileURLToPath } from 'node:url';
 
 const VERSION_PATTERN = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 const REHEARSAL_CODE_FLOOR = 900_000;
-const VERSION_CODE_PATTERNS = [
-  /\bversionCode\s*[:=]?\s*`?([1-9]\d{0,8})`?\b/i,
-  /(?:Android\s*)?构建号\s*[:：]?\s*`?([1-9]\d{0,8})`?/i,
-  /[（(]\s*build\s*[:：]?\s*`?([1-9]\d{0,8})`?\s*[）)]/i,
-  /\bbuild\s+([1-9]\d{0,8})\b/i,
-];
-
-export function parseReleaseVersionCode(body) {
-  if (typeof body !== 'string' || !body) return null;
-  for (const pattern of VERSION_CODE_PATTERNS) {
-    const match = pattern.exec(body);
-    if (!match) continue;
-    const value = Number(match[1]);
-    if (Number.isSafeInteger(value) && value >= 1 && value < REHEARSAL_CODE_FLOOR) {
-      return value;
-    }
-  }
-  return null;
-}
-
-export function highestPublishedVersionCode(releases) {
-  let highest = { code: 0, tag: null };
-  for (const release of releases) {
-    if (!release || release.draft) continue;
-    const tag = String(release.tag_name ?? '');
-    if (tag.startsWith('ci-native-rehearsal-')) continue;
-    const code = parseReleaseVersionCode(release.body);
-    if (code !== null && code > highest.code) {
-      highest = { code, tag };
-    }
-  }
-  return highest;
-}
-
 export function parseReleaseBranches(raw) {
   const branches = JSON.parse(raw || '{}');
   assert.ok(branches && typeof branches === 'object' && !Array.isArray(branches), 'RELEASE_BRANCHES must be a JSON object');
@@ -68,7 +35,7 @@ export function planRelease({
   publishTest = false,
   resolveBranchSha,
   readSourceVersion,
-  listReleases = () => [],
+  checkPublishedCode = checkPublishedApkCode,
 }) {
   assert.equal(event, 'workflow_dispatch', 'Signed candidate builds require workflow_dispatch');
   assert.equal(workflowBranch, 'main', 'Signed candidate workflow must run from main');
@@ -108,11 +75,7 @@ export function planRelease({
 
   if (!rehearsal) {
     assert.ok(numericCode < REHEARSAL_CODE_FLOOR, 'Real Android versionCode must stay below the rehearsal range (900000)');
-    const highest = highestPublishedVersionCode(listReleases());
-    assert.ok(
-      numericCode > highest.code,
-      `Android versionCode ${numericCode} must exceed the highest published release versionCode (${highest.code} on ${highest.tag})`,
-    );
+    checkPublishedCode(numericCode);
   }
 
   const version = betaNumber ? `${betaTarget}-beta.${betaNumber}` : base.versionName;
@@ -147,14 +110,6 @@ function readGitHub(repository, relativePath, filter) {
     encoding: 'utf8',
     maxBuffer: 4 * 1024 * 1024,
   }).trim();
-}
-
-function listGitHubReleases(repository) {
-  const raw = execFileSync('gh', ['api', '--paginate', '--slurp', `repos/${repository}/releases?per_page=100`], {
-    encoding: 'utf8',
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  return JSON.parse(raw).flat();
 }
 
 function main() {
@@ -193,7 +148,7 @@ function main() {
       const encoded = readGitHub(repository, `contents/version.json?ref=${sha}`, '.content');
       return JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
     },
-    listReleases: () => listGitHubReleases(repository),
+    checkPublishedCode: code => checkPublishedApkCode(code, repository),
   });
 
   appendFileSync(
