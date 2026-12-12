@@ -20,7 +20,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -283,6 +282,9 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
             slowRoomTransition = false
         }
     }
+    val targets = owner.targetIds
+    var actionPage by remember(owner, targets, visible) { mutableIntStateOf(0) }
+    val currentPage = actionPage
     Box(
         modifier
             .pointerInput(visible) {
@@ -304,12 +306,11 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
                         },
                     )
                     if (appearanceReady) {
-                        customActions = owner.targetIds.map { id ->
-                            CustomAccessibilityAction(ui.text("查看 {0}", displayLabels[id] ?: id)) {
-                                interaction.pick(id)
-                                pickedCallback(id)
-                                true
-                            }
+                        customActions = worldAccessibilityActions(
+                            ui, targets, displayLabels, currentPage, onPage = { actionPage = it },
+                        ) { id ->
+                            interaction.pick(id)
+                            pickedCallback(id)
                         }
                     }
                 } else Modifier.clearAndSetSemantics {},

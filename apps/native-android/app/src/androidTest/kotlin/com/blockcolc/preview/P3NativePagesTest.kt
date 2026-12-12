@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -2159,19 +2160,40 @@ class P3NativePagesTest {
         val snapshot=DurationConstruction.read(StrictJson.render(response),"fixture","synthetic")
         val display=mutableStateOf<DurationConstruction?>(null)
         run(input,configure={it.copy(minimalMode=false,themeMode="light",lightingQuality="performance")},duration=display) {
-            fun targets():List<String> {
+            fun actions():List<CustomAccessibilityAction> {
                 val match=hasContentDescription("聚落世界") and
                     SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"世界已就绪")
                 val world=compose.onAllNodes(match).fetchSemanticsNodes().singleOrNull() ?: return emptyList()
-                return world.config[SemanticsActions.CustomActions].map { it.label }
+                return world.config[SemanticsActions.CustomActions].also { assertTrue(it.size < 32) }
+            }
+            fun targets()=actions().map { it.label }
+            fun allTargets():List<String> {
+                val result=mutableListOf<String>()
+                var page=0
+                fun turn(action:CustomAccessibilityAction) {
+                    val previous=targets()
+                    compose.runOnIdle { assertTrue(action.action()) }
+                    compose.waitUntil(5000){targets().let { it.isNotEmpty() && it!=previous }}
+                }
+                while (true) {
+                    val current=actions()
+                    result+=current.map { it.label }.filter { it.startsWith("查看 ") }
+                    val next=current.singleOrNull { it.label.startsWith("下一页 · ") } ?: break
+                    check(++page<=count)
+                    turn(next)
+                }
+                repeat(page){turn(actions().single { it.label.startsWith("上一页 · ") })}
+                return result
             }
             val prior=runtime.testRead().get(30,TimeUnit.SECONDS).domain
             compose.waitUntil(30000){targets().isNotEmpty()}
             val old=targets()
             val revision=runtime.latest.revision
             compose.runOnIdle { display.value=snapshot.display }
-            compose.waitUntil(180000){targets().size==old.size+count}
-            assertTrue(targets().any { it.contains("外部专注-不可追溯") })
+            compose.waitUntil(180000){targets().any { it.startsWith("下一页 · ") }}
+            val expanded=allTargets()
+            assertEquals(old.size+count,expanded.size)
+            assertEquals(count,expanded.count { it.contains("外部专注-不可追溯") })
             val gpu=worldDiagnostic(checkNotNull(renderedWorld()),false)
             assertTrue(gpu.getLong("gpuReadyFrames")>0)
             nav("统计")
@@ -2192,7 +2214,8 @@ class P3NativePagesTest {
             compose.waitUntilAtLeastOneExists(hasContentDescription("重置预览视角"),60000)
             screen("duration-building")
             compose.onNodeWithTag("duration-jump").performClick()
-            compose.waitUntil(90000){targets().size==old.size+count}
+            compose.waitUntil(90000){targets().any { it.startsWith("下一页 · ") }}
+            assertEquals(expanded,allTargets())
             screen("duration-world")
             compose.runOnIdle { display.value=null }
             compose.waitUntil(90000){targets()==old}
