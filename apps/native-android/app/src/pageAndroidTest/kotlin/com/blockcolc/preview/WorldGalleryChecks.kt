@@ -53,6 +53,18 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
         return aligned("GALLERY",goal.id) && ink["gallery/subject"]?.text?.contains(goal.title) == true &&
             ink["gallery/track"]?.text?.replace(" ","")?.contains("${index+1}/3") == true
     }
+    // Only copy the displayed frame and view bounds on the main thread. A diagnostic
+    // grid is many independent rays, not a 255-touch Android gesture.
+    data class Probe(val width: Int, val height: Int, val x: Int, val y: Int,
+                     val pick: (Float, Float) -> String?)
+    fun probe(): Probe {
+        check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper())
+        return test.worldUi {
+            val world = checkNotNull(nativeWorld(test.activity.window.decorView))
+            val origin = IntArray(2).also(world::getLocationOnScreen)
+            Probe(world.width,world.height,origin[0],origin[1],checkNotNull(world.visibleBuildingProbe()))
+        }
+    }
     fun proof(index: Int, scene: String) {
         val goal = buildings[index]
         val text = evidence.targets().single { it.id == "gallery/subject" }.text
@@ -62,16 +74,17 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
         // Residency in the GPU owner table alone does not make a building visible.
         // Count rays whose first *touchable mesh* under the live view is the named building.
         // This is a sparse visibility check, not a claim about pixel coverage.
-        val mesh = test.worldUi {
-            val world = checkNotNull(nativeWorld(test.activity.window.decorView))
-            var targetHits = 0
-            var otherHits = 0
-            for (row in 1..17) for (column in 1..15) {
-                val id = world.visibleBuildingAt(world.width * column / 16f, world.height * row / 18f)
-                if (id == goal.id) targetHits++ else if (id != null) otherHits++
-            }
-            JSONObject().put("sampleCount", 17 * 15).put("targetHits", targetHits).put("otherHits", otherHits)
+        val frame = probe()
+        val started = android.os.SystemClock.elapsedRealtimeNanos()
+        var targetHits = 0
+        var otherHits = 0
+        for (row in 1..17) for (column in 1..15) {
+            val id = frame.pick(frame.width * column / 16f, frame.height * row / 18f)
+            if (id == goal.id) targetHits++ else if (id != null) otherHits++
         }
+        val mesh = JSONObject().put("sampleCount", 17 * 15).put("targetHits", targetHits)
+            .put("otherHits", otherHits).put("probeNs", android.os.SystemClock.elapsedRealtimeNanos() - started)
+        check(building(index)) { "The displayed building changed while sampling $scene" }
         evidence.observation(scene,JSONObject().put("buildingId",goal.id).put("progress",goal.progress)
             .put("durationMs",goal.durationMs).put("index",index+1).put("title",goal.title).put("visibleMesh",mesh))
         check(mesh.getInt("targetHits") > 0) { "The selected building has no reachable visible mesh: " + goal.id }
@@ -82,17 +95,13 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
     fun overview() = aligned("OVERVIEW") && evidence.targets().any { it.id == "overview/summary" }
     fun body(index: Int): PointF {
         val id = buildings[index].id
-        val point = test.worldUi {
-            val world = checkNotNull(nativeWorld(test.activity.window.decorView))
-            val origin = IntArray(2).also(world::getLocationOnScreen)
-            // Read-only ray scan locates a visible triangle, even on a rotated viewport.
-            // The subsequent Android down/up must still traverse both real dispatch gates.
-            val points = (0..16).flatMap { row -> (0..16).map { col ->
-                PointF(world.width*(.10f+.05f*col),world.height*(.22f+.041f*row))
-            } }.sortedBy { (it.x/world.width-.5f)*(it.x/world.width-.5f) + (it.y/world.height-.52f)*(it.y/world.height-.52f) }
-            val pick = checkNotNull(points.firstOrNull { world.visibleBuildingAt(it.x,it.y) == id }) { "No visible building $id" }
-            PointF(origin[0]+pick.x,origin[1]+pick.y)
-        }
+        val frame = probe()
+        // Locate a visible triangle; Android must still deliver the real pointer events.
+        val points = (0..16).flatMap { row -> (0..16).map { col ->
+            PointF(frame.width*(.10f+.05f*col),frame.height*(.22f+.041f*row))
+        } }.sortedBy { (it.x/frame.width-.5f)*(it.x/frame.width-.5f) + (it.y/frame.height-.52f)*(it.y/frame.height-.52f) }
+        val pick = checkNotNull(points.firstOrNull { frame.pick(it.x,it.y) == id }) { "No visible building $id" }
+        val point = PointF(frame.x+pick.x,frame.y+pick.y)
         evidence.observation("visible-mesh",JSONObject().put("id",id).put("x",point.x.toDouble()).put("y",point.y.toDouble()))
         return point
     }

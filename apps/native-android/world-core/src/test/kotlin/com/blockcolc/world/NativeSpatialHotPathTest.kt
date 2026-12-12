@@ -10,6 +10,44 @@ import kotlin.math.min
 import kotlin.random.Random
 
 class NativeSpatialHotPathTest {
+    @Test fun unboundedTapOutsideTownRejectsTheRootBeforeOpeningAnyInstance() {
+        // An unbounded tap starts at +infinity. A missed slab also reports +infinity.
+        var boundsRead = 0
+        val bounds = object : PickBounds {
+            override val size = 4096
+            override fun low(index: Int, axis: Int): Double {
+                boundsRead++
+                return if (axis == 0) index * 2.0 else -1.0
+            }
+            override fun high(index: Int, axis: Int) = if (axis == 0) index * 2.0 + 1.0 else 1.0
+        }
+        val sky = NativePickRay(BlockPoint(-5.0, 8.0, 0.0), BlockPoint(1.0, 0.0, 0.0))
+        for (ordered in listOf(false, true)) {
+            val tree = PickTree(bounds, spatialOrder = ordered) { false }
+            boundsRead = 0
+            var opened = 0
+            val result = tree.visit(sky, Double.POSITIVE_INFINITY) { _, before -> opened++; before }
+            assertEquals(Double.POSITIVE_INFINITY, result, 0.0)
+            assertEquals("A miss must skip the whole town", 0, opened)
+            assertEquals("A rejected subtree never reads individual bounds", 0, boundsRead)
+        }
+    }
+
+    @Test fun rayBetweenTwoHousesSkipsBothLeafEntriesButKeepsGrazingHits() {
+        fun box(z: Double) = PickBox(doubleArrayOf(5.0, -1.0, z), doubleArrayOf(6.0, 1.0, z + 1.0))
+        val tree = PickTree(arrayOf(box(-2.0), box(1.0))) { false }
+        fun opened(z: Double, limit: Double): List<Int> {
+            val ray = NativePickRay(BlockPoint(0.0, 0.0, z), BlockPoint(1.0, 0.0, 0.0))
+            val indices = mutableListOf<Int>()
+            tree.visit(ray, limit) { id, before -> indices += id; before }
+            return indices
+        }
+        assertEquals(emptyList<Int>(), opened(0.0, Double.POSITIVE_INFINITY))
+        assertEquals(listOf(1), opened(1.0, Double.POSITIVE_INFINITY))
+        assertEquals(listOf(0), opened(-1.0, 5.0))
+        assertEquals(emptyList<Int>(), opened(-1.0, 4.999))
+    }
+
     @Test fun transformedBoundsMatchCornerOracleIncludingReflectionsAndShears() {
         val random=Random(20261116)
         repeat(300){

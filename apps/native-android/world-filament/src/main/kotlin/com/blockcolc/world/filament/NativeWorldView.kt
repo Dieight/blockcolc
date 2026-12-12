@@ -269,8 +269,8 @@ class NativeWorldView(
     @Volatile private var settledShot:com.blockcolc.world.WorldInterfaceShot?=null
     @Volatile var outdoorUserBearing:Double?=null
         private set
-    /** Read-only mesh query in this view's coordinates. No dispatch or camera mutation. */
-    fun visibleBuildingAt(x: Float, y: Float): String? = visibleInk?.visibleBuildingAt(x,y)
+    /** A read-only query bound to one presented frame; no View access while sampling. */
+    fun visibleBuildingProbe(): ((Float, Float) -> String?)? = visibleInk?.let { it::visibleBuildingAt }
     override fun interfaceTargets():List<WorldInterfaceTarget> = projectedInterface
     override fun settledInterfaceShot()=settledShot
     var onInterfaceAction:(String)->Unit = {}

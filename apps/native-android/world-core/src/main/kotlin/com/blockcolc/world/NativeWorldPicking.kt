@@ -190,8 +190,19 @@ internal class PickTree(private val boxes:PickBounds,spatialOrder:Boolean,cancel
         var visited=0
         fun walk(node:Int,before:Double):Double {
             if(visited++%128==0)checkpoint{false}
-            if(node<0||near(node,ray,before)>before)return before
-            if(left[node]<0){var result=before;for(i in starts[node] until ends[node])if(boxes.near(order[i],ray,result)<=result)result=leaf(order[i],result);return result}
+            if (node < 0) return before
+            // A ray with no hit yet has an infinite budget. A missed slab returns
+            // the same sentinel, not a candidate at that distance. Keep finite ties.
+            val start = near(node, ray, before)
+            if (!start.isFinite() || start > before) return before
+            if (left[node] < 0) {
+                var result = before
+                for (i in starts[node] until ends[node]) {
+                    val entry = boxes.near(order[i], ray, result)
+                    if (entry.isFinite() && entry <= result) result = leaf(order[i], result)
+                }
+                return result
+            }
             val a=left[node];val b=right[node]
             return if(near(a,ray,before)<=near(b,ray,before))walk(b,walk(a,before))else walk(a,walk(b,before))
         }
