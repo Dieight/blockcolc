@@ -941,8 +941,13 @@ class PacketRenderer(
             val uv = m.getJSONArray("uvTransform")
             instance.setParameter("uvRowU", if (atlas != null) 1f else uv.getDouble(0).toFloat(), if (atlas != null) 0f else uv.getDouble(3).toFloat(), if (atlas != null) 0f else uv.getDouble(6).toFloat())
             instance.setParameter("uvRowV", if (atlas != null) 0f else uv.getDouble(1).toFloat(), if (atlas != null) 1f else uv.getDouble(4).toFloat(), if (atlas != null) 0f else uv.getDouble(7).toFloat())
-            instance.setParameter("flipV", m.getBoolean("flipY"))
-            instance.setParameter("vertexColors", m.getBoolean("vertexColors"))
+            val coverVoxelEdges = source.nativeLayer == NativePacketLayer.STATIC &&
+                "instanceFaceOcclusion" in packet.auxChannels && blending == "opaque" && shading == "lit" &&
+                !originalOptics.fluidSurface && m.getInt("side") == NativeFaceSide.FRONT.code && m.getInt("billboard") == 0
+            // Keep in sync with instanced.mat.in. One uniform also saves a JNI call per packet.
+            val vertexFlags = (if (m.getBoolean("flipY")) 1 else 0) or
+                (if (m.getBoolean("vertexColors")) 2 else 0) or (if (coverVoxelEdges) 4 else 0)
+            instance.setParameter("vertexFlags", vertexFlags)
             instance.setParameter("alphaCutoff", m.getDouble("alphaTest").toFloat())
             instance.setParameter("billboardMode", m.getInt("billboard"))
             instance.setParameter("pointSize", m.getDouble("pointSize").toFloat())
