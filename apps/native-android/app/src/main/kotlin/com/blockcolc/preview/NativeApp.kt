@@ -768,6 +768,14 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             SettlementHistory.read(committed.document, runtime.focusNow(), history)
         }
     }
+    val glassFriends = if (displayedImmersive && foreground && startupOpen && !modeMotion &&
+        !friendsOpen && !accountOpen && s.reportPool == null && minimalHabitPickerProjectId == null &&
+        !friendAccount.isNullOrBlank() && cloudView.account?.optBoolean("friendsEnabled") == true &&
+        cloudView.friendsError == null && cloudView.error != "UNAUTHORIZED"
+    ) {
+        val state = remember(friendAccount, s.timer?.surface, s.timer?.planId) { GlassFriendState() }
+        remember(state, cloudView, cloud) { GlassFriends(state, cloudView, cloud::friendHistory) }
+    } else null
     val lanterns = rememberFriendLanterns(
         cloudView, visible = foreground && startupOpen && (page == "timer" || immersive),
         showHouses = showFriendHouses && s.preferences.worldDisplayMode == "settlement",
@@ -776,14 +784,16 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     ) { peer ->
         if (!friendsOpen && !accountOpen && !s.busy && !modeMotion && !pageMoving &&
             s.reportPool == null && minimalHabitPickerProjectId == null && !worldOpening
-        ) openFriendDetails(peer)
+        ) {
+            if (displayedImmersive) glassFriends?.state?.showPeer(peer) else openFriendDetails(peer)
+        }
     }
     val submitAccount = cloudView.account?.optString("id")
     val submissions=remember(cloud,submitAccount) { DesignAccount(cloud.community,submitAccount){accountOpen=true} }
     val construction = cloudView.duration?.visibleFor(submitAccount,runtime.committedWorld?.identity?.database,s.generation)
     CompositionLocalProvider(LocalDurationConstruction provides (construction ?: LocalDurationConstruction.current),
         LocalNativeWindowLayout provides windowLayout, LocalSettlementReader provides settlementReader,
-        LocalDesignAccount provides submissions, LocalFriendLanterns provides lanterns) {
+        LocalDesignAccount provides submissions, LocalFriendLanterns provides lanterns, LocalGlassFriends provides glassFriends) {
     Box(
         Modifier
             .fillMaxSize()

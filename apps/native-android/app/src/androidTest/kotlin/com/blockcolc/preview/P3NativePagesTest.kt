@@ -1095,14 +1095,22 @@ class P3NativePagesTest {
     @Test fun friendWindowsOnHills() = verifyFriendWindows("natural-valley")
     @Test fun friendWindowsOnCoast() = verifyFriendWindows("mosaic-coast")
     @Test fun friendWindowsOnSingleBuilding() = verifyFriendWindows("single")
+    @Test fun friendWindowsOnMinimalClock() = verifyFriendWindows("minimal")
+    @Test fun friendWindowsOnFocusClock() = verifyFriendWindows("focus")
+    @Test fun friendWindowsOnLargeClock() = verifyFriendWindows("large")
 
     private fun verifyFriendWindows(mode: String) {
-        val single = mode == "single"
+        val minimal = mode == "minimal"
+        val focus = mode == "focus"
+        val large = mode == "large"
+        val single = mode == "single" || focus || large
+        val environment = if (minimal) "classic-island" else mode
         val document = if (single) initial() else DomainEngine.execute(initial(),
-            DomainEngine.command("ConfigureWorldEnvironment", "environmentStyle" to mode),
+            DomainEngine.command("ConfigureWorldEnvironment", "environmentStyle" to environment),
             System.currentTimeMillis()).also { check(it.ok) }.state
-        run(document, configure = {
-            it.copy(worldDisplayMode = if (single) "single" else "settlement", lightingQuality = "performance")
+        run(document, fontScale = if (large) 2f else null, configure = {
+            it.copy(worldDisplayMode = if (single) "single" else "settlement", lightingQuality = "performance",
+                themeMode = if (large || minimal) "light" else "dark")
         }) {
             val device = androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             compose.waitUntilAtLeastOneExists(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"世界已就绪"),90000)
@@ -1122,10 +1130,21 @@ class P3NativePagesTest {
             }
             val account = JSONObject().put("id", "lamp-fixture").put("username", "lamp_fixture")
                 .put("sharing", JSONObject()).put("friendsEnabled", true)
+            val fixtureTime = java.time.Instant.now()
             val rows = (1..18).map { i ->
                 val name = "旅人" + i.toString().padStart(2, '0')
                 JSONObject().put("id", "visitor-$i").put("name", name).put("status", "accepted")
-                    .put("focusing", i == 1 || i == 18).put("visible", JSONObject().put("status", true))
+                    .put("focusing", i == 1 || i == 18).put("visible", JSONObject().put("status", true)
+                        .put("name", i == 18).put("time", i == 18).put("daily", i == 18))
+                    .apply {
+                        if (i == 18) {
+                            put("currentName", "阅读")
+                            put("startedAt", fixtureTime.minusSeconds(8 * 60L).toString())
+                            put("endsAt", fixtureTime.plusSeconds(17 * 60L).toString())
+                            put("historyRevision", "fixture-day")
+                            put("todayActualFocusMs", 2_100_000L)
+                        }
+                    }
             }
             val data = CloudView(ready = true, account = account, friends = rows)
             val location = IntArray(2)
@@ -1144,16 +1163,45 @@ class P3NativePagesTest {
                 compose.onNodeWithText("建筑记忆").assertDoesNotExist()
             }
             fun awaitDetail(name: String) {
-                compose.waitUntilAtLeastOneExists(hasText("全部好友"), 12000)
+                if (minimal || focus) {
+                    compose.waitUntilAtLeastOneExists(hasTestTag("minimal-friend-detail"), 12000)
+                    compose.onNodeWithTag("minimal-friend-detail").assertIsDisplayed()
+                    compose.onNodeWithText("全部好友").assertDoesNotExist()
+                    compose.onNodeWithText("移除好友").assertDoesNotExist()
+                    compose.onNode(isDialog()).assertDoesNotExist()
+                } else compose.waitUntilAtLeastOneExists(hasText("全部好友"), 12000)
                 compose.onNodeWithText(name).assertIsDisplayed()
+            }
+            fun assertLampInPanel(glass: Boolean) {
+                val tag = if (glass) "minimal-friend-lantern" else "friend-lantern"
+                val panel = if (glass) "formal-minimal-panel" else "formal-normal-workbench"
+                compose.waitUntilAtLeastOneExists(hasTestTag(tag), 45000)
+                val bounds = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+                val surface = compose.onNodeWithTag(panel).fetchSemanticsNode().boundsInWindow
+                assertTrue("Lantern $bounds outside timer $surface",
+                    bounds.left >= surface.left && bounds.top >= surface.top &&
+                        bounds.right <= surface.right && bounds.bottom <= surface.bottom)
+                assertTrue("Lantern needs an accessible hit area", bounds.height >= context.resources.displayMetrics.density * 44 - 1)
             }
             try {
                 emit(data.copy(friends = emptyList()))
                 emit(data)
-                compose.waitUntilAtLeastOneExists(hasTestTag("friend-lantern"), 45000)
-                compose.onNodeWithText("旅人01、旅人18 专注中").assertIsDisplayed()
+                assertLampInPanel(false)
+                if (!large) compose.onNodeWithText("旅人01、旅人18").assertIsDisplayed()
+                val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                compose.onNodeWithText("2 人专注中", useUnmergedTree = true).assertIsDisplayed()
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+                val statusLayout = layouts.single()
+                assertFalse("Truncated friend count", (0 until statusLayout.lineCount).any { statusLayout.isLineEllipsized(it) })
                 compose.waitUntil(30000) { !frame().getBoolean("cameraInMotion") }
                 screen("friends-$mode-normal")
+                if (focus) {
+                    compose.onNodeWithText("开始 1 轮").assertIsDisplayed().performTouchInput { click() }
+                    compose.waitUntil(15000) { runtime.latest.phase == "FOCUS" }
+                    compose.waitUntilDoesNotExist(hasTestTag("mode-transition"), 15000)
+                    assertLampInPanel(true)
+                    screen("friends-focus-running")
+                }
                 if (!single) {
                     compose.waitUntil(20000) { (frame().optJSONArray("houseTargets")?.length() ?: 0) >= 2 }
                     compose.onNodeWithContentDescription("重置地图").performClick()
@@ -1161,21 +1209,36 @@ class P3NativePagesTest {
                         val f = frame()
                         f.getJSONObject("navigation").isNull("selected") && !f.getBoolean("cameraInMotion")
                     }
+                    if (minimal) {
+                        runtime.updatePreferences { it.copy(minimalMode = true) }
+                        compose.waitUntil(10000) { runtime.latest.preferences.minimalMode && !runtime.latest.preferencesSaving }
+                        compose.onNodeWithContentDescription("极简").assertIsDisplayed().performTouchInput { click() }
+                        compose.waitUntilAtLeastOneExists(hasTestTag("formal-minimal-panel"), 15000)
+                        compose.waitUntilDoesNotExist(hasTestTag("mode-transition"), 15000)
+                        assertLampInPanel(true)
+                        compose.onNodeWithContentDescription("结束时间，上下滑动或按方向键调整")
+                            .performSemanticsAction(SemanticsActions.SetProgress) { it(3f) }
+                        compose.waitUntil(20000) {
+                            val f = frame()
+                            !f.getBoolean("cameraInMotion") && (f.optJSONArray("houseTargets")?.length() ?: 0) >= 2
+                        }
+                    }
                     val before = frame()
                     val houses = before.getJSONArray("houseTargets")
                     val top = before.getInt("presentationTop")
                     val width = before.getInt("surfaceWidth")
                     val height = before.getInt("presentationHeight")
-                    // The far shore is visible beside the lamp; reserve its
-                    // actual hit bounds, not the whole top third of the world.
-                    val lamp = compose.onNodeWithTag("friend-lantern").fetchSemanticsNode().boundsInWindow
+                    // Reserve the actual panel, including the immersive glass,
+                    // and the existing map controls, not the former sky lamp.
+                    val panelTag = if (minimal) "formal-minimal-panel" else "formal-normal-workbench"
+                    val panel = compose.onNodeWithTag(panelTag).fetchSemanticsNode().boundsInWindow
                     val slot = (0 until houses.length()).filter { i ->
                         val p = houses.getJSONObject(i)
                         val x = p.optDouble("x")
                         val y = p.optDouble("y")
                         val point = Offset(x.toFloat() + location[0], y.toFloat() + location[1])
-                        x in width * .06..width * .94 && y - top < height * .88 &&
-                            point.y >= lamp.top && !lamp.inflate(12f).contains(point)
+                        x in width * .06..width * .94 && y - top in height * .14..height * .88 &&
+                            !panel.inflate(12f).contains(point)
                     }.minByOrNull { i ->
                         val p = houses.getJSONObject(i)
                         kotlin.math.abs(p.getDouble("x") / width - .5) + kotlin.math.abs((p.getDouble("y") - top) / height - .5)
@@ -1199,27 +1262,104 @@ class P3NativePagesTest {
                         .put("sameActiveTask", runtime.latest.activeProject == "work").toString())
                     screen("friends-$mode-detail")
                     device.pressBack()
-                    compose.waitUntilDoesNotExist(isDialog(), 10000)
+                    if (minimal) compose.waitUntilDoesNotExist(hasTestTag("minimal-friend-detail"), 10000)
+                    else compose.waitUntilDoesNotExist(isDialog(), 10000)
                     assertStationary(before)
                 }
                 emit(data.copy(showFriendHouses = false))
-                compose.waitUntil(15000) { !frame().has("houseTargets") }
+                compose.waitUntil(15000) {
+                    val f = frame()
+                    !f.has("houseTargets") && !f.getBoolean("cameraInMotion")
+                }
                 val before = frame()
+                assertLampInPanel(minimal || focus)
                 screen("friends-$mode-hidden")
-                compose.onNodeWithTag("friend-lantern").assertIsDisplayed().performClick()
+                val density = context.resources.displayMetrics.density
+                if (mode == "single") {
+                    compose.onNodeWithTag("normal-hero-clock").performTouchInput {
+                        swipe(center, center - Offset(0f, 26 * density), durationMillis = 180)
+                    }
+                    compose.onNodeWithText("开始 2 轮").assertIsDisplayed()
+                }
+                val lampTag = if (minimal || focus) "minimal-friend-lantern" else "friend-lantern"
+                compose.onNodeWithTag(lampTag).assertIsDisplayed().performTouchInput { click() }
                 compose.waitUntilAtLeastOneExists(hasText("旅人18"), 10000)
                 screen("friends-$mode-lanterns")
-                compose.onNodeWithText("旅人18").assertIsDisplayed().performClick()
+                compose.onNodeWithText("旅人18").assertIsDisplayed().performTouchInput { click() }
                 awaitDetail("旅人18")
                 assertStationary(before)
-                device.pressBack()
-                compose.waitUntilDoesNotExist(isDialog(), 10000)
+                if (minimal || focus) {
+                    compose.onNodeWithText("专注中 · 阅读").assertIsDisplayed()
+                    compose.onNodeWithText("今日专注 · 35 分钟").assertIsDisplayed()
+                    screen("friends-$mode-info")
+                    device.pressBack()
+                    compose.waitUntilAtLeastOneExists(hasTestTag("minimal-friend-directory"), 10000)
+                    compose.onNodeWithContentDescription("关闭好友信息").performTouchInput { click() }
+                    assertLampInPanel(true)
+                    if (minimal) {
+                        val clock = compose.onNodeWithContentDescription("结束时间，上下滑动或按方向键调整")
+                        val remaining = clock.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+                        assertTrue("The clock draft was lost behind the friend page", remaining > 1f)
+                        screen("friends-minimal-return")
+                        repeat(2) {
+                            compose.onNodeWithTag("minimal-info-pager").performTouchInput { swipeLeft() }
+                            compose.waitForIdle()
+                        }
+                        compose.waitUntilAtLeastOneExists(hasTestTag("minimal-friends"), 10000)
+                        compose.onNodeWithText("旅人01").assertIsDisplayed().performTouchInput { click() }
+                        awaitDetail("旅人01")
+                        compose.onNodeWithText("好友未共享专注时长").assertIsDisplayed()
+                        screen("friends-minimal-pager-detail")
+                        device.pressBack()
+                        compose.waitUntilDoesNotExist(hasTestTag("minimal-friend-detail"), 10000)
+                        compose.onNodeWithTag("minimal-friends").assertIsDisplayed()
+                        repeat(2) {
+                            compose.onNodeWithTag("minimal-info-pager").performTouchInput { swipeRight() }
+                            compose.waitForIdle()
+                        }
+                        assertLampInPanel(true)
+                    } else {
+                        assertEquals("FOCUS", runtime.latest.phase)
+                        compose.onNodeWithTag("formal-focus-time").assertIsDisplayed()
+                        compose.onNodeWithContentDescription("专注操作区").performTouchInput { doubleClick() }
+                        compose.waitUntilAtLeastOneExists(hasText("结束本次专注"), 6000)
+                        screen("friends-focus-exit")
+                        compose.onNodeWithTag(lampTag).assertDoesNotExist()
+                        assertLampInPanel(true)
+                    }
+                    // One eligible peer opens directly. Removing that grant
+                    // while viewing the card must leave no trace of the row.
+                    emit(data.copy(friends = listOf(rows.last()), showFriendHouses = false))
+                    compose.waitUntil(10000) {
+                        val state = compose.onNodeWithTag(lampTag).fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+                        state.contains("旅人18") && !state.contains("旅人01")
+                    }
+                    compose.onNodeWithTag(lampTag).performTouchInput { click() }
+                    awaitDetail("旅人18")
+                    emit(data.copy(friends = listOf(JSONObject(rows.last().toString())
+                        .put("visible", JSONObject().put("status", false))), showFriendHouses = false))
+                    compose.waitUntilDoesNotExist(hasTestTag("minimal-friend-detail"), 10000)
+                    compose.onNodeWithText("专注中 · 阅读").assertDoesNotExist()
+                    compose.onNodeWithText("今日专注 · 35 分钟").assertDoesNotExist()
+                    compose.onNodeWithTag(lampTag).assertDoesNotExist()
+                    screen("friends-$mode-revoked")
+                } else {
+                    device.pressBack()
+                    compose.waitUntilDoesNotExist(isDialog(), 10000)
+                }
                 emit(data.copy(friendsError = "UNAUTHORIZED"))
-                compose.waitUntilDoesNotExist(hasTestTag("friend-lantern"), 10000)
+                compose.waitUntilDoesNotExist(hasTestTag(lampTag), 10000)
                 assertFalse(frame().has("houseTargets"))
-                if (single) {
+                if (mode == "single") {
+                    compose.onNodeWithText("开始 2 轮").assertIsDisplayed()
                     emit(data)
                     compose.waitUntilAtLeastOneExists(hasTestTag("friend-lantern"), 10000)
+                    compose.onNodeWithContentDescription("切换计时模式").performTouchInput { click() }
+                    compose.onNodeWithTag("normal-hero-clock").performTouchInput {
+                        swipe(center, center - Offset(0f, 20 * density), durationMillis = 180)
+                    }
+                    compose.onNodeWithText("开始专注至", substring = true).assertIsEnabled()
+                    screen("friends-single-adjusted")
                     nav("任务")
                     compose.waitUntilAtLeastOneExists(hasContentDescription("好友"), 10000)
                     screen("friends-task-entry-dark")
