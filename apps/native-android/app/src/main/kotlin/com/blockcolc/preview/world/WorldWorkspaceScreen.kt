@@ -195,6 +195,12 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         backdrop.requestedNarrative!=null||backdrop.requestedBackdrop!=null)
     val worldInput=openingReleased && frameReady && !changingWorld && !openingFailed && pageDepth==WorldPageDepth.WORLD &&
         activeSheet==null
+    // A replacement surface or a modal can revoke input before Android sends CANCEL.
+    LaunchedEffect(worldInput) {
+        if (!worldInput && memory.draft.previewMinutes != null) {
+            memory.draft = memory.draft.copy(previewMinutes = null)
+        }
+    }
     val holdGalleryExit=returningFromGallery&&page=="statistics"&&currentDraft.section.isEmpty()&&
         !openingFailed&&!LocalNativeUi.current.reduceMotion
     LaunchedEffect(returningFromGallery,holdGalleryExit,surface) {

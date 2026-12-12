@@ -160,6 +160,20 @@ class WorldShotDirectionTest {
         }
     }
 
+    @Test fun adjustingAnArmedClockKeepsTheSameDirectFeedbackAndReleasesWhileStationary() {
+        val light = WorldContourLight()
+        light.change(WorldInterfaceShot.QUICK, 1)
+        light.drag(.92f)
+        val adjusted = light.sample(2, true)
+        light.change(WorldInterfaceShot.ARMED, 3)
+        val resting = light.sample(4, true)
+        light.drag(.92f)
+        assertEquals(adjusted, light.sample(5, true))
+        assertNotEquals(resting, adjusted)
+        light.drag(null)
+        assertEquals(resting, light.sample(6, true))
+    }
+
     @Test fun contourBreathesChangesDuringDragThenDissolvesOnFocus(){
         val light=WorldContourLight()
         light.change(WorldInterfaceShot.QUICK,1)

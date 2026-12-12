@@ -22,6 +22,10 @@ import com.blockcolc.world.NativeSceneCamera
 import com.blockcolc.world.NativeSceneEnvironment
 import com.blockcolc.world.NativeViewportWindow
 import com.blockcolc.world.NativeWorldNavigation
+import com.blockcolc.world.WorldDurationTouch
+import com.blockcolc.world.WorldInkHandoff
+import com.blockcolc.world.WorldInterfaceScene
+import com.blockcolc.world.WorldInterfaceShot
 import com.blockcolc.world.WorldOrbitTouch
 import com.blockcolc.world.WorldInterfacePackets
 import com.blockcolc.world.WorldInterfaceCompiler
@@ -253,7 +257,10 @@ class NativeWorldView(
             return targets.find{it.id==hit.first.id}
         }
     }
-    private data class ScaleDrag(val scale:com.blockcolc.world.WorldInterfaceTimeScale,val bounds:WorldInterfaceTarget,val startOnTap:Boolean)
+    private data class ScaleDrag(
+        val touch: WorldDurationTouch, val bounds: WorldInterfaceTarget,
+        val shot: WorldInterfaceShot, val owner: String?
+    )
     private data class DayDrag(val hit:InkHit,val first:String,var last:String=first)
     @Volatile private var visibleInk:InkHit?=null
     private var heldScale:ScaleDrag?=null
@@ -261,9 +268,6 @@ class NativeWorldView(
                                    val touch:com.blockcolc.world.WorldGalleryTouch)
     private var heldGallery:GalleryDrag?=null
     private var heldDay:DayDrag?=null
-    private var scaleStartX=0f
-    private var scaleMinutes=0
-    private var scaleMoved=false
     private var orbitTouch: WorldOrbitTouch? = null
     private var installedInterface=listOf<Long>()
     @Volatile private var projectedInterface:List<WorldInterfaceTarget> = emptyList()
@@ -319,18 +323,18 @@ class NativeWorldView(
         adoptGeneratedEnvironment(renderer,com.blockcolc.world.WorldDaylightFlight.mix(flight.from,flight.to,fraction))
         if(fraction>=1.0)skyFlight=null
     }
-    fun beginInterfaceTravel(shot:com.blockcolc.world.WorldInterfaceShot){render.post{
-        if(closed || failed)return@post
-        val previous=directedShot
-        val now=System.nanoTime()
-        keepTimeVisible=previous==com.blockcolc.world.WorldInterfaceShot.QUICK && shot==com.blockcolc.world.WorldInterfaceShot.ARMED
-        inkDeparture=packets?.let{com.blockcolc.world.WorldInkHandoff(now,it.inkVisibility,keepTimeVisible,immersiveStill)}
+    fun beginInterfaceTravel(next: WorldInterfaceScene) { render.post {
+        if (closed || failed) return@post
+        val shot = next.shot
+        val now = System.nanoTime()
+        keepTimeVisible = WorldInkHandoff.sharesDuration(interfacePackets?.layout?.scene, next)
+        inkDeparture = packets?.let { WorldInkHandoff(now, it.inkVisibility, keepTimeVisible, immersiveStill) }
         pendingInkAdoption=false
         directShot(shot)
         awaitingInterfacePlacement=true;travellingToAddress=false
         settledShot=null
         projectedInterface=emptyList();visibleInk=null;interfaceAnnounced=false
-        if(shot !in setOf(com.blockcolc.world.WorldInterfaceShot.ARMED,com.blockcolc.world.WorldInterfaceShot.FOCUS)) clearContour()
+        if (!keepTimeVisible && shot != WorldInterfaceShot.ARMED && shot != WorldInterfaceShot.FOCUS) clearContour()
         invalidatePicks();cameraDirty=true;requestFrame()
     }}
     private var interfaceProjectionDirty=false
@@ -1528,12 +1532,29 @@ class NativeWorldView(
         contact.move(event.x, event.y, event.eventTime, rotate)
     }
 
+    private fun pickInterfaceTap(event: MotionEvent) {
+        performClick()
+        onWorldTap?.invoke()
+        val x = event.x.toDouble()
+        val y = event.y.toDouble()
+        val held = event.eventTime - downTimeMs >= android.view.ViewConfiguration.getLongPressTimeout()
+        render.post { if (!closed && active && !failed) queryPick(x, y, held) }
+    }
+
     private fun interfaceTouch(event:MotionEvent):Boolean {
         val density=resources.displayMetrics.density.toDouble()
         if(BuildConfig.NATIVE_DIAGNOSTICS&&event.actionMasked!=MotionEvent.ACTION_MOVE)android.util.Log.i("BlockcolcTouch","action=${event.actionMasked} pointers=${event.pointerCount} x=${event.x} y=${event.y} bottom=$visibleBottom")
         if(event.actionMasked==MotionEvent.ACTION_DOWN&&(visibleBottom?.let{event.y>=it}==true||event.y<0f))return false
         if(event.actionMasked==MotionEvent.ACTION_DOWN){
             val touch=visibleInk
+            deferredClockTap?.let(main::removeCallbacks)
+            deferredClockTap = null
+            render.post { invalidatePicks() }
+            if (heldScale != null) {
+                heldScale = null
+                render.post { contourLight.drag(null); releaseInterfaceTap(); requestFrame() }
+                onInterfaceAction("time/cancel")
+            }
             downTimeMs = event.eventTime
             touchMoved = false; multiTouch = false; cameraMovedNotified = false
             orbitTouch = null
@@ -1553,15 +1574,27 @@ class NativeWorldView(
                 parent?.requestDisallowInterceptTouchEvent(true);render.post{navigation?.gesture(true)}
                 return true
             }
-            heldScale=touch?.packets?.layout?.scene?.timeScale?.let{scale->
-                touch.target(event.x,event.y){it=="clock/scale" || touch.packets.layout.scene.shot==com.blockcolc.world.WorldInterfaceShot.ARMED && it=="clock/idle"}?.let{ScaleDrag(scale,it,touch.packets.layout.scene.shot==com.blockcolc.world.WorldInterfaceShot.ARMED && it.id=="clock/idle")}
-            }
-            heldScale?.let{
-                scaleStartX=event.x;scaleMinutes=it.scale.minutes;scaleMoved=false
-                render.post{contourLight.drag(.40f);requestFrame()}
-                parent?.requestDisallowInterceptTouchEvent(true)
-                render.post{navigation?.gesture(true);lastPickId=it.bounds.id;pickCount++}
-                return true
+            val scene = touch?.packets?.layout?.scene
+            val scale = scene?.timeScale
+            if (touch != null && scale != null) {
+                val hit = touch.target(event.x, event.y) { it == "clock/scale" || it == "clock/idle" }
+                if (hit != null) {
+                    // The lower entry occupies the ruler's place in ARMED. Keep the
+                    // same minutes per physical swipe when the user adjusts again.
+                    val ruler = touch.targets.firstOrNull { it.id == "clock/scale" || it.id == "timer/start" } ?: hit
+                    val duration = WorldDurationTouch(scale, event.x, event.y, ruler.right - ruler.left, touchSlop.toFloat())
+                    heldScale = ScaleDrag(duration, hit, scene.shot, scene.buildingId)
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    val progress = duration.progress
+                    render.post {
+                        navigation?.gesture(true)
+                        contourLight.drag(progress)
+                        lastPickId = hit.id
+                        pickCount++
+                        requestFrame()
+                    }
+                    return true
+                }
             }
         }
         heldGallery?.let{drag->
@@ -1615,37 +1648,44 @@ class NativeWorldView(
             }
             return true
         }
-        heldScale?.let{held->
-            when(event.actionMasked){
-                MotionEvent.ACTION_MOVE,MotionEvent.ACTION_UP->{
-                    val width=(held.bounds.right-held.bounds.left).coerceAtLeast(1f)
-                    val minutes=held.scale.move(((event.x-scaleStartX)/width).toDouble())
-                    if(abs(event.x-scaleStartX)>touchSlop)scaleMoved=true
-                    if(held.startOnTap && !scaleMoved){
-                        if(event.actionMasked==MotionEvent.ACTION_UP){
-                            heldScale=null;parent?.requestDisallowInterceptTouchEvent(false)
-                            render.post{contourLight.drag(null);releaseInterfaceTap()};onInterfaceAction("timer/start")
-                        }
-                        return true
-                    }
-                    if(minutes!=scaleMinutes){
-                        scaleMinutes=minutes
-                        val progress=(minutes-held.scale.minMinutes).toFloat()/(held.scale.maxMinutes-held.scale.minMinutes).coerceAtLeast(1)
-                        render.post{contourLight.drag(progress);requestFrame()}
-                        onInterfaceAction("time/preview/"+minutes)
-                    }
-                    if(event.actionMasked==MotionEvent.ACTION_UP){
-                        heldScale=null;parent?.requestDisallowInterceptTouchEvent(false)
-                        render.post{contourLight.drag(null);releaseInterfaceTap()};onInterfaceAction("time/commit/"+minutes)
-                    }
+        heldScale?.let { held ->
+            val scene = visibleInk?.packets?.layout?.scene
+            val valid = scene?.timeScale != null && scene.shot == held.shot && scene.buildingId == held.owner
+            val pinch = event.actionMasked == MotionEvent.ACTION_POINTER_DOWN
+            val cancelled = !valid || pinch || event.actionMasked == MotionEvent.ACTION_CANCEL
+            val released = event.actionMasked == MotionEvent.ACTION_UP
+            val duration = held.touch
+            if (!cancelled) {
+                val previous = duration.minutes
+                for (i in 0 until event.historySize) duration.move(event.getHistoricalX(i), event.getHistoricalY(i))
+                duration.move(event.x, event.y)
+                if (previous != duration.minutes && !released) {
+                    val progress = duration.progress
+                    render.post { contourLight.drag(progress); requestFrame() }
+                    onInterfaceAction("time/preview/" + duration.minutes)
                 }
-                MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_POINTER_DOWN->{
-                    heldScale=null
-                    parent?.requestDisallowInterceptTouchEvent(false);render.post{contourLight.drag(null);releaseInterfaceTap()}
-                    onInterfaceAction("time/cancel")
-                    if(event.actionMasked==MotionEvent.ACTION_POINTER_DOWN){
-                        multiTouch=true;touchMoved=true;pinchReference(event);chordPinched=true
+            }
+            if (released || cancelled) {
+                heldScale = null
+                parent?.requestDisallowInterceptTouchEvent(pinch)
+                render.post {
+                    contourLight.drag(null)
+                    if (!pinch) releaseInterfaceTap()
+                    requestFrame()
+                }
+                if (cancelled) {
+                    if (valid) onInterfaceAction("time/cancel")
+                    if (pinch) {
+                        multiTouch = true
+                        touchMoved = true
+                        pinchReference(event)
+                        chordPinched = true
                     }
+                } else if (duration.tapping && held.bounds.id == "clock/idle") {
+                    // Preserve the existing long press, double tap and disabled-state checks.
+                    pickInterfaceTap(event)
+                } else {
+                    onInterfaceAction(duration.release())
                 }
             }
             return true
@@ -1685,16 +1725,13 @@ class NativeWorldView(
                 val drift = !multiTouch && hasWorldInterface && contact?.canCoast(event.eventTime) == true
                 render.post{
                     if(plainTap)releaseInterfaceTap() else navigation?.gesture(false)
-                    if (drift && !immersiveStill && contact != null) {
+                    if (drift && !immersiveStill) {
                         navigation?.coast(contact.velocityX, contact.velocityY, System.nanoTime())
                         requestFrame()
                     }
                     if(optimizeRendering)gestureChangedCamera=false
                 }
-                if (plainTap && contact != null) {performClick();onWorldTap?.invoke();val x=event.x.toDouble();val y=event.y.toDouble()
-                    val held=event.eventTime-downTimeMs>=android.view.ViewConfiguration.getLongPressTimeout()
-                    render.post{if(!closed&&active&&!failed)queryPick(x,y,held)}
-                }
+                if (plainTap && contact != null) pickInterfaceTap(event)
             }
             MotionEvent.ACTION_CANCEL->{
                 val plainTap = !touchMoved && !multiTouch
@@ -1711,8 +1748,11 @@ class NativeWorldView(
     /** Apply every gesture delta in order, then update the GPU projection once
      * in doFrame. Invalidate picks as soon as a newer gesture is accepted. */
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (immersiveSurface || hasWorldInterface) {
+            if (!isEnabled && event.actionMasked != MotionEvent.ACTION_CANCEL) return false
+            return interfaceTouch(event)
+        }
         if (!isEnabled) return false
-        if (immersiveSurface || hasWorldInterface) return interfaceTouch(event)
         if (!BuildConfig.NATIVE_DIAGNOSTICS || generatedMode) {
             return touchController.onGeneratedTouch(
                 event = event,
@@ -1795,7 +1835,12 @@ class NativeWorldView(
                                     clockTapId=null;deferredClockTap=null;onInterfaceAction("gesture/primary")
                                 }else{
                                     clockTapId=furnishing.id;clockTapTime=now
-                                    deferredClockTap=Runnable{clockTapId=null;deferredClockTap=null;if(!closed)furnishing.action?.let(onInterfaceAction)}
+                                    deferredClockTap=Runnable{
+                                        clockTapId=null;deferredClockTap=null
+                                        if (!closed && pickGate.accepts(ticket) &&
+                                            visibleInk?.packets?.layout?.scene?.shot == WorldInterfaceShot.QUICK)
+                                            furnishing.action?.let(onInterfaceAction)
+                                    }
                                         .also{main.postDelayed(it,timeout)}
                                 }
                             }else furnishing.action?.let(onInterfaceAction)

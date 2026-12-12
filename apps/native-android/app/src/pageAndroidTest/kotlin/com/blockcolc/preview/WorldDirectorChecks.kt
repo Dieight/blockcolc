@@ -1,6 +1,7 @@
 package com.blockcolc.preview
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.PointF
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -46,6 +47,43 @@ private fun directorAct(test: ImmersivePageInstrumentation, evidence: WorldVisua
         .put("visibleText", JSONArray(objects.map { it.text })))
 }
 
+private fun checkCancelledClockDrag(
+    test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, shot: String, seconds: Int
+) {
+    val clock = evidence.targets().single { it.id == "clock/idle" }
+    val touch = DurationTouch(test, clock)
+    val preview: Int
+    try {
+        touch.begin()
+        waitForVisual("$shot digits preview a longer duration", 12_000) {
+            (directorSeconds(evidence, clock.id) ?: 0) > seconds
+        }
+        preview = checkNotNull(directorSeconds(evidence, clock.id))
+    } finally {
+        touch.end(true)
+    }
+    waitForVisual("$shot digits restore after ACTION_CANCEL", 12_000) {
+        directorReady(test, shot) && directorSeconds(evidence, clock.id) == seconds
+    }
+    check(evidence.database("cancel-$shot").isNull("session"))
+    evidence.observation("cancel-$shot", JSONObject().put("previewSeconds", preview).put("restoredSeconds", seconds))
+}
+
+private fun checkOffAxisClockDrags(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, seconds: Int) {
+    val ruler = evidence.targets().single { it.id == "clock/scale" }
+    val travel = ViewConfiguration.get(test.targetContext).scaledTouchSlop * 4f
+    for (dx in listOf(0f, travel)) {
+        dragWorld(test, listOf(PointF(ruler.x, ruler.y)), listOf(PointF(ruler.x + dx, ruler.y - travel)))
+        // Do not accept the pre-input QUICK frame as proof of a rejected swipe.
+        val frame = checkNotNull(readWorldFrame(test)).getLong("frames")
+        waitForVisual("a fresh QUICK frame after off-axis motion", 12_000) {
+            (readWorldFrame(test)?.optLong("frames") ?: 0) > frame &&
+                directorReady(test, "QUICK") && directorSeconds(evidence, "clock/idle") == seconds
+        }
+    }
+    check(evidence.database("off-axis").isNull("session"))
+}
+
 internal fun checkWorldDirector(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, profile: String) {
     val preferences = PreviewRuntime.get(test.targetContext).latest.preferences
     check(preferences.fontStyle == "mixed" && preferences.lightingQuality == "cinematic" &&
@@ -76,6 +114,8 @@ internal fun checkWorldDirector(test: ImmersivePageInstrumentation, evidence: Wo
         return
     }
     val original = checkNotNull(directorSeconds(evidence, "clock/idle"))
+    checkOffAxisClockDrags(test, evidence, original)
+    checkCancelledClockDrag(test, evidence, "QUICK", original)
     val touch = DurationTouch(test, evidence.targets().single { it.id == "clock/scale" })
     val selected: Int
     try {
@@ -89,12 +129,22 @@ internal fun checkWorldDirector(test: ImmersivePageInstrumentation, evidence: Wo
     } finally {
         touch.end(true)
     }
+    checkCancelledClockDrag(test, evidence, "ARMED", selected)
+    evidence.transition("armed", "quick-revisited", "gesture/back", {
+        check(test.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+    }, {
+        directorReady(test, "QUICK") && directorSeconds(evidence, "clock/idle") == selected &&
+            evidence.targets().any { it.id == "clock/scale" }
+    })
+    val digits = evidence.targets().single { it.id == "clock/idle" }
+    evidence.transition("quick-revisited", "armed", "time/arm", { test.tap(digits.x, digits.y) }, {
+        directorReady(test, "ARMED") && directorSeconds(evidence, "clock/idle") == selected &&
+            evidence.targets().any { it.id == "timer/start" }
+    }, physicalId = digits.id)
     val armed = evidence.targets()
     check(armed.none { it.id == "clock/scale" || it.id == "clock/info" } &&
         armed.any { it.id == "timer/start" && it.action == "timer/start" })
-    // The shared start hit area may own the clock's center after the small push.
-    // If the clock remains independently ray-visible, its value must still agree.
-    directorSeconds(evidence, "clock/idle")?.let { check(it == selected) }
+    check(directorSeconds(evidence, "clock/idle") == selected)
     check(evidence.database("armed").isNull("session"))
     directorAct(test, evidence, "armed")
     val start = armed.single { it.id == "timer/start" }

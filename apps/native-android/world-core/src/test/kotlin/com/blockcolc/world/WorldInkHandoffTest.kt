@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WorldInkHandoffTest {
+    @Test fun reversingTheSameClockKeepsItsDigitsButNeverBorrowsAnotherTimersInk() {
+        val quick = WorldInterfaceScene(WorldInterfaceSite.CLOCK, "", emptyList(),
+            WorldInterfaceShot.QUICK, WorldInterfaceTimeScale(45, 1, 180, 1), "house")
+        val armed = quick.copy(shot = WorldInterfaceShot.ARMED, timeScale = quick.timeScale!!.copy(minutes = 62))
+        val restored = armed.copy(shot = WorldInterfaceShot.QUICK)
+        assertTrue(WorldInkHandoff.sharesDuration(quick, armed))
+        assertTrue(WorldInkHandoff.sharesDuration(armed, restored))
+        assertTrue(WorldInkHandoff.sharesDuration(quick, restored))
+        assertFalse(WorldInkHandoff.sharesDuration(null, restored))
+        assertFalse(WorldInkHandoff.sharesDuration(armed, restored.copy(buildingId = "tower")))
+        assertFalse(WorldInkHandoff.sharesDuration(armed.copy(timeScale = null), restored))
+        assertFalse(WorldInkHandoff.sharesDuration(armed, quick.copy(shot = WorldInterfaceShot.FOCUS, timeScale = null)))
+        assertFalse(WorldInkHandoff.sharesDuration(armed, restored.copy(site = WorldInterfaceSite.TASKS)))
+    }
+
     @Test fun confirmingTimeNeverMakesTheReadoutTransparentWhileTheOldControlsExpire(){
         val departure=WorldInkHandoff(10,WorldInkVisibility(1f,1f),true,false)
         assertEquals(WorldInkVisibility(1f,1f),departure.outgoing(10))

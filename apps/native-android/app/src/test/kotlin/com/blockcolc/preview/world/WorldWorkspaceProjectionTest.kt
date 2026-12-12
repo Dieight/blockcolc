@@ -235,10 +235,23 @@ class WorldWorkspaceProjectionTest {
         assertTrue(writer.commands.isEmpty())
         assertEquals(setOf("clock/idle", "timer/start"), face(armed).objects.map { it.id }.toSet())
         assertEquals(setOf("timer/start"), face(armed).objects.map { it.action }.toSet())
-        val submitted=click("timer/start",d=armed).draft
+        assertEquals(32, face(armed).timeScale?.minutes)
+        val adjusted = click("time/preview/52", d = armed).draft
+        assertEquals("52:00", face(adjusted).objects.single { it.id == "clock/idle" }.value)
+        assertEquals(armed, click("time/cancel", d = adjusted).draft)
+        val revised = click("time/commit/51", d = armed).draft
+        assertEquals(51, face(revised).timeScale?.minutes)
+        assertTrue(writer.commands.isEmpty())
+        val submitted=click("timer/start",d=revised).draft
+        assertNull(face(submitted).timeScale)
+        assertEquals(submitted, click("time/commit/51", d = submitted).draft)
+        for (phase in listOf(TimerSurface.PREPARED, TimerSurface.WAITING, TimerSurface.FOCUS)) {
+            val saved = state.copy(timer = timer.copy(surface = phase, planId = "saved"), planId = "saved")
+            assertNull(WorldWorkspaceProjection.scene("timer", saved, armed, now).timeScale)
+        }
         click("timer/start",d=submitted)
         val plan=writer.commands.single() as FocusDraft
-        assertEquals(32,plan.focusMinutes)
+        assertEquals(51,plan.focusMinutes)
         assertEquals("p",plan.projectId)
         assertEquals(45,writer.prefs.focusMinutes)
     }
