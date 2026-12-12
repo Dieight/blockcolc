@@ -13,22 +13,22 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.3", 150),
+    BriefBuild("3.3.0-beta.4", 151),
     listOf(
         BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("聚落开场", "进入聚落时，镜头从全景向目标推近，减少远近视角之间的跳动。"),
-            BriefCopy("Opening view", "The camera moves in from a wide view of your settlement with fewer jumps in perspective."),
+            BriefCopy("聚落开场与旋转", "大聚落开场和旋转时减少了重复绘制，切换地形也更省内存。"),
+            BriefCopy("Moving around large settlements", "Nearby buildings now render together as you turn the view, and switching terrain uses less memory."),
         ),
         BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("读屏浏览建筑", "用读屏时，可在操作菜单中翻页选择大型聚落的建筑。"),
-            BriefCopy("Browse buildings by page", "Use the screen reader’s actions menu to page through buildings in a large settlement and select one."),
+            BriefCopy("好友灯牌", "在普通或极简计时面板点开灯牌，就能查看好友分享的状态和今日专注时长。"),
+            BriefCopy("Friend lanterns", "Tap a lantern on either timer panel to see the status and daily focus time your friends share."),
         ),
         BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("好友页与聚落小屋", "计时页的灯牌显示谁在专注，点好友小屋打开卡片，查看对方分享的聚落缩略图。"),
-            BriefCopy("Friends and their houses", "The sign shows who’s focusing, and tapping a house opens a friend’s card with any settlement thumbnail they’ve shared."),
+            BriefCopy("夜景与建筑接缝", "夜色更暗，旋转视角时建筑和地标接缝处的白点更少。"),
+            BriefCopy("Night scenes and seams", "Nights are darker, and fewer bright specks show between blocks as you rotate the view."),
         ),
     ),
 )
