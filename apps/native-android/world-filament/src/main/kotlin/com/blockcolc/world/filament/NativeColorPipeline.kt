@@ -129,6 +129,39 @@ class NativeColorPipeline(private val engine:Engine,private val assets:AssetMana
             return Targets(all.toList())
         }catch(error:Throwable){try{destroy(Targets(all))}catch(cleanup:Throwable){error.addSuppressed(cleanup)};throw error}
     }
+    private var visibleRows: Int? = null
+    internal var sceneClip: SceneClip? = null
+        private set
+
+    fun visibleRegion(bottom: Int?) {
+        if (visibleRows == bottom) return
+        visibleRows = bottom
+        bindVisibleRegion(current.shape)
+    }
+
+    private fun bindVisibleRegion(shape: Shape) {
+        val limit = visibleRows.takeUnless { probe || shape.glass }
+        sceneClip = SettlementViewport.scene(limit, shape.outputHeight, shape.width, shape.height)
+        val region = sceneClip
+        world.viewport = Viewport(0, 0, shape.width, region?.height ?: shape.height)
+        for (pass in listOf(terminal, bright)) {
+            pass.instance.setParameter("sceneRows", region?.offset ?: 0f, region?.lastCenter ?: 1f)
+        }
+        fun clip(pass: Pass, width: Int, height: Int) {
+            val used = SettlementViewport.rows(limit, shape.outputHeight, height)
+            if (used == height) pass.instance.unsetScissor()
+            else pass.instance.setScissor(0, height - used, width, used)
+        }
+        clip(terminal, shape.outputWidth, shape.outputHeight)
+        if (shape.bloom) {
+            val width = (shape.width + 1) / 2
+            val height = (shape.height + 1) / 2
+            clip(bright, width, height)
+            clip(horizontal, width, height)
+            clip(vertical, width, height)
+        }
+    }
+
     private fun bind(value:Configuration?){
         world.renderTarget=null;for(pass in passes)pass.view.renderTarget=null
         if(value==null)return
@@ -173,6 +206,7 @@ class NativeColorPipeline(private val engine:Engine,private val assets:AssetMana
             glassHorizontal.view.viewport=Viewport(0,0,(shape.width+1)/2,(shape.height+1)/2)
             glassCompose.view.viewport=Viewport(0,0,shape.outputWidth,shape.outputHeight)
         }
+        bindVisibleRegion(shape)
         bindGlassRegions()
     }
     fun prepareConfiguration(post:SourcePost,newWidth:Int=current.shape.outputWidth,newHeight:Int=current.shape.outputHeight,failAfterTargets:Int?=null):PreparedColorConfiguration {

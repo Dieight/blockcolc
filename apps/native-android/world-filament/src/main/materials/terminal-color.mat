@@ -13,6 +13,7 @@ material {
     parameters : [
         { type : sampler2d, name : source, precision : high },
         { type : sampler2d, name : bloom, precision : high },
+        { type : float2, name : sceneRows, precision : high },
         { type : float, name : bloomStrength, precision : high },
         { type : float3, name : worldColor, precision : high },
         { type : bool, name : gradeEnabled },
@@ -24,7 +25,9 @@ fragment {
     @SOURCE_COLOR@
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
-        highp float3 linear = texture(materialParams_source, uvToRenderTargetUV(getUV0())).rgb;
+        highp float2 sourceUv = getUV0();
+        sourceUv.y = min(sourceUv.y - materialParams.sceneRows.x, materialParams.sceneRows.y);
+        highp float3 linear = texture(materialParams_source, uvToRenderTargetUV(sourceUv)).rgb;
         linear += texture(materialParams_bloom, uvToRenderTargetUV(getUV0())).rgb * materialParams.bloomStrength;
         highp float3 rgb = materialParams.sourceEncoded ? linear : bcSourceOETF(bcSourceACES(linear, materialParams.exposure));
         if (materialParams.gradeEnabled) {
