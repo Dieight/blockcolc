@@ -1,6 +1,8 @@
 package com.blockcolc.preview
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
@@ -20,6 +22,30 @@ internal fun isDirectorProfile(profile: String) =
     profile in setOf("world-director-focus","world-director-overview","world-director-appearance")
 
 private val directorTime = Regex("""(?<!\d)(\d{1,3}):([0-5]\d)(?!\d)""")
+
+/** Check the actual text pixels, not semantic visibility alone. A light parent theme
+ * used to leave these nodes clickable but effectively invisible on the dark editor. */
+private fun verifyPlanInk(test: ImmersivePageInstrumentation, image: Bitmap, rounds: Boolean) {
+    val labels = test.labelsOnScreen()
+    check(labels.none { it.contains("world-quick-plan") }) { "A testing identifier is visible on the confirm action" }
+    val node = if (rounds) test.find("计划轮数", "Rounds")
+        else labels.firstOrNull { directorTime.matches(it) }?.let { test.find(it) }
+    val bounds = Rect().also(checkNotNull(node) { "Plan label missing: $labels" }::getBoundsInScreen)
+    check(bounds.intersect(0, 0, image.width, image.height) && !bounds.isEmpty)
+    val pixels = IntArray(bounds.width() * bounds.height())
+    val sample = checkNotNull(image.copy(Bitmap.Config.ARGB_8888, false))
+    try {
+        sample.getPixels(pixels, 0, bounds.width(), bounds.left, bounds.top, bounds.width(), bounds.height())
+    } finally { sample.recycle() }
+    // A label can be much narrower than its accessible row; compare the brightest
+    // core of its strokes with the median local background instead of the entire panel.
+    val values = FloatArray(pixels.size) { Color.luminance(pixels[it]) }
+    values.sort()
+    val background = values[values.size / 2]
+    val strokes = values[values.lastIndex * 995 / 1000]
+    val contrast = (strokes + .05f) / (background + .05f)
+    check(contrast >= 4.5f) { "Unreadable plan label at $bounds (rounds=$rounds): $contrast" }
+}
 
 private fun directorSeconds(evidence: WorldVisualEvidence, id: String): Int? {
     val text = evidence.targets().firstOrNull { it.id == id }?.text ?: return null
@@ -146,13 +172,13 @@ internal fun checkWorldDirector(test: ImmersivePageInstrumentation, evidence: Wo
     }
     evidence.transition("quick-revisited", "plan-tap", "open/plan", { test.tap(digits.x, digits.y) }, ::planVisible,
         physicalId = digits.id)
-    evidence.still("plan-tap")
+    evidence.still("plan-tap") { verifyPlanInk(test, it, rounds = true) }
     val endMode = Rect().also(test.waitFor("按结束时间","End time")::getBoundsInScreen)
     test.tap(endMode.exactCenterX(), endMode.exactCenterY())
     waitForVisual("end-time picker replaces round stepper") {
         planVisible() && test.find("计划轮数", "Rounds") == null
     }
-    evidence.still("plan-end-time")
+    evidence.still("plan-end-time") { verifyPlanInk(test, it, rounds = false) }
     returnToClock()
     val ruler = evidence.targets().single { it.id == "clock/scale" }
     evidence.transition("quick", "plan-swipe", "open/plan", {

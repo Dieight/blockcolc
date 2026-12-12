@@ -8,6 +8,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -26,6 +28,19 @@ import com.blockcolc.preview.WorkspaceUiState
 import com.blockcolc.preview.ui.*
 import com.blockcolc.storage.PlanMode
 import kotlinx.coroutines.delay
+
+/** This panel has its own dark surface. Native steppers, unselected tasks, close glyphs
+ * and the unsnapped time picker read LocalContentColor, not the palette's onSurface. */
+@Composable private fun QuickPlanTheme(palette: ColorScheme, content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalContentColor provides palette.onSurface,
+        LocalNativeGlassLightInk provides null,
+        LocalNativeGlassLive provides false,
+        LocalNativeSettingsActions provides true
+    ) {
+        MaterialTheme(colorScheme = palette, content = content)
+    }
+}
 
 /** An edit is scoped to this fold. Back and tapping outside leave the underlying clock intact. */
 @Composable internal fun WorldQuickPlan(
@@ -61,9 +76,10 @@ import kotlinx.coroutines.delay
         val maxPanel = maxHeight * if (maxHeight < 440.dp) .96f else .78f
         val palette = NativePalette.dark.withGlassInk(Color.White).copy(
             primary = Color(0xffa9decf), onPrimary = Color(0xff10201c),
-            surface = Color(0xff162320), surfaceVariant = Color(0xff22322f)
+            surface = Color(0xff162320), surfaceVariant = Color(0xff22322f),
+            onSurfaceVariant = Color(0xffc7d9d2)
         )
-        MaterialTheme(colorScheme = palette) {
+        QuickPlanTheme(palette) {
             Column(
                 Modifier.align(Alignment.BottomStart).widthIn(max = 460.dp).fillMaxWidth()
                     .heightIn(max = maxPanel).graphicsLayer {
@@ -125,8 +141,8 @@ import kotlinx.coroutines.delay
                     }
                     if (initial.message.isNotBlank()) Text(initial.message, color = palette.error)
                 }
-                NativeAction(ui.text("确认计划"), { save(draft) }, Modifier.fillMaxWidth(),
-                    enabled = enabled && valid, tag = "world-quick-plan-save")
+                NativeAction(ui.text("确认计划"), { save(draft) },
+                    Modifier.fillMaxWidth().testTag("world-quick-plan-save"), enabled = enabled && valid)
             }
         }
     }

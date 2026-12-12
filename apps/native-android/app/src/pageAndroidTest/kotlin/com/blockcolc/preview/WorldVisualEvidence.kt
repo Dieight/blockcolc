@@ -115,7 +115,7 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
         persist()
     }
 
-    fun still(scene: String): Long {
+    fun still(scene: String, inspect: ((Bitmap) -> Unit)? = null): Long {
         val prefix = base()
         val deadline = SystemClock.elapsedRealtime() + 25_000
         var current = world()
@@ -131,7 +131,7 @@ internal class WorldVisualEvidence(private val test: ImmersivePageInstrumentatio
         val shot = try {
             val captured = SystemClock.elapsedRealtimeNanos()
             JSONObject().put("file", save(screen, "$prefix-screen.png")).put("width", screen.width)
-                .put("height", screen.height).put("atNs", captured)
+                .put("height", screen.height).put("atNs", captured).also { inspect?.invoke(screen) }
         } finally { screen.recycle() }
         val after = copySurface(view, "$prefix-after.png")
         val objects = JSONArray()
