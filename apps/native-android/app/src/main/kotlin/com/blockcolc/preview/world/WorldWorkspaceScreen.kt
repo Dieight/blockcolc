@@ -198,9 +198,13 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         backdrop.requestedNarrative!=null||backdrop.requestedBackdrop!=null)
     val worldInput=!quickPlan && openingReleased && frameReady && !changingWorld && !openingFailed && pageDepth==WorldPageDepth.WORLD &&
         activeSheet==null
+    // A measured, local clock is already usable while the GPU is building the town.
+    // World controls continue to require a presented frame. Never queue an early hit.
+    val earlyClock = !openingReleased && s.ready && foreground && page == "timer" &&
+        !openingFailed && !quickPlan && activeSheet == null && pageDepth == WorldPageDepth.WORLD
     // A replacement surface or a modal can revoke input before Android sends CANCEL.
-    LaunchedEffect(worldInput) {
-        if (!worldInput && memory.draft.previewMinutes != null) {
+    LaunchedEffect(worldInput, earlyClock) {
+        if (!worldInput && !earlyClock && memory.draft.previewMinutes != null) {
             memory.draft = memory.draft.copy(previewMinutes = null)
         }
     }
@@ -308,8 +312,10 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             }
             else->raw
         }
-        if(!openingReleased && (id in setOf("timer/start","start","overview/open","settings/world","room/inspect") ||
-                id.startsWith("time/") || id.startsWith("building/") || id.startsWith("gallery/") || id.startsWith("furniture/")))return
+        if (!openingReleased && (
+            !earlyClock && (id == "timer/start" || id.startsWith("time/")) ||
+            id in setOf("start", "overview/open", "settings/world", "room/inspect") ||
+            id.startsWith("building/") || id.startsWith("gallery/") || id.startsWith("furniture/"))) return
         if(id=="input/save"){saveInput();return}
         if(id in setOf("input/previous","input/next")&&request!=null){
             val last=worldTextPages(memory.text).lastIndex
@@ -406,7 +412,8 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             geometryReady=geometryReady&&!openingFailed,frameReady=frameReady&&s.ready&&!openingFailed,
             foreground=foreground,reduceMotion=LocalNativeUi.current.reduceMotion,
             english=english,onSettings = if (s.ready && page == "timer" && pageDepth == WorldPageDepth.WORLD &&
-                activeSheet == null && (openingFailed || startupScene.shot != WorldInterfaceShot.REPORT)) {
+                activeSheet == null && !quickPlan && (openingFailed || startupScene.shot != WorldInterfaceShot.REPORT &&
+                    startupScene.objects.none { it.id == "cancel/prepared" })) {
                 { travel("settings") }
             } else null,
             showReadouts=s.ready&&pageDepth==WorldPageDepth.WORLD&&activeSheet==null,
@@ -414,7 +421,9 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             onHandoff={openingReleased=true})
         if (s.ready && pageDepth == WorldPageDepth.WORLD && activeSheet == null &&
             !quickPlan && !openingFailed && !changingWorld && !holdGalleryExit) {
-            WorldScreenInk(worldScene, surface?.controls, s.preferences.fontStyle, !openingReleased, worldInput)
+            WorldScreenInk(worldScene, surface?.controls, s.preferences.fontStyle, !openingReleased, worldInput, earlyClock) {
+                if (earlyClock || worldInput) action(it)
+            }
         }
         if (quickPlan && activeSheet == null) {
             WorldQuickPlan(s, currentDraft, runtime::focusNow, { action("gesture/back") }) { edited ->

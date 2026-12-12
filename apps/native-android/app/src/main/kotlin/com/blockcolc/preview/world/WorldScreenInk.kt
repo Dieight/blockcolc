@@ -12,7 +12,12 @@ import android.text.TextUtils
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
@@ -20,9 +25,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.core.content.res.ResourcesCompat
 import com.blockcolc.preview.R
 import com.blockcolc.world.*
@@ -32,7 +44,8 @@ import kotlin.math.roundToInt
 /** The last measured frame is shared by drawing, physical touch and the accessibility tree.
  * Only the exhibit caption reads the camera. The opening and the live clock use the same face. */
 @Composable internal fun WorldScreenInk(
-    scene: WorldInterfaceScene, controls: WorldInterfaceControls?, style: String, opening: Boolean, enabled: Boolean
+    scene: WorldInterfaceScene, controls: WorldInterfaceControls?, style: String, opening: Boolean, enabled: Boolean,
+    earlyClock: Boolean, clockAction: (String) -> Unit
 ) {
     var horizon by remember(controls) { mutableStateOf(WorldHorizon()) }
     DisposableEffect(controls) {
@@ -62,6 +75,64 @@ import kotlin.math.roundToInt
         Canvas(Modifier.fillMaxSize()) {
             drawIntoCanvas { lettering.paint(it.nativeCanvas, layout, opening, reveal.value) }
         }
+        OpeningClockTargets(layout, earlyClock, clockAction)
+    }
+}
+
+/** Cover only the clock's real hit boxes before the SurfaceView arrives. If the world
+ * becomes ready mid-drag, this contact alone keeps its original down point until UP.
+ * All later gestures return to the native surface, including two-finger gestures. */
+@Composable private fun OpeningClockTargets(layout: WorldScreenLayout, enabled: Boolean, action: (String) -> Unit) {
+    var held by remember { mutableStateOf<String?>(null) }
+    val current by rememberUpdatedState(layout)
+    val dispatch by rememberUpdatedState(action)
+    val opening by rememberUpdatedState(enabled)
+    if (!enabled && held == null) return
+    val density = LocalDensity.current
+    for (target in layout.openingClockTargets()) key(target.id) {
+        if (!enabled && held != target.id) return@key
+        val latest by rememberUpdatedState(target)
+        Box(Modifier.absoluteOffset { IntOffset(target.left.roundToInt(), target.top.roundToInt()) }
+            .size(with(density) { (target.right - target.left).toDp() }, with(density) { (target.bottom - target.top).toDp() })
+            .semantics {
+                contentDescription = target.text
+                role = Role.Button
+                onClick { if (opening) dispatch(latest.action); opening }
+            }
+            .pointerInput(layout.area, layout.scene.buildingId, layout.scene.shot) {
+                val slop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    if (!opening || held != null) return@awaitEachGesture
+                    down.consume()
+                    held = target.id
+                    val origin = down.position
+                    val selector = current.clockContact(latest, origin.x, origin.y, slop)
+                    var moved = false
+                    var released = false
+                    try {
+                        while (true) {
+                            val point = awaitPointerEvent().changes.singleOrNull() ?: break
+                            if (point.id != down.id || point.isConsumed) break
+                            moved = moved || (point.position - origin).getDistance() > slop
+                            selector?.move(point.position.x, point.position.y)
+                            point.consume()
+                            if (!point.pressed) {
+                                released = true
+                                if (selector != null) dispatch(selector.release(onDigits = target.id == "clock/idle"))
+                                else if (!moved) dispatch(latest.action)
+                                break
+                            }
+                            if (selector != null && selector.minutes != current.scene.timeScale?.minutes) {
+                                dispatch("time/preview/" + selector.minutes)
+                            }
+                        }
+                    } finally {
+                        if (!released && selector != null) dispatch("time/cancel")
+                        held = null
+                    }
+                }
+            })
     }
 }
 

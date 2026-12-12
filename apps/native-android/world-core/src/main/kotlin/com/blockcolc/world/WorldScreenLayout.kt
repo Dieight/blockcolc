@@ -54,6 +54,21 @@ data class WorldScreenLayout(
         target.action.isNotEmpty() && x >= target.left && x < target.right && y >= target.top && y < target.bottom
     }
 
+    /** No camera, ray or GPU frame is needed for these actions. Leave the summary,
+     * world navigation and mesh picks to the world once it has actually been shown. */
+    fun openingClockTargets() = targets.filter {
+        it.action.isNotEmpty() && (it.id == "timer/start" || it.id == "cancel/prepared" ||
+            (it.id.startsWith("clock/") && (it.action == "open/plan" ||
+                it.action == "open/end" || it.action == "time/arm")))
+    }
+
+    fun clockContact(target: WorldInterfaceTarget?, x: Float, y: Float, slop: Float): WorldDurationTouch? {
+        if (target == null || target.id != "clock/idle" && target.id != "clock/scale") return null
+        val scale = scene.timeScale ?: return null
+        val face = targets.firstOrNull { it.id == "clock/idle" } ?: target
+        return WorldDurationTouch(scale, x, y, face.right - face.left, slop)
+    }
+
     companion object {
         fun arrange(scene: WorldInterfaceScene, area: WorldSafeArea, world: WorldHorizon): WorldScreenLayout {
             val d = area.density.coerceAtLeast(.1f)

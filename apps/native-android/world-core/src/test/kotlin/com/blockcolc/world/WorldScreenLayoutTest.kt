@@ -57,6 +57,36 @@ class WorldScreenLayoutTest {
         }
     }
 
+    @Test fun anOpeningContactCanFinishOnTheSameRulerAfterTheSceneArrives() {
+        val items = listOf(
+            WorldInterfaceObject("clock/idle",WorldInterfaceRole.DISPLAY,"Clock","45:00",action="open/plan"),
+            WorldInterfaceObject("clock/scale",WorldInterfaceRole.ENTRY,"Time",action="time/arm"),
+            WorldInterfaceObject("clock/info",WorldInterfaceRole.ENTRY,"Town",action="overview/open")
+        )
+        val scene = WorldInterfaceScene(WorldInterfaceSite.CLOCK, "", items, WorldInterfaceShot.QUICK,
+            WorldInterfaceTimeScale(45, 1, 180, 1), "house")
+        for (area in configurations) {
+            val cold = WorldScreenLayout.arrange(scene, area, WorldHorizon(false))
+            val live = WorldScreenLayout.arrange(scene, area, WorldHorizon(true))
+            val targets = cold.openingClockTargets()
+            assertEquals(listOf("clock/idle", "clock/scale"), targets.map { it.id })
+            assertEquals(targets, live.openingClockTargets())
+            for (target in targets) {
+                val press = checkNotNull(cold.clockContact(target, target.x, target.y, 8f * area.density))
+                val digits = target.id == "clock/idle"
+                assertEquals(target.action, press.release(digits))
+                press.move(target.x + (target.right-target.left) * .25f, target.y)
+                assertEquals("time/commit/55", press.release(digits))
+            }
+            val ready = scene.copy(shot = WorldInterfaceShot.ARMED, objects = listOf(items.first(),items.last(),
+                WorldInterfaceObject("timer/start", WorldInterfaceRole.ACTION, "Focus", action = "timer/start")))
+            assertEquals(listOf("open/plan", "timer/start"),
+                WorldScreenLayout.arrange(ready,area,WorldHorizon(false)).openingClockTargets().map { it.action })
+            val overview = this.scene(WorldInterfaceShot.OVERVIEW, listOf("overview/summary","overview/back") + links)
+            assertTrue(WorldScreenLayout.arrange(overview,area,WorldHorizon()).openingClockTargets().isEmpty())
+        }
+    }
+
     @Test fun statusAndRetryNeverOverwriteTheDialOnSmallOrWideScreens() {
         val ids = listOf("clock/idle","clock/info","timer/start","message","retry","clock/integrity","celebration/activity")
         for (area in configurations + WorldSafeArea(380,300,1f,0,6,0,24,1.5f)) {

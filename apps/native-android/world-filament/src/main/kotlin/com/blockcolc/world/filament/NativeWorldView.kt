@@ -1568,10 +1568,7 @@ class NativeWorldView(
         val scene = controls.scene
         val x = event.x; val y = event.y
         val target = controls.hit(x, y)
-        val scale = if (target?.id == "clock/idle" || target?.id == "clock/scale") scene.timeScale?.let {
-            val face = controls.targets.firstOrNull { t -> t.id == "clock/idle" } ?: target
-            WorldDurationTouch(it, x, y, face.right - face.left, touchSlop.toFloat())
-        } else null
+        val scale = controls.clockContact(target, x, y, touchSlop.toFloat())
         val gallery = if (scene.shot == WorldInterfaceShot.GALLERY && (target == null || target.id == "gallery/subject")) {
             // Use the last displayed frame. A camera flight for a newer address may already be pending.
             val id = if (target == null) visibleWorld?.visibleBuildingAt(x, y) else scene.buildingId
@@ -1650,7 +1647,7 @@ class NativeWorldView(
             when {
                 duration != null -> {
                     if (done) {
-                        action = if (duration.tapping && target?.id == "clock/idle") "open/plan" else duration.release()
+                        action = duration.release(onDigits = target?.id == "clock/idle")
                     } else if (duration.minutes != current?.timeScale?.minutes) {
                         val fraction = duration.progress
                         render.post { contourLight.drag(fraction); requestFrame() }

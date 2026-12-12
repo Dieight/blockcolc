@@ -15,6 +15,7 @@ class WorldDurationTouchTest {
             assertTrue(touch.tapping)
             assertEquals(45, touch.minutes)
             assertEquals("time/arm", touch.release())
+            assertEquals("open/plan", touch.release(onDigits = true))
         }
     }
 

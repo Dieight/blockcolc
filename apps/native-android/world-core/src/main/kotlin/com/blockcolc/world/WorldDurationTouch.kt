@@ -32,8 +32,8 @@ class WorldDurationTouch(
         if (intent == Intent.SCRUB) minutes = scale.move((dx / width.coerceAtLeast(1f)).toDouble())
     }
 
-    fun release(): String = when {
-        tapping -> "time/arm"
+    fun release(onDigits: Boolean = false): String = when {
+        tapping -> if (onDigits) "open/plan" else "time/arm"
         expand -> "open/plan"
         intent == Intent.SCRUB && minutes != scale.minutes -> "time/commit/$minutes"
         else -> "time/cancel"
