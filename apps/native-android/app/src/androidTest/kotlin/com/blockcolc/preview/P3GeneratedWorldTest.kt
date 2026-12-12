@@ -481,6 +481,73 @@ class P3GeneratedWorldTest {
     }
 
 
+    @Test fun nearCloudCellsRevealTheSceneWithoutRemovingDistantClouds() {
+        // Same apparent cube size at every distance. The background is a real
+        // opaque building face; it must reappear through the near cloud.
+        val environment = NativeEnvironment.sample(now, java.util.TimeZone.getTimeZone("UTC"), NativeLightingQuality.LOW,
+            40.0, 240.0, 100.0, override=NativeWeatherOverride(NativeWeatherKind.RAIN))
+        val light = environment.lighting.copy(fog=null, exposure=1f)
+        val volume = SourceCamera(44.0, listOf(listOf(-24.0,-24.0,-3.0),listOf(24.0,24.0,40.0)),120.0,.82,.91,1.5,120.0)
+        val camera = NativeSceneCamera(BlockPoint(0.0,0.0,0.0),BlockPoint(0.0,0.0,40.0),40.0,40.0,volume)
+        fun pose(size:Float, z:Float) = java.nio.FloatBuffer.wrap(floatArrayOf(
+            size,0f,0f,0f, 0f,size,0f,0f, 0f,0f,size,0f, 0f,0f,z,1f))
+        val wall = NativePacketBuilder("world").also {
+            it.add(NativeSkyGeometry.celestial(), NativeRenderMaterial(color=LinearRgb(1f,0f,0f),unlit=true,fog=false),
+                pose(45f,0f),castShadow=false,receiveShadow=false)
+        }.build()
+        val material = NativeRenderMaterial(unlit=true,environment=NativeMaterialBinding(cloud=true),fog=false,
+            surface=SurfaceCoverage(SurfaceEffects.NONE,listOf("cloud-advection-v1","source-lambert-v1"),
+                emptyList(),SurfaceOptics(cloud=SourceCloud(0f,listOf(256f,256f)))))
+        val handler=android.os.Handler(android.os.Looper.getMainLooper())
+        val samples=JSONArray()
+        val coverages=ArrayList<Int>()
+        for (gap in listOf(2,7,9,11,13,15,17,19,25)) {
+            val distance = (gap/(1.0-kotlin.math.sqrt(3.0)/20.0)).toFloat()
+            val z = 40f-distance
+            val key = NativeCloudCompiler.key(NativeCloudContext(NativeCloudView(32.0,32.0,256.0,256.0,64.0,64.0),
+                0.0,z.toDouble(),0.0),environment.weather,1.0)
+            val cloud=NativePacketBuilder(PacketOwners.CLOUDS,NativePacketLayer.CLOUDS,key).also {
+                it.add(CuboidGeometry.create(),material,pose(distance*.1f,z),
+                    aux=java.nio.FloatBuffer.wrap(floatArrayOf(0f,z,0f,0f)),castShadow=false,receiveShadow=false)
+            }.build()
+            present(NativeGeneratedScene(listOf(wall,cloud),light,SourcePost.NONE,camera,0,gap.toLong(),
+                environment.surface,LinearRgb(0f,1f,0f)),fixedCamera=true)
+            val done=CountDownLatch(1)
+            val result=AtomicReference<android.graphics.Bitmap>()
+            foreground.scenario.onActivity { activity ->
+                val view=checkNotNull(activity.generatedWorld)
+                val image=android.graphics.Bitmap.createBitmap(view.width,view.height,android.graphics.Bitmap.Config.ARGB_8888)
+                assertTrue(view.copyBackdrop(image,handler){ok->if(ok)result.set(image);done.countDown()})
+            }
+            assertTrue(done.await(5,TimeUnit.SECONDS))
+            val image=checkNotNull(result.get())
+            try {
+                val w=image.width;val h=image.height;val row=IntArray(w)
+                var green=0;var red=0
+                for(y in h/4 until h*3/4){
+                    image.getPixels(row,0,w,0,y,w,1)
+                    for(x in w/4 until w*3/4){
+                        val delta=android.graphics.Color.green(row[x])-android.graphics.Color.red(row[x])
+                        if(delta>24)green++ else if(delta< -24)red++
+                    }
+                }
+                samples.put(JSONObject().put("gap",gap).put("cloud",green).put("building",red))
+                coverages+=green
+                if(gap in listOf(2,13,19,25))File(context.filesDir,"p3-world-$caseLabel-cloud-clearance-$gap.png").outputStream().use {
+                    assertTrue(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
+                }
+                assertTrue("Missing scene: $samples",red>w*h/8)
+            }finally{image.recycle()}
+        }
+        record("cloud-clearance",JSONObject().put("samples",samples))
+        val far=coverages.last()
+        assertTrue("Missing distant cloud: $samples",far>100)
+        assertTrue("Near cloud still obscures scene: $samples",coverages.take(2).all{it==0})
+        assertTrue("Cloud coverage jumped: $samples",coverages.zipWithNext().all{(a,b)->b>=a-far*.02 && b-a<far*.5})
+        assertTrue("Cloud lost outside soft band: $samples",kotlin.math.abs(coverages[7]-far)<far*.04)
+    }
+
+
     @Test fun qualityAndWorldColourChangeOnTheSameWorldWithoutReplacingOwners(){
         val base=doubleArrayOf(.8,.6,.4)
         val source=NativePacketBuilder("world").also{packets->
