@@ -768,14 +768,22 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             SettlementHistory.read(committed.document, runtime.focusNow(), history)
         }
     }
-    val lights=rememberVisitorLights(cloudView,foreground && (page=="timer" || immersive) &&
-        s.preferences.worldDisplayMode=="settlement",s.timer?.surface==TimerSurface.FOCUS,cloud::refreshFriends)
+    val lanterns = rememberFriendLanterns(
+        cloudView, visible = foreground && startupOpen && (page == "timer" || immersive),
+        showHouses = showFriendHouses && s.preferences.worldDisplayMode == "settlement",
+        focusing = s.timer?.surface == TimerSurface.FOCUS, poll = !friendsOpen && !accountOpen,
+        clock = { cloud.focusNow() ?: System.currentTimeMillis() }, refresh = cloud::refreshFriends,
+    ) { peer ->
+        if (!friendsOpen && !accountOpen && !s.busy && !modeMotion && !pageMoving &&
+            s.reportPool == null && minimalHabitPickerProjectId == null && !worldOpening
+        ) openFriendDetails(peer)
+    }
     val submitAccount = cloudView.account?.optString("id")
     val submissions=remember(cloud,submitAccount) { DesignAccount(cloud.community,submitAccount){accountOpen=true} }
     val construction = cloudView.duration?.visibleFor(submitAccount,runtime.committedWorld?.identity?.database,s.generation)
     CompositionLocalProvider(LocalDurationConstruction provides (construction ?: LocalDurationConstruction.current),
         LocalNativeWindowLayout provides windowLayout, LocalSettlementReader provides settlementReader,
-        LocalDesignAccount provides submissions, com.blockcolc.preview.world.LocalVisitorLights provides lights) {
+        LocalDesignAccount provides submissions, LocalFriendLanterns provides lanterns) {
     Box(
         Modifier
             .fillMaxSize()

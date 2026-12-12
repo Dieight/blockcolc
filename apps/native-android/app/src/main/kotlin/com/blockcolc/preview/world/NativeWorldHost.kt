@@ -47,7 +47,6 @@ import kotlinx.coroutines.delay
 
 /** Stable composition-root host. The hidden surface only runs while it is
  * presenting a newly requested settlement or lighting quality. */
-internal val LocalVisitorLights=compositionLocalOf<List<VisitorLight>>{emptyList()}
 internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
 
 @Composable fun NativeWorldHost(
@@ -82,10 +81,13 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
     val singleBackdrop = SingleBuildingBackdrop.fromWire(singleBuildingBackdrop)
     val owner = remember(context, interaction, cacheTag) { NativeWorldHostOwner(context, interaction, cacheTag) }
     SideEffect { owner.audio(spatialSource) }
-    val residents=LocalVisitorLights.current
-    val harbour=owner.harbour
-    LaunchedEffect(owner,harbour,residents,visible){
-        if(visible)owner.showNeighbours(harbour.first,harbour.second,residents)
+    val lanterns = com.blockcolc.preview.ui.LocalFriendLanterns.current
+    val latestLanterns by rememberUpdatedState(lanterns)
+    val harbour = owner.harbour
+    LaunchedEffect(owner, harbour, lanterns?.account, lanterns?.residents, lanterns?.focusing, visible) {
+        if (visible) owner.showNeighbours(harbour.first, harbour.second, lanterns?.lights.orEmpty()) { slot ->
+            lanterns?.openHouse(slot, latestLanterns)
+        }
     }
     val pickedCallback by rememberUpdatedState(onBuildingPicked)
     val effectiveQuality = if (quality == "auto") remember(context) { automaticQuality(context) } else quality

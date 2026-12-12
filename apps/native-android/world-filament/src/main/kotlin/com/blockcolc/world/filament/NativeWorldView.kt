@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import com.blockcolc.world.CameraFrame
 import com.blockcolc.world.NativeConstructionArrival
 import com.blockcolc.world.NativeGeneratedScene
+import com.blockcolc.world.NativeHousePicks
 import com.blockcolc.world.NativeInteriorCompiler
 import com.blockcolc.world.NativeInteriorScene
 import com.blockcolc.world.NativeOrbitFrame
@@ -64,6 +65,7 @@ class NativeWorldView(
     generatedInput: NativeGeneratedScene? = null,
     private val generatedFrame: ((Long, Long, Long) -> Unit)? = null,
     private val generatedSelection: ((Long, Long, Long, String) -> Unit)? = null,
+    private val onHousePicked: ((Long, NativeHousePicks, Int) -> Unit)? = null,
     private val fixedGeneratedCamera: Boolean = false,
     private val optimizeRendering: Boolean = false,
     private val onCameraMoved: (() -> Unit)? = null,
@@ -90,11 +92,13 @@ class NativeWorldView(
             optimizeRendering: Boolean = true,
             onCameraMoved: (() -> Unit)? = null,
             onWorldTap: (() -> Unit)? = null,
+            onHousePicked: ((Long, NativeHousePicks, Int) -> Unit)? = null,
         ) = NativeWorldView(
             context = context, fixture = "native-generated", projectionOnly = false, cullingEnabled = true, surfaceEffects = true, shadowsEnabled = true, colorProbe = false,
             surfaceOptics = true, nightReflections = true, fogEnabled = true, runtimeEnabled = true, weatherOnly = false, animalOnly = false, animalProbe = null, benchmarkRun = null,
             skyProbe = false, moonProbe = false, generatedInput = input, generatedFrame = onFrame, generatedSelection = onSelection, fixedGeneratedCamera = fixedCamera,
-            optimizeRendering = optimizeRendering, onCameraMoved = onCameraMoved, onWorldTap = onWorldTap, status = status,
+            optimizeRendering = optimizeRendering, onCameraMoved = onCameraMoved, onWorldTap = onWorldTap,
+            onHousePicked = onHousePicked, status = status,
         )
     }
 
@@ -205,6 +209,7 @@ class NativeWorldView(
     private var sourceCamera: SourceCamera? = null
     private var navigation: NativeWorldNavigation? = null
     private var pickIndex = NativeWorldPickIndex.EMPTY
+    private var housePicks = NativeHousePicks.EMPTY
     private var orbitTargets = emptyList<NativeOrbitTarget>()
     private var lastPickMs = 0.0
     private var pickCount = 0L
@@ -716,6 +721,7 @@ class NativeWorldView(
             }
             invalidatePicks()
             pickIndex = input.picking; orbitTargets = input.orbitTargets
+            housePicks = NativeHousePicks.EMPTY
             sourceCamera = input.camera.volume
             lightingRig.shadowCamera = input.camera
             generatedPost = input.post
@@ -770,14 +776,19 @@ class NativeWorldView(
 
     /** A refresh may finish after a camera/scene switch. Never send houses
      * prepared on the old coast to a newly adopted scene. */
-    fun neighbours(presentation:Long,source:NativePacketSource,colliders:List<com.blockcolc.world.AnimalSolid>) {
+    fun neighbours(presentation:Long,source:NativePacketSource,colliders:List<com.blockcolc.world.AnimalSolid>,
+                   picks: NativeHousePicks = NativeHousePicks.EMPTY) {
         require(source.owner==PacketOwners.NEIGHBOURS)
         render.post {
             if(closed || failed || !generatedMode || generatedPresentation!=presentation)return@post
             val renderer=packets?:return@post
             val token=renderer.ownerToken(PacketOwners.NEIGHBOURS)?:return@post
             try {
-                if(renderer.replaceNeighbours(source,token,colliders).accepted)requestFrame()
+                if(renderer.replaceNeighbours(source,token,colliders).accepted){
+                    invalidatePicks()
+                    housePicks = picks
+                    requestFrame()
+                }
             }catch(_:Exception){android.util.Log.w("Blockcolc","Settlement lights update deferred")}
         }
     }
@@ -916,6 +927,14 @@ class NativeWorldView(
             ).put("sceneMotion", scenePlayback?.stage?.name ?: JSONObject.NULL)
                 .put("cameraInMotion", navigation?.transitionActive == true)
                 .put("constructionContactFrames", constructionContactFrames)
+            if (BuildConfig.NATIVE_DIAGNOSTICS && housePicks !== NativeHousePicks.EMPTY) {
+                val height = presentationHeight.takeIf { it > 0 } ?: viewportHeight
+                if (viewportWidth > 0 && height > 0) value.put("houseTargets",
+                    org.json.JSONArray(packets?.housePickPoints().orEmpty().map { point ->
+                        val xy = navigation?.screen(point, viewportWidth, height)
+                        JSONObject().put("x", xy?.first).put("y", xy?.second?.plus(presentationTop))
+                    }))
+            }
             main.post { result(appendViewHierarchyDiagnostics(value, this, surface, helper, presentationHeight, presentationTop)) }
         }
     }
@@ -1201,19 +1220,26 @@ class NativeWorldView(
         val window = NativeViewportWindow.clamped(viewportHeight, presentationTop, if (presentationHeight > 0) presentationHeight else viewportHeight)
         val ray = orbit.ray(x, window.localY(y), viewportWidth, window.height)
         val index = pickIndex; val animals = packets?.animalPickSnapshot()
+        val houses = housePicks
         val generation = generatedGeneration; val revision = generatedRevision; val presentation = generatedPresentation
         pickFuture = pickWorker.submit {
             val start = System.nanoTime()
             try {
                 val animal = animals?.pick(ray, index)
                 val hit = if (animal == null) index.pick(ray) else null
+                val house = houses.pick(ray, index, animal?.distance ?: hit?.distance ?: Double.POSITIVE_INFINITY)
                 val duration = (System.nanoTime() - start) / 1e6
                 val worker = Thread.currentThread().name
                 render.post {
                     if (!closed && active && !failed && pickGate.accepts(ticket)) {
-                        pickFuture = null; lastPickMs = duration; lastPickId = animal?.let { "animal:${it.id}" } ?: hit?.id; lastPickThread = worker; pickCount++
-                        if (animal != null && packets?.tapAnimal(animal.id) == true) requestFrame()
-                        if (hit != null) main.post { if (!closed && pickGate.accepts(ticket)) generatedSelection?.invoke(generation, revision, presentation, hit.id) }
+                        pickFuture = null; lastPickMs = duration; lastPickThread = worker; pickCount++
+                        lastPickId = if (house != null) "house:$house" else animal?.let { "animal:${it.id}" } ?: hit?.id
+                        if (house != null) {
+                            main.post { if (!closed && pickGate.accepts(ticket)) onHousePicked?.invoke(presentation, houses, house) }
+                        } else {
+                            if (animal != null && packets?.tapAnimal(animal.id) == true) requestFrame()
+                            if (hit != null) main.post { if (!closed && pickGate.accepts(ticket)) generatedSelection?.invoke(generation, revision, presentation, hit.id) }
+                        }
                     }
                 }
             } catch (_: java.util.concurrent.CancellationException) {
@@ -1235,6 +1261,7 @@ class NativeWorldView(
         render.post {
             invalidatePicks(); pickWorker.shutdownNow()
             pickIndex = NativeWorldPickIndex.EMPTY; orbitTargets = emptyList(); navigation = null
+            housePicks = NativeHousePicks.EMPTY
             val retirement = if (BuildConfig.NATIVE_DIAGNOSTICS) JSONObject().put("fixture", fixture).put("startedNs", System.nanoTime()).put("p1GatePassed", false) else null
             var failure: Throwable? = null
             fun step(work: () -> Unit) {

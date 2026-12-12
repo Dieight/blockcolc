@@ -1052,10 +1052,9 @@ class P3NativePagesTest {
             target.getDouble(0)+dx,4.0,target.getDouble(2)+dz)
         val layout=com.blockcolc.preview.world.Neighbourhood(listOf(spot(8.0,-2.0),spot(-2.0,8.0)),false)
         fun draw(list:List<VisitorLight>,label:String):Int{
-            val source=GuestHouses.compile(layout,list)
-            val colliders=GuestHouses.colliders(layout,list)
+            val layer = GuestHouses.prepare(layout, list)
             val old=worldDiagnostic(world).getJSONObject("resources").getJSONObject("owners").get(key).toString()
-            world.neighbours(identity,source,colliders)
+            world.neighbours(identity,layer.source,layer.solids,layer.picks)
             compose.waitUntil(15000){
                 worldDiagnostic(world).getJSONObject("resources").getJSONObject("owners").get(key).toString()!=old
             }
@@ -1069,12 +1068,12 @@ class P3NativePagesTest {
             val packets=next.getJSONArray(key)
             return (0 until packets.length()).sumOf { packets.getJSONObject(it).getInt("instances") }
         }
-        val cabin=VisitorLight(0x427e9d,false,false,null)
-        val lighthouse=VisitorLight(0xc9573c,false,false,0)
-        val base=draw(listOf(cabin,lighthouse),"harbour-idle")
+        val cabin=VisitorLight(0x427e9d,false,false)
+        val cottage=VisitorLight(0xc9573c,false,false)
+        val base=draw(listOf(cabin,cottage),"harbour-idle")
         assertTrue(base>0)
         val finished=draw(listOf(cabin.copy(lit=true,together=true),
-            lighthouse.copy(lit=true,tower=10000)),"harbour-lit")
+            cottage.copy(lit=true)),"harbour-lit")
         assertTrue(finished>base)
         assertEquals(0,draw(emptyList(),"harbour-hidden"))
     }

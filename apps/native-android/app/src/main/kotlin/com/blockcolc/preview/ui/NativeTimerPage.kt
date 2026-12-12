@@ -487,6 +487,11 @@ import kotlin.math.roundToInt
                 minimal && !s.busy -> noteNotice
                 else -> null
             }
+            if (notice == null && memory == null && pool == null && minimalHabitPickerId == null &&
+                !projectSheetOpen && !subtaskSheetOpen && LocalNativeBackdrop.current?.opening != true
+            ) {
+                NativeFriendLantern(wide, wideWorld, immersive)
+            }
             if (notice != null) {
                 NativeTimerNotice(
                     message = notice,

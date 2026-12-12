@@ -116,33 +116,6 @@ private fun JSONObject.villagePeer():String? {
     }
 }
 
-@Composable internal fun rememberVisitorLights(
-    view:CloudView,enabled:Boolean,focusing:Boolean,refresh:()->Unit,
-):List<com.blockcolc.preview.world.VisitorLight> {
-    val allowed=enabled && view.account?.optBoolean("friendsEnabled")==true
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val reload by rememberUpdatedState(refresh)
-    LaunchedEffect(allowed,view.account?.optString("id")) {
-        if(allowed)while(true) {
-            reload()
-            now=System.currentTimeMillis()
-            delay(15000)
-        }
-    }
-    return remember(view.friends,view.friendOrder,view.friendsError,allowed,focusing,now) {
-        if(!allowed || view.friendsError!=null) return@remember emptyList()
-        val lights=view.orderedFriends().mapNotNull{friend->
-            val id=friend.villagePeer() ?: return@mapNotNull null
-            val permit=friend.optJSONObject("village")
-            val lit=friendLiveStatus(friend,now).focusing
-            val tower=permit?.takeIf { it.has("progress") }?.getInt("progress")
-            com.blockcolc.preview.world.VisitorLight(
-                com.blockcolc.preview.world.VisitorLight.colour(id),lit,lit&&focusing,tower)
-        }
-        if(lights.size<=16) lights else lights.sortedByDescending{it.lit||it.tower!=null}.take(16)
-    }
-}
-
 private data class FriendRowBounds(val top:Float,val height:Int){
     val center get()=top+height/2f
     val bottom get()=top+height

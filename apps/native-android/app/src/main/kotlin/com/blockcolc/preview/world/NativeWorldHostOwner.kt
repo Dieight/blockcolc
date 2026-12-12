@@ -15,6 +15,7 @@ import com.blockcolc.preview.ui.NativeBackdrop
 import com.blockcolc.preview.ui.NativePresentedWindow
 import com.blockcolc.world.NativeAtmosphereFacts
 import com.blockcolc.world.NativeGeneratedScene
+import com.blockcolc.world.NativeHousePicks
 import com.blockcolc.world.NativeInteriorItem
 import com.blockcolc.world.NativeLightingQuality
 import com.blockcolc.world.SourceWorldColor
@@ -106,13 +107,16 @@ internal class NativeWorldHostOwner(
     private var nextNeighbourhood=Neighbourhood.EMPTY
     var harbour by mutableStateOf(-1L to Neighbourhood.EMPTY)
         private set
-    private var lightsDrawn=false
-    suspend fun showNeighbours(id:Long,layout:Neighbourhood,lights:List<VisitorLight>){
-        if(layout==Neighbourhood.EMPTY || lights.isEmpty()&&!lightsDrawn)return
-        val next=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){GuestHouses.compile(layout,lights)}
-        if(!closed && id==pendingPresentation && id==harbour.first) {
-            view?.neighbours(id,next,GuestHouses.colliders(layout,lights))
-            lightsDrawn=lights.isNotEmpty()
+    private var houseSelection: Pair<NativeHousePicks, (Int) -> Unit>? = null
+
+    suspend fun showNeighbours(id: Long, layout: Neighbourhood, lights: List<VisitorLight>, open: (Int) -> Unit) {
+        if (layout === Neighbourhood.EMPTY || lights.isEmpty() && houseSelection == null) return
+        val next = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            GuestHouses.prepare(layout, lights)
+        }
+        if (!closed && id == pendingPresentation && id == harbour.first) {
+            houseSelection = if (next.picks === NativeHousePicks.EMPTY) null else next.picks to open
+            view?.neighbours(id, next.source, next.solids, next.picks)
         }
     }
 
@@ -346,6 +350,13 @@ internal class NativeWorldHostOwner(
             optimizeRendering = !stockShadows,
             onCameraMoved = { main.post { if (!closed) interaction.markCameraMoved() } },
             onWorldTap = { main.post { if (!closed) interaction.recordWorldTap() } },
+            onHousePicked = { presentation, picks, slot ->
+                val selectedHouse = houseSelection
+                if (!closed && key == viewKey && active && hasScene && !loading && !error && !interaction.indoors &&
+                    presentation == pendingPresentation && presentation == harbour.first &&
+                    residentKey?.request == target?.sceneIdentity && selectedHouse != null && selectedHouse.first === picks
+                ) selectedHouse.second(slot)
+            },
         )
         view = next
         study.attachToView(next)
@@ -603,6 +614,7 @@ internal class NativeWorldHostOwner(
         if (source != null) audio(null)
         if (closed) return
         closed = true
+        houseSelection = null
         study.close()
         environment.close()
         session.close()

@@ -649,6 +649,14 @@ class PacketRenderer(
 
     private var neighbours: List<AnimalSolid> = emptyList()
 
+    /** Anonymous tap points in the committed geometry, for instrumented
+     * projection checks. No peer identifiers or project orbit targets. */
+    fun housePickPoints() = neighbours.filter { it.id.endsWith(":body") }.map {
+        com.blockcolc.world.generation.BlockPoint(
+            (it.minX + it.maxX) * .5, (it.minY + it.maxY) * .5, (it.minZ + it.maxZ) * .5,
+        )
+    }
+
     internal fun replaceNeighbours(source: NativePacketSource, expected: OwnerToken, solids: List<AnimalSolid>): OwnerUpdateResult {
         require(source.owner == PacketOwners.NEIGHBOURS)
         // Lighting toggles shouldn't interrupt a walk or send birds back to

@@ -173,16 +173,65 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
             assertNull("An unauthorised visitor contributes no geometry",empty.world)
             val harbour=frame.neighbourhood
             assertTrue("Missing visitor space in $environment",harbour.berths.isNotEmpty())
-            val visitors=listOf(VisitorLight(0x557a96,true,true,null),VisitorLight(0x988953,false,false,10000))
-            val lights=GuestHouses.compile(harbour,visitors)
+            assertTrue(harbour.sites.size in 2..16)
+            val kinds = harbour.sites.map { it.land }.toSet()
+            assertEquals(when(environment) {
+                WorldEnvironment.FLOATING -> setOf(HouseLand.SKY)
+                WorldEnvironment.OCEAN -> setOf(HouseLand.SEA)
+                WorldEnvironment.VALLEY -> setOf(HouseLand.HILLSIDE)
+                WorldEnvironment.COAST -> setOf(HouseLand.GROUND, HouseLand.SEA)
+            }, kinds)
+            for ((slot, site) in harbour.sites.withIndex()) {
+                val p = site.point
+                val ground = world.surfaces.sample(p.x, p.z)
+                when (site.land) {
+                    HouseLand.SKY -> assertNull(ground)
+                    HouseLand.SEA -> assertTrue(checkNotNull(ground).water)
+                    HouseLand.HILLSIDE -> assertTrue(p.y >= 4.5 && !checkNotNull(ground).water)
+                    HouseLand.GROUND -> assertFalse(checkNotNull(ground).water)
+                }
+                assertTrue(world.input.spatial.roads.none { kotlin.math.abs(it.x - p.x) < 3 && kotlin.math.abs(it.z - p.z) < 3 })
+                assertTrue(harbour.sites.take(slot).none {
+                    kotlin.math.abs(it.point.x - p.x) < 7 && kotlin.math.abs(it.point.z - p.z) < 7
+                })
+            }
+            val visitors=listOf(VisitorLight(0x557a96,true,true),VisitorLight(0x988953,false,false))
+            val layer=GuestHouses.prepare(harbour,visitors)
+            val lights=layer.source
+            val idle=GuestHouses.prepare(harbour,visitors.map { it.copy(lit=false,together=false) })
+            assertEquals(idle.solids,layer.solids)
+            val many=GuestHouses.prepare(harbour,List(21){ visitors[it % 2] })
+            assertEquals(harbour.sites.size,many.solids.count { it.id.endsWith(":body") })
+            for ((slot,p) in harbour.berths.withIndex()) {
+                val ray=NativePickRay(BlockPoint(p.x,p.y+8,p.z),BlockPoint(0.0,-1.0,0.0))
+                assertEquals(slot,many.picks.pick(ray,frame.scene.picking,Double.POSITIVE_INFINITY))
+                assertNull(many.picks.pick(ray,frame.scene.picking,1.0))
+            }
+            // With the original zoom limits and a portrait viewport, a real
+            // shoreline home must be visible and tappable, not just drawable.
+            val orbit = NativeWorldNavigation(frame.scene.camera, frame.scene.orbitTargets, .9)
+            orbit.resetMap()
+            val home = harbour.berths.first()
+            val center = BlockPoint(home.x, home.y + 2, home.z)
+            val visible = (0 until 36).any {
+                orbit.drag((Math.PI / 18.0) / .011, if (it == 0) -35.0 else 0.0)
+                val screen = orbit.screen(center, 360, 400) ?: return@any false
+                if (screen.first !in 8.0..352.0 || screen.second !in 16.0..390.0) return@any false
+                val ray = orbit.ray(screen.first,screen.second,360,400)
+                val before = orbit.frame
+                val slot = layer.picks.pick(ray,frame.scene.picking,frame.scene.picking.pick(ray)?.distance ?: Double.POSITIVE_INFINITY)
+                assertEquals(before,orbit.frame)
+                slot == 0
+            }
+            assertTrue("First home is unreachable in $environment at $home",visible)
             lights.validateRuntime(frame.scene.environment)
             val extended=frame.scene.inventory.replacing(lights)
             assertTrue(extended.footprint.instanceBytes>frame.scene.footprint.instanceBytes)
             assertEquals(frame.scene.inventory.payloadBytes,extended.replacing(empty).payloadBytes)
-            val occupied=GuestHouses.colliders(harbour,visitors)
+            val occupied=layer.solids
             assertTrue(occupied.isNotEmpty())
             assertTrue(occupied.all{it.owner==PacketOwners.NEIGHBOURS})
-            assertTrue(GuestHouses.colliders(harbour,emptyList()).isEmpty())
+            assertTrue(GuestHouses.prepare(harbour,emptyList()).solids.isEmpty())
             assertNull("Outdoor scene reserves no study geometry",frame.scene.sources.single{it.owner==PacketOwners.INTERIOR}.world)
             val animals=checkNotNull(frame.scene.animals);assertTrue(animals.initial.agents.isNotEmpty())
             assertEquals(world.scenery.objects.count{it.role!=SceneryRole.PATH&&it.role!=SceneryRole.GARDEN}+2,animals.prepared.owners.size)
