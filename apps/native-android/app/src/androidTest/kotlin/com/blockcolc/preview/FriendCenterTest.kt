@@ -49,7 +49,7 @@ class FriendCenterTest {
     }
 
     @Test fun integratedAccountEntrySupportsSafeSettingsAndNoSession() {
-        val directory = File(context.noBackupFilesDir, "friend-ui-" + UUID.randomUUID())
+        val directory = File(context.noBackupFilesDir, "cloud-test-friend-ui-" + UUID.randomUUID())
         val controller = NativeCloudController.isolated(context,PreviewRuntime.get(context),CloudTransport(context),directory)
         val resources = UiResources.load()
         var profile by mutableStateOf(true)
@@ -65,8 +65,10 @@ class FriendCenterTest {
             }
             compose.onNodeWithText("好友功能").performScrollTo().performClick()
             compose.waitUntil(5000) { compose.onAllNodesWithText("还没有好友").fetchSemanticsNodes().isNotEmpty() }
+            photo("empty")
             compose.onNodeWithText("添加好友").performClick()
             compose.onNodeWithContentDescription("添加好友码").performScrollTo().assertIsDisplayed()
+            photo("invite")
             compose.onNodeWithText("设置").performScrollTo().performClick()
             compose.onNodeWithText("显示好友小屋").performScrollTo().assertIsOn()
             compose.onNodeWithText("专注状态").performScrollTo().assertIsOff()
@@ -190,6 +192,7 @@ class FriendCenterTest {
             view=CloudView(ready=true,account=account("reader-two"),friends=listOf(row("wind","Forest",true)))
         }
         compose.onNodeWithText("Forest").performScrollTo().assertIsDisplayed()
+        photo("english-list")
         compose.onNodeWithText("小满").assertDoesNotExist()
         assertEquals(0,thumbs())
         compose.onNodeWithText("Settings").performScrollTo().performClick()

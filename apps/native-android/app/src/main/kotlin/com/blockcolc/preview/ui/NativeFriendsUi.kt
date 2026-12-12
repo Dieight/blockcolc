@@ -661,7 +661,7 @@ private fun parseFriendToday(data: JSONObject): Long? {
         status!=null -> status
         else -> null
     }
-    val duration=today?.let { val d=formatDuration(it);cloudText("今日 $d","Today $d") }
+    val duration=today?.takeUnless { expanded }?.let { val d=formatDuration(it);cloudText("今日 $d","Today $d") }
     val description=listOfNotNull(summary,time,duration).joinToString("\n").ifEmpty{null}
     Column(modifier.fillMaxWidth().then(if(dragging)Modifier.border(1.dp,colors.primary).background(colors.surfaceVariant).padding(horizontal=12.dp)else Modifier)){
         NativeDisclosure(name,description,expanded,{expanded=it},
@@ -825,6 +825,13 @@ private fun parseFriendCalendar(data:JSONObject):FriendCalendar{
     }
     if(earliest==null){
         Text(cloudText("暂无专注记录","No focus history"),style=MaterialTheme.typography.bodyMedium)
+        return
+    }
+    // One shared day already fits in the summary. A single coloured pixel
+    // inside an otherwise empty seven-row graph adds no information.
+    if (earliest == today) {
+        Text(today.toString(), style=MaterialTheme.typography.bodySmall,
+            color=MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     val start=earliest.minusDays((earliest.dayOfWeek.value-1).toLong())
