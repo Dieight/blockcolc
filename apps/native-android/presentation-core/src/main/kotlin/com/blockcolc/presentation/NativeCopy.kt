@@ -189,6 +189,7 @@ internal object NativeCopy {
         "展示回执未保存，请重试。" to "The display receipt was not saved. Please retry.",
         "稍后再试" to "Try later",
         "选择建筑" to "Choose a building","建筑" to "Building","建筑记忆" to "Building memory",
+        "外部专注-不可追溯" to "External focus · untraceable",
         "{0} · 第 {1} 座" to "{0} · Building {1}","获得于 {0}" to "Acquired on {0}",
         "另有 {0} 条无法追溯，未分摊。" to "{0} other records cannot be traced and remain unallocated.",
         "请先结束当前计划" to "Finish the current plan first","完成 {0} 轮" to "{0} completed rounds",

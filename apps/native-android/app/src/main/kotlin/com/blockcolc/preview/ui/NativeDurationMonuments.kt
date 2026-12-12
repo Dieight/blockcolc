@@ -16,6 +16,9 @@ import com.blockcolc.preview.DurationConstruction
 import com.blockcolc.preview.WorkspaceUiState
 import com.blockcolc.preview.blueprints.NativeBlueprintPreview
 
+internal fun NativeUi.durationBuildingLabel(ordinal:Int) =
+    text("{0} · 第 {1} 座",text(DurationConstruction.TITLE),ordinal)
+
 /** A separate, undated collection. Unlike the ordinary archive, selecting an
  * entry can never open a fabricated completion date or historical replay. */
 @Composable internal fun NativeDurationMonuments(
@@ -40,7 +43,7 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
         .background(colors.primary.copy(alpha=.055f)).border(1.dp,colors.primary.copy(alpha=.28f))
         .padding(horizontal=14.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            NativeText(tr(DurationConstruction.TITLE,"External focus · untraceable"),NativeTextRole.SECTION,Modifier.weight(1f))
+            NativeText(ui.text(DurationConstruction.TITLE),NativeTextRole.SECTION,Modifier.weight(1f))
             NativeText(tr("$size 座","$size built"),NativeTextRole.TITLE,accent=true,color=colors.primary)
         }
         NativeText(tr("累计 ${time(data.totalMs)}","Total: ${time(data.totalMs)}"),NativeTextRole.BODY,

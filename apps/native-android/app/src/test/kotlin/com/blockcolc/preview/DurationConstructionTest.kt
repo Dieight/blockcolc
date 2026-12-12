@@ -5,6 +5,9 @@ import com.blockcolc.domain.StrictJson
 import com.blockcolc.preview.blueprints.NativeBlueprintItem
 import com.blockcolc.preview.blueprints.NativeBlueprintLibrary
 import com.blockcolc.preview.blueprints.NativeBlueprintSection
+import com.blockcolc.presentation.UiResources
+import com.blockcolc.preview.ui.NativeUi
+import com.blockcolc.preview.ui.durationBuildingLabel
 import com.blockcolc.preview.world.WorldPlanBuilder
 import com.blockcolc.preview.world.projectedWorld
 import com.blockcolc.storage.CloudWorkspace
@@ -38,6 +41,14 @@ class DurationConstructionTest {
         val balance=JSONObject().put("roundMs",2700000).put("targetRounds",10).put("totalMs",1570037000)
         return JSONObject().put("traceable",false).put("rows",325).put("untrustedRows",103).put("untrustedMs",360000000)
             .put("totalMs",1570037000).put("balances",JSONArray().put(balance)).put("buildings",buildings)
+    }
+
+    @Test fun externalConstructionAndSettlementLabelsUseTheSelectedLanguage() {
+        val en=NativeUi(UiResources.load(),"en",false,false)
+        val zh=en.copy(language="zh-CN")
+        assertEquals("External focus · untraceable",en.text(DurationConstruction.TITLE))
+        assertEquals("External focus · untraceable · Building 2",en.durationBuildingLabel(2))
+        assertEquals("外部专注-不可追溯 · 第 2 座",zh.durationBuildingLabel(2))
     }
 
     @Test fun authenticCatalogCanBuildAll58ActualMeshesAndNeverChangesTheWorkspace() {

@@ -39,6 +39,7 @@ import com.blockcolc.preview.ui.LocalNativeBackdrop
 import com.blockcolc.preview.ui.LocalNativeUi
 import com.blockcolc.preview.ui.NativeAction
 import com.blockcolc.preview.ui.NativeWorldLoadingCover
+import com.blockcolc.preview.ui.durationBuildingLabel
 import com.blockcolc.preview.ui.nativeScreenBounds
 import com.blockcolc.world.NativeAtmosphereFacts
 import com.blockcolc.world.NativeInteriorItem
@@ -115,8 +116,7 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
     val input = remember(base,duration) { if (duration==null) base else base?.copy(duration=duration) }
     val displayLabels = remember(labels,duration,ui.language) {
         if (duration == null) labels else labels + duration.buildings.mapIndexed { i,b ->
-            b.id to if (ui.language=="en") "External focus · untraceable #"+(i+1)
-                else com.blockcolc.preview.DurationConstruction.TITLE+" · 第 "+(i+1)+" 座"
+            b.id to ui.durationBuildingLabel(i+1)
         }.toMap()
     }
     val effectiveActiveProjectId = if (canHold) heldActiveProjectId else activeProjectId
