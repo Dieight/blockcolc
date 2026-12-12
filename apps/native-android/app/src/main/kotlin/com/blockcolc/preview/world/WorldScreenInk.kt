@@ -10,6 +10,7 @@ import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -40,6 +41,13 @@ import com.blockcolc.preview.R
 import com.blockcolc.world.*
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+/** A departing name is only ink. It has no action and never receives a
+ * different building's coordinates, title or progress during the flight. */
+private class LastVisibleCaption {
+    var layout: WorldScreenLayout? = null
+    var opacity: Float = 0f
+}
 
 private class DrawnCaption {
     var target: WorldInterfaceTarget? = null
@@ -80,6 +88,14 @@ private class DrawnCaption {
             WorldScreenLayout.arrange(scene, viewport, horizon, prior.target)
         }
         val label = layout.caption
+        val drawn = remember(viewport, reduced) { LastVisibleCaption() }
+        val departing = remember(drawn, label == null) {
+            if (reduced || label != null) null else drawn.layout
+        }
+        val retire = remember(departing) { Animatable(if (departing == null) 0f else drawn.opacity) }
+        LaunchedEffect(retire) {
+            if (retire.value > 0f) retire.animateTo(0f, tween(195, easing = FastOutLinearInEasing))
+        }
         val episode = remember(prior, layout) {
             if (label != null && !layout.continuesCaption(prior.target)) prior.reveal + 1 else prior.reveal
         }
@@ -103,7 +119,18 @@ private class DrawnCaption {
         Canvas(Modifier.fillMaxSize()) {
             val visible = if (label == null || fade.value == 1f) layout
                 else layout.copy(captionOpacity = layout.captionOpacity * fade.value)
-            drawIntoCanvas { lettering.paint(it.nativeCanvas, visible, opening, reveal.value) }
+            drawIntoCanvas {
+                val native = it.nativeCanvas
+                lettering.paint(native, visible, opening, reveal.value)
+                if (!reduced && label != null) {
+                    // Remember only the frame actually drawn, including a partially
+                    // interrupted fade-in. Never brighten it again on reversal.
+                    drawn.layout = layout
+                    drawn.opacity = visible.captionOpacity
+                } else if (departing != null && retire.value > 0f && !opening) {
+                    lettering.departure(native, departing, layout, retire.value)
+                }
+            }
         }
         val room = scene.site == WorldInterfaceSite.STUDY && scene.shot == WorldInterfaceShot.STANDARD
         ImmediateScreenTargets(layout, earlyClock, room, enabled, clockAction)
@@ -187,7 +214,7 @@ private class ScreenLettering(private val pixel: Typeface?, private val d: Float
 
     private fun Canvas.line(value: String, x: Float, y: Float, width: Float, size: Float, ink: Int,
                             align: Paint.Align = Paint.Align.LEFT, font: Typeface = medium,
-                            maximumHeight: Float = 48 * d, opacity: Float = 1f) {
+                            maximumHeight: Float = 48 * d, opacity: Float = 1f, minimumSp: Float? = null) {
         if (value.isBlank() || width <= 0f || maximumHeight <= 0f) return
         text.typeface = pixel ?: font
         text.fontFeatureSettings = if (pixel == null) "tnum" else null
@@ -195,7 +222,11 @@ private class ScreenLettering(private val pixel: Typeface?, private val d: Float
         text.textSize = min(size * d * scale, maximumHeight * .80f)
         text.textAlign = align
         val natural = text.measureText(value).coerceAtLeast(1f)
-        if (natural > width) text.textSize *= (width / natural).coerceAtLeast(if (size >= 32f) .48f else .78f)
+        if (natural > width) {
+            val limit = minimumSp?.let { (it * d / text.textSize).coerceAtMost(1f) }
+                ?: if (size >= 32f) .48f else .78f
+            text.textSize *= (width / natural).coerceAtLeast(limit)
+        }
         val display = if (text.measureText(value) <= width) value
             else TextUtils.ellipsize(value, text, width, TextUtils.TruncateAt.END).toString()
         text.setShadowLayer(1.8f * d, 0f, d * .55f, alpha(if (ink == snow) shade else snow, .38f * opacity))
@@ -286,6 +317,27 @@ private class ScreenLettering(private val pixel: Typeface?, private val d: Float
         fill.strokeCap = Paint.Cap.BUTT
     }
 
+    private fun Canvas.inscription(item: WorldInterfaceObject, box: WorldInterfaceTarget, opacity: Float) {
+        val w = box.right - box.left
+        val h = box.bottom - box.top
+        line(item.text, box.x, box.top + h * .31f, w, 23f, snow, Paint.Align.CENTER,
+            maximumHeight = .53f * h, opacity = opacity, minimumSp = 16f)
+        line(item.value, box.x, box.top + h * .75f, w, 14f, snow, Paint.Align.CENTER, Typeface.DEFAULT,
+            maximumHeight = .39f * h, opacity = opacity, minimumSp = 12f)
+    }
+
+    fun departure(canvas: Canvas, prior: WorldScreenLayout, next: WorldScreenLayout, opacity: Float) {
+        val box = prior.caption ?: return
+        val item = prior.scene.objects.firstOrNull { it.id == box.id } ?: return
+        // The old caption must not compete with newly active navigation.
+        if (next.targets.any { it.left < box.right && box.left < it.right &&
+                it.top < box.bottom && box.top < it.bottom }) return
+        with(canvas) {
+            air(box, true, opacity)
+            inscription(item, box, opacity)
+        }
+    }
+
     fun paint(canvas: Canvas, layout: WorldScreenLayout, opening: Boolean, startOpacity: Float) = with(canvas) {
         val scene = layout.scene
         val bright = layout.light && !opening
@@ -339,11 +391,14 @@ private class ScreenLettering(private val pixel: Typeface?, private val d: Float
                 item.id == "overview/back" -> line(item.text, box.right, box.y, w, 15f, ink, Paint.Align.RIGHT)
                 item.id == "gallery/exit" -> line(item.text, x, box.y, w, 16f, ink)
                 item.id == "gallery/track" -> rail(item, box, ink)
-                item.id == "gallery/subject" -> {
-                    line(item.text, box.x, y + h * .31f, w, 23f, snow, Paint.Align.CENTER,
-                        maximumHeight = .53f * h, opacity = layout.captionOpacity)
-                    line(item.value, box.x, y + h * .75f, w, 14f, snow, Paint.Align.CENTER, Typeface.DEFAULT,
-                        maximumHeight = .39f * h, opacity = layout.captionOpacity)
+                item.id == "gallery/subject" -> inscription(item, box, layout.captionOpacity)
+                room && item.id.startsWith("furniture/") && item.value.isNotBlank() -> {
+                    // Keep the year and day legible instead of shortening an entire
+                    // furniture + ISO date string when font size is increased.
+                    line(item.text, box.x, y + h * .30f, w - 10 * d, 16f, snow, Paint.Align.CENTER,
+                        maximumHeight = h * .46f, minimumSp = 14f)
+                    line(item.value, box.x, y + h * .73f, w - 10 * d, 13f, snow, Paint.Align.CENTER,
+                        Typeface.DEFAULT, maximumHeight = h * .39f, opacity = .88f, minimumSp = 11f)
                 }
                 item.id == "clock/info" || item.id == "overview/open" -> {
                     line(item.text, box.right, y + h * .30f, w, 19f, ink, Paint.Align.RIGHT, maximumHeight = .51f * h)
