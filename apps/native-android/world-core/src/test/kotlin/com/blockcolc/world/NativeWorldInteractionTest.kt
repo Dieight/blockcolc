@@ -54,6 +54,37 @@ class NativeWorldInteractionTest {
             }
         }
     }
+    @Test fun aTemporaryTallViewportClampsTheProjectionWithoutReplacingTheUsersZoom(){
+        val input=oracle.getJSONArray("cameras").getJSONObject(0).getJSONObject("input")
+        val normal=1080.0/1230;val glass=1080.0/2400
+        val nav=NativeWorldNavigation(camera(input),targets(input),normal)
+        nav.prepareOpening("a");nav.advanceOpening(0);nav.advanceOpening(1_500_000_000)
+        for(zoom in listOf(1.0,1.17)){
+            nav.pinch(zoom,1.0);nav.drag(11.0,4.0)
+            val before=nav.frame
+            repeat(3){
+                nav.resize(.70);nav.resize(glass)
+                assertTrue(nav.frame.minimum>before.maximum)
+                assertEquals(nav.frame.minimum,nav.frame.distance,0.0)
+                nav.resize(.65);nav.resize(normal)
+                assertEquals(before,nav.frame)
+            }
+        }
+        nav.resize(glass)
+        val projected=nav.frame
+        nav.pinch(1.1,1.0)
+        assertEquals(projected.distance*1.1,nav.frame.distance,1e-9)
+        val edited=nav.frame
+        nav.resize(normal)
+        assertEquals(nav.frame.maximum,nav.frame.distance,0.0)
+        nav.resize(glass)
+        assertEquals(edited,nav.frame)
+        nav.resize(normal);nav.resetView()
+        assertEquals(nav.frame.fitted,nav.frame.distance,0.0)
+        nav.resize(glass);nav.resize(normal)
+        assertEquals(nav.frame.fitted,nav.frame.distance,0.0)
+    }
+
     @Test fun coldOpeningDoesNotAdvanceBehindCoverOrRewindAfterAnExpensiveFirstFrame(){
         val input=oracle.getJSONArray("cameras").getJSONObject(0).getJSONObject("input")
         val aspect=input.getDouble("aspect");val objects=targets(input)

@@ -25,7 +25,11 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private var target=camera.target
     private var fitted=camera.fittedDistance
     private var minimum=1.0;private var maximum=1.0
+    // The visible distance can be clamped by a temporary projection (e.g.
+    // immersive glass). Only a camera action changes the intended distance.
+    private var intendedDistance=1.0
     private var distance=1.0
+    private fun moveToDistance(value:Double){intendedDistance=value;distance=value}
     private var pitch=camera.defaultPitch
     private var azimuth=camera.defaultAzimuth
     private var interior:NativeInteriorPose?=null
@@ -103,7 +107,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         }
         val lift=(travel*0.18).coerceIn(1.2,7.5)
         opening=CameraTransition(fromTarget,toTarget,fromDist,toDist,fromPitch,toPitch,fromAzimuth,toAzimuth,720_000_000L,arcLift=lift,isOpening=false)
-        target=fromTarget;distance=fromDist
+        target=fromTarget;moveToDistance(fromDist)
         return true
     }
     /** Subtle museum-turntable arrival glide when switching models in Single-Building mode. */
@@ -115,7 +119,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val fromPitch=(toPitch+0.07).coerceIn(camera.minPitch,64*PI/180)
         val fromAzimuth=toAzimuth-0.24
         opening=CameraTransition(fromTarget,toTarget,fromDist,toDist,fromPitch,toPitch,fromAzimuth,toAzimuth,460_000_000L,arcLift=0.0,isOpening=false)
-        target=fromTarget;distance=fromDist;pitch=fromPitch;azimuth=fromAzimuth
+        target=fromTarget;moveToDistance(fromDist);pitch=fromPitch;azimuth=fromAzimuth
     }
     /** Prepare behind the world loader; the first visible frame starts the clock. */
     fun prepareOpening(id:String?,reduceMotion:Boolean=false,awaitPresentation:Boolean=false){
@@ -123,8 +127,8 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         selected=null;fit(true);val from=target;val fromDistance=maximum
         selected=id?.takeIf{value->targets.any{it.id==value}};fit(true)
         val destination=target;val toDistance=if(selected==null)(fitted*.45).coerceIn(minimum,maximum)else distance
-        if(reduceMotion){opening=null;distance=toDistance;return}
-        opening=CameraTransition(from,destination,fromDistance,toDistance,pitch,pitch,azimuth,azimuth,1_500_000_000L,arcLift=0.0,isOpening=true,awaitingPresentation=awaitPresentation);target=from;distance=fromDistance
+        if(reduceMotion){opening=null;moveToDistance(toDistance);return}
+        opening=CameraTransition(from,destination,fromDistance,toDistance,pitch,pitch,azimuth,azimuth,1_500_000_000L,arcLift=0.0,isOpening=true,awaitingPresentation=awaitPresentation);target=from;moveToDistance(fromDistance)
     }
     fun advanceOpening(timestamp:Long):Boolean {
         require(timestamp>=0)
@@ -146,7 +150,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             value.from.y+(value.to.y-value.from.y)*eased+lift,
             value.from.z+(value.to.z-value.from.z)*eased,
         )
-        distance=when{p<=0.0->value.fromDistance;p>=1.0->value.toDistance;else->exp(ln(value.fromDistance)+(ln(value.toDistance)-ln(value.fromDistance))*eased)}
+        moveToDistance(when{p<=0.0->value.fromDistance;p>=1.0->value.toDistance;else->exp(ln(value.fromDistance)+(ln(value.toDistance)-ln(value.fromDistance))*eased)})
         pitch=value.fromPitch+(value.toPitch-value.fromPitch)*eased
         azimuth=value.fromAzimuth+(value.toAzimuth-value.fromAzimuth)*eased
         if(p>=1.0)opening=null
@@ -158,7 +162,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         require(listOf(previous,current,centerDelta).all{it.isFinite()}&&previous>0&&current>0)
         opening=null
         if(interior!=null){interiorFov=(interiorFov*previous/current).coerceIn(38.0,72.0);return}
-        distance=(distance*previous/current).coerceIn(minimum,maximum);pitch=(pitch+centerDelta*.0025).coerceIn(camera.minPitch,64*PI/180)
+        moveToDistance((distance*previous/current).coerceIn(minimum,maximum));pitch=(pitch+centerDelta*.0025).coerceIn(camera.minPitch,64*PI/180)
     }
     private fun fit(reset:Boolean,opening:Boolean=false){
         val focus=targets.firstOrNull{it.id==selected}
@@ -168,7 +172,8 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         target=focus?.center?:camera.target
         minimum=if(focus!=null)fitted*.9 else if(camera.preview)fitted*.65 else min(fitted*.9,max(12.0,fitted*.1))
         maximum=fitted*if(focus==null&&!camera.preview).9 else 1.35
-        distance=(if(reset)fitted*if(opening&&!camera.preview).45 else 1.0 else distance).coerceIn(minimum,maximum)
+        if(reset)moveToDistance((fitted*if(opening&&!camera.preview).45 else 1.0).coerceIn(minimum,maximum))
+        else distance=intendedDistance.coerceIn(minimum,maximum)
     }
     private fun paperEyeOffset(target:BlockPoint,distance:Double):Double {
         // Moving an orthographic eye along its viewing direction leaves the
