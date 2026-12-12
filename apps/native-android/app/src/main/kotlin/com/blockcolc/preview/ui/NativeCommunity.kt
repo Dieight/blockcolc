@@ -51,11 +51,18 @@ private val thumbnailPainter = kotlinx.coroutines.sync.Semaphore(1)
     val request by rememberUpdatedState(load)
     var visible by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    var image by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(cache.get(peer)) }
+    var image by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var failed by remember { mutableStateOf(false) }
     var empty by remember { mutableStateOf(false) }
     LaunchedEffect(visible, attempt) {
-        if (!visible || image != null || empty || failed) return@LaunchedEffect
+        if (!visible) {
+            // A long scroll may leave off-screen rows mounted. Let only the LRU
+            // retain their bitmaps so memory remains bounded by the viewport.
+            image = null
+            return@LaunchedEffect
+        }
+        if (image != null || empty || failed) return@LaunchedEffect
+        cache.get(peer)?.let { image = it; return@LaunchedEffect }
         // Avoid fanning out to every row of a scrollable sheet during a fling.
         delay(140)
         try {

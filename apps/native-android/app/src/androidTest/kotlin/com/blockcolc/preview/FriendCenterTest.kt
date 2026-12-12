@@ -182,6 +182,8 @@ class FriendCenterTest {
         gate.complete(Unit)
         compose.waitForIdle()
         assertEquals(0,thumbs())
+        compose.onNodeWithText("小满").performScrollTo().assertIsDisplayed()
+        photo("revoked")
         compose.runOnIdle {
             target=null
             language="en"

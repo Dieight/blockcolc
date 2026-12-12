@@ -385,7 +385,7 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     }
     if (friend != null) {
         key(accountId,selected) { card(friend, Modifier, false, expanded = true) }
-        FormalTextAction(cloudText("全部好友","All friends"), "friends", { selected=null })
+        FormalTextAction(cloudText("全部好友","All friends"), "friends", { selected=null; tab=FriendsTab.ALL })
         return
     }
     val total = accepted.size
