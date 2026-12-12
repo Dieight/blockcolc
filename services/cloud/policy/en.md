@@ -26,7 +26,7 @@ Submit only original work you can license under Apache-2.0. After review, select
 
 ## Friends and the focus report
 
-Friends is off by default. Regular friends must accept an invitation. In Friends settings, choose whether to share live status, activity names, start and end times, and daily focus totals. You can also adjust these settings on each friend’s card. Only friends with access to your status can see your focus indicator. The option to show friend houses is on by default. It only controls houses and their window lights for this account on this device. It does not affect the on-screen status panel or any sharing permissions.
+Friends is off by default. Regular friends must accept an invitation. In Friends settings, choose whether to share live status, activity names, start and end times, and daily focus totals. You can also adjust these settings on each friend’s card. Only friends with access to your status can see your focus indicator. The option to show friend houses is on by default. It only controls houses and their window lights for this account on this device. It does not change any sharing permissions.
 
 You choose separately who can see your settlement thumbnail. Existing visit permissions carry over. Friends with permission can see your settlement environment, built-in designs, building positions and progress on your card. Custom designs appear as question marks. The thumbnail excludes task names, notes, blueprint files and session details. Revoking permission stops future access but cannot recall images already saved.
 
