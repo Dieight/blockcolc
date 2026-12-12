@@ -29,10 +29,8 @@ internal object WorldWorkspaceActions {
             "setting"->"settings-group"
             "achievement"->"achievements"
             "reasons"->"end"
-            "overview-directory" -> "overview"
-            "stats-directory" -> ""
             "confirm"->d.returnSection
-            "plan","goal"->if(d.returnSection in setOf("overview", "overview-directory")) d.returnSection else ""
+            "plan","goal"->if(d.returnSection == "overview") d.returnSection else ""
             else->""
         }
         val next=step(d,previous).copy(setting=if(d.section=="setting")WorldSettingsObjects.groupOf(d.setting)else d.setting)
@@ -76,7 +74,12 @@ internal object WorldWorkspaceActions {
     fun reconcile(s:WorkspaceUiState,d:WorldWorkspaceDraft):WorldWorkspaceOutcome{
         val receipt=s.receipts.find{it.id==d.pending}?:return WorldWorkspaceOutcome(d)
         val next=d.copy(pending=null,retryInput=null,armed=if(receipt.saved&&d.startingQuick)false else d.armed,
-            startingQuick=false,message=if(receipt.saved)""else receipt.reason?:localized(s,"保存失败，请重试","Save failed. Retry."))
+            startingQuick=false,message=if(receipt.saved)"" else {
+                val key = com.blockcolc.preview.ui.nativeRequestErrorKey(receipt.reason.orEmpty())
+                if(s.preferences.language!="en") key
+                else s.uiResources?.text("en",key) ?: if(receipt.reason=="CLOUD_VIEW_ONLY")
+                    "Choose this device in Account & sync to start focus." else "Couldn’t save. Try again."
+            })
         return WorldWorkspaceOutcome(next,if(receipt.saved)null else d.retryInput)
     }
     fun activate(action:String,page:String,s:WorkspaceUiState,draft:WorldWorkspaceDraft,a:WorkspaceActions,now:Long):WorldWorkspaceOutcome{
@@ -91,7 +94,7 @@ internal object WorldWorkspaceActions {
         fun ask(command:String,zh:String,en:String)=result(d.copy(section="confirm",returnSection=d.section,confirm=command,message=localized(s,zh,en)))
         fun edit(id:String,zh:String,en:String,initial:String="")=result(host=WorldHostAction("text",id,localized(s,zh,en),initial))
         fun nav(key: String): WorldWorkspaceOutcome {
-            val overview = d.section == "overview" || d.section == "overview-directory"
+            val overview = d.section == "overview"
             var next = step(d, "").copy(returnSection = "", galleryBuilding = null,
                 galleryPeriod = false, galleryOrigin = null, fromOverview = key != "timer" && (overview || d.fromOverview))
             // The seven-day figure is a real link to the days that produced it.
@@ -114,34 +117,21 @@ internal object WorldWorkspaceActions {
         val project=selectedProject(s,d)
         if(action=="overview/open")return result(step(d,"overview").copy(fromOverview=false),WorldHostAction("page","timer"))
         if(action=="overview/back")return result(step(d,"").copy(fromOverview=false))
-        if (action == "overview/directory" && d.section == "overview") {
-            return result(step(d, "overview-directory").copy(destinationIndex = 0))
-        }
-        if (action == "stats/directory" && page == "statistics" && d.section.isEmpty()) {
-            return result(step(d, "stats-directory").copy(destinationIndex = 0))
-        }
-        if (d.section == "overview-directory" || d.section == "stats-directory") {
-            val stops = worldDestinations(d.section, s, d)
-            if (action in setOf("directory/next", "directory/previous")) {
-                val offset = if (action == "directory/next") 1 else -1
-                return result(d.copy(destinationIndex = Math.floorMod(d.destinationIndex + offset, stops.size)))
-            }
-            if (d.section == "stats-directory" && (action.startsWith("week/") || action == "day/range")) {
-                return activate(action, page, s, step(d, ""), a, now)
-            }
-        }
         if (action.startsWith("building/tap/")) {
             val id = action.removePrefix("building/tap/")
-            val building = s.workspace?.memories?.buildings?.find { it.id == id } ?: return result()
-            val overview = d.section == "overview" || d.section == "overview-directory"
-            if (overview && building.active && building.id == s.activeProject) {
-                return result(step(d, "").copy(fromOverview = false), WorldHostAction("page", "timer"))
-            }
+            if (s.workspace?.memories?.buildings?.none { it.id == id } != false) return result()
+            val overview = d.section == "overview"
             if (d.section in setOf("gallery", "gallery-detail")) {
-                return if (id == d.galleryBuilding) leaveGallery() else result()
+                // Following a different roof is a navigation gesture, never an exit. A
+                // date-scoped tour keeps its period unless we explicitly pick outside it.
+                if (id == d.galleryBuilding) return result(step(d, if (d.section == "gallery") "gallery-detail" else "gallery"))
+                val period = d.galleryPeriod && WorldBuildingGallery(s, id, d.statisticsRange(s)).current?.id == id
+                val origin = d.galleryOrigin
+                if (WorldBuildingGallery(s, id, includeFoundations = origin == "overview").current?.id != id) return result()
+                return result(step(d, "gallery").copy(galleryBuilding = id, galleryPeriod = period))
             }
             if (overview || page == "statistics" && d.section.isEmpty()) {
-                if (WorldBuildingGallery(s, id).current?.id != id) return result()
+                if (WorldBuildingGallery(s, id, includeFoundations = overview).current?.id != id) return result()
                 return result(step(d, "gallery").copy(galleryBuilding = id, galleryPeriod = false,
                     galleryOrigin = d.section.takeIf { overview }), WorldHostAction("page", "statistics"))
             }
@@ -166,7 +156,13 @@ internal object WorldWorkspaceActions {
                 if (id != null && first.id != id) return result()
                 return result(step(d,"gallery").copy(galleryBuilding=first.id, galleryPeriod=true, galleryOrigin=null))
             }
-            val gallery=WorldBuildingGallery(s,d.galleryBuilding,if (d.galleryPeriod) d.statisticsRange(s) else null)
+            val gallery=WorldBuildingGallery(s,d.galleryBuilding,if (d.galleryPeriod) d.statisticsRange(s) else null,
+                includeFoundations = d.galleryOrigin == "overview")
+            if (action.startsWith("gallery/seek/") && d.section in setOf("gallery", "gallery-detail")) {
+                val slot = action.removePrefix("gallery/seek/").toIntOrNull() ?: return result()
+                val selected = gallery.buildings.getOrNull(slot) ?: return result()
+                return result(step(d, "gallery").copy(galleryBuilding = selected.id))
+            }
             return when(action){
                 "gallery/open"->result(step(d,"gallery").copy(galleryBuilding=gallery.buildings.firstOrNull()?.id,
                     galleryOrigin=null, galleryPeriod=false))
@@ -261,7 +257,8 @@ internal object WorldWorkspaceActions {
                 result(d.copy(mode=modes[(modes.indexOf(d.mode)+1)%modes.size]))}
             "plan/down","plan/up"->{val v=if(action.endsWith("up"))1 else -1
                 result(if(d.mode==PlanMode.ROUNDS)d.copy(rounds=(d.rounds+v).coerceIn(1,24))else d.copy(endAt=ClockSelection.shift(d.endAt,v,now)))}
-            "plan/save"->plan(s,d,now)?.let{p->
+            "plan/save"->plan(s,d,now)?.let { draftPlan ->
+                val p = draftPlan.copy(focusMinutes = d.quickMinutes.takeIf { d.mode == PlanMode.ROUNDS })
                 when{
                     s.timer?.surface==TimerSurface.PREPARED&&s.planId!=null->write(step(d,"")){a.amendPlan(s.planId!!,p,it)}
                     s.planId==null->write(step(d,"")){a.confirmPlan(p,it)}

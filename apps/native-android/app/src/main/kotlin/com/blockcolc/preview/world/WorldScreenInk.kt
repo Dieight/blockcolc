@@ -1,0 +1,208 @@
+package com.blockcolc.preview.world
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.text.TextPaint
+import android.text.TextUtils
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.core.content.res.ResourcesCompat
+import com.blockcolc.preview.R
+import com.blockcolc.world.*
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** The last measured frame is shared by drawing, physical touch and the accessibility tree.
+ * Only the exhibit caption reads the camera. The opening and the live clock use the same face. */
+@Composable internal fun WorldScreenInk(
+    scene: WorldInterfaceScene, controls: WorldInterfaceControls?, style: String, opening: Boolean, enabled: Boolean
+) {
+    var horizon by remember(controls) { mutableStateOf(WorldHorizon()) }
+    DisposableEffect(controls) {
+        controls?.observeHorizon { horizon = it }
+        onDispose { controls?.observeHorizon(null); controls?.presentScreen(null) }
+    }
+    val context = LocalContext.current
+    val font = remember(context, style) {
+        if (style == "pixel") ResourcesCompat.getFont(context, R.font.fusion_pixel_12px_zh_hans) else null
+    }
+    val density = LocalDensity.current
+    val insets = WindowInsets.safeDrawing
+    val direction = LocalLayoutDirection.current
+    val lettering = remember(font, density) { ScreenLettering(font, density.density, density.fontScale) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewport = WorldSafeArea(constraints.maxWidth, constraints.maxHeight, density.density,
+            insets.getLeft(density, direction), insets.getTop(density),
+            insets.getRight(density, direction), insets.getBottom(density), density.fontScale)
+        val layout = remember(scene, viewport, horizon) { WorldScreenLayout.arrange(scene, viewport, horizon) }
+        SideEffect { controls?.presentScreen(if (enabled) layout else null) }
+        Canvas(Modifier.fillMaxSize()) {
+            drawIntoCanvas { lettering.paint(it.nativeCanvas, layout, opening) }
+        }
+    }
+}
+
+private class ScreenLettering(private val pixel: Typeface?, private val d: Float, fontScale: Float) {
+    private val text = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val scale = fontScale.coerceIn(.9f, 2f)
+    private val light = Typeface.create("sans-serif-light", Typeface.NORMAL)
+    private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val darkInk = Color.rgb(21, 43, 53)
+    private val snow = Color.rgb(252, 253, 249)
+    private val sky = Color.rgb(216, 236, 240)
+    private val shade = Color.rgb(8, 23, 29)
+    private fun alpha(rgb: Int, fraction: Float) = (rgb and 0xffffff) or
+        ((fraction.coerceIn(0f, 1f) * 255).roundToInt() shl 24)
+
+    private fun Canvas.line(value: String, x: Float, y: Float, width: Float, size: Float, ink: Int,
+                            align: Paint.Align = Paint.Align.LEFT, font: Typeface = medium,
+                            maximumHeight: Float = 48 * d, opacity: Float = 1f) {
+        if (value.isBlank() || width <= 0f || maximumHeight <= 0f) return
+        text.typeface = pixel ?: font
+        text.fontFeatureSettings = if (pixel == null) "tnum" else null
+        text.color = alpha(ink, opacity)
+        text.textSize = min(size * d * scale, maximumHeight * .80f)
+        text.textAlign = align
+        val natural = text.measureText(value).coerceAtLeast(1f)
+        if (natural > width) text.textSize *= (width / natural).coerceAtLeast(if (size >= 32f) .48f else .78f)
+        val display = if (text.measureText(value) <= width) value
+            else TextUtils.ellipsize(value, text, width, TextUtils.TruncateAt.END).toString()
+        text.setShadowLayer(1.8f * d, 0f, d * .55f, alpha(if (ink == snow) shade else snow, .38f * opacity))
+        drawText(display, x, y - (text.ascent() + text.descent()) * .5f, text)
+    }
+
+    /** Elliptical feathering avoids a visible panel edge on mixed foliage, clouds and water. */
+    private fun Canvas.air(target: WorldInterfaceTarget, dark: Boolean, intensity: Float = 1f) {
+        val color = if (dark) shade else sky
+        save()
+        translate(target.x, target.y)
+        scale((target.right - target.left) * 1.12f, (target.bottom - target.top) * 1.55f)
+        fill.alpha = 255
+        fill.shader = RadialGradient(0f, 0f, 1f,
+            intArrayOf(alpha(color, .77f * intensity), alpha(color, .63f * intensity), alpha(color, 0f)),
+            floatArrayOf(0f, .46f, 1f), Shader.TileMode.CLAMP)
+        drawRect(-1f, -1f, 1f, 1f, fill)
+        fill.shader = null
+        restore()
+    }
+
+    private fun Canvas.skyWash(bottom: Float, bright: Boolean) {
+        val color = if (bright) sky else shade
+        fill.alpha = 255
+        fill.shader = LinearGradient(0f, 0f, 0f, bottom,
+            intArrayOf(alpha(color, .73f), alpha(color, .70f), alpha(color, 0f)),
+            floatArrayOf(0f, .61f, 1f), Shader.TileMode.CLAMP)
+        drawRect(0f, 0f, width.toFloat(), bottom, fill)
+        fill.shader = null
+    }
+
+    private fun Canvas.rail(item: WorldInterfaceObject, box: WorldInterfaceTarget, ink: Int) {
+        val span = (box.right - box.left) * .88f
+        val start = box.x - span / 2
+        val last = (item.count - 1).coerceAtLeast(1)
+        val x = start + span * item.position / last
+        fill.strokeCap = Paint.Cap.ROUND
+        fill.strokeWidth = 2f * d
+        fill.color = alpha(ink, .28f)
+        drawLine(start, box.y, start + span, box.y, fill)
+        fill.color = ink
+        drawLine(start, box.y, x, box.y, fill)
+        if (last <= 16) {
+            for (i in 0..last) {
+                fill.color = alpha(ink, if (i <= item.position) 1f else .55f)
+                drawCircle(start + span * i / last, box.y, 2.4f * d, fill)
+            }
+        }
+        fill.color = ink
+        drawCircle(x, box.y, 5.5f * d, fill)
+        fill.strokeCap = Paint.Cap.BUTT
+    }
+
+    fun paint(canvas: Canvas, layout: WorldScreenLayout, opening: Boolean) = with(canvas) {
+        val scene = layout.scene
+        val bright = layout.light && !opening
+        val ink = if (bright) darkInk else snow
+        val boxes = layout.targets
+        if (!opening) {
+            when (scene.shot) {
+                WorldInterfaceShot.OVERVIEW -> boxes.lastOrNull { it.id.startsWith("nav/") }?.let { skyWash(it.bottom * 1.55f, bright) }
+                WorldInterfaceShot.GALLERY -> boxes.firstOrNull { it.id == "gallery/exit" }?.let { skyWash(it.bottom * 1.65f, bright) }
+                else -> Unit
+            }
+            for (box in boxes) when (box.id) {
+                "clock/info", "overview/open" -> air(box, !bright)
+                "gallery/subject" -> air(box, true, layout.captionOpacity)
+                "overview/summary", "overview/back", "gallery/track", "gallery/exit" -> Unit
+                "clock/scale", "timer/start" -> air(box, true, .82f)
+                else -> if (!box.id.startsWith("nav/")) air(box, true)
+            }
+        }
+        for (box in boxes) {
+            val item = scene.objects.firstOrNull { it.id == box.id } ?: continue
+            val w = box.right - box.left
+            val h = box.bottom - box.top
+            val x = box.left; val y = box.top
+            when {
+                item.id == "overview/summary" -> {
+                    line(item.text, x, y + .21f * h, w, 14f, ink, maximumHeight = .36f * h)
+                    line(item.value, x, y + .69f * h, w, 32f, ink, font = Typeface.DEFAULT, maximumHeight = .62f * h)
+                }
+                item.id.startsWith("nav/") -> {
+                    line(item.text, box.x, box.y, w - 4 * d, 16f, ink, Paint.Align.CENTER, maximumHeight = h)
+                    if (item.id != "nav/settings") {
+                        fill.color = alpha(ink, .66f)
+                        drawCircle(box.right, box.y, 1.25f * d, fill)
+                    }
+                }
+                item.id == "overview/back" -> line(item.text, box.right, box.y, w, 15f, ink, Paint.Align.RIGHT)
+                item.id == "gallery/exit" -> line(item.text, x, box.y, w, 16f, ink)
+                item.id == "gallery/track" -> rail(item, box, ink)
+                item.id == "gallery/subject" -> {
+                    line(item.text, box.x, y + h * .31f, w, 23f, snow, Paint.Align.CENTER,
+                        maximumHeight = .53f * h, opacity = layout.captionOpacity)
+                    line(item.value, box.x, y + h * .75f, w, 14f, snow, Paint.Align.CENTER, Typeface.DEFAULT,
+                        maximumHeight = .39f * h, opacity = layout.captionOpacity)
+                }
+                item.id == "clock/info" || item.id == "overview/open" -> {
+                    line(item.text, box.right, y + h * .30f, w, 19f, ink, Paint.Align.RIGHT, maximumHeight = .51f * h)
+                    line(item.value, box.right, y + h * .73f, w, 14f, ink, Paint.Align.RIGHT, maximumHeight = .41f * h)
+                }
+                item.id.startsWith("clock/") && item.role == WorldInterfaceRole.DISPLAY -> {
+                    line(item.text, x, y + h * .15f, w, 15f, snow, maximumHeight = .28f * h)
+                    line(item.value, x, y + h * .63f, w, 58f, snow, font = light, maximumHeight = .74f * h)
+                }
+                item.id == "clock/scale" -> {
+                    val length = w * .88f
+                    val pos = ((scene.timeScale?.minutes ?: 1) - 1) / 179f
+                    for (i in 0..24) {
+                        val tick = x + i * length / 24f
+                        fill.strokeWidth = d * if (i % 4 == 0) 1.6f else 1f
+                        fill.color = alpha(snow, if (i % 4 == 0) .9f else .62f)
+                        drawLine(tick, box.y - (if (i % 4 == 0) 10f else 6f) * d, tick, box.y + 3f * d, fill)
+                    }
+                    fill.color = snow
+                    drawCircle(x + length * pos, box.y + 9 * d, 2.6f * d, fill)
+                }
+                item.id == "timer/start" -> line(item.text, x, box.y, w, 20f, snow, opacity = if (item.action == null) .55f else 1f)
+                item.id == "message" -> line(item.text, x, box.y, w, 15f, snow)
+                else -> line(box.text, box.x, box.y, w - 12 * d, 15f, snow, Paint.Align.CENTER)
+            }
+        }
+    }
+}

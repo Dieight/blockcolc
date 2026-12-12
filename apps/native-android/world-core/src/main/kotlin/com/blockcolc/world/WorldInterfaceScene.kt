@@ -7,7 +7,8 @@ enum class WorldInterfaceSite { CLOCK, TASKS, STATISTICS, FRIENDS, SETTINGS, STU
 enum class WorldInterfaceRole { DISPLAY, ACTION, ENTRY, METER, CELL, NAVIGATION }
 data class WorldInterfaceObject(val id: String, val role: WorldInterfaceRole, val text: String, val value: String = "",
                                 val action: String? = null, val level: Int = 0, val selected: Boolean = false,
-                                val rangeStart:Boolean=false,val rangeEnd:Boolean=false,val samples:List<Int> = emptyList())
+                                val rangeStart:Boolean=false,val rangeEnd:Boolean=false,val samples:List<Int> = emptyList(),
+                                val position:Int = 0, val count:Int = 0)
 enum class WorldInterfaceShot {
     STANDARD, QUICK, ARMED, FOCUS, REST, REPORT, OVERVIEW, GALLERY;
     fun atmosphere(live:NativeAtmosphereFacts):NativeAtmosphereFacts {

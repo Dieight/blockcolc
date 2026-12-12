@@ -73,7 +73,7 @@ private fun checkOffAxisClockDrags(test: ImmersivePageInstrumentation, evidence:
     val ruler = evidence.targets().single { it.id == "clock/scale" }
     val travel = ViewConfiguration.get(test.targetContext).scaledTouchSlop * 4f
     for (dx in listOf(0f, travel)) {
-        dragWorld(test, listOf(PointF(ruler.x, ruler.y)), listOf(PointF(ruler.x + dx, ruler.y - travel)))
+        dragWorld(test, listOf(PointF(ruler.x, ruler.y)), listOf(PointF(ruler.x + dx, ruler.y + travel)))
         // Do not accept the pre-input QUICK frame as proof of a rejected swipe.
         val frame = checkNotNull(readWorldFrame(test)).getLong("frames")
         waitForVisual("a fresh QUICK frame after off-axis motion", 12_000) {
@@ -137,12 +137,37 @@ internal fun checkWorldDirector(test: ImmersivePageInstrumentation, evidence: Wo
             evidence.targets().any { it.id == "clock/scale" }
     })
     val digits = evidence.targets().single { it.id == "clock/idle" }
-    evidence.transition("quick-revisited", "armed", "time/arm", { test.tap(digits.x, digits.y) }, {
+    fun planVisible() = test.find("计时调整", "Focus plan") != null && test.find("按结束时间", "End time") != null
+    fun returnToClock() {
+        check(test.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+        waitForVisual("same QUICK clock after dismissing the plan") {
+            !planVisible() && directorReady(test, "QUICK") && directorSeconds(evidence,"clock/idle") == selected
+        }
+    }
+    evidence.transition("quick-revisited", "plan-tap", "open/plan", { test.tap(digits.x, digits.y) }, ::planVisible,
+        physicalId = digits.id)
+    evidence.still("plan-tap")
+    val endMode = Rect().also(test.waitFor("按结束时间","End time")::getBoundsInScreen)
+    test.tap(endMode.exactCenterX(), endMode.exactCenterY())
+    waitForVisual("end-time picker replaces round stepper") {
+        planVisible() && test.find("计划轮数", "Rounds") == null
+    }
+    evidence.still("plan-end-time")
+    returnToClock()
+    val ruler = evidence.targets().single { it.id == "clock/scale" }
+    evidence.transition("quick", "plan-swipe", "open/plan", {
+        dragWorld(test,listOf(PointF(ruler.x,ruler.y)),listOf(PointF(ruler.x,ruler.y - (digits.bottom-digits.top)*.72f)))
+    }, ::planVisible, physicalId = "clock/scale")
+    check(test.find("计划轮数","Rounds") != null)
+    evidence.still("plan-swipe")
+    returnToClock()
+    check(evidence.database("plan-dismissed").isNull("session"))
+    evidence.transition("quick-revisited", "armed", "time/arm", { test.tap(ruler.x, ruler.y) }, {
         directorReady(test, "ARMED") && directorSeconds(evidence, "clock/idle") == selected &&
             evidence.targets().any { it.id == "timer/start" }
-    }, physicalId = digits.id)
+    }, physicalId = ruler.id)
     val armed = evidence.targets()
-    check(armed.none { it.id == "clock/scale" || it.id == "clock/info" } &&
+    check(armed.none { it.id == "clock/scale" } && armed.any { it.id == "clock/info" } &&
         armed.any { it.id == "timer/start" && it.action == "timer/start" })
     check(directorSeconds(evidence, "clock/idle") == selected)
     check(evidence.database("armed").isNull("session"))
@@ -176,7 +201,10 @@ private fun checkDirectorOverview(test: ImmersivePageInstrumentation, evidence: 
     fun overviewReady(): Boolean {
         if (!directorReady(test, "OVERVIEW")) return false
         val actions = evidence.targets().filter { it.action.isNotBlank() }.associate { it.id to it.action }
-        return actions == mapOf("overview/summary" to "nav/statistics", "overview/directory" to "overview/directory") &&
+        val links = listOf("nav/tasks", "nav/statistics", "nav/study", "nav/friends", "nav/settings")
+        val row = evidence.targets().filter { it.id in links }.sortedBy { it.x }
+        return actions == links.associateWith { it } + mapOf("overview/summary" to "nav/statistics","overview/back" to "overview/back") &&
+            row.map { it.id } == links && row.map { it.y }.distinct().size == 1 &&
             readWorldFrame(test)?.optBoolean("interfaceNoon") == true
     }
     val parallaxIssue = if(appearance)null else checkDirectorParallax(test, evidence)
@@ -196,10 +224,11 @@ private fun checkDirectorOverview(test: ImmersivePageInstrumentation, evidence: 
     val projects = saved.getJSONArray("projectIds")
     for (i in 0 until projects.length()) check(worlds.has("building:" + projects.getString(i)))
     check(evidence.database("overview").getString("domainSha256") == saved.getString("domainSha256"))
-    evidence.transition("overview", "directory", "overview/directory", { evidence.tap("overview/directory") }, {
-        evidence.targets().any { it.id == "directory/destination" && it.action.isNotBlank() }
-    }, physicalId = "overview/directory")
-    evidence.transition("directory", "overview", "system/back", {
+    evidence.transition("overview", "tasks", "nav/tasks", { evidence.tap("nav/tasks") }, {
+        test.find("施工清单", "Construction list") != null
+    }, physicalId = "nav/tasks")
+    evidence.still("tasks")
+    evidence.transition("tasks", "overview", "system/back", {
         check(test.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
     }, ::overviewReady)
     val summary = evidence.targets().single { it.id == "overview/summary" }
@@ -256,18 +285,12 @@ private fun checkFrostedSettings(test: ImmersivePageInstrumentation,evidence: Wo
         test.tap(bounds.exactCenterX(),bounds.exactCenterY())
     }
     fun back()=check(test.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
-    evidence.tap("overview/directory")
-    for (target in listOf("nav/statistics", "nav/study", "nav/friends", "nav/settings")) {
-        waitForVisual("directory arrows available") { evidence.targets().any { it.id == "directory/next" } }
-        evidence.tap("directory/next")
-        waitForVisual(target) { evidence.targets().any { it.id == "directory/destination" && it.action == target } }
-    }
     evidence.tap("nav/settings")
     waitForVisual("native settings within one world glass region") { test.find("界面风格", "Interface style") != null && glassRegions() == 1 }
     evidence.still("settings-index")
     press("界面风格说明", "About Interface style")
     waitForVisual("settings explanatory page reuses the same glass region") {
-        test.labelsOnScreen().any { it.startsWith("点建筑上的物件进行操作") || it.startsWith("Tap") } && glassRegions() == 1
+        test.labelsOnScreen().any { it.startsWith("点时间调整计划") || it.startsWith("Tap") } && glassRegions() == 1
     }
     evidence.still("settings-detail")
     back()
@@ -425,11 +448,17 @@ private fun checkDirectorParallax(test: ImmersivePageInstrumentation, evidence: 
     val time = movedTargets["clock/idle"]
     val ruler = movedTargets["clock/scale"]
     val error = if (time == null || ruler == null) width.toFloat() else abs(time.x-ruler.x)
-    val valid = yawDegrees > .5 && yawDegrees <= 7.0 && unsafe.isEmpty() && owner == "archive-house" &&
+    val shift = objects.filter { it.id in required }.maxOf { before ->
+        movedTargets[before.id]?.let { after ->
+            max(max(abs(before.left - after.left),abs(before.right - after.right)),
+                max(abs(before.top - after.top),abs(before.bottom - after.bottom)))
+        } ?: Float.MAX_VALUE
+    }
+    val valid = shift == 0f && yawDegrees > .5 && yawDegrees <= 7.0 && unsafe.isEmpty() && owner == "archive-house" &&
         error <= width*.012
     evidence.observation("parallax", JSONObject().put("initialAzimuth", initial).put("displacedAzimuth", displaced)
         .put("yawDegrees", yawDegrees).put("expectedYawDegrees", ">0.5 and <=7")
-        .put("timeToRulerPx",error.toDouble())
+        .put("timeToRulerPx",error.toDouble()).put("maxControlShiftPx",shift.toDouble())
         .put("safeWindowPx", JSONArray(listOf(safe.left, safe.top, safe.right, safe.bottom)))
         .put("missingOrUnsafeTargets", JSONArray(unsafe)).put("interfaceBuilding", owner).put("admitted", valid)
         .put("touch", JSONArray(listOf(x, y, x + distance, y))).put("projectedMovement", JSONArray(objects.mapNotNull { previous ->

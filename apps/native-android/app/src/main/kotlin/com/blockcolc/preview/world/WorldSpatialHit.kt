@@ -5,11 +5,15 @@ import com.blockcolc.world.WorldInterfaceShot
 import com.blockcolc.world.WorldInterfaceSite
 
 /**
- * Mesh picks and the two halves of the gallery track are not extra ink objects.
+ * Mesh picks and direct seeks on the gallery rail are not extra screen objects.
  * Validate them against the resident scene at the host, then against the current
  * workspace at dispatch. A late hit on an old building must not select a new one.
  */
 internal fun WorldInterfaceScene.acceptsSpatialHit(action: String, owns: (String) -> Boolean): Boolean {
+    if (action.startsWith("gallery/seek/") && shot == WorldInterfaceShot.GALLERY) {
+        val slot = action.removePrefix("gallery/seek/").toIntOrNull() ?: return false
+        return objects.any { it.id == "gallery/track" && slot in 0 until it.count }
+    }
     if (action == "gallery/next" || action == "gallery/previous") {
         return shot == WorldInterfaceShot.GALLERY && objects.any { it.action == "gallery/track" }
     }
@@ -18,7 +22,7 @@ internal fun WorldInterfaceScene.acceptsSpatialHit(action: String, owns: (String
     if (id.isBlank()) return false
     val visible = when (shot) {
         WorldInterfaceShot.OVERVIEW -> true
-        WorldInterfaceShot.GALLERY -> id == buildingId && objects.any { it.action == "gallery/details" }
+        WorldInterfaceShot.GALLERY -> objects.any { it.action == "gallery/details" }
         WorldInterfaceShot.STANDARD -> site == WorldInterfaceSite.STATISTICS
         else -> false
     }

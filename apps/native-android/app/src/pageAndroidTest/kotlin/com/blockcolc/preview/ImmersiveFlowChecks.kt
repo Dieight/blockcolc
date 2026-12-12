@@ -710,11 +710,7 @@ private fun checkRotation(test:ImmersivePageInstrumentation,runtime:PreviewRunti
         evidence.tapObject("overview/open")
         waitForFact("overview has finished the camera move",30_000){
             readWorldFrame(test)?.let{it.optString("interfaceShot")=="OVERVIEW"&&worldTravelSettled(it)}==true&&
-                evidence.targetFor("overview/directory")!=null
-        }
-        evidence.tapObject("overview/directory")
-        waitForFact("task destination can be touched",30_000){
-            readWorldFrame(test)?.let(::worldTravelSettled)==true&&evidence.targetFor("nav/tasks")!=null
+                evidence.targetFor("nav/tasks")!=null
         }
         evidence.tapObject("nav/tasks")
         pressWorkspaceLabel(test,"便签","Notes")
@@ -746,7 +742,7 @@ private fun checkRotation(test:ImmersivePageInstrumentation,runtime:PreviewRunti
         test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         test.waitFor("施工清单","Construction list")
         test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        evidence.awaitTarget("overview/directory")
+        evidence.awaitTarget("nav/tasks")
         test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         waitForFact("quick timer returned after leaving the editor",30_000){
             readWorldFrame(test)?.let{it.optString("interfaceShot")=="QUICK"&&worldTravelSettled(it)}==true&&

@@ -31,31 +31,6 @@ object WorldInkAnchor:WorldInkGraphic {
     }
 }
 
-/** A quiet end mark for an available direction, on the same face as the index. */
-internal enum class WorldGalleryArrow : WorldInkGraphic {
-    PREVIOUS, NEXT;
-    private val light by lazy { raster(false) }
-    private val dark by lazy { raster(true) }
-    override fun texture(brightBackground: Boolean) = if (brightBackground) dark else light
-
-    private fun raster(bright: Boolean): NativePixelTexture {
-        val width = 24
-        val height = 40
-        val pixels = ByteBuffer.allocate(width*height*4)
-        val ink = if (bright) intArrayOf(29,49,59) else intArrayOf(221,233,225)
-        for (y in 0 until height) for (x in 0 until width) {
-            val u = (if (this == PREVIOUS) x else width-1-x) - 6.0
-            val v = abs(y-19.5)
-            val t = ((u*11 + v*13) / (11*11 + 13*13)).coerceIn(0.0,1.0)
-            val coverage = (2.45 - hypot(u-11*t,v-13*t)).coerceIn(0.0,1.0)
-            for (c in ink) pixels.put(c.toByte())
-            pixels.put((coverage*222).roundToInt().toByte())
-        }
-        pixels.flip()
-        return NativePixelTexture(width,height,pixels,mipmaps=true,wrapS=1001,wrapT=1001,minFilter=1008,magFilter=1006)
-    }
-}
-
 /** The finite, irregular falloff reaches transparent well inside the quad at every edge. */
 object WorldAirField:WorldInkGraphic {
     private val light by lazy { field(true) }

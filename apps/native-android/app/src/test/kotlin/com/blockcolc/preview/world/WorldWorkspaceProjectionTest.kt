@@ -115,7 +115,7 @@ class WorldWorkspaceProjectionTest {
         val scene=WorldWorkspaceProjection.scene("statistics",s,first,now)
         assertEquals(com.blockcolc.world.WorldInterfaceShot.GALLERY,scene.shot)
         assertEquals("chapel",scene.buildingId)
-        assertEquals(setOf("gallery/subject", "gallery/track"), scene.objects.map { it.id }.toSet())
+        assertEquals(setOf("gallery/subject", "gallery/track", "gallery/exit"), scene.objects.map { it.id }.toSet())
         val firstIndex = scene.objects.single { it.id=="gallery/track" }
         assertEquals("1 / 2",firstIndex.text)
         assertTrue(firstIndex.rangeStart && !firstIndex.rangeEnd)
@@ -163,14 +163,19 @@ class WorldWorkspaceProjectionTest {
         assertFalse(view.acceptsSpatialHit(hit("foreign"),owned))
         assertFalse(view.acceptsSpatialHit("gallery/next",owned))
         assertFalse(WorldWorkspaceProjection.scene("timer",s,draft,now).acceptsSpatialHit(hit("p"),owned))
-        assertEquals("timer",click(hit("p"),s,overview).host?.id)
+        val active = click(hit("p"),s,overview)
+        assertEquals("statistics", active.host?.id)
+        assertEquals("p", active.draft.galleryBuilding)
+        assertEquals("overview", active.draft.galleryOrigin)
         val picked = click(hit(previous),s,overview)
         assertEquals("statistics",picked.host?.id)
         assertEquals(previous,picked.draft.galleryBuilding)
         val gallery = WorldWorkspaceProjection.scene("statistics",s,picked.draft,now)
         assertEquals(previous,gallery.buildingId)
         assertTrue(gallery.acceptsSpatialHit(hit(previous),owned))
-        assertFalse(gallery.acceptsSpatialHit(hit("p"),owned))
+        assertTrue(gallery.acceptsSpatialHit(hit("p"),owned))
+        assertTrue(gallery.acceptsSpatialHit("gallery/seek/2", owned))
+        for (bad in listOf("-1","3","1/2","arbitrary")) assertFalse(gallery.acceptsSpatialHit("gallery/seek/$bad", owned))
         assertTrue(gallery.acceptsSpatialHit("gallery/next",owned))
         assertTrue(gallery.acceptsSpatialHit("gallery/previous",owned))
         assertFalse(gallery.acceptsSpatialHit("gallery/next/arbitrary",owned))
@@ -180,8 +185,10 @@ class WorldWorkspaceProjectionTest {
         assertEquals("p",third.galleryBuilding)
         assertEquals(second,click("gallery/previous",s,third,"statistics").draft)
         assertEquals(third,click("gallery/next",s,third,"statistics").draft)
-        assertEquals(third,click(hit("q"),s,third,"statistics").draft)
-        val exit = click(hit("p"),s,third,"statistics")
+        assertEquals(second,click(hit("q"),s,third,"statistics").draft)
+        assertEquals(third, click("gallery/seek/2", s, picked.draft, "statistics").draft)
+        assertEquals("gallery-detail", click(hit("p"),s,third,"statistics").draft.section)
+        val exit = click("gallery/exit",s,third,"statistics")
         assertEquals("timer",exit.host?.id)
         assertEquals(overview,exit.draft)
 
@@ -192,12 +199,12 @@ class WorldWorkspaceProjectionTest {
         assertEquals(previous,first.galleryBuilding)
         val firstScene = WorldWorkspaceProjection.scene("statistics",s,first,now)
         assertTrue(firstScene.objects.first().value.contains("1 h"))
-        assertEquals("1 / 2",firstScene.objects.last().text)
+        assertEquals("1 / 2",firstScene.objects.single { it.id == "gallery/track" }.text)
         val last = click("gallery/period/p",s,week,"statistics").draft
         val lastScene = WorldWorkspaceProjection.scene("statistics",s,last,now)
         assertEquals("p",lastScene.buildingId)
         assertTrue(lastScene.objects.first().value.contains("20 h"))
-        assertEquals("2 / 2",lastScene.objects.last().text)
+        assertEquals("2 / 2",lastScene.objects.single { it.id == "gallery/track" }.text)
         assertEquals(week,click("gallery/period/q",s,week,"statistics").draft)
         assertEquals(week,click("gallery/exit",s,last,"statistics").draft)
         val only = click("day-range/2026-12-09/2026-12-08",s,week,"statistics").draft
@@ -217,12 +224,18 @@ class WorldWorkspaceProjectionTest {
         assertTrue(quick.objects.none{it.id.startsWith("nav/")})
         val overview=click(info.action!!).draft
         val scene=WorldWorkspaceProjection.scene("timer",state,overview,now)
-        assertEquals(setOf("overview/summary", "overview/directory"), scene.objects.map { it.id }.toSet())
-        var directory = click("overview/directory",d=overview).draft
-        repeat(3) { directory = click("directory/next",d=directory).draft }
-        val destination = WorldWorkspaceProjection.scene("timer",state,directory,now).objects.single{it.id=="directory/destination"}
-        assertEquals("nav/friends", destination.action)
-        assertEquals("friends", click(destination.action!!,d=directory).host?.id)
+        val destinations = listOf("tasks", "statistics", "study", "friends", "settings")
+        assertEquals(listOf("overview/summary") + destinations.map { "nav/$it" } + "overview/back",
+            scene.objects.map { it.id })
+        for (name in destinations) {
+            val destination = scene.objects.single { it.id == "nav/$name" }
+            val linked = click(destination.action!!, d=overview)
+            assertEquals(name, linked.host?.id)
+            assertTrue(linked.draft.fromOverview)
+            val back = click("overview/open", d=linked.draft, p=name)
+            assertEquals("overview", back.draft.section)
+            assertEquals("timer", back.host?.id)
+        }
         val friends=WorldWorkspaceProjection.scene("friends",state,draft,now)
         assertEquals("尚未登录",friends.objects.single{it.role==WorldInterfaceRole.DISPLAY}.value)
         assertEquals("account",click("account/open",p="friends").host!!.kind)
@@ -238,8 +251,8 @@ class WorldWorkspaceProjectionTest {
         assertEquals("45:00",face(cancelled).objects.single{it.id=="clock/idle"}.value)
         val armed=click("time/commit/32",d=cancelled).draft
         assertTrue(writer.commands.isEmpty())
-        assertEquals(setOf("clock/idle", "timer/start"), face(armed).objects.map { it.id }.toSet())
-        assertEquals(setOf("timer/start"), face(armed).objects.map { it.action }.toSet())
+        assertEquals(setOf("clock/idle", "timer/start", "clock/info"), face(armed).objects.map { it.id }.toSet())
+        assertEquals(setOf("timer/start", "open/plan", "overview/open"), face(armed).objects.map { it.action }.toSet())
         assertEquals(32, face(armed).timeScale?.minutes)
         val adjusted = click("time/preview/52", d = armed).draft
         assertEquals("52:00", face(adjusted).objects.single { it.id == "clock/idle" }.value)
@@ -260,6 +273,32 @@ class WorldWorkspaceProjectionTest {
         assertEquals("p",plan.projectId)
         assertEquals(45,writer.prefs.focusMinutes)
     }
+    @Test fun viewOnlyReceiptUsesActionableCopyAndRetainsTheChosenDuration() {
+        val armed = click("time/commit/32").draft
+        val pending = click("timer/start", d=armed).draft
+        val refused = state.copy(receipts = listOf(UiReceipt(pending.pending!!,false,"CLOUD_VIEW_ONLY")))
+        val recovered = WorldWorkspaceProjection.reconcile(refused, pending).draft
+        val scene = WorldWorkspaceProjection.scene("timer", refused, recovered, now)
+        assertTrue(recovered.armed)
+        assertEquals("32:00", scene.objects.single { it.id == "clock/idle" }.value)
+        assertEquals("请在账户与云同步中将本机设为执行设备。", scene.objects.single { it.id == "message" }.text)
+        assertFalse(scene.objects.any { it.text.contains("CLOUD_") })
+        assertEquals(1, writer.commands.size)
+    }
+
+    @Test fun editedRoundsRetainScrubbedMinutesAndTheSelectedTask() {
+        val armed = click("time/commit/32").draft
+        val fold = click("open/plan",d=armed).draft
+        assertEquals("plan", fold.section)
+        val plan = fold.copy(rounds=4, task="t")
+        click("plan/save", d=plan)
+        val saved = writer.commands.single() as FocusDraft
+        assertEquals(DraftSchedule.Rounds(4), saved.schedule)
+        assertEquals(32, saved.focusMinutes)
+        assertEquals("t", saved.subtaskId)
+        assertEquals(45, writer.prefs.focusMinutes)
+    }
+
     @Test fun failedWritingReopensActualTextAndSuccessfulReceiptClearsIt(){
         val input=click("text/note-add").host!!
         val saving=WorldWorkspaceProjection.commitText(input," unfinished ",state,draft,writer).draft
@@ -267,7 +306,7 @@ class WorldWorkspaceProjectionTest {
         assertEquals("unfinished",note.text)
         val failed=WorldWorkspaceProjection.reconcile(state.copy(receipts=listOf(UiReceipt(saving.pending!!,false,"disk full"))),saving)
         assertEquals(" unfinished ",failed.host!!.initial)
-        assertEquals("disk full",failed.draft.message)
+        assertEquals("保存失败，请重试。",failed.draft.message)
         val saved=WorldWorkspaceProjection.reconcile(state.copy(receipts=listOf(UiReceipt(saving.pending,true))),saving)
         assertNull(saved.host)
         assertNull(saved.draft.pending)

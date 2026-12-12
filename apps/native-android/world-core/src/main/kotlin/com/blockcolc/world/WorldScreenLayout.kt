@@ -1,0 +1,192 @@
+package com.blockcolc.world
+
+import com.blockcolc.world.generation.BlockPoint
+import kotlin.math.max
+import kotlin.math.min
+
+/** Screen-space coordinates, measured in physical pixels relative to the world viewport. */
+data class WorldSafeArea(
+    val width: Int, val height: Int, val density: Float,
+    val left: Int = 0, val top: Int = 0, val right: Int = 0, val bottom: Int = 0,
+    val fontScale: Float = 1f
+)
+
+data class WorldRoof(
+    val id: String, val left: Float, val top: Float, val right: Float, val bottom: Float,
+    val x: Float, val y: Float
+) {
+    companion object {
+        /** The lens only supplies an anchor and a keep-out envelope, never a text transform. */
+        fun project(projection: WorldScreenProjection, home: NativeOrbitTarget, top: Int = 0): WorldRoof? {
+            val center = projection.screen(home.position.copy(y = home.position.y + home.height * .5)) ?: return null
+            var left = Double.POSITIVE_INFINITY
+            var right = Double.NEGATIVE_INFINITY
+            var first = Double.POSITIVE_INFINITY
+            var last = Double.NEGATIVE_INFINITY
+            for (i in 0 until 8) {
+                val corner = BlockPoint(
+                    home.position.x + (if (i and 1 == 0) -.5 else .5) * home.width,
+                    home.position.y + (if (i and 2 == 0) 0.0 else home.height),
+                    home.position.z + (if (i and 4 == 0) -.5 else .5) * home.depth
+                )
+                val (x, y) = projection.screen(corner) ?: return null
+                left = min(left, x); right = max(right, x)
+                first = min(first, y); last = max(last, y)
+            }
+            if (left >= projection.width || first >= projection.height || right <= 0 || last <= 0) return null
+            return WorldRoof(home.id, left.toFloat(), first.toFloat() + top, right.toFloat(), last.toFloat() + top,
+                center.first.toFloat(), center.second.toFloat() + top)
+        }
+    }
+}
+
+data class WorldHorizon(val light: Boolean = true, val roofs: List<WorldRoof> = emptyList())
+
+data class WorldScreenLayout(
+    val scene: WorldInterfaceScene,
+    val targets: List<WorldInterfaceTarget>,
+    val light: Boolean,
+    val captionOpacity: Float = 1f
+) {
+    fun hit(x: Float, y: Float) = targets.firstOrNull { target ->
+        target.action.isNotEmpty() && x >= target.left && x < target.right && y >= target.top && y < target.bottom
+    }
+
+    companion object {
+        fun arrange(scene: WorldInterfaceScene, area: WorldSafeArea, world: WorldHorizon): WorldScreenLayout {
+            val d = area.density.coerceAtLeast(.1f)
+            val width = (area.width - area.left - area.right) / d
+            val height = (area.height - area.top - area.bottom) / d
+            val items = scene.objects.associateBy { it.id }
+            val targets = mutableListOf<WorldInterfaceTarget>()
+            val bright = scene.shot == WorldInterfaceShot.OVERVIEW || world.light
+            if (width <= 0 || height <= 0) return WorldScreenLayout(scene, emptyList(), bright)
+            val compact = height < 420f
+            val margin = min(width * .0625f, if (width >= 600f) 40f else 24f)
+            val top = if (compact) 4f else min(height * .034f, 32f)
+            val footer = height - if (compact) 8f else min(48f, height * .057f)
+            val available = width - margin * 2
+            val textScale = area.fontScale.coerceIn(1f, 1.5f)
+            var opacity = 1f
+            fun place(id: String, x: Float, y: Float, w: Float, h: Float) {
+                val item = items[id] ?: return
+                val x0 = area.left + x.coerceIn(0f, max(0f, width - w)) * d
+                val y0 = area.top + y.coerceIn(0f, max(0f, height - h)) * d
+                val x1 = x0 + min(w, width) * d
+                val y1 = y0 + min(h, height) * d
+                val text = listOf(item.text, item.value).filter(String::isNotBlank).joinToString(" ")
+                targets += WorldInterfaceTarget(id, item.action.orEmpty(), text, (x0 + x1) / 2, (y0 + y1) / 2, x0, y0, x1, y1)
+            }
+            when (scene.shot) {
+                WorldInterfaceShot.OVERVIEW -> {
+                    val back = min(72f, width * .22f)
+                    val heading = if (compact) 52f else 64f * textScale
+                    val row = min(available, 540f)
+                    val start = (width - row) / 2
+                    place("overview/summary", start, top, row - back, heading)
+                    place("overview/back", start + row - back, top + (heading - 48f) / 2, back, 48f)
+                    val links = scene.objects.filter { it.id.startsWith("nav/") }
+                    val pitch = row / links.size.coerceAtLeast(1)
+                    val line = top + heading + if (compact) 0f else 8f
+                    for ((index, item) in links.withIndex()) {
+                        place(item.id, start + pitch * index, line, pitch, 48f * textScale)
+                    }
+                    place("countdown/glance", start, footer - 52f, row, 52f)
+                }
+                WorldInterfaceShot.GALLERY -> {
+                    val back = min(72f, width * .24f)
+                    place("gallery/exit", margin, top, back, 48f)
+                    val rail = min(available - back - 12f, 360f)
+                    place("gallery/track", width - margin - rail, top, rail, 48f)
+                    val subject = world.roofs.firstOrNull { it.id == scene.buildingId }
+                    if (subject == null) {
+                        if (items["gallery/subject"]?.action == "gallery/exit")
+                            place("gallery/subject", margin, height * .63f, available, 72f)
+                    } else {
+                        val x = (subject.x - area.left) / d
+                        val y = (subject.y - area.top) / d
+                        val t = (subject.top - area.top) / d
+                        val b = (subject.bottom - area.top) / d
+                        val l = (subject.left - area.left) / d
+                        val r = (subject.right - area.left) / d
+                        val h = (if (compact) 56f else 68f) * textScale
+                        val w = min(available, if (compact) 232f else 304f)
+                        val center = (x - w / 2).coerceIn(margin, width - w - margin + .001f)
+                        val upper = top + 56f
+                        val lower = height - 8f
+                        val gap = 10f
+                        data class Slot(val x: Float, val y: Float, val w: Float)
+                        val options = mutableListOf<Slot>()
+                        if (b + gap + h <= lower) options += Slot(center, min(b + 28f, lower - h), w)
+                        if (t - gap - h >= upper) options += Slot(center, max(t - 28f - h, upper), w)
+                        if (lower - h >= upper) {
+                            val side = (y - h / 2).coerceIn(upper, lower - h)
+                            if (l - margin - gap >= 136f) {
+                                val extent = min(w, l - margin - gap)
+                                options += Slot(l - gap - extent, side, extent)
+                            }
+                            if (width - r - margin - gap >= 136f)
+                                options += Slot(r + gap, side, min(w, width - r - margin - gap))
+                        }
+                        // Never clamp half an inscription against the screen or lay it on a roof.
+                        fun clear(slot: Slot) = world.roofs.none { roof ->
+                            val left = (roof.left - area.left) / d
+                            val right = (roof.right - area.left) / d
+                            val above = (roof.top - area.top) / d
+                            val below = (roof.bottom - area.top) / d
+                            slot.x < right + 2 && slot.x + slot.w > left - 2 &&
+                                slot.y < below + 2 && slot.y + h > above - 2
+                        }
+                        val label = options.firstOrNull(::clear)
+                        val edge = min(min(x, width - x), min(y, height - y))
+                        opacity = (edge / 52f).coerceIn(0f, 1f)
+                        if (label != null && opacity > 0f) place("gallery/subject", label.x, label.y, label.w, h)
+                    }
+                }
+                WorldInterfaceShot.QUICK, WorldInterfaceShot.ARMED, WorldInterfaceShot.FOCUS, WorldInterfaceShot.REST -> {
+                    val home = if ("clock/info" in items) "clock/info" else "overview/open"
+                    val infoWidth = min(available * .54f, 184f)
+                    place(home, width - margin - infoWidth, top, infoWidth, 56f * textScale)
+                    val clock = scene.objects.firstOrNull { it.role == WorldInterfaceRole.DISPLAY }
+                    val w = min(available, if (width < 600f) 216f else 260f)
+                    val h = (if (compact) 80f else 94f) * textScale
+                    val bottom = footer - 48f
+                    val dial = bottom - h
+                    clock?.let { place(it.id, margin, dial, w, h) }
+                    place("clock/scale", margin, bottom, w, 48f)
+                    place("timer/start", margin, bottom, min(w, available * .61f), 48f)
+                    val cancel = min(available * .37f, 132f)
+                    place("cancel/prepared", width - margin - cancel, bottom, cancel, 48f)
+                    val notifications = scene.objects.filter { item ->
+                        item.id == "message" || item.id == "clock/integrity" || item.id.startsWith("celebration/") || item.id == "retry"
+                    }
+                    val noteHeight = 52f * textScale
+                    for ((index, item) in notifications.withIndex()) {
+                        if (compact && width >= 520f) {
+                            val start = margin + w + 12f
+                            place(item.id, start, dial + index * noteHeight, available - w - 12f, noteHeight)
+                        } else {
+                            place(item.id, margin, dial - 8f - (index + 1) * noteHeight, min(available, 420f), noteHeight)
+                        }
+                    }
+                }
+                WorldInterfaceShot.STANDARD -> {
+                    if (scene.site == WorldInterfaceSite.STUDY) {
+                        place("gesture/back", margin, top, 72f, 48f)
+                        place("display", width - margin - 144f, top, 144f, 48f)
+                        val entries = scene.objects.filterNot { it.id == "gesture/back" || it.id == "display" }
+                        val columns = if (width < 600) 2 else 4
+                        val rows = (entries.size + columns - 1) / columns
+                        val gap = min(available, 680f) / columns
+                        for ((i, item) in entries.withIndex()) {
+                            place(item.id, (width - gap * columns) / 2 + i % columns * gap,
+                                footer - (rows - i / columns) * 52f, gap, 52f)
+                        }
+                    }
+                }
+                WorldInterfaceShot.REPORT -> Unit
+            }
+            return WorldScreenLayout(scene, targets, bright, opacity)
+        }
+    }
+}

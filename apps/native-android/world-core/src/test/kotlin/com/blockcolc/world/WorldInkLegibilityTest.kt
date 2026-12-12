@@ -74,22 +74,19 @@ class WorldInkLegibilityTest {
         }
     }
 
-    @Test fun galleryTrackOnlyPointsToExistingNeighborsWithoutAddingTargets() {
+    @Test fun galleryRailMapsEveryVisibleStopWithoutArrowHitBoxes() {
+        val viewport = WorldSafeArea(1080,2340,3f)
         for (n in 1..3) {
-            val label = track.copy(text="$n / 3", rangeStart=n==1, rangeEnd=n==3)
+            val label = track.copy(text="$n / 3", position=n-1, count=3)
             val scene = gallery.copy(objects=listOf(subject,label))
-            val layout = place(scene,1080,2340)
-            assertEquals(scene.objects,layout.objects.map { it.obj })
-            val view = checkNotNull(layout.arrival)
-            val words = layout.lettering.filter { it.sourceId == label.id }
-            val center = checkNotNull(view.screen(layout.objects.last().center)).first
-            val arrows = words.filter { it.graphic != null }.map { checkNotNull(view.screen(it.center)).first }
-            assertEquals(n>1,arrows.any { it < center })
-            assertEquals(n<3,arrows.any { it > center })
-            for (word in words) {
-                val (x,y) = checkNotNull(view.screen(word.center))
-                assertEquals(label.id,layout.pick(view.ray(x,y),WorldInkPlane(view.frame))?.first?.id)
+            val layout = WorldScreenLayout.arrange(scene,viewport,WorldHorizon())
+            val rail = layout.targets.single { it.id == label.id }
+            assertTrue(rail.bottom-rail.top >= 48*viewport.density)
+            for ((i, x) in listOf(rail.left + 1, rail.x, rail.right - 1).withIndex()) {
+                assertEquals(i, WorldGalleryTouch.position(x,rail,label.count))
+                assertEquals(label.id, layout.hit(x,rail.y)?.id)
             }
+            assertTrue(place(scene,1080,2340).lettering.none { it.sourceId == label.id && it.graphic != null })
         }
     }
 

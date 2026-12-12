@@ -109,12 +109,18 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
         val delta = test.activity.resources.displayMetrics.widthPixels * (if (forward) -.16f else .16f)
         dragWorld(test,listOf(point),listOf(PointF(point.x+delta,point.y)))
     }
-    fun trackTap(forward: Boolean) {
+    fun seek(index: Int, drag: Boolean = false) {
         val mark = evidence.targets().single { it.id == "gallery/track" }
-        val x = mark.x + (if (forward) mark.right-mark.x else mark.left-mark.x)*.48f
-        evidence.observation("half-track",JSONObject().put("x",x.toDouble()).put("y",mark.y.toDouble())
-            .put("centerX",mark.x.toDouble()).put("forward",forward))
-        test.tap(x,mark.y)
+        val x = mark.left + (.06f + .88f * index / buildings.lastIndex) * (mark.right-mark.left)
+        evidence.observation("absolute-seek",JSONObject().put("x",x.toDouble()).put("y",mark.y.toDouble())
+            .put("index",index).put("drag",drag))
+        if (drag) dragWorld(test, listOf(PointF(mark.x, mark.y)), listOf(PointF(x, mark.y)))
+        else test.tap(x, mark.y)
+    }
+    fun pinch() {
+        val view = probe()
+        fun point(f: Float) = PointF(view.x + view.width * f,view.y + view.height * .52f)
+        dragWorld(test,listOf(point(.27f),point(.73f)),listOf(point(.42f),point(.58f)))
     }
 
     evidence.transition("quick","overview","overview/open",{ evidence.tap("overview/open") },::overview)
@@ -125,8 +131,29 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
             { test.tap(roof.x,roof.y) },{ building(0) })
         proof(0,"direct-monument")
         val facade = body(0)
-        evidence.transition("direct-monument","overview-return","building/tap/"+buildings[0].id,
-            { test.tap(facade.x,facade.y) },::overview)
+        evidence.transition("direct-monument","direct-details","building/tap/"+buildings[0].id,
+            { test.tap(facade.x,facade.y) },{
+                building(0) && evidence.targets().any { it.id=="gallery/subject" && it.text.contains("累计") }
+            })
+        evidence.still("direct-details")
+        val view = probe()
+        val visibleNeighbor = (2..24).asSequence().flatMap { row -> (1..24).asSequence().map { col ->
+            PointF(view.width * col / 25f, view.height * row / 27f)
+        } }.mapNotNull { p ->
+            val id = view.pick(p.x,p.y)
+            val index = buildings.indexOfFirst { it.id == id }
+            if (index <= 0 || evidence.targets().any { item ->
+                    view.x + p.x in item.left..item.right && view.y + p.y in item.top..item.bottom
+                }) null else index to p
+        }.firstOrNull()
+        if (visibleNeighbor != null) {
+            val (index, p) = visibleNeighbor
+            evidence.transition("direct-details","neighbor","building/tap/"+buildings[index].id,
+                { test.tap(view.x+p.x,view.y+p.y) },{ building(index) })
+            proof(index,"neighbor")
+        } else evidence.observation("neighbor",JSONObject().put("visibleInSample",false))
+        evidence.transition(if (visibleNeighbor == null) "direct-details" else "neighbor","overview-return",
+            "gesture/overview",::pinch,::overview)
         evidence.still("overview-return")
         sameDatabase("overview-return")
     }
@@ -167,11 +194,10 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
     evidence.transition("statistics","gallery-first","gallery/open",
         { test.tap(all.exactCenterX(),all.exactCenterY()) },{ building(0) })
     proof(0,"gallery-first")
-    evidence.transition("gallery-first","gallery-second","gallery/next",{ trackTap(true) },{ building(1) },"gallery/track")
+    evidence.transition("gallery-first","gallery-second","gallery/seek/1",{ seek(1) },{ building(1) },"gallery/track")
     proof(1,"gallery-second")
-    val counter = evidence.targets().single { it.id=="gallery/track" }
-    evidence.transition("gallery-second","gallery-third","gallery/next",
-        { swipe(PointF(counter.x,counter.y),true) },{ building(2) },"gallery/track")
+    evidence.transition("gallery-second","gallery-third","gallery/seek/2",
+        { seek(2,drag=true) },{ building(2) },"gallery/track")
     proof(2,"gallery-third")
     evidence.transition("gallery-third","gallery-details","gallery/details",{ evidence.tap("gallery/details") },{
         building(2) && evidence.targets().any { it.id=="gallery/subject" && it.text.contains("累计 20 h") && it.text.contains("20 轮") }
@@ -180,16 +206,15 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
     evidence.transition("gallery-details","gallery-third","gallery/details",::back,{
         building(2) && evidence.targets().any { it.id=="gallery/subject" && it.text.contains("59%") }
     })
-    evidence.transition("gallery-third","gallery-second-return","gallery/previous",
-        { trackTap(false) },{ building(1) },"gallery/track")
+    evidence.transition("gallery-third","gallery-second-return","gallery/seek/1",
+        { seek(1) },{ building(1) },"gallery/track")
     proof(1,"gallery-second-return")
     val middle = body(1)
     evidence.transition("gallery-second-return","gallery-first-return","gesture/previous",
         { swipe(middle,false) },{ building(0) })
     proof(0,"gallery-first-return")
-    val church = body(0)
-    evidence.transition("gallery-first-return","statistics-restored","building/tap/"+buildings[0].id,
-        { test.tap(church.x,church.y) },{
+    evidence.transition("gallery-first-return","statistics-restored","gallery/exit",
+        { evidence.tap("gallery/exit") },{
             val restored = test.find("全部建筑","All buildings")
             restored != null && restored.refresh() && restored.isVisibleToUser &&
                 Rect().also(restored::getBoundsInScreen)==all

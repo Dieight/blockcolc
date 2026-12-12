@@ -11,7 +11,8 @@ fun interface WorldLetterRasterizer {
 }
 data class WorldInterfaceCost(val placeNs:Long=0,val shapeNs:Long=0,val surveyNs:Long=0,val queueNs:Long=0,val reused:Boolean=false,val revisited:Boolean=false)
 data class WorldInterfacePackets(val layout:WorldInterfaceLayout,val structures:NativePacketSource,val readout:NativePacketSource,
-                                 val occlusion:WorldInterfaceOcclusion=WorldInterfaceOcclusion(),val contourSource:NativePacketSource?=null,val cost:WorldInterfaceCost=WorldInterfaceCost())
+                                 val occlusion:WorldInterfaceOcclusion=WorldInterfaceOcclusion(),val contourSource:NativePacketSource?=null,val cost:WorldInterfaceCost=WorldInterfaceCost(),
+                                 val lightSky:Boolean = true)
 
 /** The GPU and touch rays use the same physical face. The stable inscriptions and live
  * readout keep separate owners so a countdown does not rebuild the town or its lettering. */

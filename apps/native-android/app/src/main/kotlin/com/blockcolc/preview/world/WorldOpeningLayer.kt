@@ -7,7 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -25,22 +24,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.PathParser
 import com.blockcolc.preview.BuildConfig
-import com.blockcolc.world.WorldInterfaceScene
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Cold-start controls and artwork share a single transform. The native world has
- * already submitted a GPU frame when the black field starts to become transparent. */
+/** The outline can breathe during startup. The screen controls never inherit that transform. */
 @Composable internal fun WorldOpeningLayer(
     cached: WorldOpeningArt?,
     prepared: WorldOpeningArt? = null,
-    scene: WorldInterfaceScene? = null,
     geometryReady: Boolean = false,
     frameReady: Boolean = false,
     foreground: Boolean = true,
@@ -54,7 +49,6 @@ import kotlinx.coroutines.withTimeoutOrNull
     val latestHandoff by rememberUpdatedState(onHandoff)
     val reveal = remember { Animatable(0f) }
     val fade = remember { Animatable(0f) }
-    val readouts = remember { Animatable(1f) }
     val settle = remember { Animatable(1f) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     fun WorldOpeningArt.fitsViewport() = fits(viewport.width.toFloat(),viewport.height.toFloat())
@@ -87,7 +81,6 @@ import kotlinx.coroutines.withTimeoutOrNull
     LaunchedEffect(frameReady, foreground, reduceMotion) {
         if (!frameReady) {
             fade.snapTo(0f)
-            readouts.snapTo(1f)
             return@LaunchedEffect
         }
         if (!foreground) return@LaunchedEffect
@@ -97,7 +90,6 @@ import kotlinx.coroutines.withTimeoutOrNull
         } else {
             val outlined=withTimeoutOrNull(360){snapshotFlow{reveal.value}.first{it>=.82f}}!=null
             if(outlined)delay(70)
-            if(showReadouts)readouts.animateTo(0f,tween(105))
             fade.animateTo(1f,tween(265))
         }
         openingPoint("opening-gpu-handoff")
@@ -118,8 +110,7 @@ import kotlinx.coroutines.withTimeoutOrNull
             scaleX = settle.value
             scaleY = settle.value
         }
-        BoxWithConstraints(camera) {
-            val visibleArt = ink
+        Box(camera) {
             Canvas(Modifier.fillMaxSize()) {
                 fun draw(path: Path?, art: WorldOpeningArt?, weight: Float, alpha: Float) {
                     val outline = art?.outline ?: return
@@ -133,33 +124,6 @@ import kotlinx.coroutines.withTimeoutOrNull
                 val buildingInk=(.96f-.34f*reveal.value)*contourStrength
                 draw(buildings,ink,1.12f,buildingInk*.18f)
                 draw(buildings,ink,.58f,buildingInk)
-            }
-            val clock = scene?.objects?.firstOrNull { it.id in setOf("clock/idle", "clock/focus", "clock/rest") }
-            val summary = scene?.objects?.firstOrNull { it.id == "clock/info" }
-            val clockAt = visibleArt?.clock ?: WorldOpeningPosition(310, 760)
-            val summaryAt = visibleArt?.summary ?: WorldOpeningPosition(702, 185)
-            if (clock != null && showReadouts) Column(
-                Modifier.offset(maxWidth * (clockAt.x / 1000f) - 64.dp, maxHeight * (clockAt.y / 1000f) - 31.dp)
-                    .width(156.dp).graphicsLayer {
-                        rotationY = -7f
-                        rotationX = 2f
-                        alpha = readouts.value
-                    },
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                if (clock.text.isNotBlank()) Text(clock.text, color = Color.White.copy(alpha = .78f), style = MaterialTheme.typography.labelSmall)
-                Text(clock.value, color = Color.White, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Light)
-            }
-            if (summary != null && showReadouts) Column(
-                Modifier.offset(maxWidth * (summaryAt.x / 1000f) - 28.dp, maxHeight * (summaryAt.y / 1000f) - 17.dp)
-                    .graphicsLayer {
-                        rotationY = 8f
-                        rotationX = -2f
-                        alpha = readouts.value
-                    }
-            ) {
-                Text(summary.text, color = Color.White, style = MaterialTheme.typography.labelMedium)
-                if (summary.value.isNotBlank()) Text(summary.value, color = Color.White.copy(alpha = .72f), style = MaterialTheme.typography.labelSmall)
             }
         }
         if (!frameReady && (onSettings != null || onRetry != null)) Column(

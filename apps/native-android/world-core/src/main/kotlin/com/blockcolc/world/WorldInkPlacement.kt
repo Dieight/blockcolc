@@ -19,6 +19,21 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             return sun.nightFactor<.76 && luminance>94
         }
     }
+    /** Camera-only path. The Android workspace owns all readable ink and hit areas. */
+    fun cameraFrame(scene: WorldInterfaceScene, anchor: WorldInterfaceAnchor): WorldInterfaceLayout {
+        val raw = WorldInterfaceArchitecture.layout(scene.copy(objects = emptyList()), anchor)
+        if (width <= 0 || height <= 0) return WorldInterfaceLayout(scene, raw.framing, emptyList(), emptyList())
+        fun project(framing: WorldInterfaceFraming): WorldScreenProjection {
+            val orbit = NativeWorldNavigation(camera, homes, width.toDouble() / height)
+            orbit.interior(room)
+            orbit.interfaceFraming(framing)
+            orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER, framing.anchor.subject?.id), true)
+            return orbit.projection(width, height)
+        }
+        val framing = WorldDistrictTour.visibleGallery(raw.framing, meshes, ::project)
+        return WorldInterfaceLayout(scene, framing, emptyList(), emptyList(), project(framing))
+    }
+
     fun place(layout:WorldInterfaceLayout):WorldInterfaceLayout{
         if(width<=0 || height<=0)return layout
         fun project(framing: WorldInterfaceFraming): WorldScreenProjection {
@@ -130,9 +145,6 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 if(o.id=="overview/summary")return skySlot(if(wide).208 else .302,upper,if(wide).285 else .448,
                     .147,.82,if(wide).183 else .191)
                 if(o.id=="overview/directory")return skySlot(if(wide).774 else .739,upper-.002,if(wide).218 else .292,.096,.91,.13)
-                if(o.id=="directory/destination")return skySlot(.620,upper,if(wide).215 else .322,.118,.86,.14)
-                if(o.id=="directory/previous")return skySlot(if(wide).459 else .377,upper,if(wide).066 else .094,.104,.86,.12)
-                if(o.id=="directory/next")return skySlot(if(wide).785 else .847,upper,if(wide).066 else .094,.104,.88,.12)
                 if(o===hero)return Mark(.36,.17,.54,.164,.94)
                 if(o.id=="overview/goal")return Mark(.26,.31,.43,.141,.87)
                 if(o.id=="overview/buildings")return Mark(.73,.31,.43,.141,.89)

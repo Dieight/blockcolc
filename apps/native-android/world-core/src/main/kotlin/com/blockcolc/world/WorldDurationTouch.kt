@@ -9,8 +9,9 @@ class WorldDurationTouch(
     private val startX: Float, private val startY: Float,
     private val width: Float, private val slop: Float
 ) {
-    private enum class Intent { TAP, SCRUB, REJECT }
+    private enum class Intent { TAP, SCRUB, EXPAND, REJECT }
     private var intent = Intent.TAP
+    private var expand = false
     val tapping get() = intent == Intent.TAP
     var minutes = scale.minutes
         private set
@@ -21,13 +22,19 @@ class WorldDurationTouch(
         val dy = y - startY
         if (tapping && hypot(dx, dy) > slop) {
             // Match the gallery's directional bias. Once moved, a retrace cannot turn into a tap.
-            intent = if (abs(dx) >= abs(dy) * 1.30f) Intent.SCRUB else Intent.REJECT
+            intent = when {
+                abs(dx) >= abs(dy) * 1.30f -> Intent.SCRUB
+                -dy >= abs(dx) * 1.30f -> Intent.EXPAND
+                else -> Intent.REJECT
+            }
         }
+        expand = intent == Intent.EXPAND && -dy >= slop * 2.5f && -dy > abs(dx)
         if (intent == Intent.SCRUB) minutes = scale.move((dx / width.coerceAtLeast(1f)).toDouble())
     }
 
     fun release(): String = when {
         tapping -> "time/arm"
+        expand -> "open/plan"
         intent == Intent.SCRUB && minutes != scale.minutes -> "time/commit/$minutes"
         else -> "time/cancel"
     }

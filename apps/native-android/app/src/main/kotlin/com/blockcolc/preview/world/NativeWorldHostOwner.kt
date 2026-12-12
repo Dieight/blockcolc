@@ -62,7 +62,6 @@ internal class NativeWorldHostOwner(
     private var resetVersion = 0L
     private val appContext=context.applicationContext
     private var labelFont="system"
-    private var cachedLabelCompiler:Pair<String,WorldInterfaceCompiler>?=null
     private val districtWorker=java.util.concurrent.Executors.newSingleThreadExecutor{task->Thread(task,"blockcolc-district")}
     private var districtTask:java.util.concurrent.Future<*>?=null
     private var districtEpoch=0L
@@ -111,7 +110,8 @@ internal class NativeWorldHostOwner(
     fun interfaceScene(value:WorldInterfaceScene?,buildingId:String?,font:String){
         if(closed||value==districtScene&&buildingId==districtBuilding&&labelFont==font)return
         labelFont=font
-        if(value==null || value.site!=districtScene?.site){
+        if (value == null || districtScene == null ||
+            (value.site == WorldInterfaceSite.STUDY) != (districtScene?.site == WorldInterfaceSite.STUDY)) {
             interfaceReady=false
             interfacePrepared=false
         }
@@ -171,7 +171,6 @@ internal class NativeWorldHostOwner(
         val realWorld=districtPick
         val pose=study.roomScene?.pose
         val town=study.roomTargets
-        val font=labelFont
         val lightSky=value.shot==com.blockcolc.world.WorldInterfaceShot.OVERVIEW || com.blockcolc.world.WorldInkPlacement.lightSky(environment.atmosphere)
         val samePlacement=placedMeshes==meshes && placedViewport==viewport && placedPick===realWorld && districtAnchor==anchor && districtPaper==camera.paper && ground===districtGround && roomSource===districtRoom && districtLightSky==lightSky
         if(placingDistrict && samePlacement){
@@ -189,7 +188,7 @@ internal class NativeWorldHostOwner(
             val known=building?.let{b->cachedFacade?.takeIf{it.first==FacadeSurvey(realWorld,b.id,ratio,meshes)}?.second}
             val preview=if(manual==null && value.site==WorldInterfaceSite.CLOCK && known!=null)
                 com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,town,pose,value.shot,known) else anchor
-            view?.aimInterface(com.blockcolc.world.WorldInterfaceArchitecture.layout(value,preview).framing)
+            view?.aimInterface(com.blockcolc.world.WorldInterfaceArchitecture.layout(value.copy(objects=emptyList()),preview).framing)
         }
         val ticket=++districtEpoch
         districtTask?.cancel(true)
@@ -221,8 +220,11 @@ internal class NativeWorldHostOwner(
                     com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,town,pose,value.shot,heading)
                 }else anchor
                 val surveyNs=System.nanoTime()-beforeSurvey
-                val compiler=cachedLabelCompiler?.takeIf{it.first==font}?.second?:WorldInterfaceCompiler(AndroidWorldLettering(appContext,font)).also{cachedLabelCompiler=font to it}
-                compiler.prepare(value,address,camera.paper,ground,ink).let{built->built.copy(occlusion=occlusion,contourSource=meshes.find{it.owner=="building:"+building?.id},cost=built.cost.copy(queueNs=started-queuedAt,surveyNs=surveyNs))}
+                val frame = ink.cameraFrame(value, address)
+                WorldInterfacePackets(frame, WorldInterfaceCompiler.emptyStructure, WorldInterfaceCompiler.emptyReadout,
+                    occlusion, meshes.find { it.owner == "building:" + building?.id },
+                    com.blockcolc.world.WorldInterfaceCost(placeNs = System.nanoTime() - beforeSurvey - surveyNs,
+                        queueNs = started - queuedAt, surveyNs = surveyNs), lightSky)
             }.onSuccess{result->main.post{
                 if(!closed&&ticket==districtEpoch){
                     districtPackets=result
@@ -243,7 +245,7 @@ internal class NativeWorldHostOwner(
                                 val bearing=facade?.let{com.blockcolc.world.WorldDistrictTour.facadeBearing(camera,it,town,realWorld,grazers,ratio,occlusion,sun,meshes)}
                                 val anchor=com.blockcolc.world.WorldDistrictTour.anchor(WorldInterfaceSite.CLOCK,camera,facade,town,null,resume.shot,bearing)
                                 val ink=com.blockcolc.world.WorldInkPlacement(camera,town,null,viewport.first,viewport.second,realWorld,occlusion,meshes,lightSky)
-                                ink.place(com.blockcolc.world.WorldInterfaceArchitecture.layout(resume,anchor))
+                                ink.cameraFrame(resume,anchor)
                             }
                         }
                     }

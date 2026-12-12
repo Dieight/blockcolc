@@ -16,7 +16,8 @@ internal fun WorldWorkspaceDraft.statisticsRange(s: WorkspaceUiState): Statistic
 internal class WorldBuildingGallery(
     private val state: WorkspaceUiState,
     selectedId: String?,
-    private val period: StatisticsRange? = null
+    private val period: StatisticsRange? = null,
+    private val includeFoundations: Boolean = false
 ) {
     private val english=state.preferences.language=="en"
     private fun tr(zh:String,en:String)=if(english)en else zh
@@ -26,7 +27,7 @@ internal class WorldBuildingGallery(
         .groupBy { it.buildingId!! }.mapValues { (_, entries) -> entries.sumOf { it.durationMs } }
     // Stable within completion groups. Dates never fall back to all-time records.
     val buildings = state.workspace?.memories?.buildings.orEmpty()
-        .filter { (it.progress > 0 || complete(it)) && (period == null || it.id in contributions) }
+        .filter { (includeFoundations || it.progress > 0 || complete(it)) && (period == null || it.id in contributions) }
         .sortedBy { if (complete(it)) 0 else 1 }
     private val index=buildings.indexOfFirst{it.id==selectedId}.coerceAtLeast(0)
     val current=buildings.getOrNull(index)
@@ -76,8 +77,11 @@ internal class WorldBuildingGallery(
             add(WorldInterfaceObject("gallery/subject", WorldInterfaceRole.DISPLAY, name, value, action = "gallery/details"))
             if(buildings.size>1){
                 add(WorldInterfaceObject("gallery/track", WorldInterfaceRole.ENTRY, "${index+1} / ${buildings.size}",
-                    action="gallery/track", rangeStart=index==0, rangeEnd=index==buildings.lastIndex))
+                    action="gallery/track", rangeStart=index==0, rangeEnd=index==buildings.lastIndex,
+                    position=index, count=buildings.size))
             }
         }
+        add(WorldInterfaceObject("gallery/exit", WorldInterfaceRole.ACTION,
+            tr("返回", "Back"), action = "gallery/exit"))
     }
 }

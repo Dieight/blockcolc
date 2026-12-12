@@ -65,7 +65,8 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
             "appearance" -> NativeSection(ui.text(SettingsCatalog.group("appearance").title)){
             NativeSettingAnchor("界面风格"){
                 NativeSettingsOptionTitle(ui.text("界面风格")){
-                    NativeInfoAction(ui.text("界面风格"),ui.text("点建筑上的物件进行操作。单指环顾，双指缩放，双指横扫前往另一处建筑。"))
+                    NativeInfoAction(ui.text("界面风格"),if (ui.language == "en") "Tap the time to edit your plan. Drag the scale to set the duration. Tap the summary to explore, then tap a building and swipe between buildings."
+                        else "点时间调整计划，拖刻度调时。点摘要看全景，单指环顾，双指缩放。点建筑看近景，左右滑动切换。")
                 }
                 NativeSegments(
                     listOf("classic" to ui.text("经典界面"),"immersive" to ui.text("沉浸式界面")),

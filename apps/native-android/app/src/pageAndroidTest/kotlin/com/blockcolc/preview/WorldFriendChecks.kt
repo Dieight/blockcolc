@@ -41,13 +41,7 @@ internal fun checkImmersiveFriends(test:ImmersivePageInstrumentation){
         val evidence=WorldVisualEvidence(test,"flow-friends")
         evidence.waitForAction("overview/open")
         evidence.tap("overview/open")
-        evidence.waitForAction("overview/directory")
-        evidence.tap("overview/directory")
-        for(destination in listOf("nav/statistics","nav/study","nav/friends")){
-            evidence.waitForAction("directory/next")
-            evidence.tap("directory/next")
-            evidence.waitForAction(destination)
-        }
+        evidence.waitForAction("nav/friends")
         evidence.tap("nav/friends")
         waitForFact("signed-out station"){visible("登录账户")&&glass()}
         evidence.still("friends-signed-out")

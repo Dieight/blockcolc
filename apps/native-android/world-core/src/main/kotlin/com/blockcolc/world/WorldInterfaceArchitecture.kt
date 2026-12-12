@@ -91,23 +91,20 @@ object WorldInterfaceArchitecture {
             val depth=if(close).82 else .30+row*.15+abs(x)*.06
             val text=legend(o)
             val tint=if(o.role==WorldInterfaceRole.ACTION && o.action==null)0xb6c2c7 else 0xffffff
-            val type=when{ overview && (o.id=="overview/directory" || o.id.startsWith("directory/"))->WorldInkType.SKY_NAV
-                o.id=="gallery/subject" || o.id=="directory/destination"->WorldInkType.TITLE
+            val type=when{ overview && o.id.startsWith("nav/")->WorldInkType.SKY_NAV
+                o.id=="gallery/subject"->WorldInkType.TITLE
                 o.id=="gallery/track" ->WorldInkType.SKY_METRIC
                 o.role==WorldInterfaceRole.METER ->WorldInkType.FIGURE
                 else->WorldInkType.LABEL }
             inscribe(o,text,x,y,depth,if(close)3.45 else 8.65/columns,if(close).83 else .97,tint=tint,type=type)
-            if (o.id == "gallery/track") {
-                if (!o.rangeStart) detail(o,"",WorldInkDetail.PREVIOUS,WorldInkType.FIGURE,.28,.40,WorldGalleryArrow.PREVIOUS)
-                if (!o.rangeEnd) detail(o,"",WorldInkDetail.NEXT,WorldInkType.FIGURE,.28,.40,WorldGalleryArrow.NEXT)
-            }
+
             if(o.id=="overview/directory")detail(o,"",WorldInkDetail.ANCHOR,WorldInkType.FIGURE,.72,.20,WorldInkAnchor)
         }
         // Bind a small, finite air field to the main reading groups. Calendar
         // dates and directory arrows share the field of their heading.
         val airSources=when {
             close -> listOfNotNull(primary,scene.objects.find{it.id=="clock/info"})
-            overview -> listOfNotNull(primary?:scene.objects.find{it.id=="directory/destination"},scene.objects.find{it.id=="overview/directory"})
+            overview -> listOfNotNull(primary,scene.objects.find{it.id=="overview/directory"})
             scene.shot==WorldInterfaceShot.GALLERY -> listOfNotNull(scene.objects.find{it.id=="gallery/subject"})
             else -> listOfNotNull(primary,ordinaryAnchor(remainder))
         }

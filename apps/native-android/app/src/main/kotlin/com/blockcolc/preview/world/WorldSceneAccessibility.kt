@@ -13,13 +13,13 @@ import com.blockcolc.world.WorldInterfaceControls
 import kotlin.math.ceil
 import kotlin.math.floor
 
-/** Virtual descendants of the real GPU view. Coordinates always come from the current camera. */
+/** The accessibility tree and direct touch share the visible screen rectangles. */
 internal class WorldSceneAccessibility(
     private val view: View,
     private val controls: WorldInterfaceControls,
     private val activate: (String) -> Unit,
     private val english: Boolean,
-    private val scale: () -> com.blockcolc.world.WorldInterfaceTimeScale?
+    private val scene: () -> com.blockcolc.world.WorldInterfaceScene
 ) : View.AccessibilityDelegate() {
     private val manager = view.context.getSystemService(AccessibilityManager::class.java)
     private val ids = mutableMapOf<String, Int>()
@@ -31,13 +31,16 @@ internal class WorldSceneAccessibility(
     private fun number(key: String) = ids.getOrPut(key) { next++ }
     private fun target(id: Int) = controls.interfaceTargets().firstOrNull { number(it.id) == id }
     private fun spokenName(item: WorldInterfaceTarget) = when (item.id) {
-        "directory/previous" -> if (english) "Previous destination" else "前一个目的地"
-        "directory/next" -> if (english) "Next destination" else "后一个目的地"
         "gallery/track" -> if (english) "Next building, ${item.text}" else "切换建筑，${item.text}"
         else -> item.text
     }
-    private fun durationControl(item: WorldInterfaceTarget) =
-        item.id == "clock/scale" || item.id == "clock/idle" && item.action == "timer/start"
+    private fun rangeFor(item: WorldInterfaceTarget): com.blockcolc.world.WorldInterfaceTimeScale? = when (item.id) {
+        "clock/scale", "clock/idle" -> scene().timeScale
+        "gallery/track" -> scene().objects.firstOrNull { it.id == item.id && it.count > 1 }?.let {
+            com.blockcolc.world.WorldInterfaceTimeScale(it.position + 1, 1, it.count, 1)
+        }
+        else -> null
+    }
 
     private fun bounds(item: WorldInterfaceTarget) = Rect(floor(item.left).toInt(), floor(item.top).toInt(),
         ceil(item.right).toInt(), ceil(item.bottom).toInt())
@@ -73,8 +76,8 @@ internal class WorldSceneAccessibility(
                     else AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS)
                 isClickable = item.action.isNotEmpty()
                 if (isClickable) addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
-                if (durationControl(item)) scale()?.let { range ->
-                    if (item.id == "clock/scale") className = "android.widget.SeekBar"
+                rangeFor(item)?.let { range ->
+                    if (item.id != "clock/idle") className = "android.widget.SeekBar"
                     rangeInfo=AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT,
                         range.minMinutes.toFloat(),range.maxMinutes.toFloat(),range.minutes.toFloat())
                     isScrollable=true
@@ -91,7 +94,7 @@ internal class WorldSceneAccessibility(
         override fun performAction(id: Int, action: Int, arguments: Bundle?): Boolean {
             if (id == View.NO_ID) return view.performAccessibilityAction(action, arguments)
             val item = target(id) ?: return false
-            val range = if (durationControl(item)) scale() else null
+            val range = rangeFor(item)
             if (range != null) {
                 val next=when{
                     action==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD->range.minutes+range.stepMinutes
@@ -104,7 +107,8 @@ internal class WorldSceneAccessibility(
                     else->null
                 }
                 if(next!=null){
-                    activate("time/commit/"+next.coerceIn(range.minMinutes,range.maxMinutes))
+                    val value = next.coerceIn(range.minMinutes, range.maxMinutes)
+                    activate(if (item.id == "gallery/track") "gallery/seek/" + (value - 1) else "time/commit/$value")
                     event(id,AccessibilityEvent.TYPE_VIEW_SELECTED)
                     return true
                 }

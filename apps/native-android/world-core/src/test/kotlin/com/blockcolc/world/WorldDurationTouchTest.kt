@@ -18,6 +18,15 @@ class WorldDurationTouchTest {
         }
     }
 
+    @Test fun aClearUpwardSwipeOpensTheEditorWithoutCommittingMinutes() {
+        val swipe = contact()
+        swipe.move(2f, -49f)
+        assertEquals("open/plan", swipe.release())
+        assertEquals(45, swipe.minutes)
+        swipe.move(2f, -1f)
+        assertEquals("time/cancel", swipe.release())
+    }
+
     @Test fun offAxisExcursionsAndRetracesNeverArmOrStart() {
         for ((x, y) in listOf(0f to 40f, 22f to -22f, -60f to 2f)) {
             val touch = contact()

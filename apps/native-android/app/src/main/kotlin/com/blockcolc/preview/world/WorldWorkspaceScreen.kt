@@ -182,7 +182,10 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     }
     val burst=celebration?.takeIf{safeToCelebrate}
     val scene=if(burst==null)content else content.copy(objects=content.objects+burst)
-    val pageDepth=WorldPageDepth.from(scene,currentDraft.section,request!=null,post.route.isNotEmpty())
+    val quickPlan = page == "timer" && currentDraft.section == "plan" && request == null &&
+        scene.shot in setOf(WorldInterfaceShot.QUICK, WorldInterfaceShot.ARMED)
+    val pageDepth = if (quickPlan) WorldPageDepth.WORLD
+        else WorldPageDepth.from(scene,currentDraft.section,request!=null,post.route.isNotEmpty())
     val activeSheet=com.blockcolc.preview.ui.LocalNativeSheetPortal.current?.top
     val routeKey=listOf(page,currentDraft.section,request?.id.orEmpty(),post.route,post.friendId).joinToString("/")
     val rememberedOpening=remember(s,now){WorldWorkspaceProjection.scene("timer",s,WorldWorkspaceDraft(),now)}
@@ -193,7 +196,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val changingWorld=openingReleased&&!openingFailed&&(backdrop.replacingWorld||
         backdrop.requestedSettlement!=null||backdrop.requestedQuality!=null||
         backdrop.requestedNarrative!=null||backdrop.requestedBackdrop!=null)
-    val worldInput=openingReleased && frameReady && !changingWorld && !openingFailed && pageDepth==WorldPageDepth.WORLD &&
+    val worldInput=!quickPlan && openingReleased && frameReady && !changingWorld && !openingFailed && pageDepth==WorldPageDepth.WORLD &&
         activeSheet==null
     // A replacement surface or a modal can revoke input before Android sends CANCEL.
     LaunchedEffect(worldInput) {
@@ -263,15 +266,15 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             "gesture/next","gesture/previous"->{
                 if(memory.edit!=null||post.route.isNotEmpty())return
                 val delta=if(raw=="gesture/next")1 else -1
-                if (memory.draft.section in setOf("overview-directory", "stats-directory")) {
-                    if (delta > 0) "directory/next" else "directory/previous"
-                } else if(page=="statistics"&&memory.draft.section in setOf("gallery", "gallery-detail")){
+                if(page=="statistics"&&memory.draft.section in setOf("gallery", "gallery-detail")){
                     if(delta>0)"gallery/next"else"gallery/previous"
                 } else if (page == "statistics" && memory.draft.section.isEmpty()) {
                     if (delta > 0) "week/next" else "week/prev"
-                } else "nav/"+sites[(sites.indexOf(page)+delta+sites.size)%sites.size]
+                } else return
             }
             "gesture/primary"->if(memory.edit!=null)"input/save" else primary
+            "gesture/overview"->if (scene.shot == WorldInterfaceShot.GALLERY) "gallery/exit"
+                else if (scene.shot == WorldInterfaceShot.QUICK || scene.shot == WorldInterfaceShot.ARMED) "overview/open" else return
             "gesture/detail"->when(page){
                 "timer"->if(movingClock)"open/end" else "overview/open"
                 "tasks"->"open/projects"
@@ -342,9 +345,9 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val onView=remember{ {next:View,controls:WorldInterfaceControls->
         if(surface?.view!==next || surface?.controls!==controls)surface=WorldInputSurface(next,controls)
     } }
-    val currentScale=rememberUpdatedState(scene.timeScale)
+    val currentScene = rememberUpdatedState(scene)
     val accessibility=remember(surface,english,worldInput){surface?.takeIf{worldInput}
-        ?.let{WorldSceneAccessibility(it.view,it.controls,callback,english){currentScale.value}}}
+        ?.let{WorldSceneAccessibility(it.view,it.controls,callback,english){currentScene.value}}}
     DisposableEffect(accessibility){accessibility?.install();onDispose{accessibility?.close()}}
     // Refresh the virtual tree on a settled camera or changed visibility. Animation frames
     // share one notification window so a screen reader can finish speaking its current node.
@@ -399,7 +402,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             {frameReady=it},{openingFailed=true},{geometryReady=it},inputEnabled=worldInput,
             openingPose=if(openingReleased)null else currentOutline,rememberedOpening=rememberedOpening))
         fun retryWorld(){openingFailed=false;backdrop.retryWorld()}
-        if(!openingReleased) WorldOpeningLayer(currentOutline,preparedOutline,startupScene,
+        if(!openingReleased) WorldOpeningLayer(currentOutline,preparedOutline,
             geometryReady=geometryReady&&!openingFailed,frameReady=frameReady&&s.ready&&!openingFailed,
             foreground=foreground,reduceMotion=LocalNativeUi.current.reduceMotion,
             english=english,onSettings = if (s.ready && page == "timer" && pageDepth == WorldPageDepth.WORLD &&
@@ -409,12 +412,33 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             showReadouts=s.ready&&pageDepth==WorldPageDepth.WORLD&&activeSheet==null,
             onRetry=if(openingFailed)::retryWorld else null,
             onHandoff={openingReleased=true})
+        if (s.ready && pageDepth == WorldPageDepth.WORLD && activeSheet == null &&
+            !quickPlan && !openingFailed && !changingWorld && !holdGalleryExit) {
+            WorldScreenInk(worldScene, surface?.controls, s.preferences.fontStyle, !openingReleased, worldInput)
+        }
+        if (quickPlan && activeSheet == null) {
+            WorldQuickPlan(s, currentDraft, runtime::focusNow, { action("gesture/back") }) { edited ->
+                apply(WorldWorkspaceProjection.activate("plan/save", page, s, edited, runtime, runtime.focusNow()))
+            }
+        }
         val settingsPage = settings?.takeIf { s.ready && page == "settings" && currentDraft.section.isEmpty()
             && post.route.isEmpty() && request == null }
         val report=s.reportPool?.takeIf{scene.shot==WorldInterfaceShot.REPORT&&request==null}
         val viewer=cloudView.account
         val friend=post.detail(cloudView)?.takeIf { request==null && viewer!=null }
         val originalPage: (@Composable () -> Unit)? = when {
+            currentDraft.section == "goal" && request == null -> ({
+                val goal = s.workspace?.todayGoal
+                if (goal != null) {
+                    NativePageScroll {
+                        com.blockcolc.preview.ui.NativeStepper(
+                            if (english) "Daily goal" else "今日目标", goal.target, 0, 20,
+                            enabled = !s.busy && currentDraft.pending == null
+                        ) { action(if (it > goal.target) "goal/up" else "goal/down") }
+                        if (currentDraft.message.isNotBlank()) androidx.compose.material3.Text(currentDraft.message)
+                    }
+                }
+            })
             settingsPage!=null -> ({
                 NativePageState("world/settings",settingsScroll,settingsMemory) { settingsPage { post.enter() } }
             })

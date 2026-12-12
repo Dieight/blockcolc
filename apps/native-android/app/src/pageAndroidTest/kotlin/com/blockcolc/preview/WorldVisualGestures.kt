@@ -42,12 +42,20 @@ internal fun checkWorldGestures(test: ImmersivePageInstrumentation, evidence: Wo
     val origin = IntArray(2)
     test.worldUi { w = view.width; h = view.height; view.getLocationOnScreen(origin) }
     fun pt(x: Float, y: Float) = PointF(origin[0] + w * x, origin[1] + h * y)
-    fun moved(initial: Map<String, PhysicalObject>) = evidence.targets().any { after ->
-        initial[after.id]?.let { before -> abs(after.x - before.x) + abs(after.y - before.y) > w * .018f } == true
-    }
     fun checkGesture(from: String, to: String, action: String, start: List<PointF>, end: List<PointF>) {
         val before = evidence.targets().associateBy { it.id }
-        evidence.transition(from, to, action, { dragWorld(test, start, end) }, { moved(before) })
+        val field = if (start.size == 2) "interfaceCameraRadius" else "interfaceCameraAzimuth"
+        val previous = checkNotNull(readWorldFrame(test)).getDouble(field)
+        evidence.transition(from, to, action, { dragWorld(test, start, end) }, {
+            val frame = readWorldFrame(test)
+            frame != null && abs(frame.getDouble(field)-previous) > .001 && worldTravelSettled(frame) &&
+                evidence.targets().associateBy { it.id }.let { next ->
+                    before.isNotEmpty() && before.keys == next.keys && before.all { (id, b) ->
+                        val a = next.getValue(id)
+                        b.left == a.left && b.top == a.top && b.bottom == a.bottom && b.right == a.right
+                    }
+                }
+        })
         evidence.still(to)
     }
     val from = listOf(pt(.4f, .31f))
@@ -57,5 +65,11 @@ internal fun checkWorldGestures(test: ImmersivePageInstrumentation, evidence: Wo
     val narrow = listOf(pt(.43f, .34f), pt(.57f, .34f))
     val wide = listOf(pt(.39f, .34f), pt(.61f, .34f))
     checkGesture("quick", "quick-zoom", "gesture/pinch", narrow, wide)
-    checkGesture("quick-zoom", "quick", "gesture/pinch-back", wide, narrow)
+    evidence.transition("quick-zoom", "overview", "gesture/overview", { dragWorld(test, wide, narrow) }, {
+        evidence.targetFor("overview/back") != null && readWorldFrame(test)?.let(::worldTravelSettled) == true
+    })
+    checkGesture("overview", "overview-zoom", "gesture/pinch", narrow, wide)
+    evidence.transition("overview-zoom","quick","overview/back",{ evidence.tap("overview/back") },{
+        evidence.targetFor("open/plan") != null && readWorldFrame(test)?.let(::worldTravelSettled) == true
+    })
 }
