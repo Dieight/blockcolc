@@ -1133,7 +1133,11 @@ class P3NativePagesTest {
                 emit(data)
                 assertLampInPanel(false)
                 if (!large) compose.onNodeWithText("旅人01、旅人18").assertIsDisplayed()
-                compose.onNodeWithText("2 人专注中").assertIsDisplayed()
+                val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                compose.onNodeWithText("2 人专注中", useUnmergedTree = true).assertIsDisplayed()
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+                val statusLayout = layouts.single()
+                assertFalse("Truncated friend count", (0 until statusLayout.lineCount).any { statusLayout.isLineEllipsized(it) })
                 compose.waitUntil(30000) { !frame().getBoolean("cameraInMotion") }
                 screen("friends-$mode-normal")
                 if (focus) {

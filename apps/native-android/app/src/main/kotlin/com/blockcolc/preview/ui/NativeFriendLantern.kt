@@ -124,6 +124,7 @@ internal val LocalFriendLanterns = compositionLocalOf<FriendLanterns?> { null }
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val count = board.active.size
+    val largeType = LocalDensity.current.fontScale >= 1.4f
     val title = cloudText("好友灯牌", "Friends")
     val names = board.active.take(2).joinToString(cloudText("、", ", ")) { it.name }
     val status = when {
@@ -143,6 +144,7 @@ internal val LocalFriendLanterns = compositionLocalOf<FriendLanterns?> { null }
         modifier.widthIn(min = 44.dp, max = when {
             compact -> 72.dp
             glass -> 300.dp
+            largeType -> 224.dp
             else -> 152.dp
         }).heightIn(min = 44.dp)
             .testTag(if (glass) "minimal-friend-lantern" else "friend-lantern")
@@ -163,15 +165,16 @@ internal val LocalFriendLanterns = compositionLocalOf<FriendLanterns?> { null }
         if (compact) {
             if (count > 0) Text(count.toString(), style = type.labelLarge, color = ink, maxLines = 1)
         } else if (glass) {
-            if (count in 1..2 && !board.focusing && LocalDensity.current.fontScale < 1.4f) {
+            if (count in 1..2 && !board.focusing && !largeType) {
                 Text(names, Modifier.weight(1f, fill = false), style = type.bodySmall,
                     color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(status, style = type.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         } else {
             Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.End) {
-                Text(status, style = type.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (names.isNotBlank() && LocalDensity.current.fontScale < 1.5f) {
+                Text(status, style = type.labelLarge, color = ink, maxLines = if (largeType) 2 else 1,
+                    overflow = TextOverflow.Ellipsis)
+                if (names.isNotBlank() && !largeType) {
                     Text(names, style = type.bodySmall, color = colors.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
