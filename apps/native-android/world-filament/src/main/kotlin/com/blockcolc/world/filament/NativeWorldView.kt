@@ -231,6 +231,9 @@ class NativeWorldView(
     private var openingFinished: (() -> Unit)? = null
     private var orthographicEyeOffset = 0.0
     private var visibleBottom: Int? = null
+    private var postProcessBottom: Int? = null
+    private var sceneRegion: SceneClip? = null
+    private val limitHiddenRows = optimizeRendering && generatedMode
 
     private fun platformMotionAllowed() = runCatching {
         if (android.os.Build.VERSION.SDK_INT >= 26) android.animation.ValueAnimator.areAnimatorsEnabled()
@@ -337,8 +340,11 @@ class NativeWorldView(
         } else {
             camera?.setProjection(fov, aspect, frame.near, frame.far, Camera.Fov.VERTICAL)
         }
-        camera?.setScaling(1.0, window.scaleY)
-        camera?.setShift(0.0, window.shiftY)
+        // Anchor a shorter offscreen viewport at the origin. Keep the same
+        // projected pixel coordinates when measured from its top edge.
+        val clip = sceneRegion
+        camera?.setScaling(1.0, clip?.scale(window.scaleY) ?: window.scaleY)
+        camera?.setShift(0.0, clip?.shift(window.shiftY) ?: window.shiftY)
         packets?.projectFog(navigation?.atmosphericDistance ?: radius, orthographicEyeOffset)
         queueListener()
     }
@@ -486,6 +492,7 @@ class NativeWorldView(
         val generated = pendingGenerated
         val p = PacketRenderer(e, s, context.assets, cullingEnabled, surfaceEffects, surfaceOptics, nightReflections, fogEnabled, initialCloudSeconds = clock.cloudSeconds, initialWeatherElapsedMs = clock.weatherElapsedMs.toFloat())
         packets = p
+        p.batchSettlements = limitHiddenRows
         if (generated != null && cacheDirectionalShadows(generated)) {
             lightingRig.directionalShadows = DirectionalShadowCache.create(e)
             p.directionalShadows = lightingRig.directionalShadows
@@ -674,7 +681,11 @@ class NativeWorldView(
             if (local) {
                 val previous = adoptGeneratedEnvironment(old, input.environment, input.camera)
                 try {
-                    if (changed.isNotEmpty()) check(old.replaceGeneratedMany(changed, changed.associate { it.owner to checkNotNull(old.ownerToken(it.owner)) }, animals = input.animals).accepted)
+                    if (changed.isNotEmpty()) {
+                        val updates = old.coupledOwners(changed, input.sources)
+                        val tickets = updates.associate { it.owner to checkNotNull(old.ownerToken(it.owner)) }
+                        check(old.replaceGeneratedMany(updates, tickets, animals = input.animals).accepted)
+                    }
                 } catch (error: Throwable) {
                     try { adoptGeneratedEnvironment(old, previous.uniforms, previous.camera) } catch (rollback: Throwable) { error.addSuppressed(rollback) }
                     throw error
@@ -687,6 +698,7 @@ class NativeWorldView(
                 if (wantsCache && previousShadows == null) stagedShadows = DirectionalShadowCache.create(e)
                 val nextShadows = if (wantsCache) previousShadows ?: stagedShadows else null
                 next.directionalShadows = nextShadows
+                next.batchSettlements = limitHiddenRows
                 try {
                     next.loadGenerated(input)
                     lightingRig.install(e, s, input.lighting, next.hasSkyBackdrop, shadowsEnabled, sceneDistance(), input.post.direct)
@@ -985,7 +997,16 @@ class NativeWorldView(
         visibleBottom = bottom
         if (width <= 0 || height <= 0) return
         val crop = bottom?.let { android.graphics.Rect(0, 0, width, it.coerceIn(0, height)) }
-        if (clipBounds != crop) { clipBounds = crop; surface.clipBounds = crop }
+        if (clipBounds != crop) {
+            clipBounds = crop
+            surface.clipBounds = crop
+            if (limitHiddenRows) render.post {
+                if (closed || failed) return@post
+                postProcessBottom = crop?.bottom
+                cameraDirty = true
+                requestFrame()
+            }
+        }
     }
 
     fun copyBackdrop(target: android.graphics.Bitmap, handler: Handler, done: (Boolean) -> Unit): Boolean {
@@ -1038,6 +1059,13 @@ class NativeWorldView(
         val c = camera ?: return; val r = renderer ?: return; val chain = swap ?: return; val v = view ?: return
         try {
             if (frameQueue?.hasSpace() == false) { requestFrame(); return }
+            val normalView = navigation?.orthographic != true && currentInterior == null
+            colorPipeline?.visibleRegion(if (normalView) postProcessBottom else null)
+            val clip = colorPipeline?.sceneClip
+            if (sceneRegion != clip) {
+                sceneRegion = clip
+                cameraDirty = true
+            }
             if (navigation?.transitionActive == true && navigation?.advanceOpening(timestamp) == true) cameraDirty = true
             val animated = (runtimeEnabled && stormMotionAllowed && packets?.hasAnimation == true || scenePlayback != null) && !colorProbe
             val measure = if (BuildConfig.NATIVE_DIAGNOSTICS) orbit else null
@@ -1055,6 +1083,7 @@ class NativeWorldView(
                     if (weatherOnly || animalOnly) 0f else clock.cascadeSeconds,
                     if (weatherOnly || animalOnly) 0f else clock.weatherElapsedMs.toFloat(),
                     runtimeEnabled && stormMotionAllowed && !weatherOnly && !animalOnly,
+                    waitForCamera = limitHiddenRows && cameraDirty,
                 )
             }
             if (animalProbe != null && runtimeEnabled) {
@@ -1083,8 +1112,13 @@ class NativeWorldView(
             c.lookAt(target[0] + horizontal * sin(azimuth), target[1] + viewRadius * sin(pitch), target[2] + horizontal * cos(azimuth), target[0], target[1], target[2], 0.0, 1.0, 0.0)
             packets?.moveSky(target[0] + horizontal * sin(azimuth), target[1] + viewRadius * sin(pitch), target[2] + horizontal * cos(azimuth), frame.skyRadius)
             val cached = lightingRig.prepareDirectionalShadows(e, currentInterior != null, generatedPost?.bloom == true)
+            // Preserve interactive admission. Allow the primed camera glide
+            // to use the same bounded queue even without a cached sun.
+            val moving = (cached && gestureChangedCamera) ||
+                (openingPlaying && limitHiddenRows && normalView)
+            if (moving && frameQueue == null) frameQueue = WorldFrameQueue(e)
             val accepted = r.beginFrame(chain, timestamp)
-            if (accepted || (cached && gestureChangedCamera && frameQueue?.canContinueDrag == true)) {
+            if (accepted || (moving && frameQueue?.canContinueMotion == true)) {
                 lightingRig.directionalShadows?.draw(r)
                 colorPipeline?.draw(r) ?: r.render(v); r.endFrame()
                 val stage = scenePlayback?.stage
@@ -1093,7 +1127,7 @@ class NativeWorldView(
                     if (stage == SceneMotion.FALLING || stage == SceneMotion.CONTACT) constructionFrames++
                     if (stage == SceneMotion.CONTACT) constructionContactFrames++
                 }
-                if (cached) frameQueue?.submitted()
+                if (cached || moving) frameQueue?.submitted()
                 cameraDirty = false; gestureChangedCamera = false; lastDrawNs = timestamp
                 if (openingPlaying && navigation?.openingActive != true) {
                     openingPlaying = false; openingFinished?.let { main.post(it) }; openingFinished = null
