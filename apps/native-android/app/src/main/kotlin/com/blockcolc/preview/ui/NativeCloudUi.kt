@@ -1,5 +1,10 @@
 package com.blockcolc.preview.ui
 
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Build
 import android.os.SystemClock
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -201,6 +206,42 @@ import org.json.JSONObject
     }
 }
 
+/** Do not leave an authorized image visible until the next ten-second poll. */
+@Composable private fun FriendNetworkWatch(controller: NativeCloudController, account: String) {
+    val context = LocalContext.current
+    DisposableEffect(context, controller, account) {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+            ?: return@DisposableEffect onDispose {}
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            // Callbacks are serialized by Android. API 23 reports each network,
+            // so losing Wi-Fi must not count as offline if cellular is still up.
+            val networks = mutableSetOf<Network>()
+            var lost = false
+            override fun onAvailable(network: Network) {
+                if (Build.VERSION.SDK_INT >= 24) networks.clear()
+                networks.add(network)
+                if (lost) controller.community.refreshChangedFriends()
+                lost = false
+            }
+            override fun onLost(network: Network) {
+                networks.remove(network)
+                if (networks.isEmpty()) {
+                    lost = true
+                    controller.community.networkLost(account)
+                }
+            }
+        }
+        val registered = runCatching {
+            if (Build.VERSION.SDK_INT >= 24) manager.registerDefaultNetworkCallback(callback)
+            else manager.registerNetworkCallback(NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), callback)
+        }.isSuccess
+        onDispose {
+            if (registered) runCatching { manager.unregisterNetworkCallback(callback) }
+        }
+    }
+}
+
 @Composable internal fun NativeCloudPanels(controller:NativeCloudController,view:CloudView,accountOpen:Boolean,friendsOpen:Boolean,onCloseAccount:()->Unit,onCloseFriends:()->Unit){
     val english=LocalNativeUi.current.language=="en"
     val focus=LocalFocusManager.current
@@ -331,7 +372,10 @@ import org.json.JSONObject
                     controller.account(JSONObject().put("friendsEnabled",true),account.getString("id"))
                 },Modifier.fillMaxWidth(),pending=view.accountPending,enabled=!view.busy&&!view.accountPending)
             }
-            else->key(account.getString("id")){ NativeFriendsPanel(controller,view,onRemove={removing=it}) }
+            else->key(account.getString("id")){
+                if (view.friends.isNotEmpty()) FriendNetworkWatch(controller, account.getString("id"))
+                NativeFriendsPanel(controller,view,onRemove={removing=it})
+            }
         }
         CloudError(view.friendsError)
         if(view.accountPending)NativeText(tr("设置待同步，云端权限暂未更新。","Settings pending. Cloud access has not changed yet."),

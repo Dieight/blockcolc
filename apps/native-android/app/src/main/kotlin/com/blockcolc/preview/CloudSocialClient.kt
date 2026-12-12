@@ -13,6 +13,7 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /** Runs friend summary, history, order persistence, and integration token
  * queries on their own single-thread executor separate from workspace sync. */
@@ -28,6 +29,19 @@ internal class CloudSocialClient(
     private val friendsWorker = Executors.newSingleThreadExecutor { Thread(it, "blockcolc-cloud-friends") }
     private val friendsQueued = AtomicBoolean()
     private val previewSlots = Semaphore(2)
+    private val networkEpoch = AtomicLong()
+
+    // Invalidate in-flight responses as well as images already on screen. Only
+    // a summary started after the loss may make a card readable again.
+    fun networkLost(account: String) {
+        val login = currentSession()?.takeIf { it.account == account } ?: return
+        networkEpoch.incrementAndGet()
+        publish { view ->
+            if (currentSession() === login && view.account?.optString("id") == account)
+                view.copy(friendsError = "NETWORK_UNAVAILABLE")
+            else view
+        }
+    }
 
     // Like friend order, this is a local presentation choice, never a grant.
     fun readFriendHouses(account: String): Boolean =
@@ -58,13 +72,14 @@ internal class CloudSocialClient(
     }
 
     private fun loadFriends(login: CloudSession) {
+        val epoch = networkEpoch.get()
         if (currentView().account?.optBoolean("friendsEnabled") != true) {
-            publish { it.copy(friends = emptyList(), friendsError = null) }
+            publish { if (currentSession() === login) it.copy(friends = emptyList(), friendsError = null) else it }
             return
         }
         val rows = transport.request("/v1/friends/summary", "GET", login.token, null, timeoutMillis = 8000).getJSONArray("friends")
         publish { current ->
-            if (currentSession() !== login) current
+            if (currentSession() !== login || networkEpoch.get() != epoch) current
             else current.copy(friends = List(rows.length()) { index -> rows.getJSONObject(index) }, friendsError = null)
         }
     }
@@ -164,9 +179,11 @@ internal class CloudSocialClient(
         com.blockcolc.presentation.SettlementHistory {
         require(UUID_PATTERN.matches(friend))
         val login = currentSession()?.takeIf { it.account == account } ?: throw CloudFailure("UNAUTHORIZED")
+        val epoch = networkEpoch.get()
         fun ensureVisible() {
             if (currentSession() !== login || !ioAllowed()) throw CloudFailure("UNAUTHORIZED")
-            if (!currentView().mayReadVillage(account, friend)) throw CloudFailure("VILLAGE_PRIVATE")
+            if (epoch != networkEpoch.get() || !currentView().mayReadVillage(account, friend))
+                throw CloudFailure("VILLAGE_PRIVATE")
         }
         ensureVisible()
         return previewSlots.withPermit {

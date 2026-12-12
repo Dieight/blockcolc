@@ -34,6 +34,11 @@ class FriendHouseVisibilityTest {
             assertTrue(view.mayReadVillage("A", "friend"))
             assertTrue(view.account!!.getJSONObject("sharing").getBoolean("status"))
             assertEquals(original, friend.toString())
+            first.networkLost("B")
+            assertTrue(view.mayReadVillage("A", "friend"))
+            first.networkLost("A")
+            assertFalse(view.mayReadVillage("A", "friend"))
+            assertEquals("NETWORK_UNAVAILABLE", view.friendsError)
             assertFalse(reopened.readFriendHouses("A"))
             assertTrue(reopened.readFriendHouses("B"))
 
