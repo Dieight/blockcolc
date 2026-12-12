@@ -52,6 +52,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     }
     fun updateText(value:String){
         text=value
+        if (edit?.kind == "text" && draft.message.isNotBlank()) draft = draft.copy(message = "")
         textPage=-1
         if(edit?.id=="text/note-add")newNote.value=TextFieldValue(value,TextRange(value.length))
     }
@@ -323,7 +324,11 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             memory.textPage=(index+if(id=="input/next")1 else -1).coerceIn(0,last)
             return
         }
-        if(id=="input/cancel"){memory.dismiss();return}
+        if(id=="input/cancel"){
+            if(memory.edit?.kind == "text") memory.draft = memory.draft.copy(message = "")
+            memory.dismiss()
+            return
+        }
         if(id.startsWith("cloud/")){post.activate(id,cloud,cloudView,english)?.let(memory::start);return}
         val scrub=scene.timeScale!=null && (id.startsWith("time/preview/")||id.startsWith("time/commit/")||id=="time/cancel")
         val gestureTravel = raw.startsWith("gesture/") && (
@@ -422,7 +427,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         if (s.ready && pageDepth == WorldPageDepth.WORLD && activeSheet == null &&
             !quickPlan && !openingFailed && !changingWorld && !holdGalleryExit) {
             WorldScreenInk(worldScene, surface?.controls, s.preferences.fontStyle, !openingReleased, worldInput, earlyClock) {
-                if (earlyClock || worldInput) action(it)
+                if (earlyClock || worldInput || page == "study" && it == "gesture/back") action(it)
             }
         }
         if (quickPlan && activeSheet == null) {
@@ -490,6 +495,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             changingWorld=changingWorld,
             retryWorld=if(openingReleased&&openingFailed)::retryWorld else null,
             clarity=s.preferences.focusGlassTransparency,
+            editIssue = if (request?.kind == "text") currentDraft.message else "",
             content = originalPage)
     }
 }

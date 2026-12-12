@@ -343,6 +343,21 @@ class WorldWorkspaceProjectionTest {
         assertEquals(45, writer.prefs.focusMinutes)
     }
 
+    @Test fun namingANewProjectKeepsTheFieldAndExplainsBothBounds() {
+        val input = requireNotNull(click("text/project-add").host)
+        val blank = WorldWorkspaceProjection.commitText(input,"  ",state,draft,writer)
+        assertEquals("请输入项目名称。", blank.draft.message)
+        assertEquals("  ", blank.host?.initial)
+        val long = "字".repeat(121)
+        val over = WorldWorkspaceProjection.commitText(input,long,state,draft,writer)
+        assertEquals(long, over.host?.initial)
+        assertTrue(over.draft.message.contains("120"))
+        assertTrue(writer.commands.isEmpty())
+        val next = WorldWorkspaceProjection.commitText(input,"小桥",state,blank.draft,writer)
+        assertEquals("", next.draft.message)
+        assertTrue(writer.commands.single() is WorkspaceMutation.CreateProject)
+    }
+
     @Test fun failedWritingReopensActualTextAndSuccessfulReceiptClearsIt(){
         val input=click("text/note-add").host!!
         val saving=WorldWorkspaceProjection.commitText(input," unfinished ",state,draft,writer).draft

@@ -105,30 +105,36 @@ private class DrawnCaption {
                 else layout.copy(captionOpacity = layout.captionOpacity * fade.value)
             drawIntoCanvas { lettering.paint(it.nativeCanvas, visible, opening, reveal.value) }
         }
-        OpeningClockTargets(layout, earlyClock, clockAction)
+        val room = scene.site == WorldInterfaceSite.STUDY && scene.shot == WorldInterfaceShot.STANDARD
+        ImmediateScreenTargets(layout, earlyClock, room, enabled, clockAction)
     }
 }
 
-/** Cover only the clock's real hit boxes before the SurfaceView arrives. If the world
- * becomes ready mid-drag, this contact alone keeps its original down point until UP.
- * All later gestures return to the native surface, including two-finger gestures. */
-@Composable private fun OpeningClockTargets(layout: WorldScreenLayout, enabled: Boolean, action: (String) -> Unit) {
+/** The clock during launch and the study's exit do not depend on a presented mesh.
+ * A contact begun on the opening frame retains its down point until UP. */
+@Composable private fun ImmediateScreenTargets(
+    layout: WorldScreenLayout, earlyClock: Boolean, room: Boolean,
+    surfaceInput: Boolean, action: (String) -> Unit
+) {
+    val enabled = earlyClock || room
     var held by remember { mutableStateOf<String?>(null) }
     val current by rememberUpdatedState(layout)
     val dispatch by rememberUpdatedState(action)
     val opening by rememberUpdatedState(enabled)
     if (!enabled && held == null) return
     val density = LocalDensity.current
-    val targets = layout.openingClockTargets().filter { enabled || held == it.id }
+    val targets = if (room) layout.targets.filter { it.id == "gesture/back" }
+        else layout.openingClockTargets().filter { enabled || held == it.id }
     for (target in targets) key(target.id) {
         val latest by rememberUpdatedState(target)
         Box(Modifier.absoluteOffset { IntOffset(target.left.roundToInt(), target.top.roundToInt()) }
             .size(with(density) { (target.right - target.left).toDp() }, with(density) { (target.bottom - target.top).toDp() })
-            .semantics {
+            // Once live, the surface already exposes this exact virtual button.
+            .then(if (surfaceInput) Modifier else Modifier.semantics {
                 contentDescription = target.text
                 role = Role.Button
                 onClick { if (opening) dispatch(latest.action); opening }
-            }
+            })
             .pointerInput(layout.area, layout.scene.buildingId, layout.scene.shot) {
                 val slop = viewConfiguration.touchSlop
                 awaitEachGesture {
@@ -285,7 +291,20 @@ private class ScreenLettering(private val pixel: Typeface?, private val d: Float
         val bright = layout.light && !opening
         val ink = if (bright) darkInk else snow
         val boxes = layout.targets
-        if (!opening) {
+        val room = scene.site == WorldInterfaceSite.STUDY && scene.shot == WorldInterfaceShot.STANDARD
+        if (!opening && room) {
+            // One feathered band at each end instead of a black halo around every
+            // letter group during the flight from the bright sky into the study.
+            boxes.firstOrNull { it.id == "gesture/back" }?.let { skyWash(it.bottom * 1.65f, false) }
+            val top = boxes.filterNot { it.id == "gesture/back" || it.id == "display" }.minOfOrNull { it.top }
+            if (top != null) {
+                save()
+                translate(0f, height.toFloat())
+                scale(1f, -1f)
+                skyWash((height - top) * 1.45f, false)
+                restore()
+            }
+        } else if (!opening) {
             when (scene.shot) {
                 WorldInterfaceShot.OVERVIEW -> boxes.lastOrNull { it.id.startsWith("nav/") }?.let { skyWash(it.bottom * 1.55f, bright) }
                 WorldInterfaceShot.GALLERY -> boxes.firstOrNull { it.id == "gallery/exit" }?.let { skyWash(it.bottom * 1.65f, bright) }

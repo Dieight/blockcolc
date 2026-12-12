@@ -358,8 +358,15 @@ internal object WorldWorkspaceActions {
             return WorldWorkspaceOutcome(d.copy(endAt=end.toInstant().toEpochMilli(),message=""))
         }
         val note=request.id.startsWith("text/note-")
-        if(value.isBlank()||value.length>if(note)200 else 120)
-            return WorldWorkspaceOutcome(d.copy(message=localized(s,"请检查文字长度","Check text length")),request.copy(initial=text))
+        if (value.isBlank()) return when {
+            request.id == "text/birthday" -> invalid("请以月-日输入有效日期", "Enter a valid date as MM-DD")
+            note -> invalid("请输入便签内容。", "Enter your note.")
+            request.id.startsWith("text/project-") -> invalid("请输入项目名称。", "Enter a project name.")
+            request.id.startsWith("text/habit-") -> invalid("请输入习惯名称。", "Enter a habit name.")
+            else -> invalid("请输入任务名称。", "Enter a task name.")
+        }
+        val limit = if (note) 200 else 120
+        if (value.length > limit) return invalid("最多可输入 ${limit} 个字符。", "Enter up to ${limit} characters.")
         val id=requestId()
         val mutation:WorkspaceMutation=when{
             request.id=="text/note-add"->WorkspaceMutation.AddNote(requestId(),value)

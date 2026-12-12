@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -76,6 +78,7 @@ internal enum class WorldPageDepth(val frost: Float) {
     changingWorld: Boolean,
     retryWorld: (() -> Unit)?,
     clarity: Int,
+    editIssue: String,
     content: (@Composable () -> Unit)? = null
 ) {
     val ui = LocalNativeUi.current
@@ -97,7 +100,9 @@ internal enum class WorldPageDepth(val frost: Float) {
     val samplesWorld = !ui.reduceTransparency && frost > .005f
     val normalized = frost / WorldPageDepth.EDITOR.frost
     val diffusion = 1f - clarity.coerceIn(0,100) / 100f
-    val glassShade=(frost*.19f+minOf(frost,1f)*.17f).coerceAtMost(.68f)
+    // Index pages place small white text over the noon sky. Keep a readable
+    // base even at maximum clarity; preserve the deeper detail and editing tiers.
+    val glassShade = (.07f * frost + .49f * minOf(frost, 1f)).coerceAtMost(.70f)
     val material = NativeGlassMaterial(
         blur = (29f + 16f * diffusion) * normalized, saturation = 1f - .44f * normalized, brightness = 1f - .42f * normalized,
         tintAlpha = 0f, highlightAlpha = 0f, ceiling = 1f - .55f * normalized,
@@ -159,10 +164,10 @@ internal enum class WorldPageDepth(val frost: Float) {
                             Modifier.widthIn(max = 760.dp).fillMaxSize().align(Alignment.CenterHorizontally),
                             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 36.dp)
                         ) {
-                            if (edit != null) item("editor") { WorldPageEditor(edit, text, onText, onAction) }
+                            if (edit != null) item("editor") { WorldPageEditor(edit, text, editIssue, onText, onAction) }
                             if (edit == null && !title?.value.isNullOrBlank()) item("summary") {
                                 Text(title!!.value, style = MaterialTheme.typography.bodyLarge,
-                                    color = Color.White.copy(alpha = .79f), modifier = Modifier.padding(bottom = 22.dp))
+                                    color = Color.White.copy(alpha = .90f), modifier = Modifier.padding(bottom = 22.dp))
                             }
                             if (calendar.isNotEmpty()) {
                                 items(calendar.chunked(7)) { week -> WorldCalendarRow(week, onAction) }
@@ -213,12 +218,16 @@ internal enum class WorldPageDepth(val frost: Float) {
     }
 }
 
-@Composable private fun WorldPageEditor(edit: WorldHostAction, text: String, onText: (String) -> Unit, onAction: (String) -> Unit) {
+@Composable private fun WorldPageEditor(edit: WorldHostAction, text: String, issue: String, onText: (String) -> Unit, onAction: (String) -> Unit) {
     val focus = remember { FocusRequester() }
     val password = edit.id == "cloud/password"
     OutlinedTextField(
         text, onText,
         Modifier.fillMaxWidth().padding(vertical = 12.dp).focusRequester(focus).testTag("world-page-editor"),
+        isError = issue.isNotBlank(),
+        supportingText = if (issue.isBlank()) null else ({
+            Text(issue, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }),
         label = { Text(edit.label) }, minLines = if (password) 1 else 2, maxLines = if (password) 1 else 7,
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else KeyboardType.Text, imeAction = ImeAction.Done),
