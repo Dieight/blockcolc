@@ -374,7 +374,7 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     when(tab) {
         FriendsTab.SETTINGS -> {
             NativeToggle(cloudText("显示好友小屋","Show friend houses"),
-                description=cloudText("仅在本机显示，关闭后仍可看到专注灯牌。","On this device only. Focus signs stay visible."),
+                description=cloudText("仅影响本机聚落中的小屋和窗灯，好友分享权限不变。","Show houses and lit windows in this settlement only. Sharing permissions stay the same."),
                 value=view.showFriendHouses, onChange=onHouses)
             NativeSeparator()
             NativeSection(cloudText("默认分享","Default sharing")) { privacy() }
@@ -616,17 +616,12 @@ internal fun JSONObject.forMinimalFriend(): JSONObject {
         }
         return
     }
-    fun toggleTime() {
-        showToday = !showToday
-        if (showToday && !includesToday && prefetchedToday?.isFailure == true) retry++
-    }
-    val pane = LocalGlassFriends.current?.state
-    val clickLabel = if (pane != null) cloudText("查看好友资料", "View friend details") else action
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(
-            interactionSource = interaction, indication = null, onClickLabel = clickLabel, role = Role.Button,
+        Modifier.fillMaxWidth().clickable(
+            interactionSource = interaction, indication = null, onClickLabel = action, role = Role.Button,
         ) {
-            if (pane != null) pane.showPeer(id, directory = true) else toggleTime()
+            showToday = !showToday
+            if (showToday && !includesToday && prefetchedToday?.isFailure == true) retry++
         }.nativePressMotion(interaction).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -655,7 +650,6 @@ internal fun JSONObject.forMinimalFriend(): JSONObject {
                 content = { total -> details(total) },
             )
         }
-        if (pane != null) NativeIconAction(action, if (showToday) "friends" else "clock", ::toggleTime)
     }
 }
 

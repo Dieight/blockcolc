@@ -22,8 +22,8 @@ internal val releaseBrief: UpdateBrief? = UpdateBrief(
         ),
         BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("好友灯牌", "在普通或极简计时面板点开灯牌，就能查看好友分享的状态和今日专注时长。"),
-            BriefCopy("Friend lanterns", "Tap a lantern on either timer panel to see the status and daily focus time your friends share."),
+            BriefCopy("极简好友", "在极简好友页点按整行，可切换实时状态和今日专注时长。"),
+            BriefCopy("Friends in Minimal mode", "Tap a friend’s row to switch between live status and today’s focus time."),
         ),
         BriefItem(
             BriefKind.IMPROVED,

@@ -158,20 +158,20 @@ import kotlinx.coroutines.launch
                                 )
                             },
                             controls = {
-                                val habit = waitingHabit ?: pendingHabit
-                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center) {
-                                    if (habit != null) {
-                                        val action = if (waitingHabit != null) ui.text("选择下一栋建筑")
-                                            else ui.text("为「{0}」选下一栋", habit.title)
-                                        FormalTextAction(action, "cube", { onNextBlueprint(habit.id) },
-                                            Modifier.weight(1f, fill = false), enabled = !s.busy)
-                                        if (revealed) NativeIconAction(ui.text("返回普通模式"), "expand", { onMinimal(false) })
+                                Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
+                                    if (waitingHabit != null) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            FormalTextAction(ui.text("选择下一栋建筑"), "cube", { onNextBlueprint(waitingHabit.id) }, enabled = !s.busy)
+                                            if (revealed) NativeIconAction(ui.text("返回普通模式"), "expand", { onMinimal(false) })
+                                        }
+                                    } else if (pendingHabit != null) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            FormalTextAction(ui.text("为「{0}」选下一栋", pendingHabit.title), "cube", { onNextBlueprint(pendingHabit.id) }, enabled = !s.busy)
+                                            if (revealed) NativeIconAction(ui.text("返回普通模式"), "expand", { onMinimal(false) })
+                                        }
                                     } else if (revealed) {
-                                        FormalTextAction(ui.text("返回普通模式"), "", { onMinimal(false) },
-                                            Modifier.weight(1f, fill = false).offset(y = (-8).dp))
+                                        FormalTextAction(ui.text("返回普通模式"), "", { onMinimal(false) }, Modifier.offset(y = (-8).dp))
                                     }
-                                    NativeFriendLantern(glass = true, compact = habit != null || revealed)
                                 }
                             },
                         )
@@ -224,14 +224,10 @@ import kotlinx.coroutines.launch
                     )
                 },
                 controls = {
-                    if (timer.surface == TimerSurface.FOCUS) {
-                        // Keep the middle clear for the standard double-tap exit.
-                        Box(contentAlignment = Alignment.CenterEnd) {
-                            val exit = checkNotNull(focusExit)
-                            NativeFocusExitControl(exit, !s.busy, onManual)
-                            if (exit.visibility == FocusExitVisibility.HIDDEN) NativeFriendLantern(glass = true, compact = true)
-                        }
-                    } else NativeFriendLantern(glass = true)
+                    when (timer.surface) {
+                        TimerSurface.FOCUS -> NativeFocusExitControl(checkNotNull(focusExit), !s.busy, onManual)
+                        else -> Unit
+                    }
                 },
             )
         }

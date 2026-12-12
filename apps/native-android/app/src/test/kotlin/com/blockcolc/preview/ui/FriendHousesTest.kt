@@ -5,7 +5,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
-class FriendLanternTest {
+class FriendHousesTest {
     private val account = JSONObject().put("id", "owner").put("friendsEnabled", true)
     private fun row(id: String, lit: Boolean = false) = JSONObject().put("id", id)
         .put("name", "name-$id").put("status", "accepted").put("focusing", lit)
@@ -46,21 +46,14 @@ class FriendLanternTest {
         assertNull(page(view.copy(error = "UNAUTHORIZED")).detail("reader"))
     }
 
-    @Test fun backRestoresOnlyTheOriginThatOpenedTheGlassCard() {
+    @Test fun closingHouseDetailsClearsThePeerAndReturnsToTheTimer() {
         val state = GlassFriendState()
-        state.showList()
-        state.showPeer("reader", fromList = true)
-        state.back()
-        assertTrue(state.listing && state.visible)
-        assertNull(state.peer)
-        state.back()
-        assertFalse(state.visible)
-        state.showPeer("reader", directory = true)
-        state.back()
-        assertFalse(state.visible || state.fromDirectory)
         state.showPeer("house")
-        state.back()
+        assertTrue(state.visible)
+        assertEquals("house", state.peer)
+        state.dismiss()
         assertFalse(state.visible)
+        assertNull(state.peer)
     }
 
     @Test fun onlySharedCurrentFocusLightsAWindow() {
@@ -84,37 +77,37 @@ class FriendLanternTest {
         assertTrue(view.copy(account = JSONObject().put("friendsEnabled", false)).friendWindows(0).isEmpty())
     }
 
-    @Test fun sameNameSameRoofOrDelayedTapCannotOpenTheWrongPeer() {
+    @Test fun sameRoofOrDelayedTapCannotOpenTheWrongPeer() {
         val opened = mutableListOf<String>()
-        val first = FriendWindow("Aa", "Same", WindowStatus.FOCUS)
+        val first = FriendWindow("Aa", true)
         val second = first.copy(id = "BB")
-        val original = FriendLanterns("first", listOf(first, second), true, true) { opened += it }
+        val original = FriendHouses("first", listOf(first, second), true) { opened += it }
         assertEquals(original.lights[0], original.lights[1])
         original.openHouse(0, original)
         assertEquals(listOf(first.id), opened)
         original.openHouse(0, null)
-        original.openHouse(0, FriendLanterns("second", listOf(first), true, true) { fail() })
-        original.openHouse(0, FriendLanterns("first", listOf(second), true, true) { fail() })
-        original.openHouse(0, FriendLanterns("first", listOf(first), false, true) { fail() })
+        original.openHouse(0, FriendHouses("second", listOf(first), true) { fail() })
+        original.openHouse(0, FriendHouses("first", listOf(second), true) { fail() })
+        original.openHouse(0, FriendHouses("first", emptyList(), true) { fail() })
         original.openHouse(2, original)
         assertEquals(listOf(first.id), opened)
     }
 
-    @Test fun offscreenFriendsRemainReachableEvenWithNoPhysicalHouses() {
+    @Test fun housesUseTheFirstSixteenFriendsWithoutChangingTheDirectory() {
         val order = (1..20).map { "peer-$it" }
         fun view(lit: String) = CloudView(account = account,
             friends = order.reversed().map { row(it, it == lit) }, friendOrder = order)
         val first = view(order.first()).friendWindows(0)
         val last = view(order.last()).friendWindows(0)
         val open = { _: String -> Unit }
-        val initial = FriendLanterns("owner", first, true, false, open)
-        val changed = FriendLanterns("owner", last, true, true, open)
-        val hidden = FriendLanterns("owner", last, false, true, open)
+        val initial = FriendHouses("owner", first, false, open)
+        val changed = FriendHouses("owner", last, true, open)
+        val hidden = FriendHouses("owner", emptyList(), true, open)
         assertEquals(order.take(16), initial.residents.map { it.id })
         assertEquals(initial.residents.map { it.id }, changed.residents.map { it.id })
-        assertEquals(order.last(), changed.active.single().id)
+        assertEquals(order.last(), last.single { it.lit }.id)
         assertTrue(initial.lights.first().lit && !initial.lights.first().together)
         assertTrue(hidden.residents.isEmpty() && hidden.lights.isEmpty())
-        assertEquals(changed.active, hidden.active)
+        assertEquals(order, view(order.last()).orderedFriends().map { it.getString("id") })
     }
 }

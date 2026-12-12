@@ -81,12 +81,12 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
     val singleBackdrop = SingleBuildingBackdrop.fromWire(singleBuildingBackdrop)
     val owner = remember(context, interaction, cacheTag) { NativeWorldHostOwner(context, interaction, cacheTag) }
     SideEffect { owner.audio(spatialSource) }
-    val lanterns = com.blockcolc.preview.ui.LocalFriendLanterns.current
-    val latestLanterns by rememberUpdatedState(lanterns)
+    val houses = com.blockcolc.preview.ui.LocalFriendHouses.current
+    val latestHouses by rememberUpdatedState(houses)
     val harbour = owner.harbour
-    LaunchedEffect(owner, harbour, lanterns?.account, lanterns?.residents, lanterns?.focusing, visible) {
-        if (visible) owner.showNeighbours(harbour.first, harbour.second, lanterns?.lights.orEmpty()) { slot ->
-            lanterns?.openHouse(slot, latestLanterns)
+    LaunchedEffect(owner, harbour, houses?.account, houses?.residents, houses?.focusing, visible) {
+        if (visible) owner.showNeighbours(harbour.first, harbour.second, houses?.lights.orEmpty()) { slot ->
+            houses?.openHouse(slot, latestHouses)
         }
     }
     val pickedCallback by rememberUpdatedState(onBuildingPicked)

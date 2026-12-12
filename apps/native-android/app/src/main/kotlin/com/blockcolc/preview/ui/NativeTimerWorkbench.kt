@@ -83,8 +83,7 @@ private val TIME_QUOTES = listOf(
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (LocalFriendLanterns.current?.friends.isNullOrEmpty()) Spacer(Modifier.height(4.dp))
-            else NativeFriendLantern(modifier = Modifier.align(Alignment.End))
+            Spacer(Modifier.height(4.dp))
             NativeEmptyStatePlate(
                 motif = NativeEmptyMotif.CLOUD_SKY,
                 title = ui.text("聚落暂无待建任务"),
@@ -97,10 +96,7 @@ private val TIME_QUOTES = listOf(
             Modifier.fillMaxWidth().then(panelMotion).verticalScroll(LocalNativePageScroll.current ?: rememberScrollState()).heightIn(min = panelHeight).padding(horizontal = 24.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                NativeText(ui.text("其他任务"), NativeTextRole.SECTION, Modifier.weight(1f))
-                NativeFriendLantern()
-            }
+            NativeText(ui.text("其他任务"), NativeTextRole.SECTION)
             for (choice in s.choices) {
                 NativeText(choice.title, NativeTextRole.BODY)
                 if (choice.habit) {
@@ -118,7 +114,6 @@ private val TIME_QUOTES = listOf(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun NativeTimerWorkbench(
     s: WorkspaceUiState,
     timer: TimerPresentation,
@@ -217,7 +212,6 @@ private val TIME_QUOTES = listOf(
             val pxPerDp = density
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                if (down.isConsumed) return@awaitEachGesture
                 val startX = down.position.x
                 var anchorY = down.position.y
                 var lastY = anchorY
@@ -368,10 +362,9 @@ private val TIME_QUOTES = listOf(
                 }
             }
 
-            // Prefer the unused trailing side of the clock. With a long clock
-            // or enlarged type the friend action can flow below, never over it.
-            FlowRow(
+            Row(
                 Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 val heroStyle = if (compact) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayMedium
@@ -398,10 +391,7 @@ private val TIME_QUOTES = listOf(
                         maxLines = 1,
                     )
                 }
-                Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
-                    s.workspace?.let { NativeOccasionEmblems(it.today, 0, it.settings.birthday) }
-                    NativeFriendLantern()
-                }
+                s.workspace?.let { NativeOccasionEmblems(it.today, 0, it.settings.birthday) }
             }
 
             Spacer(Modifier.height(if (compact) 4.dp else 7.dp))
