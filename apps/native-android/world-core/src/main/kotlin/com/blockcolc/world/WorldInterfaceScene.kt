@@ -61,7 +61,8 @@ data class WorldInterfaceAnchor(val origin:BlockPoint, val bearing:Double, val s
 }
 
 data class WorldInterfaceFraming(val site:WorldInterfaceSite,val anchor:WorldInterfaceAnchor,val pivot:BlockPoint,
-                                 val width:Double,val height:Double,val nearDepth:Double,val shot:WorldInterfaceShot)
+                                 val width:Double,val height:Double,val nearDepth:Double,val shot:WorldInterfaceShot,
+                                 val galleryPitchDegrees:Double=34.0)
 enum class WorldInkType { TIMER, CAPTION, TITLE, NOTE, LABEL, FIGURE, DATE, SKY_CAPTION, SKY_METRIC, SKY_NAV }
 enum class WorldInkDetail { MAIN, CAPTION_ABOVE, CAPTION_BELOW, WEEK, ANCHOR, AIR }
 data class SiteLettering(val text:String,val center:BlockPoint,val width:Double,val height:Double,

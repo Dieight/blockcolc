@@ -7,6 +7,28 @@ import com.blockcolc.presentation.WorkspaceProjection
 import org.json.JSONObject
 import java.time.LocalDate
 
+/** The heatmap and the contribution list can occupy distinct viewports. Scroll only
+ * on entry. On return, read the original rectangle before visiting the calendar. */
+internal fun stableStatisticsBounds(test: ImmersivePageInstrumentation, vararg labels: String): Rect {
+    var bounds = Rect().also(test.waitFor(*labels)::getBoundsInScreen)
+    var since = android.os.SystemClock.uptimeMillis()
+    waitForVisual("settled statistics row: "+labels.first(), 5_000) {
+        val now = android.os.SystemClock.uptimeMillis()
+        val node = test.find(*labels)
+        val current = Rect()
+        if (node != null && node.refresh() && node.isVisibleToUser) node.getBoundsInScreen(current)
+        if (bounds != current) {
+            bounds = current
+            since = now
+        }
+        !bounds.isEmpty && now-since >= 300
+    }
+    return bounds
+}
+
+internal fun statisticsSelection(test: ImmersivePageInstrumentation): String =
+    checkNotNull(test.waitFor("专注日历","Focus calendar").stateDescription).toString()
+
 /** Use the same display coordinates as a finger. Never dispatch an action directly. */
 internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, selectedRange: Boolean) {
     val baseline = readWorldWorkspace(test)
@@ -41,9 +63,8 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
             .put("durationMs",goal.durationMs).put("index",index+1).put("title",goal.title))
         evidence.still(scene)
     }
-    fun calendar() = test.find("专注日历","Focus calendar")?.takeIf { it.refresh() }?.stateDescription?.toString()
     fun statistics() = test.find("专注热力图","Focus heatmap") != null &&
-        test.find("全部建筑","All buildings") != null && evidence.targets().none { it.id.startsWith("day/") }
+        evidence.targets().none { it.id.startsWith("day/") }
     fun overview() = aligned("OVERVIEW") && evidence.targets().any { it.id == "overview/summary" }
     fun body(index: Int): PointF {
         val id = buildings[index].id
@@ -87,19 +108,20 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
         sameDatabase("overview-return")
     }
     evidence.transition("overview","statistics","nav/statistics",{ evidence.tap("nav/statistics") },{
-        statistics() && calendar()?.let { it.contains(start) && it.contains(workspace.today) } == true
+        statistics()
     })
-    val selected = checkNotNull(calendar())
-    check(test.find("本段建筑","Selected dates") != null)
+    val selected = statisticsSelection(test)
+    check(selected.contains(start) && selected.contains(workspace.today))
     evidence.observation("seven-days",JSONObject().put("selection",selected).put("durationMs",week.durationMs))
     evidence.still("seven-days")
+    stableStatisticsBounds(test,"本段建筑","Selected dates")
     if (selectedRange) {
         val id = week.targets.filter { !it.unknown }.groupBy { it.buildingId }.maxBy { (_, entries) -> entries.sumOf { it.durationMs } }.key
         val index = buildings.indexOfFirst { it.id == id }
         check(index == 2 && week.targets.filter { it.buildingId == id }.sumOf { it.durationMs } == 20*3_600_000L)
         val row = buildings[index].title + "  ›"
-        val before = Rect().also(test.waitFor(row)::getBoundsInScreen)
-        check(!before.isEmpty)
+        val visibleOnEntry = test.find(row)?.isVisibleToUser == true
+        val before = stableStatisticsBounds(test,row)
         evidence.still("contribution-before")
         evidence.transition("contribution","contribution-building","gallery/period/$id",{
             test.tap(before.exactCenterX(),before.exactCenterY())
@@ -109,13 +131,16 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
         evidence.transition("contribution-building","contribution-return","system/back",::back,{
             val restored = test.find(row)
             restored != null && restored.refresh() && restored.isVisibleToUser &&
-                Rect().also(restored::getBoundsInScreen) == before && selected == calendar()
+                Rect().also(restored::getBoundsInScreen) == before
         })
-        evidence.observation("restored-row",JSONObject().put("before",before.flattenToString()).put("selection",calendar())
+        evidence.observation("restored-row",JSONObject().put("before",before.flattenToString())
+            .put("selection",selected).put("visibleBeforeSeek",visibleOnEntry)
             .put("after",Rect().also(checkNotNull(test.find(row))::getBoundsInScreen).flattenToString()))
         evidence.still("contribution-return")
+        check(statisticsSelection(test)==selected) { "Selected dates changed during the exhibit" }
     }
-    val all = Rect().also(test.waitFor("全部建筑","All buildings")::getBoundsInScreen)
+    val all = stableStatisticsBounds(test,"全部建筑","All buildings")
+    evidence.still("all-before")
     evidence.transition("statistics","gallery-first","gallery/open",
         { test.tap(all.exactCenterX(),all.exactCenterY()) },{ building(0) })
     proof(0,"gallery-first")
@@ -143,8 +168,10 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
     evidence.transition("gallery-first-return","statistics-restored","building/tap/"+buildings[0].id,
         { test.tap(church.x,church.y) },{
             val restored = test.find("全部建筑","All buildings")
-            restored != null && selected == calendar() && Rect().also(restored::getBoundsInScreen)==all
+            restored != null && restored.refresh() && restored.isVisibleToUser &&
+                Rect().also(restored::getBoundsInScreen)==all
         })
     evidence.still("statistics-restored")
+    check(statisticsSelection(test)==selected) { "Selected dates changed in the tour" }
     sameDatabase("statistics-restored")
 }

@@ -203,6 +203,44 @@ object WorldDistrictTour {
         }
         return best
     }
+    /**
+     * Keep the incoming azimuth. Raise the lens only when a nearer roof actually covers
+     * the exhibit, using the installed mesh rather than its finished blueprint. This runs
+     * on the placement worker, not on a render frame or while the user drags.
+     */
+    internal fun visibleGallery(
+        preferred: WorldInterfaceFraming,
+        meshes: List<NativePacketSource>,
+        project: (WorldInterfaceFraming) -> WorldScreenProjection
+    ): WorldInterfaceFraming {
+        if (preferred.shot != WorldInterfaceShot.GALLERY) return preferred
+        val subject = preferred.anchor.subject ?: return preferred
+        val exhibit = meshes.firstOrNull { it.owner == "building:" + subject.id && it.world != null }
+            ?: return preferred
+        val neighbors = meshes.filter { it !== exhibit && it.world != null &&
+            (it.owner.startsWith("building:") || it.owner.startsWith("reward:")) }
+        if (neighbors.isEmpty()) return preferred
+        var best = preferred
+        var leastHidden = Double.POSITIVE_INFINITY
+        for (pitch in listOf(preferred.galleryPitchDegrees, 41.0, 48.0, 55.0, 62.0)) {
+            val candidate = if (pitch == preferred.galleryPitchDegrees) preferred
+                else preferred.copy(galleryPitchDegrees = pitch)
+            val view = project(candidate)
+            val limit = view.frame.distance + maxOf(subject.height,subject.width,subject.depth)
+            val walls = WorldMeshDepth(view, 64, maxDepth = limit).apply { add(exhibit, false) }
+            val foreground = WorldMeshDepth(view, 64, maxDepth = limit).apply {
+                for (neighbor in neighbors) add(neighbor)
+            }
+            val hidden = walls.coveredFraction(foreground) ?: continue
+            if (hidden < leastHidden) {
+                leastHidden = hidden
+                best = candidate
+            }
+            // Tolerate sub-pixel edges. A clear view always wins over a steeper one.
+            if (hidden <= .005) break
+        }
+        return best
+    }
     /** Keep the incoming bearing whenever the valley shows each roof. Mountains that stand
      * between the eye and the town redirect the arrival along the nearest clear arc. */
     fun visibleOverview(scene:WorldInterfaceScene, preferred:WorldInterfaceAnchor, camera:NativeSceneCamera,

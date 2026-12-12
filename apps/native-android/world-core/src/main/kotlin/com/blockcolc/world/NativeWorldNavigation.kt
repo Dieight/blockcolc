@@ -438,7 +438,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             val districtBearing = district?.let{if(it.shot==WorldInterfaceShot.OVERVIEW)it.anchor.bearing else userBearing?:it.anchor.bearing} ?: bearing
             val districtPitch = district?.let{Math.toRadians(when(it.shot){
                 WorldInterfaceShot.OVERVIEW->10.8
-                WorldInterfaceShot.GALLERY->34.0
+                WorldInterfaceShot.GALLERY->it.galleryPitchDegrees
                 WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS->1.35
                 WorldInterfaceShot.REST,WorldInterfaceShot.REPORT->17.0
                 WorldInterfaceShot.STANDARD->14.0

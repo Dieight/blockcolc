@@ -21,12 +21,15 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
     }
     fun place(layout:WorldInterfaceLayout):WorldInterfaceLayout{
         if(width<=0 || height<=0)return layout
-        val orbit=NativeWorldNavigation(camera,homes,width.toDouble()/height)
-        orbit.interior(room)
-        orbit.interfaceFraming(layout.framing)
-        orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,layout.framing.anchor.subject?.id),true)
-        val projection=orbit.projection(width,height)
-        val framing=layout.framing
+        fun project(framing: WorldInterfaceFraming): WorldScreenProjection {
+            val orbit = NativeWorldNavigation(camera,homes,width.toDouble()/height)
+            orbit.interior(room)
+            orbit.interfaceFraming(framing)
+            orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,framing.anchor.subject?.id),true)
+            return orbit.projection(width,height)
+        }
+        val framing = WorldDistrictTour.visibleGallery(layout.framing, meshes, ::project)
+        val projection = project(framing)
         val shot=framing.shot
         val short=min(width,height).toDouble()
         val near=if(room==null).6 else .18
@@ -57,6 +60,17 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 covered+abs(m.x-x)+abs(m.y-y)
             }
         }
+        // Avoid straddling the shoreline: the same stroke cannot contrast against both
+        // the bright horizon and a dark bank. Visit a few quiet spots in the same corner.
+        fun galleryCounter(): Mark {
+            val mark = Mark(.822,if (wide) .154 else .122,if (wide) .19 else .27,.124,.91)
+            val map = depth ?: return mark
+            return listOf(mark, mark.copy(y=mark.y+.044), mark.copy(x=mark.x-.046),
+                mark.copy(x=mark.x-.046,y=mark.y+.044)).minBy { m ->
+                val edges = map.backdrop(m.x*width,m.y*height,m.w*width*.32,m.h*short*.38).second
+                edges + abs(m.x-mark.x) + abs(m.y-mark.y)
+            }
+        }
         fun actions(items:List<WorldInterfaceObject>,item:WorldInterfaceObject,top:Double,bottom:Double):Mark{
             val i=max(0,items.indexOf(item))
             val cols=if(wide)min(4,max(1,items.size)) else if(items.size==1)1 else 2
@@ -83,7 +97,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                     "gallery/subject" -> Mark(if(wide).255 else .38,.744,if(wide).40 else .65,.188,.72)
                     "gallery/previous" -> Mark(.17,.79,if(wide).16 else .28,.15,.73)
                     "gallery/next" -> Mark(.82,.79,if(wide).16 else .28,.15,.73)
-                    "gallery/track" -> Mark(.822,if(wide).154 else .122,if(wide).19 else .27,.094,.91)
+                    "gallery/track" -> galleryCounter()
                     "gallery/exit" -> Mark(.50,.915,.37,.103,.69)
                     else -> actions(ordinary.filterNot{it.id in setOf("gallery/previous","gallery/next","gallery/track","gallery/exit")},o,.65,.705)
                 }
@@ -261,7 +275,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 WorldInkDetail.MAIN -> when(word.type){
                     WorldInkType.TIMER -> .77 to .90
                     WorldInkType.NOTE -> .73 to .86
-                    WorldInkType.SKY_METRIC -> .50 to .82
+                    WorldInkType.SKY_METRIC -> if (word.sourceId=="gallery/track") .93 to .66 else .50 to .82
                     WorldInkType.SKY_NAV -> .78 to .62
                     WorldInkType.CAPTION -> .84 to .74
                     WorldInkType.DATE -> .83 to .81
@@ -293,7 +307,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             val dx=when(word.detail){
                 WorldInkDetail.ANCHOR->(when(word.sourceId){"clock/info"->-.47;"overview/directory"->-.35;else->-.31})*p.width
                 WorldInkDetail.WEEK->.267*p.width
-                else->if(word.type==WorldInkType.SKY_METRIC)-.215*p.width else 0.0
+                else->if(word.type==WorldInkType.SKY_METRIC && word.sourceId!="gallery/track")-.215*p.width else 0.0
             }
             val c=plane.corner(p.center,dx,dy*p.height)
             val separation=if(field)p.height*.073 else 0.0

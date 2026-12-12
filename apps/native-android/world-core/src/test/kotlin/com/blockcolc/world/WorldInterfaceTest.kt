@@ -205,6 +205,49 @@ class WorldInterfaceTest {
         assertTrue(nav.frame.azimuth < interrupted.azimuth)
     }
 
+    @Test fun galleryLiftsOverAnInstalledRoofWithoutChangingBearing() {
+        fun block(name:String,at:BlockPoint,w:Float,h:Float,d:Float):NativePacketSource {
+            val matrix=floatArrayOf(w,0f,0f,0f,0f,h,0f,0f,0f,0f,d,0f,
+                at.x.toFloat(),at.y.toFloat(),at.z.toFloat(),1f)
+            return NativePacketBuilder("building:$name").also{
+                it.add(CuboidGeometry.create(),NativeRenderMaterial(),FloatBuffer.wrap(matrix))
+            }.build()
+        }
+        val front = house.copy(id="near",position=house.position.copy(z=26.5))
+        val homes = listOf(house,front)
+        val workshop = block(house.id,house.position.copy(y=4.0),9f,6f,10f)
+        val roof = block(front.id,front.position.copy(y=5.0),11f,8f,7f)
+        val behind = block(front.id,front.position.copy(y=5.0,z=2.0),11f,8f,7f)
+        val scene = WorldInterfaceScene(WorldInterfaceSite.STATISTICS,"Gallery",listOf(
+            WorldInterfaceObject("gallery/subject",WorldInterfaceRole.DISPLAY,"Workshop","59%"),
+            WorldInterfaceObject("gallery/track",WorldInterfaceRole.METER,"3 / 3")),
+            WorldInterfaceShot.GALLERY,buildingId=house.id)
+        val address = WorldInterfaceAnchor.place(scene.site,camera,house,null,PI/2)
+        val layout = WorldInterfaceArchitecture.layout(scene,address)
+        for ((width,height) in listOf(720 to 1440,1440 to 720)) {
+            fun ink(other:NativePacketSource) = WorldInkPlacement(camera,homes,null,width,height,
+                NativeWorldPickIndex.EMPTY,WorldInterfaceOcclusion(),listOf(workshop,other))
+            fun hidden(view:WorldScreenProjection):Double {
+                val target = WorldMeshDepth(view,96).apply{add(workshop)}
+                val obstruction = WorldMeshDepth(view,96).apply{add(roof)}
+                return checkNotNull(target.coveredFraction(obstruction))
+            }
+            val clear = ink(behind).place(layout)
+            assertSame(layout.framing,clear.framing)
+            val blocked = hidden(checkNotNull(clear.arrival))
+            assertTrue("setup did not obscure any wall: $blocked",blocked > .025)
+            val placement = ink(roof)
+            val lifted = placement.place(layout)
+            val projection = checkNotNull(lifted.arrival)
+            assertTrue("nearer roof still obscures the wall", hidden(projection) < blocked*.25)
+            assertEquals(PI/2,projection.frame.azimuth,1e-8)
+            assertTrue(lifted.framing.galleryPitchDegrees > 34.0)
+            assertEquals(lifted.framing.galleryPitchDegrees,Math.toDegrees(projection.frame.pitch),1e-6)
+            assertSame(layout.framing,WorldDistrictTour.visibleGallery(layout.framing,
+                listOf(roof)) { error("No exhibit to inspect") })
+        }
+    }
+
     @Test fun theGalleryTravelsBetweenSavedBuildingsAndReturnsToTheActualStatisticsView(){
         val second=house.copy(id="library",position=BlockPoint(-18.0,2.0,-7.0))
         val homes=listOf(house,second)

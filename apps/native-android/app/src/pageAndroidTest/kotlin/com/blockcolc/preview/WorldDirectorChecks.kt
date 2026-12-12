@@ -154,7 +154,7 @@ private fun checkDirectorOverview(test: ImmersivePageInstrumentation, evidence: 
     }, ::overviewReady)
     val summary = evidence.targets().single { it.id == "overview/summary" }
     evidence.transition("overview", "statistics", "nav/statistics", { test.tap(summary.x, summary.y) }, {
-        test.find("专注热力图", "Focus heatmap") != null && test.find("全部建筑", "All buildings") != null &&
+        test.find("专注热力图", "Focus heatmap") != null &&
             evidence.targets().none { it.id.startsWith("day/") }
     }, physicalId = "overview/summary")
     check(evidence.database("statistics").getString("domainSha256") == saved.getString("domainSha256"))
@@ -173,7 +173,7 @@ private fun checkFrostedWorkspace(test: ImmersivePageInstrumentation, evidence: 
     fun back() = check(test.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
     waitForVisual("one native full-screen glass region") { glassRegions() == 1 }
     fun selectedDate()=test.find("专注日历","Focus calendar")?.takeIf{it.refresh()}?.stateDescription?.toString()
-    val initialDate=checkNotNull(selectedDate())
+    val initialDate=statisticsSelection(test)
     val today=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"))
     check(initialDate.contains(today.minusDays(6).toString()) && initialDate.contains(today.toString()))
     evidence.observation("overview-range",JSONObject().put("selected",initialDate))
@@ -181,7 +181,7 @@ private fun checkFrostedWorkspace(test: ImmersivePageInstrumentation, evidence: 
     press("前一天","Previous day")
     waitForVisual("calendar changes the selected date", 8_000) { selectedDate()?.let{it!=initialDate}==true }
     val day=checkNotNull(selectedDate())
-    val galleryBounds=Rect().also(test.waitFor("全部建筑","All buildings")::getBoundsInScreen)
+    val galleryBounds=stableStatisticsBounds(test,"全部建筑","All buildings")
     evidence.still("statistics-index")
     evidence.transition("statistics", "gallery", "gallery/open", { press("全部建筑", "All buildings") }, {
         directorReady(test, "GALLERY") && evidence.targets().any { it.id == "gallery/track" } && glassRegions() == 0
@@ -189,10 +189,11 @@ private fun checkFrostedWorkspace(test: ImmersivePageInstrumentation, evidence: 
     evidence.still("gallery")
     evidence.transition("gallery", "statistics-return", "system/back", ::back, {
         val gallery=test.find("全部建筑","All buildings")
-        glassRegions()==1 && day==selectedDate() && gallery?.refresh()==true && gallery.isVisibleToUser &&
+        glassRegions()==1 && gallery?.refresh()==true && gallery.isVisibleToUser &&
             Rect().also(gallery::getBoundsInScreen)==galleryBounds
     })
     evidence.still("statistics-return")
+    check(statisticsSelection(test)==day)
     back()
     waitForVisual("return to noon overview", 30_000, overviewReady)
 }

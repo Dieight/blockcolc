@@ -492,7 +492,9 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         placedViewport=viewport;placedPick=realWorld;placedMeshes=meshes
         districtGround=ground;districtRoom=roomSource;districtLightSky=lightSky
         districtAnchor=anchor;districtPaper=camera.paper
-        if(districtPackets!=null){
+        // A gallery may need to lift over the preceding roof. Do not first commit an
+        // unsurveyed pose, especially with animations disabled.
+        if(districtPackets!=null && value.shot!=com.blockcolc.world.WorldInterfaceShot.GALLERY){
             val ratio=viewport.first.toDouble()/viewport.second.coerceAtLeast(1)
             val known=building?.let{b->cachedFacade?.takeIf{it.first==FacadeSurvey(realWorld,b.id,ratio,meshes)}?.second}
             val preview=if(manual==null && value.site==WorldInterfaceSite.CLOCK && known!=null)

@@ -65,7 +65,7 @@ class WorldInterfaceCompiler(private val rasterizer:WorldLetterRasterizer) {
                 val geometry=completed.lettering[i]
                 word.copy(center=geometry.center,width=geometry.width,height=geometry.height,brightBackground=geometry.brightBackground,plane=geometry.plane)
             }
-            WorldInterfaceLayout(raw.scene,raw.framing,updated,raw.objects.mapIndexed{i,item->completed.objects[i].copy(obj=item.obj)},completed.arrival)
+            WorldInterfaceLayout(raw.scene,completed.framing,updated,raw.objects.mapIndexed{i,item->completed.objects[i].copy(obj=item.obj)},completed.arrival)
         }else inkPlacement?.place(raw)?:raw
         val positioned=System.nanoTime()
         previousInk=inkPlacement;original=raw;placed=layout

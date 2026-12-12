@@ -15,6 +15,19 @@ class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int,includeTon
     private var surfaceTone:Byte=0
     private var steepFaces:BooleanArray?=null
     private var steepTriangle=false
+    /** Fraction of my projected silhouette occluded by a different owner in the same view. */
+    internal fun coveredFraction(other: WorldMeshDepth): Double? {
+        require(projection === other.projection && nx == other.nx && ny == other.ny)
+        var samples = 0
+        var hidden = 0
+        for (index in depth.indices) {
+            val surface = depth[index]
+            if (!surface.isFinite()) continue
+            samples++
+            if (other.depth[index] < surface - .05f) hidden++
+        }
+        return if (samples == 0) null else hidden.toDouble() / samples
+    }
     fun recordSteepFaces():WorldMeshDepth = apply { steepFaces=BooleanArray(nx*ny) }
     fun steepAt(x:Double,y:Double):Boolean {
         val ix=floor(x*nx/projection.width).toInt()

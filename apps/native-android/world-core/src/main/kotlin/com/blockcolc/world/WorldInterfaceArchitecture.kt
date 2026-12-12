@@ -86,7 +86,8 @@ object WorldInterfaceArchitecture {
             val tint=if(o.role==WorldInterfaceRole.ACTION && o.action==null)0xb6c2c7 else 0xffffff
             val type=when{ overview && (o.id=="overview/directory" || o.id.startsWith("directory/"))->WorldInkType.SKY_NAV
                 o.id=="gallery/subject" || o.id=="directory/destination"->WorldInkType.TITLE
-                o.role==WorldInterfaceRole.METER || o.id=="gallery/track" ->WorldInkType.FIGURE
+                o.id=="gallery/track" ->WorldInkType.SKY_METRIC
+                o.role==WorldInterfaceRole.METER ->WorldInkType.FIGURE
                 else->WorldInkType.LABEL }
             inscribe(o,text,x,y,depth,if(close)3.45 else 8.65/columns,if(close).83 else .97,tint=tint,type=type)
             if(o.id=="overview/directory")detail(o,"",WorldInkDetail.ANCHOR,WorldInkType.FIGURE,.72,.20,WorldInkAnchor)
