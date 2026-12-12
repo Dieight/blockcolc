@@ -172,7 +172,7 @@ export interface ExternalFocusFragment {
   credited: boolean;
 }
 
-export type FocusSession = FocusSessionBase & { external?: ExternalFocusFragment } &
+export type FocusSession = FocusSessionBase & { external?: ExternalFocusFragment; nextStep?: string } &
   (
     | { status: "completed"; completedAt: ISOInstant; completedLocalDate: ISODate; actualDurationMs: number }
     | { status: "completed-early"; completedAt: ISOInstant; completedLocalDate: ISODate; actualDurationMs: number }
@@ -275,7 +275,14 @@ export interface FocusIntegrityPolicy {
 
 export type WorldEnvironmentStyle = "natural-valley" | "classic-island" | "ocean-island" | 'mosaic-coast';
 
+export interface VillagePlan {
+  sites: Array<{ index: number; site: { x: number; z: number; turns: number } }>;
+  lots: Array<{ x: number; z: number; size: number; kind: "any" | "finite" | "habit"; name: string }>;
+  plaza: { x: number; z: number } | null;
+}
+
 export interface WorldSettings {
+  villagePlan?: VillagePlan;
   worldSeed: string;
   terrainGenerationVersion: 4;
   environmentStyle: WorldEnvironmentStyle;

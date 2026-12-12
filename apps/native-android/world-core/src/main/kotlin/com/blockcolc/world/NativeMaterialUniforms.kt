@@ -5,7 +5,7 @@ package com.blockcolc.world
  * The w channels retain the role, direct colour policy and exposure. */
 object NativeMaterialUniforms {
     fun pack(role:NativeSkyRole?,sky:NativeSkyState?,exposure:Float,direct:Boolean,toneMapped:Boolean,
-        weather:NativeSurfaceWeather=NativeSurfaceWeather.DRY,weatherBounds:List<Double>?=null):FloatArray {
+        weather:NativeSurfaceWeather=NativeSurfaceWeather.DRY,weatherBounds:List<Double>?=null,season:SeasonalPalette?=null,terrainWater:Boolean=false):FloatArray {
         require(exposure.isFinite()&&exposure in .01f..100f)
         val data=FloatArray(16)
         if(role==NativeSkyRole.DOME){val gradient=checkNotNull(sky).gradient
@@ -21,6 +21,14 @@ object NativeMaterialUniforms {
         val direction=when(role){NativeSkyRole.SUN->checkNotNull(sky).sunDirection;NativeSkyRole.MOON->checkNotNull(sky).moonDirection;else->null}
         val radius=NativeSky.RADIUS*NativeSky.CELESTIAL_RATIO
         data[12]=((direction?.x?:0.0)*radius).toFloat();data[13]=((direction?.y?:0.0)*radius).toFloat();data[14]=((direction?.z?:0.0)*radius).toFloat()
+        // Solids have no celestial position. Reuse that column so the
+        // instanced program stays inside Filament's parameter budget.
+        if (role == null && season != null) {
+            data[12] = season.firstChannel(terrainWater)
+            data[13] = season.summer
+            data[14] = season.autumn
+            data[15] = season.winter
+        }
         data[7]=exposure;data[11]=if(!direct)0f else if(toneMapped)1f else 2f
         return data
     }

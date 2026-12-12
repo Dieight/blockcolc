@@ -60,6 +60,7 @@ import com.blockcolc.preview.WorkspaceUiState
             val next=memory.nextTask?:when{memory.awaitingBuilding->ui.text("选择下一座习惯建筑");memory.nextHabitRound!=null->ui.text("完成本周期第 {0} / {1} 轮",memory.nextHabitRound,memory.habitTarget);else->null}
             if(next!=null){Spacer(Modifier.height(7.dp));NativeSeparator();Row(Modifier.padding(top=5.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.Bottom){NativeText(ui.text("下一步"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant);NativeText(next,NativeTextRole.BODY)}}
             Spacer(Modifier.height(10.dp))
+            ConstructionLog(s.workspace?.memories?.journal.orEmpty(), memory.id)
             val parentHabitAwaiting=monument&&memory.cycleNumber!=null&&s.choices.any{it.id==memory.projectId&&it.habit&&!it.canStart}
             if(!monument){
                 val blocked=!memory.active&&s.planId!=null
@@ -88,5 +89,23 @@ import com.blockcolc.preview.WorkspaceUiState
             reward.holidayId?.let(com.blockcolc.presentation.HolidayEmblems::name)?.let{NativeText(ui.text(it),NativeTextRole.CAPTION)}
         }
         NativeIconAction(ui.text("关闭奖励记忆"),"close",onClose)
+    }
+}
+
+@Composable internal fun ConstructionLog(journal: List<com.blockcolc.presentation.ConstructionNote>, buildingId: String) {
+    val rows = remember(journal, buildingId) { journal.filter { it.buildingId == buildingId } }
+    if (rows.isEmpty()) return
+    val ui = LocalNativeUi.current
+    var expanded by remember(buildingId) { mutableStateOf(false) }
+    var limit by remember(buildingId) { mutableIntStateOf(10) }
+    NativeDisclosure(ui.text("施工日志"), expanded = expanded, onExpandedChange = { expanded = it },
+        valueLabel = rows.size.toString()) {
+        for (row in rows.take(limit)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                NativeText(listOfNotNull(row.date, row.title).joinToString(" · "), NativeTextRole.CAPTION, accent=true)
+                NativeText(row.text, NativeTextRole.BODY)
+            }
+        }
+        if (rows.size > limit) FormalTextAction(ui.text("更多"), "plus", { limit += 10 })
     }
 }

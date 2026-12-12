@@ -95,7 +95,8 @@ internal object DomainValidation {
             int(x.get("year"), "$p.year", 100, 9999); date(x.get("date"), "$p.date"); text(x.get("projectId"), "$p.projectId")
             int(x.get("settlementIndex"), "$p.settlementIndex"); text(x.get("sourceSessionId"), "$p.sourceSessionId"); rewardPose(x, p)
         }
-        val world = shape(root.get("worldSettings"), "$.worldSettings", "worldSeed terrainGenerationVersion environmentStyle")
+        val world = shape(root.get("worldSettings"), "$.worldSettings", "worldSeed terrainGenerationVersion environmentStyle", "villagePlan")
+        if (world.has("villagePlan")) requireInput(runCatching { SettlementPlan.fromSettings(world) }.isSuccess, "$.worldSettings.villagePlan", "Invalid settlement plan")
         text(world.get("worldSeed"), "$.worldSettings.worldSeed"); int(world.get("terrainGenerationVersion"), "$.worldSettings.terrainGenerationVersion", 4, 4)
         choice(world.get("environmentStyle"), "$.worldSettings.environmentStyle", "natural-valley classic-island ocean-island mosaic-coast")
         val birthday = shape(root.get("birthday"), "$.birthday", "enabled month day"); bool(birthday.get("enabled"), "$.birthday.enabled")
@@ -343,7 +344,7 @@ internal object DomainValidation {
             "interrupted" -> "status interruptedAt interruptionReason interruptionCategory actualDurationMs"
             else -> "status completedAt completedLocalDate actualDurationMs"
         }
-        val optional = when (status) { "interrupted" -> " interruptionNote"; "completed" -> " external"; else -> "" }
+        val optional = when (status) { "interrupted" -> " interruptionNote"; "completed" -> " external nextStep"; "completed-early" -> " nextStep"; else -> "" }
         shape(x, p, "id projectId subtaskId startedAt endsAt plannedDurationMs timeZoneAtStart $fields", "marathon settledAt deferredSettlement" + optional)
         text(x.get("id"), "$p.id"); text(x.get("projectId"), "$p.projectId"); nullable(x.get("subtaskId"), "$p.subtaskId")
         val start = instant(x.get("startedAt"), "$p.startedAt"); val end = instant(x.get("endsAt"), "$p.endsAt"); val duration = int(x.get("plannedDurationMs"), "$p.plannedDurationMs", 1)
@@ -362,6 +363,10 @@ internal object DomainValidation {
                 choice(i.get("backgroundReason"), "$p.integrity.backgroundReason", "app-switch screen-lock system-exempt web-visibility")
             }
             return
+        }
+        if (x.has("nextStep")) {
+            val note = text(x.get("nextStep"), "$p.nextStep")
+            requireInput(!x.has("external") && note.length <= 160 && note == trim(note), "$p.nextStep", "Invalid next step")
         }
         val actual = int(x.get("actualDurationMs"), "$p.actualDurationMs", 0, duration)
         if (x.has("external")) {

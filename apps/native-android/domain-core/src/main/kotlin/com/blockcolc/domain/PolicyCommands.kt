@@ -33,6 +33,17 @@ internal object PolicyCommands {
                 require(days.toSet().size == days.size); s.put("calendar", JSONObject().put("timeZone", zone).put("restWeekdays", JSONArray(days.sorted())))
                 resetAnchors(m); event("CalendarConfigured")
             }
+            "PlanVillage" -> {
+                val settings = s.getJSONObject("worldSettings")
+                val current = SettlementPlan.fromSettings(settings)
+                if (current != SettlementPlan.read(c.getJSONObject("previous"))) fail("VIEW_NOT_READY")
+                val plan = SettlementPlan.read(c.getJSONObject("plan"))
+                val plots = (objects("projects").filter { it.getString("status") != "deleted" } + objects("habitBuildings"))
+                    .map { it.getLong("settlementIndex") }.toSet()
+                if (!plots.containsAll(plan.sites.keys)) fail("VIEW_NOT_READY")
+                settings.writePlan(plan)
+                event("VillagePlanned")
+            }
             "ConfigureWorldEnvironment" -> {
                 val style = JsonChecks.choice(c.get("environmentStyle"), "environmentStyle", "natural-valley classic-island ocean-island mosaic-coast")
                 val world = s.getJSONObject("worldSettings"); if (world.getString("environmentStyle") == style) return true

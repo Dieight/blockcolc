@@ -954,9 +954,9 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
         }
     }
 
-    override fun submitPartialHabitReport(planId: String, habitProjectId: String, rounds: Int, uiRequest: String?) {
+    override fun submitPartialHabitReport(planId: String, habitProjectId: String, rounds: Int, uiRequest: String?, nextStep: String) {
         enqueue("report-partial-habit", uiRequest) { c ->
-            FocusActions(c, clientPreferences).reportPartialHabit(uiRequest ?: id(), planId, habitProjectId, rounds, focusNow())
+            FocusActions(c, clientPreferences).reportPartialHabit(uiRequest ?: id(), planId, habitProjectId, rounds, focusNow(), nextStep)
         }
     }
 

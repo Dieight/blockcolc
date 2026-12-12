@@ -25,9 +25,17 @@ export class BackupStore {
       if(!last||last.date<date)this.capture(row.id,date);
     }catch(error){console.error(`[cloud] daily backup failed for account ${row.id}:`,error?.code??error?.message??error);}
   }this.collect();}
-  restore(s,{revision,requestId}){const backup=this.db.prepare('SELECT manifest FROM backups WHERE user=?').get(s.user);fail(backup,'NO_BACKUP',404);
+  restore(s,{revision,requestId},{settlements=true}={}){const backup=this.db.prepare('SELECT manifest FROM backups WHERE user=?').get(s.user);fail(backup,'NO_BACKUP',404);
     const manifest=JSON.parse(backup.manifest),entries={};for(const [key,digest]of Object.entries(manifest.entries)){
       const wire=this.db.prepare('SELECT canonical FROM backup_blocks WHERE user=? AND sha=?').get(s.user,digest)?.canonical;fail(wire&&sha(wire)===digest,'BACKUP_CORRUPT',503);entries[key]=wire;}
+    if(!settlements){
+      for(const [key,wire] of Object.entries(entries)) {
+        if(key==='$/worldSettings' && JSON.parse(wire).villagePlan ||
+           key.startsWith('focusHistory/') && JSON.parse(wire).value.nextStep) {
+          fail(false,'CLIENT_UPDATE_REQUIRED',409);
+        }
+      }
+    }
     // A restored active session remains a fact, but no local automatic grant
     // or execution permission is resurrected by this snapshot.
     return this.store.replace(s,{revision,entries,requestId});}

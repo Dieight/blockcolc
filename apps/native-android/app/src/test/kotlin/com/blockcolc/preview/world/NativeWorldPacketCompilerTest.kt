@@ -168,7 +168,21 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
         for((index,environment)in WorldEnvironment.entries.withIndex()){
             val state=apply(base,"ConfigureWorldEnvironment","environmentStyle" to environment.wireValue)
             val world=builder.terrain(builder.prepare(WorldFacts.from(state)));val frame=compiler.prepare(WorldRequestIdentity("test.db",0,index.toLong()),world,options)
-            assertEquals(listOf("world","building:a","building:b",PacketOwners.CLOUDS,PacketOwners.PRECIPITATION,PacketOwners.SKY,PacketOwners.LIGHTNING,PacketOwners.ANIMALS,PacketOwners.INTERIOR),frame.scene.sources.map{it.owner});assertTrue(frame.scene.sources.first().world!!.packets.size>10)
+            assertEquals(listOf("world","building:a","building:b",PacketOwners.CLOUDS,PacketOwners.PRECIPITATION,PacketOwners.SKY,PacketOwners.LIGHTNING,PacketOwners.ANIMALS,PacketOwners.INTERIOR,PacketOwners.NEIGHBOURS),frame.scene.sources.map{it.owner});assertTrue(frame.scene.sources.first().world!!.packets.size>10)
+            val empty=frame.scene.sources.single{it.owner==PacketOwners.NEIGHBOURS}
+            assertNull("An unauthorised visitor contributes no geometry",empty.world)
+            val harbour=frame.neighbourhood
+            assertTrue("Missing visitor space in $environment",harbour.berths.isNotEmpty())
+            val visitors=listOf(VisitorLight(0x557a96,true,true,null),VisitorLight(0x988953,false,false,10000))
+            val lights=GuestHouses.compile(harbour,visitors)
+            lights.validateRuntime(frame.scene.environment)
+            val extended=frame.scene.inventory.replacing(lights)
+            assertTrue(extended.footprint.instanceBytes>frame.scene.footprint.instanceBytes)
+            assertEquals(frame.scene.inventory.payloadBytes,extended.replacing(empty).payloadBytes)
+            val occupied=GuestHouses.colliders(harbour,visitors)
+            assertTrue(occupied.isNotEmpty())
+            assertTrue(occupied.all{it.owner==PacketOwners.NEIGHBOURS})
+            assertTrue(GuestHouses.colliders(harbour,emptyList()).isEmpty())
             assertNull("Outdoor scene reserves no study geometry",frame.scene.sources.single{it.owner==PacketOwners.INTERIOR}.world)
             val animals=checkNotNull(frame.scene.animals);assertTrue(animals.initial.agents.isNotEmpty())
             assertEquals(world.scenery.objects.count{it.role!=SceneryRole.PATH&&it.role!=SceneryRole.GARDEN}+2,animals.prepared.owners.size)

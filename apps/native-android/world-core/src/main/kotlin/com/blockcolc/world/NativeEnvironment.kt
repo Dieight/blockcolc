@@ -99,13 +99,14 @@ object NativeEnvironment {
         return NativeAtmosphereFacts(time,inputs,NativeSky.twilight(raw,visualTime,zone),weather,visualTime)
     }
     fun sample(time:Long,zone:TimeZone,quality:NativeLightingQuality,coreRadius:Double,terrainHalfExtent:Double,distance:Double,ocean:Boolean=false,
-        coordinates:NativeCoordinates?=null,override:NativeWeatherOverride?=null,skyOptions:NativeSkyOptions=NativeSkyOptions(),timeMinutes:Int?=null):NativeEnvironmentSample =
-        project(facts(time,NativeAtmosphereInputs(zone.id,ocean,coordinates,override,timeMinutes)),quality,coreRadius,terrainHalfExtent,distance,skyOptions)
+        coordinates:NativeCoordinates?=null,override:NativeWeatherOverride?=null,skyOptions:NativeSkyOptions=NativeSkyOptions(),timeMinutes:Int?=null,season:NativeSeason=NativeSeason.AUTO):NativeEnvironmentSample =
+        project(facts(time,NativeAtmosphereInputs(zone.id,ocean,coordinates,override,timeMinutes,season)),quality,coreRadius,terrainHalfExtent,distance,skyOptions)
 
     fun project(facts:NativeAtmosphereFacts,quality:NativeLightingQuality,coreRadius:Double,terrainHalfExtent:Double,distance:Double,
         skyOptions:NativeSkyOptions=NativeSkyOptions()):NativeEnvironmentSample {
         require(listOf(coreRadius,terrainHalfExtent,distance).all{it.isFinite()&&it>0})
         val state=facts.sun;val weather=facts.weather
+        val season=SeasonalPalette.at(java.time.LocalDate.parse(weather.localDate),facts.inputs.coordinates?.latitude,facts.inputs.season,skyOptions.valley)
         val kind=weather.kind;val cover=weather.cloudIntensity.pow(.68);val response=NativeSky.weatherVisual(weather)
         val tint=response.tint;val cloudBlend=response.cloudBlend
         val sunScale=1-(1-response.sunScale)*cover
@@ -115,7 +116,7 @@ object NativeEnvironment {
         val moon=lunar>solar;val p=if(moon)state.moonPosition else state.position;val length=sqrt(p.x*p.x+p.y*p.y+p.z*p.z);val direction=listOf((-p.x/length).toFloat(),(-p.y/length).toFloat(),(-p.z/length).toFloat())
         val lightColor=if(moon)0xb3c7e3 else state.color;val worldBias=(.00035*(max(48.0,coreRadius*2.4)+coreRadius*3-.1)).toFloat()
         val lights=listOf(SourceLight("DirectionalLight",rgb(lightColor),((if(moon)lunar else solar)*sunScale).toFloat(),direction,listOf(0f,0f,0f),true,List(3){0f},0f,worldBias),
-            SourceLight("HemisphereLight",rgb(state.hemisphereSkyColor),(state.hemisphereIntensity*ambient).toFloat(),listOf(0f,1f,0f),listOf(0f,1f,0f),false,rgb(state.hemisphereGroundColor),0f,0f))
+            SourceLight("HemisphereLight",season.skylight(rgb(state.hemisphereSkyColor)),(state.hemisphereIntensity*ambient).toFloat(),listOf(0f,1f,0f),listOf(0f,1f,0f),false,rgb(state.hemisphereGroundColor),0f,0f))
         val fogProjection=NativeFogProjection(kind,coreRadius,terrainHalfExtent);val range=fogProjection.range(distance)
         val sky=rgb(state.skyColor);val fog=rgb(state.fogColor);val weatherTint=tint?.let(::rgb)
         val clear=List(3){i->if(weatherTint==null)sky[i]else mix(sky[i].toDouble(),weatherTint[i].toDouble(),cloudBlend*cover*.82).toFloat()}
@@ -125,7 +126,7 @@ object NativeEnvironment {
         val cloud=rgb(state.cloudColor);val cloudColor=List(3){i->if(weatherTint==null)cloud[i]else mix(cloud[i].toDouble(),weatherTint[i].toDouble(),cloudBlend).toFloat()}
         return NativeEnvironmentSample(state,weather,SourceLighting(state.exposure.toFloat(),clear,lights,quality!=NativeLightingQuality.PAPER,emptyList(),SourceFog(fogColor,range.near.toFloat(),range.far.toFloat())),
             NativeSurfaceState(effects,night,state.nightFactor.toFloat(),quality.ambientOcclusion,
-                clearSky=if(kind==NativeWeatherKind.CLEAR)1f else 0f,weather=NativeSurfaceWeather.from(weather)),
+                clearSky=if(kind==NativeWeatherKind.CLEAR)1f else 0f,weather=NativeSurfaceWeather.from(weather),season=season),
             SourcePost.native(quality),LinearRgb(cloudColor[0],cloudColor[1],cloudColor[2]),skyState,fogProjection)
     }
 }

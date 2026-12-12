@@ -15,7 +15,7 @@ export class FriendsStore {
     this.db.prepare('INSERT INTO friends VALUES(?,?,?,?)').run(a,b,external?'accepted':'pending',s.user);return {sent:true};}
   relation(s,id,action){fail(typeof id==='string'&&id.length>0&&id.length<=128);const [a,b]=this.pair(s.user,id),row=this.db.prepare('SELECT * FROM friends WHERE a=? AND b=?').get(a,b);fail(row,'FRIEND_NOT_FOUND',404);
     if(action==='accept'){fail(row.status==='pending'&&row.sender!==s.user&&this.store.account(s.user).friendsEnabled);this.db.prepare("UPDATE friends SET status='accepted' WHERE a=? AND b=?").run(a,b);}
-    else if(action==='remove'){this.store.transaction(()=>{this.db.prepare('DELETE FROM friends WHERE a=? AND b=?').run(a,b);this.db.prepare('DELETE FROM friend_sharing WHERE (user=? AND friend=?) OR (user=? AND friend=?)').run(a,b,b,a);});}
+    else if(action==='remove'){this.store.transaction(()=>{this.db.prepare('DELETE FROM friends WHERE a=? AND b=?').run(a,b);this.db.prepare('DELETE FROM friend_sharing WHERE (user=? AND friend=?) OR (user=? AND friend=?)').run(a,b,b,a);this.store.villages.revoke(a,b);});}
     else fail(false);return {ok:true};}
   friendPolicy(s,id,value){fail(typeof id==='string'&&id.length>0&&id.length<=128);const [a,b]=this.pair(s.user,id);fail(this.db.prepare("SELECT 1 FROM friends WHERE a=? AND b=? AND status='accepted'").get(a,b),'FRIEND_NOT_FOUND',404);
     fail(!this.db.prepare('SELECT 1 FROM external_sources WHERE user=?').get(id),'READ_ONLY_FRIEND',409);
@@ -91,7 +91,7 @@ export class FriendsStore {
     fail(account.friendsEnabled&&this.visibleFriendPolicy(account,s.user).daily,'HISTORY_UNAVAILABLE',403);
     return {days:this.friendDayRows(account),today,complete:true};
   }
-  friends(s,{summary=false}={}){if(!this.store.account(s.user).friendsEnabled)return [];return this.db.prepare('SELECT * FROM friends WHERE a=? OR b=?').all(s.user,s.user).map(row=>{
+  friends(s,{summary=false,village=false}={}){if(!this.store.account(s.user).friendsEnabled)return [];return this.db.prepare('SELECT * FROM friends WHERE a=? OR b=?').all(s.user,s.user).map(row=>{
     const id=row.a===s.user?row.b:row.a,account=this.store.account(id),base={id,name:account.name,status:row.status,incoming:row.sender!==s.user};
     const external=this.db.prepare('SELECT * FROM external_sources WHERE user=?').get(id);
     if(external){
@@ -109,6 +109,7 @@ export class FriendsStore {
     }
     const override=this.db.prepare('SELECT value FROM friend_sharing WHERE user=? AND friend=?').get(s.user,id);base.sharing=override?JSON.parse(override.value):null;
     if(row.status!=='accepted'||!account.friendsEnabled)return base;
+    if(village)base.village=this.store.villages.summary(s.user,id);
     const policy=this.visibleFriendPolicy(account,s.user);
     const live=this.liveStatus(id),snapshot=live?.value;
     base.visible=policy;if(policy.time)base.updatedAt=snapshot?.updatedAt??null;

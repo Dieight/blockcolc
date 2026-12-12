@@ -56,9 +56,9 @@ class AnimalRig(private val paper:Boolean=false) {
                 cube(a,base,0.0,bodyY-rest+bob,-.05,bodyW,if(horse).72 else if(cow).65 else if(pig).48 else .58,bodyZ,c)
                 if(cow){cube(a,base,.015,bodyY+.03,-.2,bodyW+.015,.34,.3,0xe6e0cd);cube(a,base,-.1,bodyY+.3,.2,.33,.02,.3,0xd9d5c6)}
                 if(horse){cube(a,base,0.0,1.62,.48,.32,.75,.4,c,-.22);cube(a,base,0.0,1.72,.27,.12,.66,.15,0x493d31,-.22);cube(a,base,0.0,1.0,-.77,.15,.75,.16,0x483c30,.28)}
-                val lower=if(a.activity=="graze"&&!response).38 else 0.0
+                val lower=if(a.activity=="graze"&&!response).38+a.nibble*(if(pig).025 else .13) else 0.0
                 attach(base,0.0,(if(horse)2.0 else if(cow)1.25 else if(pig).69 else 1.03)-lower-rest+bob,bodyZ*.46)
-                rotateHead(ry=if(response)pulse*.38 else sin(time*.6+a.phase)*.1)
+                rotateHead(rx=a.nibble*.24,ry=if(response)pulse*.38 else sin(time*.6+a.phase)*.1)
                 val headW=if(horse).33 else if(cow).45 else if(pig).45 else .43;val headH=if(horse).48 else if(cow).45 else if(pig).36 else .45
                 cube(a,head,0.0,0.0,.11,headW,headH,.43,c);cube(a,head,0.0,-.08,.36,headW*.8,.18,.15,if(pig)0xc7797e else if(cow)0xb7a38c else if(horse)0xc1a27f else 0xb5a18a)
                 for(side in listOf(-1,1)){
@@ -87,10 +87,10 @@ class AnimalRig(private val paper:Boolean=false) {
             }else{
                 val gull=a.species=="gull";val size=if(gull)1.0 else .72
                 val flapping=a.activity=="takeoff"||a.activity=="land"||response||a.activity=="fly"&&sin(time*.6+a.phase)>.2
-                cube(a,base,0.0,.24,0.0,.3*size,.32*size,.59*size,c);cube(a,base,0.0,.45,.24,.25*size,.27*size,.29*size,c,ry=pulse*.25)
-                cube(a,base,0.0,.4,.44,.1*size,.09*size,.2*size,0xc9a24c)
+                cube(a,base,0.0,.24,0.0,.3*size,.32*size,.59*size,c);cube(a,base,0.0,.45-a.nibble*.13,.24,.25*size,.27*size,.29*size,c,ry=pulse*.25)
+                cube(a,base,0.0,.4-a.nibble*.17,.44,.1*size,.09*size,.2*size,0xc9a24c)
                 for(side in listOf(-1,1)){
-                    cube(a,base,side*.13*size,.5,.34,.025,.045,.05,0x27302e);attach(base,side*.16*size,.3,0.0)
+                    cube(a,base,side*.13*size,.5-a.nibble*.13,.34,.025,.045,.05,0x27302e);attach(base,side*.16*size,.3,0.0)
                     val flap=if(flapping)sin(time*(if(response)21 else 13)+a.phase)*.9 else if(a.activity=="perch").95 else .08
                     rotateHead(rz=-side*flap);cube(a,head,side*.32*size,0.0,-.04,.64*size,.065,.34*size,c);cube(a,head,side*.63*size,-.015,-.09,.19*size,.065,.27*size,if(gull)0x555b5e else c)
                     if(a.activity=="perch")cube(a,base,side*.075,.045,0.0,.045,.08,.12,0x796343)
@@ -107,7 +107,7 @@ class AnimalRig(private val paper:Boolean=false) {
                 val length=when(a.species){"horse"->1.36;"cow"->1.14;else->.86}
                 val rest=if(a.activity=="rest")height*.26 else 0.0
                 val bodyY=height-rest
-                val headY=bodyY+if(a.activity=="graze"&&a.response<=0).06 else height*.44
+                val headY=bodyY+if(a.activity=="graze"&&a.response<=0).06-a.nibble*.10 else height*.44
                 cube(a,base,0.0,bodyY,0.0,.65,height*.65,length,color)
                 cube(a,base,0.0,headY,length*.47,.36,.38,.38,if(a.species=="pig")0xf0beba else color,ry=pulse*.36)
                 if(!silhouette){
@@ -129,7 +129,7 @@ class AnimalRig(private val paper:Boolean=false) {
             }
             "bird"->{
                 val wings=if(a.activity=="perch") .64 else sin(time*10+a.phase)*.64
-                cube(a,base,0.0,.25,0.0,.28,.24,.56,color,ry=pulse*.23)
+                cube(a,base,0.0,.25,0.0,.28,.24,.56,color,rx=a.nibble*.28,ry=pulse*.23)
                 for(side in listOf(-1,1)){
                     attach(base,side*.13,.29,0.0)
                     cube(a,head,side*.23,0.0,-.045,.51,.075,.29,color,rz=side*wings)

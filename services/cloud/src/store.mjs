@@ -7,6 +7,8 @@ import { AuthStore } from './auth.mjs';
 import { AssetStore } from './assets.mjs';
 import { WorkspaceValidation } from './workspace-validation.mjs';
 import { BackupStore } from './backups.mjs';
+import { BlueprintQueue } from './blueprint-queue.mjs';
+import { Villages } from './villages.mjs';
 import { FriendsStore } from './friends.mjs';
 import { Integrations } from './integrations.mjs';
 import { SyncV2, focusEffect, focusEntry, hasOverlappingHistory } from './sync-v2.mjs';
@@ -41,6 +43,8 @@ export class CloudStore {
     this.workspaceValidation=new WorkspaceValidation(this.assets);
     this.backups=new BackupStore(this);
     this.social=new FriendsStore(this);
+    this.villages=new Villages(this);
+    this.submissions=new BlueprintQueue(this.db,clock);
     this.integrations=new Integrations(this);
     this.sync=new SyncV2(this);
   }
@@ -188,8 +192,8 @@ export class CloudStore {
 
   backupInfo(s){return this.backups.backupInfo(s);}
   capture(user,date){return this.backups.capture(user,date);}
-  daily(){return this.backups.daily();}
-  restore(s,input){return this.backups.restore(s,input);}
+  daily(){this.submissions.expire();return this.backups.daily();}
+  restore(s,input,options){return this.backups.restore(s,input,options);}
   collect(){return this.backups.collect();}
 
   pair(a,b){return this.social.pair(a,b);}

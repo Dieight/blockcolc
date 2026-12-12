@@ -87,7 +87,8 @@ export function validateExtra(key,wire){
     const choices={lightingQuality:['auto','performance','balanced','cinematic'],constructionOutlineVisibility:['off','current','all'],themeMode:['system','light','dark'],fontStyle:['pixel','system','mixed'],language:['zh-CN','en']};
     for(const [name,values]of Object.entries(choices))fail(values.includes(object[name]));
     const sound=object.ambience;fail(sound&&typeof sound.enabled==='boolean'&&typeof sound.rainEnabled==='boolean'&&Number.isInteger(sound.volume)&&sound.volume>=0&&sound.volume<=100);
-    fail(Object.keys(sound).sort().join()==='enabled,primary,rainEnabled,volume');
+    fail(Object.keys(sound).every(k=>['enabled','primary','rainEnabled','volume','spatial'].includes(k)));
+    fail(sound.spatial===undefined||typeof sound.spatial==='boolean');
     fail(['forest-birds','shore-waves'].includes(sound.primary)||hashPattern.test(sound.primary));
     if(object.resourceSelection!=null){const resource=object.resourceSelection;
       fail(typeof resource==='object'&&!Array.isArray(resource)&&Object.keys(resource).sort().join()==='activeId,baseId');

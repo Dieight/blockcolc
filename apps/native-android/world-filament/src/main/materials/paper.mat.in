@@ -5,6 +5,7 @@ material {
     parameters:[{type:float3,name:tint},{type:float3,name:nightFill},{type:float,name:opacity},
         {type:bool,name:constructionPigment},{type:float4,name:constructionHeights,precision:high},
         {type:float3,name:mist},{type:float2,name:fogRange},
+        {type:float4,name:season},
         {type:float2,name:surfaceWeather},{type:float4,name:weatherSurfaceBounds,precision:high},
         {type:sampler2d,name:weatherGround,precision:high}]
 }
@@ -37,6 +38,7 @@ fragment {
     void material(inout MaterialInputs m) {
         prepareMaterial(m);
         vec4 paint = getColor();
+        paint.rgb = bcSeason(paint.rgb, materialParams.season);
         if (max(materialParams.surfaceWeather.x, materialParams.surfaceWeather.y) > 0.0) {
             highp vec3 p = getWorldPosition();
             vec3 n = cross(dFdx(p), dFdy(p));

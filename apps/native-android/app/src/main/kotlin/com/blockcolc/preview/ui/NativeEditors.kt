@@ -36,6 +36,9 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
       var habit by rememberSaveable(entry.token){mutableStateOf(entry.nextHabit||entry.initialHabit)}
       var title by rememberSaveable(entry.token,stateSaver=TextFieldValue.Saver){mutableStateOf(TextFieldValue(ui.text("我的第一座工坊")))}
       var blueprint by rememberSaveable(entry.token){mutableStateOf(if(entry.nextHabit)"" else NativeBlueprintLibrary.DEFAULT_PROJECT_BLUEPRINT_ID)}
+      var choosingSite by rememberSaveable(entry.token) { mutableStateOf(false) }
+      var pinned by rememberSaveable(entry.token,blueprint,habit) { mutableStateOf<IntArray?>(null) }
+      val site = pinned?.let { com.blockcolc.domain.PlotSite(it[0],it[1],it[2]) }
       val defaultHabitRounds=s.preferences.habitTargetRounds.coerceIn(10,30)
       val inheritedHabitRounds=remember(entry.token,entry.nextHabit,entry.nextHabitProject,s.activeProject,s.workspace?.projects,defaultHabitRounds){
           val targetProjectId=entry.nextHabitProject?:s.activeProject
@@ -131,10 +134,16 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
       }
       val blueprintSection:@Composable ColumnScope.()->Unit={
           Column(verticalArrangement=Arrangement.spacedBy(NativeOptionSpacing)){
-              NativeText(ui.text("选择建筑蓝图"),NativeTextRole.BODY)
+              Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                  NativeText(ui.text("选择建筑蓝图"),NativeTextRole.BODY,Modifier.weight(1f))
+                  FormalTextAction(if(site==null) ui.text("自动选址") else "(${site.x}, ${site.z}) · ${site.turns*90}°",
+                      "map",{ choosingSite=true },enabled=!request.busy&&blueprint.isNotEmpty())
+              }
               NativeBlueprintPicker(s.blueprints,blueprint,!request.busy,previewHeight=if(layout.windowClass==NativeWindowClass.PHONE_LANDSCAPE)196.dp else 280.dp){blueprint=it}
           }
       }
+      NativeVillagePlanner(choosingSite,s,runtime, NewBuildingSite(blueprint,habit,if(entry.nextHabit)entry.nextHabitProject?:s.activeProject else null,site),
+          onClose={choosingSite=false},onPick={ pinned=it?.let { p->intArrayOf(p.x,p.z,p.turns) }; choosingSite=false })
       Column(Modifier.fillMaxSize().background(colors.background).imePadding()){
         if(layout.useTwoPaneContent){
             Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.TopCenter){
@@ -192,9 +201,9 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
                     FormalTextAction(ui.text("取消"),"",onClose,Modifier.widthIn(min=64.dp),!request.busy)
                     NativeAction(ui.text(if(request.busy)"正在创建…"else if(entry.nextHabit)"确认选择"else"开始建造"),{
                         if(BuildConfig.NATIVE_DIAGNOSTICS)android.util.Log.i("BlockcolcEditor","explicit-create habit=$habit")
-                        val cmd=if(entry.nextHabit)WorkspaceMutation.NextHabitBuilding(entry.nextHabitProject?:s.activeProject?:return@NativeAction,blueprint,effectiveTarget)
-                            else if(habit)WorkspaceMutation.CreateHabit(UUID.randomUUID().toString(),title.text,blueprint,effectiveTarget)
-                            else WorkspaceMutation.CreateProject(UUID.randomUUID().toString(),title.text,blueprint,tasks.map{WorkspaceMutation.NewSubtask(it.id,it.value.text)})
+                        val cmd=if(entry.nextHabit)WorkspaceMutation.NextHabitBuilding(entry.nextHabitProject?:s.activeProject?:return@NativeAction,blueprint,effectiveTarget,site)
+                            else if(habit)WorkspaceMutation.CreateHabit(UUID.randomUUID().toString(),title.text,blueprint,effectiveTarget,site)
+                            else WorkspaceMutation.CreateProject(UUID.randomUUID().toString(),title.text,blueprint,tasks.map{WorkspaceMutation.NewSubtask(it.id,it.value.text)},site)
                         // An explicit save commits the visible composing text. IME
                         // candidate Enter is still not a submission action.
                         if(BuildConfig.NATIVE_DIAGNOSTICS&&(title.composition!=null||tasks.any{it.value.composition!=null}))android.util.Log.i("BlockcolcEditor","explicit-create-composition")

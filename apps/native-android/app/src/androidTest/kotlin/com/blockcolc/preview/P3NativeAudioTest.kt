@@ -107,6 +107,27 @@ class P3NativeAudioTest {
         assertNull(controller.snapshot().error);assertFalse(controller.snapshot().items.any{it.id==item.id});assertFalse(File(context.filesDir,"ambient-imports/${item.id}").exists())
         record("import",JSONObject().put("schema",1).put("bytes",item.bytes).put("durationMs",item.durationMs).put("played",played).put("failedReceiptKeptOriginal",true).put("removedAfterSavedReceipt",true))
     }
+    @Test fun panningAndMovingIndoorsNeverRestartTheRecording()=isolated {
+        main{controller.weather(true,.5);controller.configure(AudioSelection(true,"forest-birds",true,0))}
+        await{AmbientAudioHost.snapshot().mainReady&&AmbientAudioHost.snapshot().rainReady==2}
+        val position=inspect().getLong("positionMs")
+        try {
+            main{AmbientAudioHost.scene(.3f,.75f,.68f)}
+            fun settled(left:Double,right:Double,rain:Double):Boolean {
+                val balance=inspect().getJSONArray("balance")
+                return listOf(left,right,rain).withIndex().all{(i,v)->kotlin.math.abs(balance.getDouble(i)-v)<.001}
+            }
+            await{settled(.3,.75,.68)}
+            main{AmbientAudioHost.scene(.75f,.3f,1f)}
+            await{settled(.75,.3,1.0)}
+            main{AmbientAudioHost.scene()}
+            await{settled(1.0,1.0,1.0)}
+            val after=inspect()
+            assertTrue(after.getBoolean("mainPlaying"))
+            assertTrue(after.getLong("positionMs")>position)
+            assertEquals(2,after.getInt("rainPlayers"))
+        } finally { main{AmbientAudioHost.scene()} }
+    }
     @Test fun rainLayersCrossfadeFromExistingWeatherWithoutSeekingTheMainRecording()=isolated{
         main{controller.weather(true,.05);controller.configure(AudioSelection(true,"forest-birds",true,0))}
         await{AmbientAudioHost.snapshot().mainReady&&AmbientAudioHost.snapshot().rainReady==2};SystemClock.sleep(1000)

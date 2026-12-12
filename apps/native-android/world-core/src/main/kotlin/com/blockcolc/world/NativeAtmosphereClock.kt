@@ -3,7 +3,7 @@ package com.blockcolc.world
 import java.util.TimeZone
 
 /** Provider facts have no camera, geometry, quality, UI theme or player. */
-data class NativeAtmosphereInputs(val zone:String,val ocean:Boolean=false,val coordinates:NativeCoordinates?=null,val weather:NativeWeatherOverride?=null,val timeMinutes:Int?=null) {
+data class NativeAtmosphereInputs(val zone:String,val ocean:Boolean=false,val coordinates:NativeCoordinates?=null,val weather:NativeWeatherOverride?=null,val timeMinutes:Int?=null,val season:NativeSeason=NativeSeason.AUTO) {
     init {require(zone in TimeZone.getAvailableIDs());require(timeMinutes==null||timeMinutes in 0..1439)}
     fun visualTime(time:Long):Long {
         val minutes=timeMinutes?:return time

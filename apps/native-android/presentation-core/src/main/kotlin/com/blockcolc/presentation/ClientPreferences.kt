@@ -5,7 +5,7 @@ import org.json.JSONObject
 import kotlin.math.floor
 
 data class WorldColor(val saturation:Int=100,val brightness:Int=100,val contrast:Int=100)
-data class Ambience(val enabled:Boolean=false,val primary:String="forest-birds",val rainEnabled:Boolean=false,val volume:Int=30)
+data class Ambience(val enabled:Boolean=false,val primary:String="forest-birds",val rainEnabled:Boolean=false,val volume:Int=30,val spatial:Boolean=false)
 
 /** Local presentation choices, deliberately outside domain backups and plans.
  * Parsing keeps the actual formal legacy defaults; new values are validated
@@ -32,6 +32,7 @@ data class ClientPreferences(
         validate()
         val color=JSONObject().put("saturation",worldColorAdjustment.saturation).put("brightness",worldColorAdjustment.brightness).put("contrast",worldColorAdjustment.contrast)
         val sound=JSONObject().put("enabled",ambience.enabled).put("primary",ambience.primary).put("rainEnabled",ambience.rainEnabled).put("volume",ambience.volume)
+        if (ambience.spatial) sound.put("spatial",true)
         return StrictJson.render(JSONObject().put("focusMinutes",focusMinutes).put("habitFocusMinutes",habitFocusMinutes).put("habitTargetRounds",habitTargetRounds).put("breakMinutes",breakMinutes)
             .put("lightingQuality",lightingQuality).put("constructionOutlineVisibility",constructionOutlineVisibility).put("worldColorAdjustment",color)
             .put("showWorldCoordinates",showWorldCoordinates).put("focusGlassTransparency",focusGlassTransparency).put("themeMode",themeMode).put("fontStyle",fontStyle)
@@ -67,7 +68,7 @@ data class ClientPreferences(
                 WorldColor(integer(color,"saturation",100,50,150),integer(color,"brightness",100,80,120),integer(color,"contrast",100,80,120)),
                 bool(x,"showWorldCoordinates",true),integer(x,"focusGlassTransparency",100,0,100),choice(x,"themeMode","system","light","dark"),choice(x,"fontStyle","pixel","system","mixed"),
                 bool(x,"returnToFocusReminders",true),bool(x,"autoContinueFocus"),bool(x,"autoCheckUpdates"),bool(x,"realWeatherEnabled"),bool(x,"minimalMode"),
-                Ambience(bool(sound,"enabled")&&!retired,primary,bool(sound,"rainEnabled"),integer(sound,"volume",30,0,100)),choice(x,"language","zh-CN","en"),bool(x,"quickNotesEnabled"),bool(x,"autoExtendFocus"),
+                Ambience(bool(sound,"enabled")&&!retired,primary,bool(sound,"rainEnabled"),integer(sound,"volume",30,0,100),bool(sound,"spatial")),choice(x,"language","zh-CN","en"),bool(x,"quickNotesEnabled"),bool(x,"autoExtendFocus"),
                 choice(x,"worldDisplayMode","settlement","single"),choice(x,"singleBuildingBackdrop","maquette","sky"))
         }
         fun parseText(text:String)=parse(StrictJson.parse(text,1024*1024))

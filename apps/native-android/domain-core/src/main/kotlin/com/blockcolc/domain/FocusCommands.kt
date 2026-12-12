@@ -124,6 +124,7 @@ internal object FocusCommands {
                 if (wouldSeal && focus() != null) fail("ACTIVE_FOCUS_PREVENTS_SEALING")
                 t.put("progressBasisPoints", progress)
                 array("progressReports").put(JSONObject().put("id", reportId).put("projectId", p.getString("id")).put("subtaskId", t.getString("id")).put("focusSessionIds", JSONArray(supporting)).put("progressBasisPoints", progress).put("reportedAt", now))
+                leaveNote(c, history.getValue(supporting.last()))
                 if(settleExtensionTail(m,history,p.getString("id")))supporting.forEach{id->history.getValue(id).put("settledAt",now)}
                 event("SubtaskProgressReported", "subtaskId" to t.getString("id"), "progressBasisPoints" to progress); lock(m, p, progress)
                 if (wouldSeal) seal(m, p)
@@ -146,6 +147,14 @@ internal object FocusCommands {
         if (focus() != null) fail("ACTIVE_FOCUS_PREVENTS_SEALING")
         p.put("status", "monument"); if (s.opt("activeProjectId") == p.getString("id")) s.put("activeProjectId", JSONObject.NULL)
         event("ProjectSealedAsMonument", "projectId" to p.getString("id"))
+    }
+    // The session is already allocated to this specific target in this transaction.
+    // Storing the note once here also makes it follow a habit into its sealed building.
+    private fun leaveNote(entry: JSONObject, last: JSONObject) {
+        if (!entry.has("nextStep")) return
+        val note = JsonChecks.trim(JsonChecks.text(entry.get("nextStep"), "nextStep"))
+        require(note.length <= 160)
+        last.put("nextStep", note)
     }
     private fun marathon(m: DomainMutation) = with(m) {
         val ids = ids(c.getJSONArray("focusSessionIds")); if (ids.isEmpty() || ids.toSet().size != ids.size) fail("PROGRESS_REQUIRES_COMPLETED_FOCUS")
@@ -192,18 +201,28 @@ internal object FocusCommands {
             rawOrder.forEachIndexed { idx, key -> assignedByKey.getOrPut(key) { arrayListOf() }.add(slots[idx]) }
             for (a in habits) {
                 val p = project(a.getString("projectId"))!!
-                for (session in assignedByKey["habit:${a.getString("projectId")}"].orEmpty()) RewardRules.advanceHabit(m, p, session)
+                val assigned = assignedByKey.getValue("habit:${a.getString("projectId")}")
+                leaveNote(a, assigned.last())
+                for (session in assigned) RewardRules.advanceHabit(m, p, session)
             }
             for ((i, entry) in entries.withIndex()) {
                 val (p, task) = contexts[i]
                 val assigned = assignedByKey["task:${task.getString("id")}"].orEmpty()
                 val progress = entry.getLong("progressBasisPoints"); task.put("progressBasisPoints", progress)
                 val r = JSONObject().put("id", entry.getString("reportId")).put("projectId", p.getString("id")).put("subtaskId", task.getString("id")).put("focusSessionIds", JSONArray(assigned.map { it.getString("id") })).put("progressBasisPoints", progress).put("reportedAt", now).put("allocation", "explicit")
+                if (entry.has("nextStep")) {
+                    require(explicit)
+                    leaveNote(entry, assigned.last())
+                }
                 array("progressReports").put(r); event("SubtaskProgressReported", "subtaskId" to task.getString("id"), "progressBasisPoints" to progress); lock(m, p, progress)
             }
         } else {
             var offset = 0
-            for (a in habits) { val p = project(a.getString("projectId"))!!; repeat(a.getInt("rounds")) { RewardRules.advanceHabit(m, p, ordered[offset++]) } }
+            for (a in habits) {
+                val p = project(a.getString("projectId"))!!
+                repeat(a.getInt("rounds")) { RewardRules.advanceHabit(m, p, ordered[offset++]) }
+                leaveNote(a, ordered[offset - 1])
+            }
             offset = 0
             for ((i, entry) in entries.withIndex()) {
                 val (p, task) = contexts[i]; val assigned = if (explicit) remainder.drop(offset).take(entry.getInt("rounds")) else remainder
@@ -211,6 +230,10 @@ internal object FocusCommands {
                 val progress = entry.getLong("progressBasisPoints"); task.put("progressBasisPoints", progress)
                 val r = JSONObject().put("id", entry.getString("reportId")).put("projectId", p.getString("id")).put("subtaskId", task.getString("id")).put("focusSessionIds", JSONArray(assigned.map { it.getString("id") })).put("progressBasisPoints", progress).put("reportedAt", now)
                 if (explicit) r.put("allocation", "explicit") else r.put("shared", true)
+                if (entry.has("nextStep")) {
+                    require(explicit)
+                    leaveNote(entry, assigned.last())
+                }
                 array("progressReports").put(r); event("SubtaskProgressReported", "subtaskId" to task.getString("id"), "progressBasisPoints" to progress); lock(m, p, progress)
             }
         }

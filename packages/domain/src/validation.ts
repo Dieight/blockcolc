@@ -488,8 +488,8 @@ function parseFocusSession(raw: unknown, path: string): FocusSession {
   const keys = status === "interrupted"
     ? ["id", "projectId", "subtaskId", "startedAt", "endsAt", "plannedDurationMs", "timeZoneAtStart", "status", "interruptedAt", "interruptionReason", "interruptionCategory", "interruptionNote", "actualDurationMs", "marathon", "settledAt"]
     : ["id", "projectId", "subtaskId", "startedAt", "endsAt", "plannedDurationMs", "timeZoneAtStart", "status", "completedAt", "completedLocalDate", "actualDurationMs", "marathon", "settledAt"];
-  const optional = ["marathon", "settledAt", "deferredSettlement", ...(status === "interrupted" ? ["interruptionNote"] : []), ...(status === "completed" ? ["external"] : [])];
-  const x = objectWithOptional(raw, path, [...keys, "deferredSettlement", ...(status === "completed" ? ["external"] : [])], optional);
+  const optional = ["marathon", "settledAt", "deferredSettlement", ...(status === "interrupted" ? ["interruptionNote"] : ["nextStep"]), ...(status === "completed" ? ["external"] : [])];
+  const x = objectWithOptional(raw, path, [...keys, ...optional], optional);
   const active = parseActiveSessionFields(x, path);
   if (status === "completed" || status === "completed-early") {
     const completedAt = instant(x.completedAt, path + ".completedAt");
@@ -500,6 +500,11 @@ function parseFocusSession(raw: unknown, path: string): FocusSession {
     const actualDurationMs = integer(x.actualDurationMs, path + ".actualDurationMs", 0, active.plannedDurationMs);
     const expectedActual = status === "completed" ? active.plannedDurationMs : Date.parse(completedAt) - Date.parse(active.startedAt);
     if (actualDurationMs !== expectedActual) invalid(path + ".actualDurationMs", "does not match the actual focus interval");
+    if (x.nextStep !== undefined) {
+      const note = nonBlankString(x.nextStep, path + ".nextStep");
+      if (x.external !== undefined || note.trim() !== note || note.length > 160) invalid(path + ".nextStep", "invalid next step");
+      return { ...active, status, completedAt, completedLocalDate, actualDurationMs, nextStep: note };
+    }
     if (x.external !== undefined) {
       if (active.subtaskId !== null || active.marathon || active.settledAt) invalid(path + ".external", "invalid external focus context");
       const external = object(x.external, path + ".external", ["source", "roundMs", "credited"]);
@@ -602,11 +607,47 @@ function parseHolidayReward(raw:unknown,path:string):HolidayReward {
     position:{x:safeInteger(position.x,path+'.position.x'),z:safeInteger(position.z,path+'.position.z')},rotationQuarterTurns:integer(x.rotationQuarterTurns,path+'.rotationQuarterTurns',0,3) as 0|1|2|3};
 }
 
+function parseVillagePlan(raw: unknown, path: string): NonNullable<DomainState["worldSettings"]["villagePlan"]> {
+  const plan = object(raw, path, ["sites", "lots", "plaza"]);
+  const indices = new Set<number>();
+  const centers = new Set<string>();
+  function point(row: Record<string, unknown>, p: string, reserve = true) {
+    const x = integer(row.x, p + ".x", -112, 112);
+    const z = integer(row.z, p + ".z", -112, 112);
+    if (reserve) {
+      const key = x + "," + z;
+      if (centers.has(key)) invalid(p, "duplicate site");
+      centers.add(key);
+    }
+    return { x, z };
+  }
+  if (!Array.isArray(plan.sites) || plan.sites.length > 1024 || !Array.isArray(plan.lots) || plan.lots.length > 24) {
+    invalid(path, "too many plotted sites");
+  }
+  const sites = array(plan.sites, path + ".sites", (row, p) => {
+    const pin = object(row, p, ["index","site"]);
+    const index = integer(pin.index, p + ".index", 0);
+    if (indices.has(index)) invalid(p, "duplicate index");
+    indices.add(index);
+    const site = object(pin.site, p + ".site", ["x","z","turns"]);
+    return { index, site: { ...point(site, p), turns: integer(site.turns, p + ".turns", 0, 3) } };
+  });
+  const lots = array(plan.lots, path + ".lots", (row, p) => {
+    const lot = object(row, p, ["x","z","size","kind","name"]);
+    if (typeof lot.name !== "string" || lot.name.length > 32) invalid(p, "invalid plot label");
+    return { ...point(lot, p), size: integer(lot.size, p + ".size", 9, 65),
+      kind: enumeration(lot.kind, p + ".kind", ["any","finite","habit"] as const), name: lot.name };
+  });
+  const plaza = plan.plaza === null ? null : point(object(plan.plaza, path + ".plaza", ["x","z"]), path + ".plaza", false);
+  return { sites, lots, plaza };
+}
+
 function parseWorldSettings(raw: unknown, path: string): DomainState["worldSettings"] {
-  const x = object(raw, path, ["worldSeed", "terrainGenerationVersion", "environmentStyle"]);
+  const x = objectWithOptional(raw, path, ["worldSeed", "terrainGenerationVersion", "environmentStyle", "villagePlan"], ["villagePlan"]);
   integer(x.terrainGenerationVersion, path + ".terrainGenerationVersion", 4, 4);
   return {
     worldSeed: nonBlankString(x.worldSeed, path + ".worldSeed"),
+    ...(x.villagePlan === undefined ? {} : { villagePlan: parseVillagePlan(x.villagePlan, path + ".villagePlan") }),
     terrainGenerationVersion: 4,
     environmentStyle: enumeration(x.environmentStyle, path + ".environmentStyle", ["natural-valley", "classic-island", "ocean-island", 'mosaic-coast'] as const),
   };

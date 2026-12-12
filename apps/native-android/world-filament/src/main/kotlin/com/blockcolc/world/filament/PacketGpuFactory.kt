@@ -305,8 +305,10 @@ internal class PacketGpuFactory(
         toneMapped: Boolean,
         weather: NativeSurfaceWeather = NativeSurfaceWeather.DRY,
         weatherBounds: List<Double>? = null,
+        season: SeasonalPalette? = null,
+        terrainWater: Boolean = false,
     ): Boolean {
-        val data = NativeMaterialUniforms.pack(role, sky, exposure, direct, toneMapped, weather, weatherBounds)
+        val data = NativeMaterialUniforms.pack(role, sky, exposure, direct, toneMapped, weather, weatherBounds, season, terrainWater)
         material.setParameter("nativeSkyData", MaterialInstance.FloatElement.MAT4, data, 0, 1)
         if (role != null) {
             val color = when (role) {

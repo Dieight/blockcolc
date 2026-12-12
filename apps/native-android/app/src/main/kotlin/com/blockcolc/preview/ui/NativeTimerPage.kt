@@ -71,7 +71,7 @@ import kotlin.math.roundToInt
     onSelectTask: (String?) -> Unit = {},
     onFocusLaunch: (Boolean) -> Unit = {},
     onNextBlueprint: (String) -> Unit = {},
-    onPartialHabit: (String, Int) -> Unit = { _, _ -> },
+    onPartialHabit: (String, Int, String) -> Unit = { _, _, _ -> },
     partialHabitPending: Boolean = false,
     onOpenAccount: () -> Unit = {},
     onDismissReportError: () -> Unit = {},

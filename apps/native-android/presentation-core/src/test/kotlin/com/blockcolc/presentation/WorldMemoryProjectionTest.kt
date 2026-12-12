@@ -14,6 +14,18 @@ class WorldMemoryProjectionTest {
         val root=generateSequence(File(System.getProperty("user.dir"))){it.parentFile}.first{File(it,"packages/application/src/focus-attribution.ts").exists()}
         val hashes=oracle.getJSONObject("sourceHashes");hashes.keys().forEach{file->assertEquals(file,hashes.getString(file),MessageDigest.getInstance("SHA-256").digest(File(root,file).readBytes()).joinToString(""){"%02x".format(it.toInt()and 255)})}
     }
+    @Test fun timelineAcceptsAllLegacyMemoryInputsAndAlwaysEndsAtTheSavedProgress(){
+        val cases=oracle.getJSONArray("cases")
+        val now=com.blockcolc.domain.DomainTime.millis("2029-12-31T00:00:00.000Z")
+        repeat(cases.length()) { i->
+            val doc=DomainDocument.parse(cases.getJSONObject(i).getString("canonical"))
+            val full=SettlementHistory.read(doc,now)
+            val header=SettlementHistory.read(doc,now,false)
+            assertEquals(header.plots.map{it.index to it.progress(full.today)},full.plots.map{it.index to it.progress(full.today)})
+            assertEquals(full.milestones.distinct().sorted(),full.milestones)
+            assertTrue(full.plots.all{it.at(full.beginning)==null})
+        }
+    }
     @Test fun currentAndMonumentMemoriesIncludeActualTimeUnknownGapsHabitCyclesAndRewards(){
         val cases=oracle.getJSONArray("cases");assertTrue(cases.length()>400);var checked=0;var archives=0;var rewards=0
         repeat(cases.length()){index->val case=cases.getJSONObject(index);val document=DomainDocument.parse(case.getString("canonical"));val before=document.canonical;val actual=WorldMemoryProjection.from(document)

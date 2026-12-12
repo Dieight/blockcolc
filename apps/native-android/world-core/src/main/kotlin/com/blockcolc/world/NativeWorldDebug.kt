@@ -5,10 +5,10 @@ import kotlin.math.roundToInt
 /** Session-only visual selection. No preference, domain command, reward
  * calendar or location/network policy depends on this value. Apply to normal
  * inputs each time, never to the previously projected debug inputs. */
-data class NativeWorldDebug(val enabled:Boolean=false,val weather:NativeDebugWeather=NativeDebugWeather.NORMAL,val timeMinutes:Int?=null,val decayAmount:Double?=null) {
+data class NativeWorldDebug(val enabled:Boolean=false,val weather:NativeDebugWeather=NativeDebugWeather.NORMAL,val timeMinutes:Int?=null,val decayAmount:Double?=null,val season:NativeSeason=NativeSeason.AUTO) {
     init {require(timeMinutes==null||timeMinutes in 0..1439);require(decayAmount==null||decayAmount.isFinite()&&decayAmount in 0.0..1.0)}
     val buildingCondition:Int? get()=if(enabled)decayAmount?.let{((1-it)*10000).roundToInt()}else null
-    fun project(normal:NativeAtmosphereInputs)=if(!enabled)normal else normal.copy(weather=weather.override?:normal.weather,timeMinutes=timeMinutes)
+    fun project(normal:NativeAtmosphereInputs)=if(!enabled)normal else normal.copy(weather=weather.override?:normal.weather,timeMinutes=timeMinutes,season=season)
 }
 
 enum class NativeDebugWeather(val wire:String,val label:String,val override:NativeWeatherOverride?) {

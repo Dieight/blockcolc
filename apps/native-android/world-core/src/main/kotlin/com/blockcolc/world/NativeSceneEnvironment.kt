@@ -7,18 +7,18 @@ import java.util.TimeZone
 /** Reusable sampling inputs contain no business snapshot, mesh or GPU handle. */
 data class NativeEnvironmentContext(val zone:String,val quality:NativeLightingQuality,val coreRadius:Double,
     val terrainHalfExtent:Double,val distance:Double,val ocean:Boolean=false,val coordinates:NativeCoordinates?=null,
-    val weather:NativeWeatherOverride?=null,val skyOptions:NativeSkyOptions=NativeSkyOptions(),val timeMinutes:Int?=null) {
+    val weather:NativeWeatherOverride?=null,val skyOptions:NativeSkyOptions=NativeSkyOptions(),val timeMinutes:Int?=null,val season:NativeSeason=NativeSeason.AUTO) {
     init {require(zone in TimeZone.getAvailableIDs());require(listOf(coreRadius,terrainHalfExtent,distance).all{it.isFinite()&&it>0});require(timeMinutes==null||timeMinutes in 0..1439)}
-    val atmosphere get()=NativeAtmosphereInputs(zone,ocean,coordinates,weather,timeMinutes)
+    val atmosphere get()=NativeAtmosphereInputs(zone,ocean,coordinates,weather,timeMinutes,season)
     /** Explicit provider/clock adoption keeps this scene's camera, geometry,
      * sky options and quality. A different local probability family needs its
      * matching world preparation instead. */
     fun adopting(facts:NativeAtmosphereFacts):NativeEnvironmentContext {
         require(facts.inputs.ocean==ocean){"Atmosphere belongs to a different world environment"}
         if(facts.inputs==atmosphere)return this
-        return copy(zone=facts.inputs.zone,coordinates=facts.inputs.coordinates,weather=facts.inputs.weather,timeMinutes=facts.inputs.timeMinutes)
+        return copy(zone=facts.inputs.zone,coordinates=facts.inputs.coordinates,weather=facts.inputs.weather,timeMinutes=facts.inputs.timeMinutes,season=facts.inputs.season)
     }
-    fun sample(time:Long)=NativeEnvironment.sample(time,TimeZone.getTimeZone(zone),quality,coreRadius,terrainHalfExtent,distance,ocean,coordinates,weather,skyOptions,timeMinutes)
+    fun sample(time:Long)=NativeEnvironment.sample(time,TimeZone.getTimeZone(zone),quality,coreRadius,terrainHalfExtent,distance,ocean,coordinates,weather,skyOptions,timeMinutes,season)
     fun project(facts:NativeAtmosphereFacts):NativeEnvironmentSample {
         require(facts.inputs==atmosphere){"Atmosphere belongs to a different environment"}
         return NativeEnvironment.project(facts,quality,coreRadius,terrainHalfExtent,distance,skyOptions)

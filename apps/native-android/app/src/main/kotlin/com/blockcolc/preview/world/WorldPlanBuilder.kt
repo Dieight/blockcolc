@@ -10,6 +10,10 @@ import org.json.JSONObject
 import java.util.Collections
 import java.util.concurrent.CancellationException
 
+internal fun com.blockcolc.domain.SettlementPlan.gridPlan() = GridPlan(
+    sites.mapValues { (_,p) -> GridSite(p.x, p.z, p.turns) },
+    lots.map { GridLot(it.x,it.z,it.size) }, plaza?.let { RoadCell(it.first,it.second) })
+
 data class PreparedBuilding(val fact:WorldBuildingFact,val blueprint:BlueprintSnapshot,val placement:VillagePlacement,val recipe:BuildingInputRecipe,
     private val standardGeometry:OriginalStructure?) {
     val origin get()=blueprint.bounds.let{BlockPoint(it.minX.toDouble(),it.minY.toDouble(),it.minZ.toDouble())}
@@ -89,11 +93,13 @@ class WorldPlanBuilder(private val sources:BlueprintSources=NativeBlueprintSourc
                 val b=blueprints.getValue(building.id).bounds
                 JSONObject().put("id",building.id).put("index",building.settlementIndex).put("minX",b.minX).put("maxX",b.maxX).put("minZ",b.minZ).put("maxZ",b.maxZ)
             }))
+        val grid = facts.plan.gridPlan()
+        if(!grid.automatic) input.put("villagePlan",facts.plan.wire())
         val key=StrictJson.sha(StrictJson.render(input))
         val spatial=lastSpatial?.takeIf{it.key==key}?:run {
-            val placements=VillageLayout.generate(ordered.map{VillageInput(it.settlementIndex,blueprints.getValue(it.id).bounds.footprint)},cancelled)
+            val placements=VillageLayout.planned(ordered.map{VillageInput(it.settlementIndex,blueprints.getValue(it.id).bounds.footprint)},grid,cancelled)
             val supported=SettlementSupport.align(placements,environment,cancelled)
-            val roads=VillageLayout.roads(supported.placements,cancelled)
+            val roads=VillageLayout.plannedRoads(supported.placements,grid,cancelled)
             WorldSpatialPlan(key,environment,supported,roads,SettlementSupport.roads(roads,supported.placements,supported.pads,environment,cancelled))
         }
         val byIndex=spatial.village.placements.associateBy{it.settlementIndex}
@@ -107,14 +113,14 @@ class WorldPlanBuilder(private val sources:BlueprintSources=NativeBlueprintSourc
             val geometry=if(prepareOriginal)com.blockcolc.preview.NativeStartupTrace.measure("layout-building-geometry"){structures.prepare(owner,recipe,origin,cancelled)}else null
             PreparedBuilding(fact,blueprint,byIndex.getValue(fact.settlementIndex),recipe,geometry)
         }}
-        val horizontal=VillageLayout.decorations(rewardInputs.map { (building,reward,blueprint) ->
+        val horizontal=VillageLayout.plannedDecorations(rewardInputs.map { (building,reward,blueprint) ->
             val bounds=blueprint.bounds.footprint
             val saved=Position2(reward.localX,reward.localZ)
             val position=if(environment==WorldEnvironment.FLOATING)
                 SettlementSupport.floatingRewardOffset(byIndex.getValue(building.settlementIndex),bounds,saved)
             else saved
             DecorationInput(reward.rewardId,reward.resourceId,reward.date,building.id,bounds,position,reward.quarterTurns)
-        },facts.buildings.map{DecorationHost(it.id,byIndex.getValue(it.settlementIndex))},spatial.roads,cancelled).associateBy{it.input.rewardId}
+        },facts.buildings.map{DecorationHost(it.id,byIndex.getValue(it.settlementIndex))},spatial.roads,grid.lots,cancelled).associateBy{it.input.rewardId}
         val rewards=com.blockcolc.preview.NativeStartupTrace.measure("layout-rewards"){rewardInputs.map { (_,fact,blueprint) ->
             checkpoint(cancelled)
             val owner="reward:${fact.rewardId}";owners+=owner
@@ -151,7 +157,8 @@ class WorldPlanBuilder(private val sources:BlueprintSources=NativeBlueprintSourc
         }
         val rewards=input.rewards.map{reward->checkpoint(cancelled);PreparedReward(reward,DecorationSupport.place(reward.horizontalPlacement,reward.blueprint,cached.surfaces,cancelled))}
         val protected=input.buildings.map{it.placement.let{p->SceneryRect(p.worldPosition.x,p.worldPosition.z,p.footprint.width+5,p.footprint.depth+5)}}+
-            rewards.map{it.support.placement.let{p->SceneryRect(p.worldPosition.x,p.worldPosition.z,p.footprint.width+5,p.footprint.depth+5)}}
+            rewards.map{it.support.placement.let{p->SceneryRect(p.worldPosition.x,p.worldPosition.z,p.footprint.width+5,p.footprint.depth+5)}} +
+            input.facts.plan.lots.map { SceneryRect(it.x.toDouble(),it.z.toDouble(),it.size+3.0,it.size+3.0) }
         val sceneryInput=WorldSceneryInput(input.spatial.environment,input.facts.seed,cached.surfaces,protected,input.spatial.roads,cached.terrain.naturalTrees,cached.terrain.nearDetailBounds,
             maxOf(kotlin.math.abs(cached.terrain.framingBounds.minX),kotlin.math.abs(cached.terrain.framingBounds.maxX)))
         val sceneryKey=SceneryInputKey.key(key,sceneryInput);var sceneryReuse=SceneryReuse.MEMORY

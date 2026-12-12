@@ -11,7 +11,7 @@ data class AnimalFlightRoute(val from:AnimalPoint,val to:AnimalPoint,val control
 class NativeAnimalAgent(val id:Int,val species:String,val kind:String,var position:AnimalPoint,var heading:Double,var activity:String,
     var remaining:Double,val phase:Double,var speed:Double=0.0,var traveled:Double=0.0,var response:Double=0.0,var reactions:Int=0,
     var ripple:Double=0.0,var jumpCooldown:Double=30.0,var school:Int=0,var waterY:Double?=null,var route:AnimalFlightRoute?=null,
-    var walker:AnimalWalker?=null)
+    var walker:AnimalWalker?=null,var nibble:Double=0.0)
 private fun angleMix(a:Double,b:Double,t:Double)=a+atan2(sin(b-a),cos(b-a))*min(1.0,t)
 private fun mix(a:Double,b:Double,t:Double)=a+(b-a)*t
 fun speedForNativeAnimal(a:NativeAnimalAgent,time:Double):Double {
@@ -23,7 +23,7 @@ fun speedForNativeAnimal(a:NativeAnimalAgent,time:Double):Double {
 /** Source behavior runs on native state, not a recorded matrix animation.
  * Planning has one in-flight job and explicit cancellation / slice budgets. */
 class NativeAnimalCommunity(val habitat:AnimalHabitatAccess,val seed:Long,val agents:List<NativeAnimalAgent>,
-                            sequence:Long=0,time:Double=0.0) {
+                            sequence:Long=0,time:Double=0.0,private val life:AnimalDailyLife?=null) {
     var time=time;private set
     var sequence=sequence;private set
     var plans=0;private set
@@ -48,7 +48,9 @@ class NativeAnimalCommunity(val habitat:AnimalHabitatAccess,val seed:Long,val ag
         val nav=job.agent.walker!!.navigator
         while(job.attempt<3){job.attempt++
             val angle=job.agent.heading+(random()-.5)*PI*1.7;val length=4+random()*12
-            val x=floor(job.origin.x+sin(angle)*length+.5);val z=floor(job.origin.z+cos(angle)*length+.5)
+            val meadow=if(job.attempt==1)life?.grazingSpot(job.agent,agents,angle) else null
+            val x=meadow?.x ?: floor(job.origin.x+sin(angle)*length+.5)
+            val z=meadow?.z ?: floor(job.origin.z+cos(angle)*length+.5)
             val goal=nav.column(x,z).filter{abs(it.y-job.origin.y)<4}.minByOrNull{abs(it.y-job.origin.y)}?:continue
             job.goal=goal;job.search=nav.search(job.origin,goal,1200);return true
         }
@@ -84,6 +86,11 @@ class NativeAnimalCommunity(val habitat:AnimalHabitatAccess,val seed:Long,val ag
             if(!motion)a.walker?.reactionRemaining=a.response
             if(!motion||visible!=null&&a.id !in visible)continue
             a.remaining-=dt*activityScale.coerceIn(.25,1.0);a.speed=speedForNativeAnimal(a,time)*(.8+.2*activityScale)
+            if (life != null && a.kind != "fish") {
+                val feeding = a.response <= 0 && (a.activity == "graze" || a.activity == "perch" && !life.roost)
+                val peck = if (feeding) max(0.0, sin(time*2.7 + a.phase)*.78 + sin(time*1.3+a.phase)*.40) else 0.0
+                a.nibble += (peck - a.nibble) * min(1.0, dt*6.0)
+            }
             when(a.kind){"land"->updateLand(a,dt);"fish"->updateFish(a,dt);"bird"->updateBird(a,dt);else->error("Unreviewed animal kind")}
         }
     }
@@ -92,9 +99,14 @@ class NativeAnimalCommunity(val habitat:AnimalHabitatAccess,val seed:Long,val ag
         if(a.activity=="walk"){
             walker.speedScale=a.speed/walker.navigator.body.speed;walker.update(dt);a.position=walker.position;a.heading=walker.heading;a.traveled=walker.traveled
             if((!walker.moving||a.remaining<=0)&&habitat.world.supported(a.position,walker.navigator.body)){
-                walker.route=null;a.activity=if(random()<.75)"graze" else "rest";a.remaining=3+random()*9
+                walker.route=null
+                a.activity=if(random()<(life?.forage?:.75) && life?.onGrass(a.position)!=false)"graze" else "rest"
+                a.remaining=if(life?.roost==true) 10+random()*16 else 3+random()*9
             }
-        }else if(a.remaining<=0&&a.response==0.0)chooseWalk(a)
+        }else if(a.remaining<=0&&a.response==0.0){
+            if(life?.roost==true && a.activity!="rest") { a.activity="rest";a.remaining=11+random()*8 }
+            else chooseWalk(a)
+        }
     }
     private fun updateFish(a:NativeAnimalAgent,dt:Double){
         a.jumpCooldown=max(0.0,a.jumpCooldown-dt)
@@ -114,7 +126,7 @@ class NativeAnimalCommunity(val habitat:AnimalHabitatAccess,val seed:Long,val ag
         val surface=habitat.waterAt(next.x,next.z);if(surface!=null)next=next.copy(y=surface-.6+sin(time*.5+a.phase)*.14)
         if(habitat.swimClear(next)){a.traveled+=hypot(next.x-a.position.x,next.z-a.position.z);a.position=next;a.waterY=surface}
         else{a.heading+=dt*3.3;a.remaining=min(a.remaining,2.0)}
-        if(a.jumpCooldown<=0&&random()<dt/45&&surface!=null){
+        if(life?.frozen!=true && life?.roost!=true && a.jumpCooldown<=0&&random()<dt/45&&surface!=null){
             val to=AnimalPoint(a.position.x+sin(a.heading)*1.4,a.position.y,a.position.z+cos(a.heading)*1.4)
             val mid=AnimalPoint((to.x+a.position.x)/2,to.y,(to.z+a.position.z)/2)
             val clear=(0..12).all{i->val t=i/12.0;val p=AnimalPoint(mix(a.position.x,to.x,t),mix(a.position.y,to.y,t)+sin(t*PI)*1.25,mix(a.position.z,to.z,t));habitat.waterAt(p.x,p.z)!=null&&habitat.obstacleClear(p)}
@@ -123,11 +135,17 @@ class NativeAnimalCommunity(val habitat:AnimalHabitatAccess,val seed:Long,val ag
     }
     private fun updateBird(a:NativeAnimalAgent,dt:Double){
         if(a.activity=="perch"){
-            if(agents.any{it.kind=="land"&&hypot(it.position.x-a.position.x,it.position.z-a.position.z)<2.5})a.remaining=0.0
+            if(agents.any{it.kind=="land"&&(life==null||abs(it.position.y-a.position.y)<2.3)&&hypot(it.position.x-a.position.x,it.position.z-a.position.z)<2.5})a.remaining=0.0
             if(a.remaining>0||a.response>0)return
-            val angle=random()*PI*2;val length=8+random()*24
-            var to=AnimalPoint(a.position.x+sin(angle)*length,0.0,a.position.z+cos(angle)*length)
-            if(a.species!="gull"&&habitat.waterAt(to.x,to.z)!=null){
+            val roof=life?.perch(a,agents,random())
+            if (life?.roost==true && roof==null && a.position.y>habitat.center.y+1.5) {
+                a.remaining=13+random()*18
+                return
+            }
+            val angle=if(roof==null) random()*PI*2 else atan2(roof.x-a.position.x,roof.z-a.position.z)
+            val length=if(roof==null) 8+random()*24 else hypot(roof.x-a.position.x,roof.z-a.position.z)
+            var to=roof?:AnimalPoint(a.position.x+sin(angle)*length,0.0,a.position.z+cos(angle)*length)
+            if(roof==null&&a.species!="gull"&&habitat.waterAt(to.x,to.z)!=null){
                 val land=habitat.landSeeds.firstOrNull{hypot(it.x-a.position.x,it.z-a.position.z)>6&&hypot(it.x-a.position.x,it.z-a.position.z)<32}
                 if(land==null){a.remaining=3.0;return};to=to.copy(x=land.x,z=land.z)
             }
@@ -148,7 +166,7 @@ class NativeAnimalCommunity(val habitat:AnimalHabitatAccess,val seed:Long,val ag
                 a.heading=angleMix(a.heading,atan2(x-a.position.x,z-a.position.z),dt*5);a.traveled+=hypot(x-a.position.x,z-a.position.z)
                 a.position=AnimalPoint(x,r.height+sin(t*PI)*1.8,z);if(t>=1){a.activity="land";r.t=0.0}}
             else->{r.t=min(1.0,r.t+dt*.75);a.position=a.position.copy(y=mix(r.height,r.to.y,smooth(r.t)))
-                if(r.t>=1){a.position=r.to;a.activity="perch";a.remaining=5+random()*12;a.route=null}}
+                if(r.t>=1){a.position=r.to;a.activity="perch";a.remaining=if(life?.roost==true)22+random()*32 else 5+random()*12;a.route=null}}
         }
     }
 }

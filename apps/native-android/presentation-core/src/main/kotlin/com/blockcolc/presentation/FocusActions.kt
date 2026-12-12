@@ -48,17 +48,19 @@ class FocusActions(private val coordinator:FocusCoordinator,private val preferen
         val input=DomainEngine.command("report-draft","plan" to draft.planId,
             "tasks" to JSONArray(draft.tasks.map{JSONObject().put("project",it.projectId).put("task",it.taskId).put("progress",it.progress).put("rounds",it.rounds)}),
             "habits" to JSONArray(draft.habits.map{JSONObject().put("project",it.projectId).put("rounds",it.rounds)}),"order" to JSONArray(draft.allocationOrder))
+        if(draft.nextSteps.isNotEmpty()) input.put("nextSteps",JSONObject(draft.nextSteps))
         return coordinator.submitReportDraft(requestId,input,now){doc,recovery->
             val pool=ReportPool.from(doc,recovery)?:throw FocusFailure("PLAN_NOT_REPORTING")
             var i=0
             draft.command(pool,newId?:{generatedId("report/$requestId/${i++}")})
         }
     }
-    fun reportPartialHabit(requestId:String,planId:String,habitProjectId:String,rounds:Int,now:Long):Operation{
+    fun reportPartialHabit(requestId:String,planId:String,habitProjectId:String,rounds:Int,now:Long,nextStep:String=""):Operation{
         val input=DomainEngine.command("report-partial-habit","plan" to planId,"project" to habitProjectId,"rounds" to rounds)
+        if(nextStep.isNotBlank()) input.put("nextStep",nextStep)
         return coordinator.submitReportDraft(requestId,input,now){doc,recovery->
             val pool=ReportPool.from(doc,recovery)?:throw FocusFailure("PLAN_NOT_REPORTING")
-            ReportDraft(planId).partialHabitCommand(pool,habitProjectId,rounds)
+            ReportDraft(planId, nextSteps=mapOf("habit:$habitProjectId" to nextStep)).partialHabitCommand(pool,habitProjectId,rounds)
         }
     }
 }

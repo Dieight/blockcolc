@@ -19,6 +19,57 @@ class FocusActionsTest {
             "subtasks" to JSONArray().put(JSONObject().put("id","t").put("title","一页")))
         val result=DomainEngine.execute(DomainEngine.initial(),command,now);check(result.ok);return result.state
     }
+    @Test fun siteHistoryAndNotesStayWithTheirActualPlotAcrossBackupAndHabitRollover(){
+        val prefs=PreferencesController(Memory())
+        prefs.update { it.copy(focusMinutes=1,breakMinutes=0,autoContinueFocus=true) }
+        JdbcStateDatabase(temporary.newFolder().toPath().resolve("village.db")).use { db ->
+            val store=NativeStateStore(db)
+            store.initialize(initial())
+            val c=FocusCoordinator(store,"device")
+            val a=FocusActions(c,prefs)
+            val pin=PlotSite(30,-30,3)
+            val reserved=SettlementPlan(lots=listOf(ReservedLot(30,-30,21,"habit","读书角")),plaza=0 to 32)
+            WorkspaceCommands.commit(c,"reserve",WorkspaceMutation.PlanVillage(SettlementPlan(),reserved),now)
+            val add=WorkspaceMutation.CreateHabit("h","读书","cottage",10,site=pin)
+            val state=WorkspaceCommands.commit(c,"create",add,now).state.domain
+            val assigned=SettlementHistory.read(state,now)
+            val habitIndex=assigned.plots.first{it.kind=="habit"}.index
+            assertTrue(assigned.plan.lots.isEmpty())
+            assertEquals(pin,assigned.plan.sites[habitIndex])
+            assertTrue(runCatching { WorkspaceCommands.commit(c,"stale",WorkspaceMutation.PlanVillage(reserved,SettlementPlan()),now) }.isFailure)
+            val plan=a.confirm("confirm",FocusDraft("p",null,PlanMode.MINIMAL,DraftSchedule.Rounds(12)),now).state.recovery.plan!!.id
+            a.start("start",now)
+            c.reconcile("complete",now+720000)
+            a.reportPartialHabit("partial",plan,"h",10,now+721000,"第七章")
+            val report=ReportDraft(plan,listOf(TaskAllocation("p","t",5000,2)),nextSteps=mapOf("task:t" to "  写结尾  "))
+            val done=a.report("report",report,now+722000).state.domain
+            val planBefore=SettlementHistory.read(done,now+722000)
+            assertNotEquals(habitIndex,planBefore.pending["h"])
+            assertTrue(a.report("report",report,now+723000).replayed)
+            assertThrows(StorageConflict::class.java){a.report("report",report.copy(nextSteps=emptyMap()),now+723000)}
+            val next=WorkspaceMutation.NextHabitBuilding("h","house",12,site=PlotSite(22,28))
+            val current=WorkspaceCommands.commit(c,"next",next,now+86400000).state.domain
+            val restored=BackupCodec.read(BackupCodec.write(current,DomainTime.format(now+86500000)))
+            val doc=c.importBackup("restore-village",restored,now+86500001).state.domain
+            val before=doc.canonical
+            val history=SettlementHistory.read(doc,now+86500002)
+            assertEquals(3,history.plots.size)
+            val first=history.plots.single{it.index==habitIndex}
+            assertEquals(10000,first.progress(history.today-1))
+            assertEquals(600000L,first.days.sumOf{it.durationMs})
+            assertEquals(0,first.progress(history.beginning))
+            val work=history.plots.single{it.buildingId=="p"}
+            assertEquals(5000,work.progress(history.today))
+            assertEquals(120000L,work.days.sumOf{it.durationMs})
+            assertEquals(pin,history.plan.sites[habitIndex])
+            assertEquals(PlotSite(22,28),history.plan.sites[planBefore.pending.getValue("h")])
+            val journal=WorldMemoryProjection.from(doc).journal
+            assertEquals("第七章",journal.single{it.buildingId==first.buildingId}.text)
+            assertEquals("写结尾",journal.single{it.buildingId=="p"}.text)
+            assertEquals(before,doc.canonical)
+        }
+    }
+
     @Test fun confirmPersistsReadyWithoutStartingAndPreferenceChangesNeverRetimeTheSavedPlan(){
         val prefs=PreferencesController(Memory());prefs.update{it.copy(focusMinutes=25,breakMinutes=5)}
         val path=temporary.newFolder().toPath().resolve("state.db")

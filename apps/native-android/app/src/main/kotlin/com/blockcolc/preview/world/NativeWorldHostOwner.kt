@@ -75,6 +75,47 @@ internal class NativeWorldHostOwner(
     private var backdrop: NativeBackdrop? = null
     private var clipBottom: Int? = null
 
+    private var nextSoundField=SettlementSoundField.EMPTY
+    private var soundField=SettlementSoundField.EMPTY
+    private var source:String?=null
+    fun audio(primary:String?) {
+        if(source==primary)return
+        source=primary
+        attachListener()
+    }
+
+    private fun attachListener() {
+        val selected=source
+        val field=soundField
+        val host=view
+        if (selected==null || field===SettlementSoundField.EMPTY) {
+            host?.sceneListener(null)
+            com.blockcolc.audio.AmbientAudioHost.scene()
+            return
+        }
+        host?.sceneListener { x,z,radius,heading,indoor ->
+            val mix=field.mix(selected,x,z,radius,heading,indoor)
+            main.post {
+                if (!closed && host===view && source==selected && field===soundField) {
+                    com.blockcolc.audio.AmbientAudioHost.scene(mix.left,mix.right,mix.rain)
+                }
+            }
+        }
+    }
+
+    private var nextNeighbourhood=Neighbourhood.EMPTY
+    var harbour by mutableStateOf(-1L to Neighbourhood.EMPTY)
+        private set
+    private var lightsDrawn=false
+    suspend fun showNeighbours(id:Long,layout:Neighbourhood,lights:List<VisitorLight>){
+        if(layout==Neighbourhood.EMPTY || lights.isEmpty()&&!lightsDrawn)return
+        val next=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){GuestHouses.compile(layout,lights)}
+        if(!closed && id==pendingPresentation && id==harbour.first) {
+            view?.neighbours(id,next,GuestHouses.colliders(layout,lights))
+            lightsDrawn=lights.isNotEmpty()
+        }
+    }
+
     private var pendingPresentation = -1L
     private var pendingView: NativeGeneratedScene? = null
     private var epoch = 0L
@@ -245,6 +286,9 @@ internal class NativeWorldHostOwner(
                     target?.sceneIdentity?.let { it.replacementGeneration == generation && it.revision == revision } == true
                 ) {
                     residentKey = pendingKey
+                    harbour = presentation to nextNeighbourhood
+                    soundField=nextSoundField
+                    attachListener()
                     backdrop?.presentedWorld = pendingKey?.request
                     loading = false
                     hasScene = true
@@ -492,6 +536,8 @@ internal class NativeWorldHostOwner(
                     val frame = checkNotNull(prepared.frame)
                     val changedDatabase = database != prepared.identity.database
                     pendingKey = key
+                    nextNeighbourhood=frame.neighbourhood
+                    nextSoundField=frame.soundField
                     pendingPresentation = frame.scene.presentationIdentity
                     targetIds = frame.scene.orbitTargets.map { it.id }
                     study.onSceneCameraUpdated(frame.scene.camera, frame.scene.orbitTargets)
@@ -538,6 +584,7 @@ internal class NativeWorldHostOwner(
     }
 
     override fun close() {
+        if (source != null) audio(null)
         if (closed) return
         closed = true
         study.close()

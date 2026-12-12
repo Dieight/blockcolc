@@ -230,6 +230,7 @@ private data class MonumentEntry(
                             val isVeryLast = isLastGroup && entryIdx == entries.lastIndex
                             MonumentTimelineRow(
                                 entry = entry,
+                                journal = workspace.memories.journal,
                                 expanded = isExpanded,
                                 isLast = isVeryLast,
                                 dark = dark,
@@ -280,6 +281,7 @@ private data class MonumentEntry(
 
 @Composable private fun MonumentTimelineRow(
     entry: MonumentEntry,
+    journal: List<com.blockcolc.presentation.ConstructionNote>,
     expanded: Boolean,
     isLast: Boolean,
     dark: Boolean,
@@ -430,6 +432,7 @@ private data class MonumentEntry(
                     )
                 }
 
+                ConstructionLog(journal, archive.id)
                 // Visual Subtask Proportion Ribbon (finite) OR Round-Brick Strip (habit)
                 val positiveTasks = remember(archive.tasks) { archive.tasks.filter { it.durationMs > 0L } }
                 if (!isHabit && positiveTasks.isNotEmpty()) {

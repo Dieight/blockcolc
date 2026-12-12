@@ -292,6 +292,20 @@ class NativeWorldView(
         if (!posted) main.post(onFinished)
     }
 
+    private var listener: ((Double,Double,Double,Double,Boolean)->Unit)? = null
+    private var listenerQueued = false
+    private fun queueListener() {
+        if (listener == null || listenerQueued || closed) return
+        listenerQueued = true
+        render.postDelayed({
+            listenerQueued = false
+            if (!closed) listener?.invoke(target[0],target[2],radius,azimuth,navigation?.indoors==true)
+        }, 96L)
+    }
+    fun sceneListener(value: ((Double,Double,Double,Double,Boolean)->Unit)?) {
+        render.post { if (!closed) { listener=value;queueListener() } }
+    }
+
     private fun project(width: Int = viewportWidth, height: Int = viewportHeight) {
         val window = NativeViewportWindow.clamped(height, presentationTop, if (presentationHeight > 0) presentationHeight else height)
         val visibleHeight = window.height
@@ -320,6 +334,7 @@ class NativeWorldView(
         camera?.setScaling(1.0, window.scaleY)
         camera?.setShift(0.0, window.shiftY)
         packets?.projectFog(navigation?.atmosphericDistance ?: radius, orthographicEyeOffset)
+        queueListener()
     }
 
     private fun report(value: String) {
@@ -752,6 +767,20 @@ class NativeWorldView(
         }
     }
 
+    /** A refresh may finish after a camera/scene switch. Never send houses
+     * prepared on the old coast to a newly adopted scene. */
+    fun neighbours(presentation:Long,source:NativePacketSource,colliders:List<com.blockcolc.world.AnimalSolid>) {
+        require(source.owner==PacketOwners.NEIGHBOURS)
+        render.post {
+            if(closed || failed || !generatedMode || generatedPresentation!=presentation)return@post
+            val renderer=packets?:return@post
+            val token=renderer.ownerToken(PacketOwners.NEIGHBOURS)?:return@post
+            try {
+                if(renderer.replaceNeighbours(source,token,colliders).accepted)requestFrame()
+            }catch(_:Exception){android.util.Log.w("Blockcolc","Settlement lights update deferred")}
+        }
+    }
+
     /** Lightweight display preference, independent of generation and time. */
     fun interior(input: NativeInteriorScene?, reset: Boolean = false, onPresented: (() -> Unit)? = null) {
         render.post {
@@ -884,6 +913,7 @@ class NativeWorldView(
                 presentationHeight, presentationTop, includeResources, navigation,
                 lastPickMs, pickCount, lastPickId, pickIndex, pickFuture != null, lastPickThread, orbitTargets,
             ).put("sceneMotion", scenePlayback?.stage?.name ?: JSONObject.NULL)
+                .put("cameraInMotion", navigation?.transitionActive == true)
                 .put("constructionContactFrames", constructionContactFrames)
             main.post { result(appendViewHierarchyDiagnostics(value, this, surface, helper, presentationHeight, presentationTop)) }
         }

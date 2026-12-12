@@ -481,6 +481,7 @@ private val TIME_QUOTES = listOf(
                     else -> task?.title ?: project.title
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (countdown != null) s.workspace?.memories?.journal?.firstOrNull { draftMode == PlanMode.ROUNDS && it.current && it.projectId == project.id && it.taskId == task?.id }?.let { NativeInfoAction(ui.text("上次留言"), it.text) }
                     NativeText(leftEyebrow, NativeTextRole.CAPTION, Modifier.weight(1f, fill = false), color = colors.onSurfaceVariant, maxLines = 1)
                     if (canSwitchSubtask && unfinishedTasks.size > 1) {
                         PixelGlyph("chevron", Modifier.size(12.dp), colors.onSurfaceVariant)
@@ -503,7 +504,18 @@ private val TIME_QUOTES = listOf(
 
             Box(Modifier.padding(horizontal = 14.dp, vertical = 2.dp).width(1.dp).fillMaxHeight().background(colors.outlineVariant))
 
-            if (countdown != null) {
+            val nextNote = if (draftMode != PlanMode.ROUNDS) null else s.workspace?.memories?.journal
+                ?.firstOrNull { it.current && it.projectId == project.id && it.taskId == task?.id }
+            if (nextNote != null && countdown == null) {
+                Column(Modifier.weight(0.92f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        NativeText(ui.text("上次留言"), NativeTextRole.CAPTION, Modifier.weight(1f), accent = true)
+                        NativeInfoAction(ui.text("上次留言"), nextNote.text)
+                    }
+                    Text(nextNote.text, style = MaterialTheme.typography.bodySmall,
+                        color = colors.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            } else if (countdown != null) {
                 val today = remember(now / 60_000L) { Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate() }
                 val daysLeft = ChronoUnit.DAYS.between(today, countdown.date)
                 val daysText = when {

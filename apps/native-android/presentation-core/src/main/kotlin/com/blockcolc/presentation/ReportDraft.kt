@@ -75,7 +75,12 @@ data class ReportDraft(
     val tasks:List<TaskAllocation> = emptyList(),
     val habits:List<HabitAllocation> = emptyList(),
     val allocationOrder:List<String> = emptyList(),
+    val nextSteps:Map<String,String> = emptyMap(),
 ){
+    private fun JSONObject.withStep(key:String):JSONObject {
+        nextSteps[key]?.trim()?.takeIf(String::isNotEmpty)?.let { put("nextStep", it) }
+        return this
+    }
     val allocated get()=tasks.sumOf{it.rounds.toLong()}+habits.sumOf{it.rounds.toLong()}
 
     /** Updates [allocationOrder] when a target's round count changes so earlier
@@ -139,7 +144,7 @@ data class ReportDraft(
             "ReportMarathonFocus",
             "focusSessionIds" to JSONArray(picked.map{it.id}),
             "entries" to JSONArray(),
-            "habitAllocations" to JSONArray().put(JSONObject().put("projectId",habitProjectId).put("rounds",rounds)),
+            "habitAllocations" to JSONArray().put(JSONObject().put("projectId",habitProjectId).put("rounds",rounds).withStep("habit:$habitProjectId")),
         )
     }
     /** Rebuilt against saved state immediately before submit; caller supplies
@@ -148,10 +153,10 @@ data class ReportDraft(
         validate(pool)
         if(pool.mode==PlanMode.ROUNDS){val t=tasks.single();return DomainEngine.command("ReportSubtaskProgress","reportId" to newId(),
             "subtaskId" to t.taskId,"focusSessionIds" to JSONArray(pool.sessions.map{it.id}),"progressBasisPoints" to t.progress)
-            .also{command->pool.partialExtension?.let{command.put("partialExtensionSessionId",it.id)}}}
+            .withStep("task:${t.taskId}").also{command->pool.partialExtension?.let{command.put("partialExtensionSessionId",it.id)}}}
         val entries=JSONArray(tasks.filter{it.rounds>0}.map{t->JSONObject().put("reportId",newId()).put("projectId",t.projectId)
-            .put("subtaskId",t.taskId).put("progressBasisPoints",t.progress).put("rounds",t.rounds)})
-        val habitEntries=JSONArray(habits.map{JSONObject().put("projectId",it.projectId).put("rounds",it.rounds)})
+            .put("subtaskId",t.taskId).put("progressBasisPoints",t.progress).put("rounds",t.rounds).withStep("task:${t.taskId}")})
+        val habitEntries=JSONArray(habits.map{JSONObject().put("projectId",it.projectId).put("rounds",it.rounds).withStep("habit:${it.projectId}")})
         val order=resolvedOrder()
         return DomainEngine.command("ReportMarathonFocus","focusSessionIds" to JSONArray(pool.sessions.map{it.id}),"entries" to entries,"habitAllocations" to habitEntries)
             .also{command->

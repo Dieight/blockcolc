@@ -53,6 +53,8 @@ import com.blockcolc.world.importing.NativeLitematicLimits
                 renameValue = TextFieldValue(item.displayName)
             }, { deleting = it.id })
         }
+        NativeSeparator()
+        NativeDesignDesk(library,available)
     }
     // Failure remains visible even when its catalogue row is collapsed.
     state.error?.let{code->Text(ui.text(when(code){

@@ -1,1 +1,1 @@
-{ "supportedMigrations": [0, 2, 3] }
+{ "supportedMigrations": [0, 2, 3], "settlementExtensions": 1 }

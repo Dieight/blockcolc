@@ -275,7 +275,7 @@ fragment {
         }
         if (base.a < materialParams.alphaCutoff) discard;
         vec2 cover = materialParams.nativeSkyData[0].w == 0.0 ? materialParams.nativeSkyData[0].xy : vec2(0.0);
-        BcWeatherFinish weather = bcWeatherSurface(base.rgb, variable_sourceNormal.y, cover,
+        BcWeatherFinish weather = bcWeatherSurface(bcSeason(base.rgb, materialParams.nativeSkyData[0].w == 0.0 ? materialParams.nativeSkyData[3] : vec4(0.0)), variable_sourceNormal.y, cover,
             vec4(materialParams.nativeSkyData[1].xy, materialParams.nativeSkyData[2].xy));
         base.rgb = weather.pigment;
         @ALPHA@

@@ -18,7 +18,9 @@ data class BuildingMemoryFact(val id:String,val projectId:String,val title:Strin
     val lastFocusDate:String?,val nextTask:String?,val nextHabitRound:Int?,val habitTarget:Int?,val awaitingBuilding:Boolean)
 data class RewardMemoryFact(val id:String,val resource:String,val title:String?,val kind:WorldAssetKind,val date:String,val holidayId:String?=null)
 data class UnallocatedMemoryFact(val completed:Int=0,val interrupted:Int=0,val durationMs:Long=0){val rounds get()=completed+interrupted}
-data class WorldMemories(val buildings:List<BuildingMemoryFact>,val rewards:List<RewardMemoryFact>,val archives:List<BuildingArchive>,val unallocated:UnallocatedMemoryFact=UnallocatedMemoryFact())
+data class ConstructionNote(val buildingId:String, val projectId:String, val taskId:String?, val title:String?,
+    val date:String, val text:String, val current:Boolean)
+data class WorldMemories(val buildings:List<BuildingMemoryFact>,val rewards:List<RewardMemoryFact>,val archives:List<BuildingArchive>,val unallocated:UnallocatedMemoryFact=UnallocatedMemoryFact(), val journal:List<ConstructionNote> = emptyList())
 
 /** Read-only, exact ownership. A legacy shared session can be an explicit
  * unknown gap for a monument; it is never counted as its known task time. */
@@ -148,6 +150,21 @@ object WorldMemoryProjection {
             val id=resource.getString("id");val date=reward.getString("date")
             rewards+=RewardMemoryFact("reward:$date:$id",id,resource.getJSONObject("blueprint").optString("title").takeIf(String::isNotBlank),WorldAssetKind.EMBEDDED,date)}
         val unallocated=attribution.filter{!known(it)}
-        return WorldMemories(owned(memories),owned(rewards),owned(archives),UnallocatedMemoryFact(unallocated.count(::complete),unallocated.count(::interrupted),duration(unallocated)))
+        // Attribute by the settled target, never by the host of a marathon.
+        val journal = if (history.none { it.has("nextStep") }) emptyList() else {
+            val seen = hashSetOf<Pair<String,String?>>()
+            history.asReversed().mapNotNull { session ->
+                if (session.getString("status") == "interrupted") return@mapNotNull null
+                val row = bySession[session.getString("id")]?.takeIf(::known) ?: return@mapNotNull null
+                val projectId = row.getString("projectId")
+                val task = if (row.isNull("subtaskId")) null else row.getString("subtaskId")
+                val current = seen.add(projectId to task)
+                if (!session.has("nextStep")) return@mapNotNull null
+                val owner = if (row.getString("kind") == "habit-building") row.getString("targetId") else projectId
+                ConstructionNote(owner, projectId, task, task?.let { row.getString("subtaskTitle") },
+                    session.getString("completedLocalDate"), session.getString("nextStep"), current)
+            }
+        }
+        return WorldMemories(owned(memories),owned(rewards),owned(archives),UnallocatedMemoryFact(unallocated.count(::complete),unallocated.count(::interrupted),duration(unallocated)),owned(journal))
     }
 }

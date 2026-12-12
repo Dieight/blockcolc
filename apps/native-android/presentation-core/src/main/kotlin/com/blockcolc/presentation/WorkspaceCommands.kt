@@ -11,11 +11,13 @@ object WorkspaceCommands {
     internal data class Encoded(val command:JSONObject,val expectedProject:String?=null)
     internal fun encode(value:WorkspaceMutation):Encoded {
         fun command(type:String,vararg fields:Pair<String,Any?>)=DomainEngine.command(type,*fields)
+        fun JSONObject.withSite(site:com.blockcolc.domain.PlotSite?)=also { if(site!=null) put("site",site.wire()) }
         return when(value){
+            is WorkspaceMutation.PlanVillage->Encoded(command("PlanVillage","previous" to value.previous.wire(),"plan" to value.plan.wire()))
             is WorkspaceMutation.CreateProject->Encoded(command("CreateProject","projectId" to value.id,"title" to value.title,"blueprintId" to value.blueprint,
-                "subtasks" to JSONArray(value.subtasks.map{JSONObject().put("id",it.id).put("title",it.title)})))
-            is WorkspaceMutation.CreateHabit->Encoded(command("CreateHabitProject","projectId" to value.id,"title" to value.title,"blueprintId" to value.blueprint,"targetRounds" to value.targetRounds))
-            is WorkspaceMutation.NextHabitBuilding->Encoded(command("SelectNextHabitBuilding","projectId" to value.projectId,"blueprintId" to value.blueprint,"targetRounds" to value.targetRounds))
+                "subtasks" to JSONArray(value.subtasks.map{JSONObject().put("id",it.id).put("title",it.title)})).withSite(value.site))
+            is WorkspaceMutation.CreateHabit->Encoded(command("CreateHabitProject","projectId" to value.id,"title" to value.title,"blueprintId" to value.blueprint,"targetRounds" to value.targetRounds).withSite(value.site))
+            is WorkspaceMutation.NextHabitBuilding->Encoded(command("SelectNextHabitBuilding","projectId" to value.projectId,"blueprintId" to value.blueprint,"targetRounds" to value.targetRounds).withSite(value.site))
             is WorkspaceMutation.SwitchProject->Encoded(command("SwitchActiveProject","projectId" to value.projectId))
             is WorkspaceMutation.DeleteProject->Encoded(command("DeleteActiveProject","projectId" to value.projectId),value.projectId)
             is WorkspaceMutation.RenameProject->Encoded(command("RenameProject","title" to value.title),value.projectId)
@@ -43,6 +45,9 @@ object WorkspaceCommands {
         }
     }
     fun freeze(value:WorkspaceMutation):WorkspaceMutation=when(value){
+        is WorkspaceMutation.PlanVillage->value.copy(
+            previous=value.previous.copy(sites=value.previous.sites.toMap(),lots=value.previous.lots.toList()),
+            plan=value.plan.copy(sites=value.plan.sites.toMap(),lots=value.plan.lots.toList()))
         is WorkspaceMutation.CreateProject->value.copy(subtasks=value.subtasks.toList())
         is WorkspaceMutation.ReorderSubtasks->value.copy(ids=value.ids.toList())
         is WorkspaceMutation.Calendar->value.copy(restWeekdays=value.restWeekdays.toList())

@@ -172,11 +172,21 @@ class PacketRenderer(
 
     private fun updateAnimalActivity(environment: NativeSceneEnvironment) {
         val state = environment.surfaceState ?: return
+        animalRuntime?.habitat?.dailyLife?.environment(state)
         animalRuntime?.updateActivityScale(if (state.nightFactor > .55f) .45 else if (state.clearSky == 1f) 1.0 else .7)
+    }
+
+    // The root's translucent paper pass is exclusively terrain water. Other
+    // owners (including user blueprints and animals) retain their own pigment.
+    private fun bindSeason(material: MaterialInstance, season: SeasonalPalette?, terrainWater: Boolean) {
+        val s = season ?: SeasonalPalette.NONE
+        val kind = s.firstChannel(terrainWater)
+        material.setParameter("season", kind, s.summer, s.autumn, s.winter)
     }
 
     private fun applyGeneratedUniforms(draw: PacketGpu, uniforms: NativeSceneEnvironment) {
         if (draw.paper) {
+            if (draw.packet.owner == "world") bindSeason(draw.material, uniforms.surfaceState?.season, !draw.receivesWeather)
             if (draw.receivesWeather) bindPaperWeather(draw.material, uniforms.surfaceState?.weather)
             gpu.paperUniforms(draw.material, uniforms.lighting, uniforms.surfaceState, uniforms.storm?.thunderstorm == true, projectedFog)
             return
@@ -189,7 +199,8 @@ class PacketRenderer(
         val weatherField = weatherSurfaceField?.takeIf { draw.receivesWeather }
         if (draw.receivesWeather) draw.material.setParameter("weatherGround", weatherField?.texture ?: runtimeTexture(), weatherSurfaceSampler)
         draw.skyVisible = gpu.applySkyUniforms(draw.material, draw.environment?.sky, uniforms.sky, uniforms.lighting.exposure, uniforms.directColor,
-            draw.toneMapped, state?.weather ?: NativeSurfaceWeather.DRY, weatherField?.bounds)
+            draw.toneMapped, state?.weather ?: NativeSurfaceWeather.DRY, weatherField?.bounds,
+            state?.season?.takeIf { draw.packet.owner == "world" }, draw.environment?.surface?.weatherWater == true)
         if (draw.environment?.sky != null) attach(draw, true)
         val fog = uniforms.lighting.fog
         val color = fog?.color ?: listOf(0f, 0f, 0f)
@@ -243,7 +254,7 @@ class PacketRenderer(
         if (source.nativeSurfaceState == null || packet.layer != "static" || !material.getBoolean("depthWrite") ||
             material.getBoolean("transparent") || !material.getBoolean("colorWrite")) return false
         return packet.owner == "world" || packet.owner.startsWith("building:") || packet.owner.startsWith("reward:") ||
-            packet.owner == PacketOwners.BLUEPRINT_PLACEHOLDER
+            packet.owner == PacketOwners.BLUEPRINT_PLACEHOLDER || packet.owner == PacketOwners.NEIGHBOURS
     }
 
     private fun generatedSource(input: NativePacketSource, environment: NativeSceneEnvironment, camera: NativeSceneCamera, animals: NativeAnimalScene? = null): PacketSource {
@@ -633,6 +644,21 @@ class PacketRenderer(
     fun replaceGenerated(input: NativePacketSource, expected: OwnerToken, failAfterPackets: Int? = null): OwnerUpdateResult =
         replaceGeneratedMany(listOf(input), mapOf(input.owner to expected), failAfterPackets)
 
+    private var neighbours: List<AnimalSolid> = emptyList()
+
+    internal fun replaceNeighbours(source: NativePacketSource, expected: OwnerToken, solids: List<AnimalSolid>): OwnerUpdateResult {
+        require(source.owner == PacketOwners.NEIGHBOURS)
+        // Lighting toggles shouldn't interrupt a walk or send birds back to
+        // their origin. Only changed footprints need a new collision revision.
+        val collision = if (neighbours == solids) null else animalRuntime?.prepareOwners(mapOf(source.owner to solids))
+        val result = replaceGenerated(source, expected)
+        if (result.accepted) {
+            collision?.commit()
+            neighbours = solids
+        }
+        return result
+    }
+
     /** Weather owns multiple independent sources, but publishes one result.
      * Validate the final world's budget, then upload every new owner before
      * changing attachments. A failed cloud/rain upload keeps both old owners. */
@@ -899,7 +925,8 @@ class PacketRenderer(
             val cloudColor = if (environmentBinding?.cloud == true) checkNotNull(source.nativeCloudColor) else null
             instance.setParameter("baseColor", cloudColor?.red ?: color.getDouble(0).toFloat(), cloudColor?.green ?: color.getDouble(1).toFloat(), cloudColor?.blue ?: color.getDouble(2).toFloat(), m.getDouble("opacity").toFloat())
             val skyVisible = gpu.applySkyUniforms(instance, environmentBinding?.sky, source.nativeSkyState, source.lighting.exposure, source.nativeDirect,
-                m.optBoolean("toneMapped", true), source.nativeSurfaceState?.weather ?: NativeSurfaceWeather.DRY, weatherField?.bounds)
+                m.optBoolean("toneMapped", true), source.nativeSurfaceState?.weather ?: NativeSurfaceWeather.DRY, weatherField?.bounds,
+                source.nativeSurfaceState?.season?.takeIf { packet.owner == "world" }, environmentBinding?.surface?.weatherWater == true)
             val uv = m.getJSONArray("uvTransform")
             instance.setParameter("uvRowU", if (atlas != null) 1f else uv.getDouble(0).toFloat(), if (atlas != null) 0f else uv.getDouble(3).toFloat(), if (atlas != null) 0f else uv.getDouble(6).toFloat())
             instance.setParameter("uvRowV", if (atlas != null) 0f else uv.getDouble(1).toFloat(), if (atlas != null) 1f else uv.getDouble(4).toFloat(), if (atlas != null) 0f else uv.getDouble(7).toFloat())
@@ -1035,6 +1062,7 @@ class PacketRenderer(
             program.setParameter("constructionHeights", 0f,0f,0f,0f)
             program.setParameter("opacity", material.getDouble("opacity").toFloat())
             val receivesWeather = receivesWeather(source, packet, material)
+            bindSeason(program, source.nativeSurfaceState?.season?.takeIf { packet.owner == "world" }, packet.owner == "world" && !receivesWeather)
             bindPaperWeather(program, source.nativeSurfaceState?.weather?.takeIf { receivesWeather })
             gpu.paperUniforms(program, source.lighting, source.nativeSurfaceState, source.nativeThunderstorm, projectedFog)
             entity = EntityManager.get().create()
@@ -1100,6 +1128,7 @@ class PacketRenderer(
         nativeInventory = null
         weatherPackets = emptyList(); weatherContext = null; weatherState = null; weatherFrame = null
         paperPackets = emptyList()
+        neighbours = emptyList()
         step { animalRuntime?.close() }; animalRuntime = null; nativeAnimalPrepared = null; nativeAnimalPicking = null; animalPackets = emptyList(); animalSlots.clear()
         for (upload in animalUploads.values) step { upload.close() }; animalUploads.clear()
         step { stormRuntime?.close() }; stormRuntime = null; stormWeather = null; stormPackets = emptyList()

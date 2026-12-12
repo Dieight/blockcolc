@@ -49,6 +49,8 @@ import java.time.LocalDate
     }
     val goalAccent=NativePalette.goalText(dark)
     val gildedPhase=rememberGildedPhase(selectionGoalReached)
+    var timeline by rememberSaveable{mutableStateOf(false)}
+    NativeTimeMachine(s,timeline,first,last){timeline=false}
     var achievementsOpen by rememberSaveable{mutableStateOf(false)}
     var monumentsOpen by rememberSaveable{mutableStateOf(false)}
     val layout=LocalNativeWindowLayout.current
@@ -89,6 +91,7 @@ import java.time.LocalDate
                 }
             }
             NativeHeatmap(workspace,first,last,selectionGoalReached){a,b->first=a;last=b}
+            FormalTextAction(ui.text("聚落时光机"),"clock",{timeline=true},Modifier.testTag("time-machine-open"))
         }
     }
 

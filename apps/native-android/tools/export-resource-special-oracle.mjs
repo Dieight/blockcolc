@@ -1,5 +1,5 @@
 import {s,textures,models,sourceHashes} from './export-resource-special-models.mjs';
-import {build} from 'esbuild';import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';import {createHash} from 'node:crypto';import {zipSync,unzipSync,zlibSync,strToU8} from 'fflate';
+import {build} from 'esbuild';import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';import {createHash} from 'node:crypto';import {zipSync,zlibSync,strToU8} from 'fflate';
 import {bakeAtlasVertex} from './atlas-source.mjs';
 const root=fileURLToPath(new URL('../../../',import.meta.url)),out=process.argv[2],sha=b=>createHash('sha256').update(b).digest('hex');
 const built=await build({stdin:{contents:`export * from './packages/resource-pack/src/index';export * from './packages/voxel/src/resource-textures';export * from './packages/voxel/src/resource-fluids';`,resolveDir:root},bundle:true,write:false,platform:'node',format:'esm',metafile:true});
@@ -35,7 +35,16 @@ const fluid=[];for(let level=0;level<9;level++)for(const waterlogged of [false,t
  }
 }
 const real=[];const paths=process.argv.slice(3);
-for(const file of paths){const raw=readFileSync(file);const selected=unzipSync(raw,{filter:e=>/textures\/(entity\/|block\/(water|lava)_(still|flow)\.png)/.test(e.name)});const expected=[];
- for(const [name,png]of Object.entries(selected))if(name.endsWith('.png')&&(!name.includes('/textures/entity/')||api.isAllowedSpecialTexturePath(name.split('/textures/entity/')[1].slice(0,-4)))){try{const image=api.decodePngRgba(png,{maxWidth:1024,maxHeight:1024,maxPixels:1048576,maxDecodedBytes:4194304});expected.push({path:name,width:image.width,height:image.height,rgbaSha256:sha(image.rgba)});}catch{}}
- real.push({file,sha256:sha(raw),textures:expected});}
+// Resolve the same logical assets as the formal reader. A physical ZIP
+// can contain old or superseded overlays at other format numbers.
+for (const file of paths) {
+  const raw = readFileSync(file);
+  const pack = api.parseJava16xResourcePack(raw);
+  const fluids = pack.textures.filter(({ texturePath }) => /^(water|lava)_(still|flow)$/.test(texturePath));
+  const textures = [...(pack.specialTextures ?? []), ...fluids].map(({ archivePath, png }) => {
+    const image = api.decodePngRgba(png, { maxWidth: 1024, maxHeight: 1024, maxPixels: 1048576, maxDecodedBytes: 4194304 });
+    return { path: archivePath, width: image.width, height: image.height, rgbaSha256: sha(image.rgba) };
+  });
+  real.push({ file, sha256: sha(raw), textures });
+}
 mkdirSync(out,{recursive:true});writeFileSync(path.join(out,'resource-special-oracle.json'),JSON.stringify({schema:1,sourceHashes,cases,fluid,zip:Buffer.from(zipped).toString('base64'),real}));console.log(JSON.stringify({stateCases:cases.length,fluidGeometryCases:fluid.length,realArchives:real.length,realTextures:real.reduce((n,r)=>n+r.textures.length,0)}));

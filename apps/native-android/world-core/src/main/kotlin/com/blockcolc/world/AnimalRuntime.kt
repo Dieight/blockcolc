@@ -83,7 +83,7 @@ class NativeAnimalRuntime(input:AnimalHabitatInput,val initial:AnimalInitialStat
         NativeAnimalAgent(a.id,a.species,a.kind,a.position,a.heading,a.activity,a.remaining,a.phase,a.speed,a.traveled,a.response,a.reactions,
             a.ripple,a.jumpCooldown,a.school,a.waterY)
     }
-    val community=NativeAnimalCommunity(habitat,initial.seed,agents,initial.sequence,initial.time)
+    val community=NativeAnimalCommunity(habitat,initial.seed,agents,initial.sequence,initial.time,habitat.dailyLife)
     val rig=AnimalRig(paper)
     private var lastAt=0L;private var lastFrame=0L;private var lastPose=0L
     private var visible=emptySet<Int>()
@@ -105,12 +105,17 @@ class NativeAnimalRuntime(input:AnimalHabitatInput,val initial:AnimalInitialStat
         if(!changed&&!responding&&!moving&&lastPose>0&&nowNs-lastPose<180_000_000)return false
         rig.update(community.agents,community.time,visible,paper&&camera.orthographic&&camera.distance>110);lastPose=nowNs;updates++;return true
     }
-    inner class OwnerUpdate internal constructor(private val collision:AnimalCollisionWorld.PreparedOwners,private val count:Int){
-        fun commit(){collision.commit();ownerReplacements+=count;recoverAfterOwnerChange()}
+    inner class OwnerUpdate internal constructor(private val collision:AnimalCollisionWorld.PreparedOwners,private val owners:Map<String,List<AnimalSolid>>){
+        fun commit(){
+            collision.commit()
+            for ((key, solids) in owners) habitat.dailyLife.replace(key,solids)
+            ownerReplacements+=owners.size
+            recoverAfterOwnerChange()
+        }
     }
     fun prepareOwners(values:Map<String,List<AnimalSolid>>):OwnerUpdate {
         require(values.all{(owner,solids)->solids.all{it.owner==owner}})
-        return OwnerUpdate(habitat.world.prepareOwners(values),values.size)
+        return OwnerUpdate(habitat.world.prepareOwners(values),values.toMap())
     }
     fun replaceOwner(owner:String,solids:List<AnimalSolid>)=prepareOwners(mapOf(owner to solids)).commit()
     private fun recoverAfterOwnerChange(){
@@ -128,7 +133,7 @@ class NativeAnimalRuntime(input:AnimalHabitatInput,val initial:AnimalInitialStat
                     if(safe!=null&&habitat.swimClear(safe)){suppressed-=a.id;a.position=safe;a.waterY=water;a.route=null;a.activity="swim";a.remaining=3.0}
                     else suppressed+=a.id
                 }}
-                "bird"->{if(a.route!=null||a.position.y<habitat.flightFloor(a.position.x,a.position.z)){
+                "bird"->{if(a.route!=null||abs(a.position.y-habitat.flightFloor(a.position.x,a.position.z))>.12){
                     val p=births.getValue(a.id).first;a.position=p.copy(y=habitat.flightFloor(p.x,p.z)+.08);a.route=null;a.activity="perch";a.remaining=3.0
                 }}
             }

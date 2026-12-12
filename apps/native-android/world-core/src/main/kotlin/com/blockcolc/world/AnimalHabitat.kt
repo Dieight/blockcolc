@@ -96,7 +96,15 @@ class NativeAnimalHabitat(input:AnimalHabitatInput,override val bounds:AnimalBou
     // Preserve that boundary contract when moving them to native owner bins.
     override val world=AnimalCollisionWorld(bounds,ground={b->index.query(b).mapIndexed{i,s->
         AnimalSolid("ground:$i","ground",s.minX,s.maxX,-2048.0,s.top,s.minZ,s.maxZ,s.water)}},strictSourceOverlap=true)
-    init{for((owner,solids)in input.solids.groupBy{it.owner})world.replaceOwner(owner,solids)}
+    val dailyLife = AnimalDailyLife(this)
+    init {
+        for ((owner, solids) in input.solids.groupBy { it.owner }) {
+            world.replaceOwner(owner, solids)
+            dailyLife.replace(owner, solids)
+        }
+    }
+    fun hasGrass(p: AnimalPoint) = index.query(AnimalBounds(p.x-.1,p.x+.1,p.z-.1,p.z+.1))
+        .any { it.grass && abs(it.top - p.y) < .1 }
     override fun waterAt(x:Double,z:Double):Double? {
         val near=index.query(AnimalBounds(x-.01,x+.01,z-.01,z+.01));var water=Double.NEGATIVE_INFINITY;var land=Double.NEGATIVE_INFINITY
         for(s in near)if(x>=s.minX&&x<=s.maxX&&z>=s.minZ&&z<=s.maxZ){if(s.water)water=max(water,s.top)else land=max(land,s.top)}

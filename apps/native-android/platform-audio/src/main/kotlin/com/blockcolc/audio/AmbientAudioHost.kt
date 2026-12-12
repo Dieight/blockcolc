@@ -21,6 +21,32 @@ object AmbientAudioHost {
     private var language="zh-CN"
     private var rainMask=0
     private val debugEvents=java.util.ArrayDeque<JSONObject>()
+    private val live = FloatArray(3) { 1f }
+    private val target = FloatArray(3) { 1f }
+    private var moving = false
+    private val ease = object: Runnable {
+        override fun run() {
+            val output = service.get()
+            moving = false
+            for (i in live.indices) {
+                val delta=target[i]-live[i]
+                if (output == null || kotlin.math.abs(delta)<.004f) live[i]=target[i]
+                else {
+                    live[i]+=delta*.28f
+                    moving=true
+                }
+            }
+            output?.setSceneBalance(live[0],live[1],live[2])
+            if (moving) main.postDelayed(this,40L)
+        }
+    }
+    fun scene(left:Float=1f,right:Float=1f,rain:Float=1f) {
+        check(Looper.myLooper()==Looper.getMainLooper())
+        if (left==target[0] && right==target[1] && rain==target[2]) return
+        if (left !in 0f..1f || right !in 0f..1f || rain !in 0f..1f) return
+        target[0]=left;target[1]=right;target[2]=rain
+        if (!moving) ease.run()
+    }
     fun snapshot()=value
     fun subscribe(listener:(AudioPlayback)->Unit):()->Unit {listeners+=listener;listener(value);return {listeners-=listener}}
     private fun publish(next:AudioPlayback){if(next==value)return;value=next
@@ -31,7 +57,7 @@ object AmbientAudioHost {
     @JvmStatic fun text(context:Context,chinese:String,english:String)=if(language=="en")english else chinese
     @JvmStatic fun openIntent(context:Context):Intent=context.packageManager.getLaunchIntentForPackage(context.packageName)
         ?:Intent().setPackage(context.packageName)
-    @JvmStatic fun created(owner:AmbientAudioService){service=WeakReference(owner);rainMask=0;publish(AudioPlayback(active=true))}
+    @JvmStatic fun created(owner:AmbientAudioService){service=WeakReference(owner);rainMask=0;owner.setSceneBalance(live[0],live[1],live[2]);publish(AudioPlayback(active=true))}
     @JvmStatic fun selection(owner:AmbientAudioService,primary:String,rain:Boolean,gain:Float){if(service.get()!==owner)return
         publish(value.copy(primary=primary,rainRequested=rain,volume=(gain*100).toInt(),mainReady=value.primary==primary&&value.mainReady,
             durationMs=if(value.primary==primary)value.durationMs else 0,error=null))}
@@ -46,7 +72,7 @@ object AmbientAudioHost {
         publish(AudioPlayback(paused=value.paused,volume=value.volume,error=value.error))}
     /** Must run on the media/main thread; callers receive only fresh scalar diagnostics. */
     fun inspect():JSONObject {check(Looper.myLooper()==Looper.getMainLooper());val current=value
-        return (service.get()?.inspectPlayback()?:JSONObject().put("active",false)).put("projection",JSONObject().put("active",current.active).put("allowed",current.allowed)
+        return (service.get()?.inspectPlayback()?:JSONObject().put("active",false)).put("balance",JSONArray(live.toList())).put("projection",JSONObject().put("active",current.active).put("allowed",current.allowed)
             .put("paused",current.paused).put("mainReady",current.mainReady).put("rainReady",current.rainReady).put("primary",current.primary).put("error",current.error?:JSONObject.NULL))
             .also{if(BuildConfig.DEBUG)it.put("debugEvents",JSONArray(debugEvents.map{event->JSONObject(event.toString())}))}}
     fun unavailable(code:String){main.post{publish(value.copy(error=code))}}

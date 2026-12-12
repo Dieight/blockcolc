@@ -2,6 +2,7 @@ import { createServer as httpServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { readFileSync } from 'node:fs';
 import { ApiError,fail,hashPattern } from './wire.mjs';
+import { submissionBytes } from './blueprint-queue.mjs';
 import { isIntegrationApi } from './integrations.mjs';
 
 export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
@@ -47,7 +48,15 @@ export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
           req.headers['x-blockcolc-focus-credits']!=='1' && store.integrations.hasSettledFocus(session.user)){
         throw new ApiError(409,'CLIENT_UPDATE_REQUIRED');
       }
-      const authorizedJson=async(max)=>{const input=await json(req,max);store.assertSession(session);return input;};
+      const settlements=req.headers['x-blockcolc-settlement']==='1';
+      const workspaceData=path==='/v1/workspace'||path.startsWith('/v1/workspace/')||
+        path==='/v1/sync/pull'||path==='/v1/sync/commit'||path==='/v1/backup/restore';
+      const checkReader=()=>{
+        if(!settlements && workspaceData && store.villages.usesExtensions(session.user))
+          throw new ApiError(409,'CLIENT_UPDATE_REQUIRED');
+      };
+      checkReader();
+      const authorizedJson=async(max)=>{const input=await json(req,max);store.assertSession(session);checkReader();return input;};
       const authorizedRead=async(max)=>{const input=await read(req,max);store.assertSession(session);return input;};
       let result;
       if(req.method==='POST'&&path==='/v1/weather/token'){
@@ -90,9 +99,23 @@ export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
         else if(req.method==='GET'){const wire=store.asset(session.user,key);res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});res.end(wire);return;}
         else throw new ApiError(405,'METHOD_NOT_ALLOWED');
       }else if(req.method==='POST'&&path==='/v1/backup/capture')result=store.capture(session.user);
-      else if(req.method==='POST'&&path==='/v1/backup/restore')result=store.restore(session,await authorizedJson());
+      else if(req.method==='POST'&&path==='/v1/backup/restore')result=store.restore(session,await authorizedJson(),{settlements});
+      else if(req.method==='GET'&&path==='/v1/blueprints/submissions')result=store.submissions.list(session.user);
+      else if(req.method==='POST'&&path==='/v1/blueprints/submissions'){
+        limit('blueprints:'+session.user,12,3600000);
+        limit('blueprints-peer:'+peer,30,3600000);
+        fail(largeReads<2,'SERVER_BUSY',503);largeReads++;large=true;
+        result=store.submissions.submit(session.user,await authorizedJson(submissionBytes));
+      }else if(req.method==='POST'&&path==='/v1/blueprints/withdraw'){
+        result=store.submissions.withdraw(session.user,(await authorizedJson(1024)).id);
+      }
       else if(req.method==='GET'&&path==='/v1/friends')result={friends:store.friends(session)};
-      else if(req.method==='GET'&&path==='/v1/friends/summary')result={friends:store.friends(session,{summary:true})};
+      else if(req.method==='GET'&&path==='/v1/friends/summary')result={friends:store.friends(session,{summary:true,village:true})};
+      else if(req.method==='POST'&&path==='/v1/friends/village')result=store.villages.configure(session,await authorizedJson(2048));
+      else if(req.method==='GET'&&/^\/v1\/friends\/village\/[a-f0-9-]{36}$/.test(path)){
+        limit('visit:'+session.user,30,60000);
+        result=store.villages.snapshot(session,path.slice('/v1/friends/village/'.length));
+      }
       else if(req.method==='GET'&&/^\/v1\/friends\/history\/[a-f0-9-]{36}$/.test(path))result=store.friendHistory(session,path.slice('/v1/friends/history/'.length));
       else if(req.method==='POST'&&path==='/v1/friends/invite')result=store.invite(session,(await authorizedJson()).code);
       else if(req.method==='POST'&&path==='/v1/friends/respond'){const v=await authorizedJson();result=store.relation(session,v.id,v.action);}

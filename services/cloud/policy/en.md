@@ -1,6 +1,6 @@
 # Blockcolc Cloud Terms and Privacy Notice
 
-Updated November 20, 2026
+Updated December 12, 2026
 
 ## Using the cloud service
 
@@ -18,7 +18,17 @@ Workspace sync covers tasks, focus history, notes, buildings and rewards, import
 
 When you enable Real weather, Blockcolc sends your location to QWeather for weather and astronomy. Turn it off to use local weather. Update checks request release information from GitHub without sending your Blockcolc account or focus history.
 
+## Optional blueprint submissions
+
+A submission contains the chosen building’s blocks, title, optional credit and permission confirmation. The app strips sign text and normalizes coordinates. Keep private details out of the design, title and credit. The server links your submission to your account for review and withdrawal. Other users cannot browse pending designs.
+
+Submit only original work you can license under Apache-2.0. After review, selected designs, titles and credits may ship in the public repository and app. Withdraw a submission before selection. Pending submissions expire after 90 days. The queue drops withdrawn, rejected and expired designs and keeps their receipts for another 30 days. Selected designs remain available for release and attribution.
+
 ## Friends and the focus report
+
+Each visit grant lets that friend see your settlement environment, built-in models, positions and progress and save a postcard. Custom designs appear as question marks. Visits exclude task names, notes, blueprint files and session details. Revocation stops access but cannot recall saved images. Turning off status sharing stops the corresponding focus lights.
+
+Joint construction needs both friends’ consent. Only focus sessions begun and completed after both opt in count toward shared progress. The server shows the pair only a combined score. Either person can reset it by leaving. Removing a friend or disabling Friends revokes the affected visit and construction grants.
 
 Friends is off by default. You can choose to share live status, the activity name, start and end times, or daily focus totals. Regular friends accept an invitation. Manage what they can see in Account or the friend’s details.
 

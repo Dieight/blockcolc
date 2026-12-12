@@ -531,6 +531,7 @@ internal class NativeCloudController private constructor(
         syncEngine.sync("cloud", takeover = true)
     }
 
+    internal val community get()=social
     fun refreshFriends() = social.refreshFriends()
 
     suspend fun friendHistory(account: String, friend: String): JSONObject = social.friendHistory(account, friend)

@@ -16,6 +16,16 @@ data class Position3(val x:Double,val y:Double,val z:Double)
 data class Footprint(val width:Double,val depth:Double)
 data class RoadCell(val x:Int,val z:Int)
 data class VillageInput(val settlementIndex:Long,val bounds:FootprintBounds)
+data class GridSite(val x:Int, val z:Int, val turns:Int) {
+    init { require(x in -112..112 && z in -112..112 && turns in 0..3) }
+}
+data class GridLot(val x:Int, val z:Int, val size:Int) {
+    init { require(x in -112..112 && z in -112..112 && size in 9..65) }
+}
+data class GridPlan(val plots:Map<Long,GridSite> = emptyMap(),val lots:List<GridLot> = emptyList(),val hub:RoadCell?=null) {
+    val automatic get()=plots.isEmpty() && lots.isEmpty() && hub==null
+}
+
 data class VillagePlacement(val settlementIndex:Long,val worldPosition:Position3,val rotationY:Double,val footprint:Footprint,val blueprintOffset:Position2,val entrance:RoadCell)
 data class DecorationInput(val rewardId:String,val resourceId:String,val date:String,val projectId:String,val bounds:FootprintBounds,val localPosition:Position2,val quarterTurns:Int){
     init{require(quarterTurns in 0..3&&localPosition.x.isFinite()&&localPosition.z.isFinite())}
@@ -36,12 +46,20 @@ object VillageLayout {
         val byIndex=inputs.associateBy{it.settlementIndex};require(byIndex.size==inputs.size){"Duplicate settlement index"}
         if(inputs.isEmpty())return emptyList()
         val placements=HashMap<Long,VillagePlacement>();val occupied=ArrayList<Rect>()
-        for(index in 0..byIndex.keys.max()){
+        // Normal gaps left by deleted projects keep their V4 slots. Never
+        // scan up to an untrusted, extremely sparse backup/visitor index.
+        val last=byIndex.keys.max()
+        val indices:Iterable<Long> = if(last+1-inputs.size<=512L) 0..last else byIndex.keys.sorted()
+        // Occupancy only grows. A previously rejected candidate cannot become
+        // valid for another building with exactly the same dimensions.
+        val nextCandidate=HashMap<Footprint,Long>()
+        for(index in indices){
             checkpoint(cancelled)
             val source=byIndex[index]?.bounds
             val sourceWidth=source?.width?.toDouble()?:13.0;val sourceDepth=source?.depth?.toDouble()?:13.0
             val offset=source?.let{Position2(-(it.minX+it.maxX)/2.0,-(it.minZ+it.maxZ)/2.0)}?:Position2(0.0,0.0)
-            var candidateIndex=0L
+            val size=Footprint(sourceWidth,sourceDepth)
+            var candidateIndex=nextCandidate[size] ?: 0L
             while(true){
                 if(candidateIndex%64==0L)checkpoint(cancelled)
                 val candidate=spiral(candidateIndex++)
@@ -50,6 +68,7 @@ object VillageLayout {
                 val rect=rect(candidate.x,candidate.z,width,depth)
                 if(occupied.any{overlap(rect,it,3.0)})continue
                 occupied+=rect
+                nextCandidate[size]=candidateIndex
                 if(source!=null){
                     val entranceDistance=depth/2+2
                     placements[index]=VillagePlacement(index,Position3(candidate.x,terrainHeightAt(candidate.x,candidate.z),candidate.z),rotation,Footprint(width,depth),offset,
@@ -60,11 +79,82 @@ object VillageLayout {
         }
         return inputs.map{placements.getValue(it.settlementIndex)}
     }
-    fun roads(placements:List<VillagePlacement>,cancelled:()->Boolean={false}):List<RoadCell>{
+    /** Preserve the V4 solution for every unaffected house. Only an auto plot
+     * blocked by a reservation or a fixed house needs a new spiral search. */
+    fun planned(inputs:List<VillageInput>, plan:GridPlan, cancelled:()->Boolean={false}):List<VillagePlacement>{
+        val automatic = generate(inputs,cancelled)
+        if(plan.automatic) return automatic
+        val occupied = plan.lots.map { rect(it.x.toDouble(), it.z.toDouble(), it.size.toDouble(), it.size.toDouble()) }.toMutableList()
+        plan.hub?.let { occupied += rect(it.x.toDouble(),it.z.toDouble(),5.0,5.0) }
+        fun place(p:VillagePlacement,x:Double,z:Double,angle:Double):VillagePlacement {
+            val swap = abs(sin(angle-p.rotationY)) > .5
+            val w = if(swap) p.footprint.depth else p.footprint.width
+            val d = if(swap) p.footprint.width else p.footprint.depth
+            val reach = (if(abs(sin(angle))>.5) w else d)/2 + 2
+            return p.copy(worldPosition=Position3(x,terrainHeightAt(x,z),z),rotationY=angle,footprint=Footprint(w,d),
+                entrance=RoadCell(jsRoundInt(x+sin(angle)*reach),jsRoundInt(z+cos(angle)*reach)))
+        }
+        fun admit(p:VillagePlacement):Boolean {
+            val r = rect(p.worldPosition.x,p.worldPosition.z,p.footprint.width,p.footprint.depth)
+            if(occupied.any { overlap(it,r,3.0) }) return false
+            occupied+=r
+            return true
+        }
+        val result = mutableMapOf<Long,VillagePlacement>()
+        val order = automatic.sortedBy { it.settlementIndex }
+        for(p in order){
+            checkpoint(cancelled)
+            val pin = plan.plots[p.settlementIndex] ?: continue
+            val fixed = place(p,pin.x.toDouble(),pin.z.toDouble(),pin.turns*PI/2)
+            // A merged/legacy archive can contain a different blueprint at the
+            // same index. Never overlap geometry or fail to open that archive.
+            if(admit(fixed)) result[p.settlementIndex]=fixed
+        }
+        for(p in order) if(p.settlementIndex !in result && admit(p)) result[p.settlementIndex]=p
+        return automatic.map { p -> result[p.settlementIndex] ?: run {
+            var i=0L
+            var candidate:VillagePlacement
+            do {
+                if(i%64L==0L) checkpoint(cancelled)
+                val pos=spiral(i++)
+                candidate=place(p,pos.x,pos.z,rotation(pos.x,pos.z))
+            } while(!admit(candidate))
+            candidate
+        }}
+    }
+
+    fun roads(placements:List<VillagePlacement>,cancelled:()->Boolean={false}) =
+        plannedRoads(placements, GridPlan(), cancelled)
+
+    fun plannedRoads(placements:List<VillagePlacement>,plan:GridPlan,cancelled:()->Boolean={false}) =
+        roadNetwork(placements,plan,cancelled,null)
+
+    /** Optional ownership information lets a replay draw only streets that
+     * serve an existing house. The route solver is shared with the live map. */
+    fun roadNetwork(placements:List<VillagePlacement>,plan:GridPlan,cancelled:()->Boolean,
+                    record:((Long,RoadCell)->Unit)?):List<RoadCell>{
         checkpoint(cancelled)
-        val cells=LinkedHashSet<RoadCell>();val plaza=plaza(placements)
+        val cells=LinkedHashSet<RoadCell>()
+        val nominal=plan.hub ?: plaza(placements)
+        fun free(spot: RoadCell) = placements.none { p ->
+            abs(spot.x-p.worldPosition.x) < p.footprint.width/2+3 && abs(spot.z-p.worldPosition.z)<p.footprint.depth/2+3
+        } && plan.lots.none { abs(spot.x-it.x)<it.size/2.0+3 && abs(spot.z-it.z)<it.size/2.0+3 }
+        val plaza=if(plan.automatic || free(nominal)) nominal else {
+            var i=1L
+            var candidate:RoadCell
+            do {
+                checkpoint(cancelled)
+                val offset=spiral(i++)
+                candidate=RoadCell(nominal.x+offset.x.toInt(),nominal.z+offset.z.toInt())
+            } while(!free(candidate))
+            candidate
+        }
         for(x in plaza.x-2..plaza.x+2)for(z in plaza.z-2..plaza.z+2)cells+=RoadCell(x,z)
         val blocked=HashSet<RoadCell>()
+        for(lot in plan.lots) {
+            val margin = lot.size/2 + 2
+            for(x in lot.x-margin..lot.x+margin) for(z in lot.z-margin..lot.z+margin) blocked+=RoadCell(x,z)
+        }
         for(p in placements){
             checkpoint(cancelled)
             val r=rect(p.worldPosition.x,p.worldPosition.z,p.footprint.width,p.footprint.depth)
@@ -72,12 +162,16 @@ object VillageLayout {
         }
         for(p in placements){
             checkpoint(cancelled)
-            val points=path(p.entrance,plaza,blocked,p.settlementIndex,cancelled)
+            val points=path(p.entrance,plaza,blocked,p.settlementIndex,cancelled,if(plan.automatic) 18 else 72)
+            fun mark(point:RoadCell) {
+                cells+=point
+                record?.invoke(p.settlementIndex,point)
+            }
             for(index in points.indices){
-                val point=points[index];cells+=point
+                val point=points[index];mark(point)
                 val before=points[maxOf(0,index-1)];val after=points[minOf(points.lastIndex,index+1)]
-                if(before.x!=after.x){cells+=RoadCell(point.x,point.z-1);cells+=RoadCell(point.x,point.z+1)}
-                else{cells+=RoadCell(point.x-1,point.z);cells+=RoadCell(point.x+1,point.z)}
+                if(before.x!=after.x){mark(RoadCell(point.x,point.z-1));mark(RoadCell(point.x,point.z+1))}
+                else{mark(RoadCell(point.x-1,point.z));mark(RoadCell(point.x+1,point.z))}
             }
         }
         return cells.sortedWith(compareBy<RoadCell>{it.x}.thenBy{it.z})
@@ -87,10 +181,13 @@ object VillageLayout {
         val dx=sign(core.entrance.x-core.worldPosition.x).toInt();val dz=sign(core.entrance.z-core.worldPosition.z).toInt()
         return RoadCell(core.entrance.x+dx*3,core.entrance.z+dz*3)
     }
-    fun decorations(inputs:List<DecorationInput>,hosts:List<DecorationHost>,roads:List<RoadCell>,cancelled:()->Boolean={false}):List<DecorationPlacement>{
+    fun decorations(inputs:List<DecorationInput>,hosts:List<DecorationHost>,roads:List<RoadCell>,cancelled:()->Boolean={false}) =
+        plannedDecorations(inputs, hosts, roads, emptyList(), cancelled)
+    fun plannedDecorations(inputs:List<DecorationInput>,hosts:List<DecorationHost>,roads:List<RoadCell>,lots:List<GridLot>,cancelled:()->Boolean={false}):List<DecorationPlacement>{
         checkpoint(cancelled)
         val byProject=hosts.associateBy{it.projectId}
         val occupied=hosts.map{rect(it.placement.worldPosition.x,it.placement.worldPosition.z,it.placement.footprint.width+2,it.placement.footprint.depth+2)}.toMutableList()
+        for(lot in lots) occupied+=rect(lot.x.toDouble(),lot.z.toDouble(),lot.size+2.0,lot.size+2.0)
         val roadKeys=roads.toHashSet();val result=ArrayList<DecorationPlacement>()
         val collator=Collator.getInstance(Locale.US)
         for(input in inputs.sortedWith{a,b->collator.compare(a.rewardId,b.rewardId)}){
@@ -140,8 +237,8 @@ object VillageLayout {
         for(x in floor(rect.minX-1).toInt()..ceil(rect.maxX+1).toInt())for(z in floor(rect.minZ-1).toInt()..ceil(rect.maxZ+1).toInt())if(RoadCell(x,z)in roads)return true
         return false
     }
-    private fun path(start:RoadCell,goal:RoadCell,blocked:Set<RoadCell>,seed:Long,cancelled:()->Boolean):List<RoadCell>{
-        val limit=maxOf(abs(start.x),abs(start.z),abs(goal.x),abs(goal.z))+18
+    private fun path(start:RoadCell,goal:RoadCell,blocked:Set<RoadCell>,seed:Long,cancelled:()->Boolean,margin:Int):List<RoadCell>{
+        val limit=maxOf(abs(start.x),abs(start.z),abs(goal.x),abs(goal.z))+margin
         val queue=java.util.ArrayDeque<RoadCell>();queue.add(start)
         val parents=HashMap<RoadCell,RoadCell?>();parents[start]=null
         val directions=if(stableHash("road:$seed")%2==0L)listOf(RoadCell(1,0),RoadCell(-1,0),RoadCell(0,1),RoadCell(0,-1))

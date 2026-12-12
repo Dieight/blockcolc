@@ -19,7 +19,7 @@ data class WorldBuildingFact(val id:String,val title:String,val cycleNumber:Long
  * second timer is allowed here. The host invokes it off the business writer;
  * this immutable request keeps each owner's embedded blueprint, not a mutable
  * global blueprint-ID override shared between different buildings. */
-class WorldFacts private constructor(val activeProjectId:String?,val seed:String,val environment:String,val terrainVersion:Int,buildings:List<WorldBuildingFact>){
+class WorldFacts private constructor(val activeProjectId:String?,val seed:String,val environment:String,val terrainVersion:Int,buildings:List<WorldBuildingFact>,val plan:com.blockcolc.domain.SettlementPlan){
     val buildings:List<WorldBuildingFact> = Collections.unmodifiableList(buildings.toList())
     companion object {
         private fun <T> owned(values:List<T>):List<T> = Collections.unmodifiableList(values.toList())
@@ -83,7 +83,7 @@ class WorldFacts private constructor(val activeProjectId:String?,val seed:String
                     owned(dates[habit.getString("id")].orEmpty()),owned(keepsakes(plot)))
             }
             val settings=s.getJSONObject("worldSettings")
-            return WorldFacts(active,settings.getString("worldSeed"),settings.getString("environmentStyle"),settings.getInt("terrainGenerationVersion"),result)
+            return WorldFacts(active,settings.getString("worldSeed"),settings.getString("environmentStyle"),settings.getInt("terrainGenerationVersion"),result,com.blockcolc.domain.SettlementPlan.fromSettings(settings))
         }
     }
 }

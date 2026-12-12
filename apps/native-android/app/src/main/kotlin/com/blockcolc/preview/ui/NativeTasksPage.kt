@@ -51,6 +51,8 @@ import kotlin.math.*
     val context=LocalContext.current
     val current=s.projects.find{it.id==s.activeProject}
     val workspace=s.workspace
+    var planning by rememberSaveable(s.generation) { mutableStateOf(false) }
+    NativeVillagePlanner(planning, s, runtime, onClose = { planning=false })
     val switch=rememberNativeRequest(s)
 
     // Stable domain document order (NEVER re-sorts active project to index 0, so < and > traverse ALL 3+ projects cleanly!)
@@ -84,6 +86,7 @@ import kotlin.math.*
                         }
                     }
                 }
+                NativeIconAction(ui.text("聚落规划"),"map",{planning=true},enabled=!s.busy&&s.planId==null)
                 NativeIconAction(ui.text("新增任务"),"plus",onCreate,enabled=!s.busy&&s.planId==null)
                 if(current!=null){
                     val details=workspace?.projects?.find{it.id==current.id}

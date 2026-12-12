@@ -35,6 +35,22 @@ Android 的上传队列与本地保存分开。包头读取有 8 秒期限，失
 
 云服务条款与隐私说明按[简体中文](policy/zh-CN.md)和[英语](policy/en.md)维护。Android 从账户页打开，专注公报提供 `/legal` 与 `/legal/en`。同一份说明随应用和服务构建。
 
+## 蓝图投稿审核
+
+应用只提供本人投稿、查看回执和撤回。待审图纸没有公开下载地址。以服务账户在服务器上操作，导出路径使用仅维护者可访问的目录。
+
+```sh
+cd /opt/blockcolc-cloud/current
+export BLOCKCOLC_CLOUD_DATA=/var/lib/blockcolc-cloud
+review_submission() { /opt/blockcolc-node/bin/node src/review-blueprints.mjs "$@"; }
+review_submission list
+review_submission export "$ID" "$PRIVATE_DIR/$ID.json"
+```
+
+每次发版前，核对图纸、来源、授权、署名及方块数量。导出的 JSON 已去掉告示牌文字、原始坐标和文件标识。用原生蓝图校验器检查后，为选中的作品登记稳定 ID、中英文名称、署名和来源，更新[随包清单与归档](../../docs/TESTING.md#补充蓝图打包)。不要把回执、账号或待审原件提交到 Git。
+
+确定随版收录时运行 `review_submission select "$ID" "$TAG"`，例如将 `TAG` 设为 `v3.3.0-beta.2`。命令只登记回执，不会自行改包、推送或发布。未采用时运行 `review_submission reject "$ID"`。撤回、拒绝和待审满 90 天均会清除稿件，相关回执再保留 30 天。
+
 ## 专注公报
 
 专注公报直接从自有服务器上指定账号读取实时状态与每日时长。公报会话走域名的 HTTPS 入口，App 继续使用 8443。朋友需要服务端读取时，按[公报 API 接入说明](focus-viewer-api.zh-CN.md)使用自己的账号登录。

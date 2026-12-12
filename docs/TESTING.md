@@ -36,6 +36,8 @@
 
 ## 补充蓝图打包
 
+每次发版前检查[投稿队列](../services/cloud/README.md#蓝图投稿审核)。待审稿保持私有。只有经维护者确认入选、核对授权与署名、通过蓝图验证的作品才随包发布。
+
 补充蓝图源码位于 `packages/voxel/src/local-blueprints/`（由 `.gitignore` 忽略）。CI 干净检出通过 `node apps/native-android/tools/restore-ci-blueprints.mjs` 从 `apps/native-android/ci-assets/local-blueprints.zip` 还原并校验 SHA-256。新增或更新蓝图时运行：
 
 ```powershell

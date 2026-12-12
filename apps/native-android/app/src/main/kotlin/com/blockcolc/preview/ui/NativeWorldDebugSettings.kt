@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.blockcolc.presentation.ClockSelection
 import com.blockcolc.world.NativeDebugWeather
+import com.blockcolc.world.NativeSeason
 import com.blockcolc.world.NativeWorldDebug
 import java.time.Instant
 import java.time.ZoneId
@@ -33,6 +34,9 @@ import kotlin.math.roundToInt
                 Text(ui.text("天气"),Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge)
             }
             NativeSegments(NativeDebugWeather.entries.map{it to ui.text(it.label)},value.weather,{onChange(value.copy(weather=it))})
+            NativeSeparator()
+            Text(ui.text("季节"),style=MaterialTheme.typography.bodyLarge)
+            NativeSegments(NativeSeason.entries.map{it to ui.text(it.label)},value.season,{onChange(value.copy(season=it))})
             NativeSeparator()
             val minutes=value.timeMinutes
             NativeToggle(ui.text("指定时间"),if(minutes==null)ui.text("正常时间")else String.format(Locale.ROOT,"%02d:%02d",minutes/60,minutes%60),minutes!=null){onChange(value.copy(timeMinutes=if(it)720 else null))}

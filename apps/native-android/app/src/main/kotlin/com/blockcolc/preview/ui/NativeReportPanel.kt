@@ -36,7 +36,7 @@ import com.blockcolc.storage.PlanMode
     pending:Boolean,
     delivered:Boolean,
     onSubmit:(ReportDraft)->Unit,
-    onPartialHabit:(String,Int)->Unit={_,_->},
+    onPartialHabit:(String,Int,String)->Unit={_,_,_->},
     onNextBlueprint:(String)->Unit={},
     partialPending:Boolean=false,
 ){
@@ -89,7 +89,10 @@ import com.blockcolc.storage.PlanMode
                 val prog=t.progress.coerceIn(target.progress,10000)
                 t.copy(rounds=r,progress=prog)
             }
-            val cleaned=ReportDraft(pool.planId,keptTasks,keptHabits,draft.allocationOrder)
+            val cleaned=ReportDraft(pool.planId,keptTasks,keptHabits,draft.allocationOrder,
+                draft.nextSteps.filterKeys { step ->
+                    pool.targets.any { t -> !t.awaitingBuilding && t.noteKey() == step }
+                })
             draft=cleaned.copy(allocationOrder=cleaned.resolvedOrder())
         }
     }
@@ -104,6 +107,14 @@ import com.blockcolc.storage.PlanMode
         val ms=assigned[key]?:0L
         return if(ms%60_000L==0L)formatDuration(ms)else formalClock(ms,countUp=true)
     }
+    @Composable fun stepEditor(target: ReportTarget) {
+        val id = target.noteKey()
+        key(pool.planId, id) {
+            ReportStepEditor(draft.nextSteps[id].orEmpty(), !busy && !delivered) { next ->
+                draft = draft.copy(nextSteps = if (next.isBlank()) draft.nextSteps - id else draft.nextSteps + (id to next))
+            }
+        }
+    }
     if(ordinary){
         val target=pool.targets.singleOrNull()?:return
         var selectedPlan by rememberNativePageState<String?>("report/active/selectedPlan"){null}
@@ -116,6 +127,7 @@ import com.blockcolc.storage.PlanMode
             NativeText(summary,NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.primary)
             Text(ui.text("这次工作推进到哪里？"),style=MaterialTheme.typography.titleLarge,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
             Column(Modifier.padding(vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally){NativeText(target.title,NativeTextRole.BODY);NativeText(ui.text("当前")+" ${target.progress/100}%",NativeTextRole.CAPTION)}
+            stepEditor(target)
             for(value in listOf(target.progress,2500,5000,7500,10000).distinct().filter{it>=target.progress}){
                 val rowSelected=selected==value
                 val rowDelivered=rowSelected&&delivered
@@ -127,7 +139,7 @@ import com.blockcolc.storage.PlanMode
                     label=label,
                     onClick={
                         selected=value
-                        onSubmit(ReportDraft(pool.planId,listOf(TaskAllocation(target.projectId,target.taskId!!,value,pool.totalRounds))))
+                        onSubmit(ReportDraft(pool.planId,listOf(TaskAllocation(target.projectId,target.taskId!!,value,pool.totalRounds)),nextSteps=draft.nextSteps))
                     },
                     modifier=(if(rowSelected)feedbackDraw else Modifier).semantics{
                         if(rowPending||rowDelivered)liveRegion=LiveRegionMode.Polite
@@ -191,11 +203,12 @@ import com.blockcolc.storage.PlanMode
                                 )
                             }
                             NativeText((if(current>0)ui.text("预计实际投入 {0}",assignedTime("habit:$project"))else ui.text("默认 0 轮；展开不会自动分配"))+" · "+if(draft.allocated>=pool.totalRounds)ui.text("全部轮次已分配")else ui.text("还剩 {0} 轮",pool.totalRounds-draft.allocated),NativeTextRole.CAPTION)
+                            if(current>0) stepEditor(target)
                             if(reachedBuildingCap&&draft.allocated<pool.totalRounds&&remainingPoolAfterHabit>0){
                                 FormalTextAction(
                                     if(partialPending)ui.text("保存中…") else ui.text("落成并选下一栋，继续分配剩余 {0} 轮",remainingPoolAfterHabit),
                                     "cube",
-                                    { onPartialHabit(project,current) },
+                                    { onPartialHabit(project,current,draft.nextSteps[target.noteKey()].orEmpty()) },
                                     Modifier.fillMaxWidth().testTag("report-habit-continue-$project"),
                                     enabled=!busy&&!delivered,
                                 )
@@ -227,6 +240,7 @@ import com.blockcolc.storage.PlanMode
                                     allocationOrder=draft.withOrderAdjusted("task:${target.taskId}",next),
                                 )
                             }
+                            if(allocation.rounds>0) stepEditor(target)
                             if(allocation.rounds>0)NativeText(ui.text("预计实际投入 {0}",assignedTime("task:${target.taskId}")),NativeTextRole.CAPTION)
                         }
                     }
@@ -270,8 +284,29 @@ private fun reportDraftSaver()=androidx.compose.runtime.saveable.mapSaver(
     save={d:ReportDraft->mapOf("plan" to d.planId,
         "tasks" to ArrayList(d.tasks.flatMap{listOf<Any>(it.projectId,it.taskId,it.progress,it.rounds)}),
         "habits" to ArrayList(d.habits.flatMap{listOf<Any>(it.projectId,it.rounds)}),
-        "order" to ArrayList(d.allocationOrder))},
+        "order" to ArrayList(d.allocationOrder), "steps" to ArrayList(d.nextSteps.flatMap{listOf(it.key,it.value)}))},
     restore={raw->runCatching{ReportDraft(raw.getValue("plan") as String,
         (raw.getValue("tasks") as List<*>).chunked(4).map{TaskAllocation(it[0] as String,it[1] as String,it[2] as Int,it[3] as Int)},
         (raw.getValue("habits") as List<*>).chunked(2).map{HabitAllocation(it[0] as String,it[1] as Int)},
-        (raw["order"] as? List<*>)?.filterIsInstance<String>().orEmpty())}.getOrNull()})
+        (raw["order"] as? List<*>)?.filterIsInstance<String>().orEmpty(),
+        (raw["steps"] as? List<*>)?.chunked(2)?.associate { (k,v) -> (k as String) to (v as String) }.orEmpty())}.getOrNull()})
+
+private fun ReportTarget.noteKey() = if (taskId == null) "habit:$projectId" else "task:$taskId"
+
+@Composable private fun ReportStepEditor(initial: String, enabled: Boolean, onChange: (String) -> Unit) {
+    val ui = LocalNativeUi.current
+    var open by remember { mutableStateOf(initial.isNotEmpty()) }
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial)) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    if (open) {
+        NativeTextEntry(ui.text("下次从哪里继续？"), field, {
+            if (it.text.length <= 160) {
+                field = it
+                onChange(it.text)
+            }
+        }, enabled = enabled, onDone = { focus.clearFocus() })
+    } else {
+        FormalTextAction(ui.text("给下次留一句话"), "edit", { open = true },
+            Modifier.testTag("report-leave-note"), enabled = enabled)
+    }
+}

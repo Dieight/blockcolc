@@ -33,6 +33,16 @@ public final class AmbientAudioService extends Service {
     private int publishedState=-1;
     private String publishedTitle="";
     private float gain=.3f;
+    private float leftGain=1f, rightGain=1f, windowGain=1f;
+
+    // Main-thread only. Changing the listener never recreates the playback
+    // service, reschedules a loop, changes media focus or starts a track.
+    public void setSceneBalance(float left, float right, float window) {
+        leftGain=left;
+        rightGain=right;
+        windowGain=window;
+        updateVolume();
+    }
     private long lastRain;
     private double[] rainGains={0,0};
     private AudioManager audio;private AudioFocusRequest focus;private MediaSession session;
@@ -170,8 +180,12 @@ public final class AmbientAudioService extends Service {
 
     private float currentGain(){return ducked?gain*.2f:gain;}
     private void updateVolume(){
-        float value=currentGain();if(recording!=null)recording.volume(value*AmbientRainMix.MAIN_GAIN);
-        try{for(RainPlayer layer:rain)if(layer.prepared){float level=(float)(value*rainGains[layer.layer]);layer.media.setVolume(level,level);}}
+        float value=currentGain();
+        if(recording!=null){
+            recording.balance(leftGain,rightGain);
+            recording.volume(value*AmbientRainMix.MAIN_GAIN);
+        }
+        try{for(RainPlayer layer:rain)if(layer.prepared){float level=(float)(value*windowGain*rainGains[layer.layer]);layer.media.setVolume(level,level);}}
         catch(RuntimeException error){stopSelf();}
     }
     private void releaseMain(){

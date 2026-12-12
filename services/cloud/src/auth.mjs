@@ -71,6 +71,7 @@ export class AuthStore {
     fail(typeof enabled==='boolean'&&typeof name==='string'&&name.trim().length>0&&name.length<=64);accountDate(this.store.clock(),zone);
     this.store.transaction(()=>{
       this.db.prepare('UPDATE accounts SET name=?,zone=?,sharing=?,friends_enabled=? WHERE id=?').run(name.trim(),zone,canonical(policy),enabled?1:0,s.user);
+      if(!enabled && current.friendsEnabled)this.store.villages.revoke(s.user);
       if(zone!==current.timeZone)this.store.sync.refreshDayTotals(s.user,zone);
     });
     // Filter friends' access on read so permission changes apply immediately.

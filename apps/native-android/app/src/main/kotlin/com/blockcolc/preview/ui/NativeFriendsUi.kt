@@ -75,9 +75,68 @@ import java.util.Locale
 
 private fun CloudView.orderedFriends(preferred:List<String> = friendOrder):List<JSONObject>{
     val ranks=preferred.withIndex().associate{(index,id)->id to index}
-    return friends.filter{it.optString("status")=="accepted"}.sortedWith(
+    return friends.filter{it.optString("status")=="accepted" && !it.isNull("id") && it.optString("id").isNotBlank()}.sortedWith(
         compareBy<JSONObject>{ranks[it.getString("id")]?:Int.MAX_VALUE}.thenBy{it.optString("name")}.thenBy{it.getString("id")},
     )
+}
+
+private fun JSONObject.villagePeer():String? {
+    val shared = has("focusing") || optJSONObject("visible")?.optBoolean("status")==true
+    if(!shared && optJSONObject("village")?.has("progress")!=true)return null
+    return (opt("id") as? String)?.takeIf{it.isNotBlank()}
+}
+
+/** The roof belongs to the same palette as the small house in the world.
+ * Window status is also written out in the accessible row description. */
+@Composable private fun FriendHouse(peer:String,lit:Boolean) {
+    val roof=androidx.compose.ui.graphics.Color(
+        com.blockcolc.preview.world.VisitorLight.colour(peer) or 0xff000000.toInt())
+    val frame=MaterialTheme.colorScheme.onSurface
+    val wall=MaterialTheme.colorScheme.surfaceContainerHigh
+    val light=if(lit)androidx.compose.ui.graphics.Color(0xffffbd41) else MaterialTheme.colorScheme.outline
+    Canvas(Modifier.size(22.dp)) {
+        val unit=kotlin.math.floor(size.minDimension/12f)
+        val o=(size.minDimension-12*unit)*.5f
+        fun block(x:Int,y:Int,w:Int,h:Int,color:androidx.compose.ui.graphics.Color)=drawRect(
+            color, Offset(o+unit*x,o+unit*y),androidx.compose.ui.geometry.Size(unit*w,unit*h))
+        block(1,5,10,7,frame)
+        block(2,6,8,5,wall)
+        block(5,7,2,4,frame)
+        for(x in listOf(2,8)) block(x,7,2,2,light)
+        for(row in 0..4) block(4-row,row+1,row*2+4,1,roof)
+        block(0,5,12,1,frame)
+        if(lit) {
+            block(1,0,1,2,light)
+            block(10,1,1,1,light)
+        }
+    }
+}
+
+@Composable internal fun rememberVisitorLights(
+    view:CloudView,enabled:Boolean,focusing:Boolean,refresh:()->Unit,
+):List<com.blockcolc.preview.world.VisitorLight> {
+    val allowed=enabled && view.account?.optBoolean("friendsEnabled")==true
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val reload by rememberUpdatedState(refresh)
+    LaunchedEffect(allowed,view.account?.optString("id")) {
+        if(allowed)while(true) {
+            reload()
+            now=System.currentTimeMillis()
+            delay(15000)
+        }
+    }
+    return remember(view.friends,view.friendOrder,view.friendsError,allowed,focusing,now) {
+        if(!allowed || view.friendsError!=null) return@remember emptyList()
+        val lights=view.orderedFriends().mapNotNull{friend->
+            val id=friend.villagePeer() ?: return@mapNotNull null
+            val permit=friend.optJSONObject("village")
+            val lit=friendLiveStatus(friend,now).focusing
+            val tower=permit?.takeIf { it.has("progress") }?.getInt("progress")
+            com.blockcolc.preview.world.VisitorLight(
+                com.blockcolc.preview.world.VisitorLight.colour(id),lit,lit&&focusing,tower)
+        }
+        if(lights.size<=16) lights else lights.sortedByDescending{it.lit||it.tower!=null}.take(16)
+    }
 }
 
 private data class FriendRowBounds(val top:Float,val height:Int){
@@ -261,6 +320,11 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
             friend=friend,
             defaultSharing=account.optJSONObject("sharing")?:JSONObject(),
             enabled=!view.busy,
+            villageActions={
+                val grant=friend.optJSONObject("village")
+                if(grant!=null) NativeVillageActions(controller.community,accountId,friend.getString("id"),
+                    friend.optString("name"),com.blockcolc.preview.VillagePermit.read(grant),view.friendsError==null)
+            },
             fetchHistory={controller.friendHistory(accountId,friend.getString("id"))},
             changeSharing={controller.sharing(friend.getString("id"),it)},
             remove={onRemove(friend.getString("id"))},
@@ -471,6 +535,7 @@ private fun parseFriendToday(data: JSONObject): Long? {
     remove:()->Unit,
     modifier:Modifier=Modifier,
     dragging:Boolean=false,
+    villageActions:@Composable ()->Unit={},
 ){
     val name=friend.optString("name")
     val readOnly=friend.optBoolean("readOnly")
@@ -506,8 +571,10 @@ private fun parseFriendToday(data: JSONObject): Long? {
         NativeDisclosure(name,description,expanded,{expanded=it},
             titleStyle=MaterialTheme.typography.titleMedium,descriptionStyle=MaterialTheme.typography.bodySmall,
             leading={
-                val color=if(live.focusing)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                Box(Modifier.size(7.dp).background(color))
+                val peer=friend.villagePeer()
+                if(peer!=null) {
+                    FriendHouse(peer,live.focusing)
+                } else Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.outlineVariant))
             }){
             Column(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 if(revision!=null){
@@ -520,6 +587,7 @@ private fun parseFriendToday(data: JSONObject): Long? {
                         if(data==null)NativeBusy(Modifier.padding(8.dp).size(18.dp))else NativeFriendHistory(data)
                     }
                 }
+                if(!readOnly)villageActions()
                 if(readOnly)Text(cloudText("Mutsumi Focus · 公开只读数据","Mutsumi Focus · public, read-only"),style=MaterialTheme.typography.bodySmall)
                 else NativeDisclosure(cloudText("对该好友可见","Visible to this friend"),expanded=sharingOpen,
                     onExpandedChange={sharingOpen=it},rowHeight=44.dp){

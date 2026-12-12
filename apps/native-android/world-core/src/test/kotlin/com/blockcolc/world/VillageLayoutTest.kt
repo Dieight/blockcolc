@@ -26,6 +26,35 @@ class VillageLayoutTest {
         val offsetExpected=expected.getJSONObject("blueprintOffset")
         assertEquals("$label offset x",offsetExpected.getDouble("x"),offset.x,1e-12);assertEquals("$label offset z",offsetExpected.getDouble("z"),offset.z,1e-12)
     }
+    @Test fun fixedHouseReservedLotAndHubKeepTheSameFootprintInTheMapAndWorld() {
+        val input=listOf(VillageInput(0,FootprintBounds(2,12,5,23)),VillageInput(1,FootprintBounds(0,10,0,10)))
+        val map=GridPlan(mapOf(0L to GridSite(44,25,1)),listOf(GridLot(0,0,21)),RoadCell(24,-32))
+        val layout=VillageLayout.planned(input,map)
+        assertEquals(VillageLayout.generate(input),VillageLayout.planned(input,GridPlan()))
+        assertEquals(19.0,layout[0].footprint.width,0.0)
+        assertEquals(44.0,layout[0].worldPosition.x,0.0)
+        assertTrue(layout[0].entrance.x>53)
+        val roads=VillageLayout.plannedRoads(layout,map)
+        assertTrue(layout.all{it.entrance in roads})
+        assertTrue(map.hub in roads)
+        assertFalse(roads.any {kotlin.math.abs(it.x)<=10&&kotlin.math.abs(it.z)<=10})
+        assertEquals(layout,VillageLayout.planned(input.reversed(),map).reversed())
+        assertThrows(CancellationException::class.java){VillageLayout.planned(input,map){true}}
+    }
+    @Test fun sparseVisitPreservesTheRealSlotKeysWithoutScanningMissingHistory() {
+        val distant=9_007_199_254_740_990L
+        val bounds=FootprintBounds(0,9,0,12)
+        val items=listOf(VillageInput(distant,bounds),VillageInput(0,bounds))
+        var steps=0
+        val placed=VillageLayout.generate(items){ ++steps>1000 }
+        assertEquals(listOf(distant,0L),placed.map{it.settlementIndex})
+        assertEquals(VillageLayout.generate(items.reversed()).reversed(),placed)
+        val normal=VillageLayout.generate(listOf(VillageInput(19,bounds)))
+        assertEquals(normal.single(),VillageLayout.generate(List(19){
+            VillageInput(it.toLong(),FootprintBounds(0,12,0,12))
+        }+VillageInput(19,bounds)).last())
+    }
+
     @Test fun actualFormalSourceIsBoundToTheLayoutOracle(){
         val root=generateSequence(File(System.getProperty("user.dir"))){it.parentFile}.first{File(it,"packages/voxel/src/village.ts").isFile}
         val hashes=oracle.getJSONObject("sourceHashes")

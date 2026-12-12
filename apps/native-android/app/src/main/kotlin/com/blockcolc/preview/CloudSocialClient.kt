@@ -120,6 +120,46 @@ internal class CloudSocialClient(
         continuation.invokeOnCancellation { request.cancel(false) }
     }
 
+    private suspend fun <T> exchange(account:String,path:String,body:(()->String)?=null,
+                                             decode:(JSONObject)->T):T = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val login=currentSession()?.takeIf { it.account==account && ioAllowed() } ?: throw CloudFailure("UNAUTHORIZED")
+        val payload=body?.invoke()
+        if(currentSession() !== login || !ioAllowed())throw CloudFailure("UNAUTHORIZED")
+        val result=transport.request("/v1/$path",if(payload==null)"GET" else "POST",login.token,payload,
+            timeoutMillis=if(payload!=null && payload.length>131072)60000 else 15000)
+        if(currentSession() !== login)throw CloudFailure("UNAUTHORIZED")
+        decode(result)
+    }
+
+    suspend fun configureVillage(account:String,friend:String,visit:Boolean,build:Boolean):VillagePermit {
+        require(UUID_PATTERN.matches(friend))
+        val result=exchange(account,"friends/village",{
+            JSONObject().put("id",friend).put("visit",visit).put("build",build).toString()
+        },VillagePermit::read)
+        refreshChangedFriends()
+        return result
+    }
+
+    suspend fun visit(account:String,friend:String,library:com.blockcolc.preview.blueprints.NativeBlueprintLibrary,hidden:String):
+        com.blockcolc.presentation.SettlementHistory {
+        require(UUID_PATTERN.matches(friend))
+        return exchange(account,"friends/village/$friend"){CommunityWire.snapshot(it,library,hidden)}
+    }
+
+    suspend fun receipts(account:String):List<DesignReceipt> = exchange(account,"blueprints/submissions"){result->
+        val rows=result.getJSONArray("items")
+        List(rows.length()){CommunityWire.receipt(rows.getJSONObject(it))}
+    }
+
+    suspend fun submitDesign(account:String,item:com.blockcolc.preview.blueprints.NativeBlueprintItem,credit:String)=
+        exchange(account,"blueprints/submissions",{CommunityWire.submission(item,credit)}){ result->
+            CommunityWire.receipt(result.getJSONObject("item")) to result.optBoolean("duplicate")
+        }
+
+    suspend fun withdrawDesign(account:String,id:String)=exchange(account,"blueprints/withdraw",{
+        JSONObject().put("id",id).toString()
+    }){check(it.getBoolean("withdrawn"))}
+
     fun shutdownNow() {
         friendsWorker.shutdownNow()
     }

@@ -40,6 +40,7 @@ internal object TaskCommands {
                 val p = JSONObject().put("id", id).put("title", title).put("kind", if (isHabit) "habit" else "finite").put("settlementIndex", nextPlot()).put("blueprintId", blueprintId).put("importedBlueprint", bp)
                     .put("createdAt", now).put("status", "active").put("subtaskStructureLocked", isHabit).put("subtasks", tasks).put("habit", h)
                 if (array("projects").length() == 0 && s.getJSONObject("worldSettings").getString("worldSeed") == "world-default") s.getJSONObject("worldSettings").put("worldSeed", "world-$id")
+                siteFor(p)
                 array("projects").put(p)
                 if (!s.isNull("activeProjectId")) { val before = active(); before.put("status", "paused"); event("ProjectPaused", "projectId" to before.getString("id")) }
                 s.put("activeProjectId", id)
@@ -56,6 +57,7 @@ internal object TaskCommands {
                 val bpId = text("blueprintId"); val target = number("targetRounds", 10, 30)
                 val bp = if (!c.has("importedBlueprint") || c.isNull("importedBlueprint")) JSONObject.NULL else blueprint(c.get("importedBlueprint"))
                 if (bp is JSONObject) require(bp.getString("id") == bpId)
+                siteFor(p)
                 p.put("blueprintId", bpId).put("importedBlueprint", bp); h.put("targetRounds", target).put("completedFocusSessionIds", JSONArray()).put("awaitingNextBuilding", false)
                 condition(p.getString("id")).put("conditionBasisPoints", 10000).put("inactivityAnchorAt", if (s.getJSONObject("decayPolicy").getBoolean("enabled")) now else JSONObject.NULL).put("assessedMissedPlannedDays", 0)
                 event("HabitBuildingSelected", "projectId" to p.getString("id"), "cycleNumber" to h.getLong("cycleNumber"), "targetRounds" to target)
@@ -73,6 +75,11 @@ internal object TaskCommands {
             "DeleteActiveProject" -> {
                 val p = active(); val id = p.getString("id")
                 if (str("projectId") != id) fail("PROJECT_DELETE_TARGET_MISMATCH"); if (focus() != null) fail("ACTIVE_FOCUS_PREVENTS_PROJECT_DELETION")
+                val world = s.getJSONObject("worldSettings")
+                val village = SettlementPlan.fromSettings(world)
+                if (village.sites.containsKey(p.getLong("settlementIndex"))) {
+                    world.writePlan(village.copy(sites = village.sites - p.getLong("settlementIndex")))
+                }
                 p.put("status", "deleted"); s.put("activeProjectId", JSONObject.NULL); condition(id).put("inactivityAnchorAt", JSONObject.NULL).put("assessedMissedPlannedDays", 0); event("ProjectDeleted", "projectId" to id)
             }
             "AddSubtask", "RemoveSubtask", "RenameSubtask", "ReorderSubtasks" -> {

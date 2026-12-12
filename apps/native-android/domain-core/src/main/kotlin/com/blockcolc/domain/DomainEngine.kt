@@ -38,7 +38,7 @@ object DomainEngine {
             "AddQuickNote", "SetQuickNoteCompleted", "RenameQuickNote", "DeleteQuickNote",
             "RenameProject", "AddSubtask", "RemoveSubtask", "RenameSubtask", "ReorderSubtasks",
             "ConfigureCalendar", "ConfigureBirthday", "ObserveBirthday",
-            "ConfigureWorldEnvironment", "EnableDecay", "DisableDecay", "AssessDecay",
+            "ConfigureWorldEnvironment", "PlanVillage", "EnableDecay", "DisableDecay", "AssessDecay",
             "RenameBuildingBlueprint" -> {
                 var events = emptyList<String>()
                 val result = state.editRetainingBlueprints { view ->

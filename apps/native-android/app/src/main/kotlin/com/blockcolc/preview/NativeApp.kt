@@ -398,6 +398,8 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                     activeProjectId = snapshot.activeProject,
                     darkTheme = darkTheme,
                     holdConstructionUpdates = holdConstruction,
+                    spatialSource = snapshot.preferences.ambience.takeIf { it.spatial && (it.enabled || it.rainEnabled) }
+                        ?.let { if (it.enabled) it.primary else "" },
                     onBuildingPicked = { pickedId ->
                         val current = latestSnapshot
                         val activeFlow = current.timer?.surface in setOf(TimerSurface.FOCUS, TimerSurface.REST, TimerSurface.WAITING, TimerSurface.REPORT) || current.reportPool != null
@@ -450,7 +452,9 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         onDispose { remove() }
     }
     LaunchedEffect(s.ready) { if (s.ready) cloud.start() }
-    NativeCloudPanels(cloud, cloudView, accountOpen, friendsOpen, { accountOpen = false }, { friendsOpen = false })
+    CompositionLocalProvider(LocalVisitLibrary provides s.blueprints) {
+        NativeCloudPanels(cloud, cloudView, accountOpen, friendsOpen, { accountOpen = false }, { friendsOpen = false })
+    }
     val backdrop = LocalNativeBackdrop.current
     var everReady by remember { mutableStateOf(false) }
     var workspaceShown by remember { mutableStateOf(false) }
@@ -728,7 +732,18 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     }
     BackHandler(enabled = immersive && !ongoing && minimalHabitPickerProjectId == null) { minimalSelection.value = false }
     BackHandler(enabled = !immersive && page == "timer" && worldInteraction.memory != null) { worldInteraction.closeMemory() }
-    CompositionLocalProvider(LocalNativeWindowLayout provides windowLayout) {
+    val settlementReader = remember(runtime) {
+        SettlementReader { history ->
+            val committed = checkNotNull(runtime.committedWorld)
+            SettlementHistory.read(committed.document, runtime.focusNow(), history)
+        }
+    }
+    val lights=rememberVisitorLights(cloudView,foreground && (page=="timer" || immersive) &&
+        s.preferences.worldDisplayMode=="settlement",s.timer?.surface==TimerSurface.FOCUS,cloud::refreshFriends)
+    val submitAccount = cloudView.account?.optString("id")
+    val submissions=remember(cloud,submitAccount) { DesignAccount(cloud.community,submitAccount){accountOpen=true} }
+    CompositionLocalProvider(LocalNativeWindowLayout provides windowLayout, LocalSettlementReader provides settlementReader,
+        LocalDesignAccount provides submissions, com.blockcolc.preview.world.LocalVisitorLights provides lights) {
     Box(
         Modifier
             .fillMaxSize()
@@ -963,11 +978,11 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                                                 onSelectTask = { selectedTask = it },
                                                 onFocusLaunch = { recordFocusLaunch(it) },
                                                 onNextBlueprint = { openNextHabitBlueprint(it) },
-                                                onPartialHabit = { habitId, rounds ->
+                                                onPartialHabit = { habitId, rounds, nextStep ->
                                                     val activePool = s.reportPool
                                                     if (activePool != null && !reportHold.submit.busy && !reportHold.partialHabitSubmit.busy && !reportHold.delivered) {
                                                         reportHold.pendingPartialHabitId = habitId
-                                                        reportHold.partialHabitSubmit.submit { runtime.submitPartialHabitReport(activePool.planId, habitId, rounds, it) }
+                                                        reportHold.partialHabitSubmit.submit { runtime.submitPartialHabitReport(activePool.planId, habitId, rounds, it, nextStep) }
                                                     }
                                                 },
                                                 partialHabitPending = reportHold.partialHabitSubmit.busy,

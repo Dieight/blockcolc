@@ -81,3 +81,27 @@ test('unknown migrations, ambiguous DB state, invalid declarations and unreadabl
   writeFileSync(f.dbPath, 'not a SQLite database');
   assert.equal(f.check(currentRelease).status, 1);
 });
+
+test('legacy V3 server can roll back before use, but never over new settlement records or their backups', async t => {
+  const f = fixture(t);
+  const store = new CloudStore(f.dir);
+  try {
+    writeFileSync(join(f.previous, 'src/workspace-formats.json'), '{"supportedMigrations":[0,2,3]}');
+    const login = await store.register({ username:'planner', password:'fictional-local-login', name:'A',
+      deviceId:'rollback-device-01',deviceName:'Test',timeZone:'UTC' });
+    const s = store.authenticate(login.token);
+    const base = createInitialState('UTC');
+    const write = (revision, state) => store.replace(s,{revision,entries:splitDomain(state).entries,requestId:'layout-save-'+revision});
+    write(0,base);
+    assert.equal(f.check().status,0);
+    const planned = structuredClone(base);
+    planned.worldSettings.villagePlan = { sites:[], lots:[], plaza:{x:16,z:16} };
+    write(1,planned);
+    assert.match(f.check().stderr,/cannot preserve settlement/);
+    assert.equal(f.check(currentRelease).status,0);
+    store.backups.capture(s.user,'2026-12-12');
+    write(2,base);
+    assert.match(f.check().stderr,/cannot preserve settlement/);
+    assert.equal(f.check(currentRelease).status,0);
+  } finally { store.close(); }
+});

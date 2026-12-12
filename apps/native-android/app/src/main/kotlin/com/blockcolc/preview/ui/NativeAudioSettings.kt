@@ -54,6 +54,10 @@ import com.blockcolc.presentation.*
         NativeExpandedOptions(controlsVisible){
             Column{
                 NativeSeparator()
+                NativeToggle(ui.text("空间音效"),value=current.spatial,enabled=available,trailing={
+                    NativeInfoAction(ui.text("空间音效"),ui.text("内置鸟鸣和水声随视角远近变化，室内雨声更轻。导入的音频保持原样。"))
+                }){value->change{it.copy(spatial=value)}}
+                NativeSeparator()
                 NativeSettingSlider("白噪音音量",current.volume,0,100,available,saving=saving,error=preferenceError){value->change{it.copy(volume=value)}}
                 if(heldTransport)NativeAction(ui.text(if(playback.allowed)"暂停"else"播放"),if(playback.allowed)onPause else onPlay,
                     Modifier.fillMaxWidth(),primary=false,enabled=available,leading={

@@ -135,7 +135,7 @@ data class NativeBlueprintLibrary(
                     content=committed?.let{NativeBlueprintContent(it,section,ownerId)},
                 )
             }
-            for(project in rows("projects"))if(project.getString("status")=="monument")registerEmbedded("projects",project)
+            for(project in rows("projects"))if(project.getString("status")!="deleted")registerEmbedded("projects",project)
             for(habit in rows("habitBuildings"))registerEmbedded("habitBuildings",habit)
             return NativeBlueprintLibrary(Collections.unmodifiableList(result),Collections.unmodifiableMap(previews))
         }

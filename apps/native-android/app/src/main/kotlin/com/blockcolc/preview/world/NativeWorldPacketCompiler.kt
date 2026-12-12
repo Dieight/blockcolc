@@ -27,7 +27,8 @@ data class WorldRenderOptions(val time:Long,val zone:String=TimeZone.getDefault(
 }
 class NativeWorldFrame(val identity:WorldRequestIdentity,val scene:NativeGeneratedScene,val environment:NativeEnvironmentSample,val spatialKey:String,
     val terrainKey:String,val sceneryKey:String,val pendingBlockEntities:Int,val environmentContext:NativeEnvironmentContext,
-    val cloudContext:NativeCloudContext,val clouds:NativeCloudPrepared,val precipitationContext:NativePrecipitationContext,val precipitation:NativePrecipitationPrepared)
+    val cloudContext:NativeCloudContext,val clouds:NativeCloudPrepared,val precipitationContext:NativePrecipitationContext,val precipitation:NativePrecipitationPrepared,
+    val neighbourhood:Neighbourhood=Neighbourhood.EMPTY,val soundField:SettlementSoundField=SettlementSoundField.EMPTY)
 
 /** Generation-thread adapter. Root geometry survives title/note/progress-only
  * changes; every business building/reward keeps an independently replaceable
@@ -105,7 +106,8 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val half=maxOf(abs(b.minX),abs(b.maxX),abs(b.minZ),abs(b.maxZ));val core=camera.volume.framingRadius
         val environmentContext=NativeEnvironmentContext(options.zone,options.quality,core,half,camera.fittedDistance*.45,
             world.input.spatial.environment==WorldEnvironment.OCEAN,options.coordinates,options.weather,
-            NativeSkyOptions(world.input.spatial.environment==WorldEnvironment.FLOATING,world.input.spatial.environment==WorldEnvironment.COAST),options.atmosphere?.inputs?.timeMinutes)
+            NativeSkyOptions(world.input.spatial.environment==WorldEnvironment.FLOATING,world.input.spatial.environment==WorldEnvironment.COAST,
+                world.input.spatial.environment==WorldEnvironment.VALLEY),options.atmosphere?.inputs?.timeMinutes,options.atmosphere?.inputs?.season?:NativeSeason.AUTO)
         val sample=options.atmosphere?.let(environmentContext::project)?:environmentContext.sample(options.time)
         // AO is baked into instance rows. Sun, night, water reflection and
         // weather tint are uniforms and must not invalidate these CPU packets.
@@ -205,6 +207,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val targets=world.input.buildings.map{b->val p=b.placement;NativeOrbitTarget(b.fact.id,BlockPoint(p.worldPosition.x,p.worldPosition.y,p.worldPosition.z),p.footprint.width.toDouble(),p.footprint.depth.toDouble(),(b.blueprint.bounds.maxY-b.blueprint.bounds.minY+1).toDouble())}+
             world.rewards.map{r->val p=r.support.placement;NativeOrbitTarget("reward:${r.source.fact.rewardId}",BlockPoint(p.worldPosition.x,p.worldPosition.y,p.worldPosition.z),p.footprint.width.toDouble(),p.footprint.depth.toDouble(),(r.source.blueprint.bounds.maxY-r.source.blueprint.bounds.minY+1).toDouble())}
         inputs+=NativeInteriorCompiler.empty()
+        inputs+=GuestHouses.empty
         val pickIndex=com.blockcolc.preview.NativeStartupTrace.measure("packets-picking"){
             picking.prepare(if(paper)inputs.filter{it.owner!="world"} else inputs,animal!=null,cancelled)
         }
@@ -216,7 +219,8 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         // the reusable inputs still supporting the visible generation.
         check(cancelled);root=key to rootSource;owners.clear();owners.putAll(adopted);this.ground=world.cacheKey to ground;preparedResources.clear()
         if(storeRoot&&diskKey!=null)cache?.write(diskKey,rootSource)
-        return NativeWorldFrame(request,scene,sample,world.input.spatial.key,world.cacheKey,world.sceneryKey,pendingEntities,environmentContext,cloudContext,cloud,precipitationContext,rain)
+        return NativeWorldFrame(request,scene,sample,world.input.spatial.key,world.cacheKey,world.sceneryKey,pendingEntities,environmentContext,cloudContext,cloud,precipitationContext,rain,
+            Neighbourhood.locate(world,paper),SettlementSoundField.from(world))
     }
 
     /** Single-building narrative scene: renders only the active project's
@@ -273,7 +277,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val atmo=options.atmosphere?.inputs
         val ocean=atmo?.ocean?:(world.input.spatial.environment==WorldEnvironment.OCEAN)
         val environmentContext=NativeEnvironmentContext(atmo?.zone?:options.zone,options.quality,framing,max(sceneWidth,sceneDepth),fitted,
-            ocean=ocean,atmo?.coordinates?:options.coordinates,atmo?.weather?:options.weather,NativeSkyOptions(floating=true,coldRegion=false),atmo?.timeMinutes)
+            ocean=ocean,atmo?.coordinates?:options.coordinates,atmo?.weather?:options.weather,NativeSkyOptions(floating=true,coldRegion=false),atmo?.timeMinutes,atmo?.season?:NativeSeason.AUTO)
         val baseSample=options.atmosphere?.let(environmentContext::project)?:environmentContext.sample(options.time)
         val sample=if(maquette) maquetteEnvironment(baseSample,options.quality,options.darkSurface) else baseSample
         val materialState=NativeSurfaceState(ambientOcclusion=options.quality.ambientOcclusion)

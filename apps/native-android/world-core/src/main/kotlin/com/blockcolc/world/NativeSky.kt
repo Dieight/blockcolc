@@ -6,7 +6,7 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.*
 
-data class NativeSkyOptions(val floating:Boolean=false,val coldRegion:Boolean=false)
+data class NativeSkyOptions(val floating:Boolean=false,val coldRegion:Boolean=false,val valley:Boolean=false)
 data class NativeSkyGradient(val zenith:LinearRgb,val horizon:LinearRgb,val lower:LinearRgb)
 enum class NativeSkyRole { DOME,SUN,MOON }
 data class NativeSkyState(val gradient:NativeSkyGradient,val sunDirection:BlockPoint,val moonDirection:BlockPoint,
