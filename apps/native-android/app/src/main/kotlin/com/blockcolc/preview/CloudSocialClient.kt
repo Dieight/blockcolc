@@ -6,6 +6,8 @@ import com.blockcolc.cloud.CloudSession
 import com.blockcolc.cloud.CloudTransport
 import com.blockcolc.domain.StrictJson
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -25,6 +27,22 @@ internal class CloudSocialClient(
 ) {
     private val friendsWorker = Executors.newSingleThreadExecutor { Thread(it, "blockcolc-cloud-friends") }
     private val friendsQueued = AtomicBoolean()
+    private val previewSlots = Semaphore(2)
+
+    // Like friend order, this is a local presentation choice, never a grant.
+    fun readFriendHouses(account: String): Boolean =
+        prefs().getBoolean("friends-houses/$account", true)
+
+    fun setShowFriendHouses(account: String, visible: Boolean) {
+        val login = currentSession()?.takeIf { it.account == account } ?: return
+        if (currentView().account?.optString("id") != account) return
+        prefs().edit().putBoolean("friends-houses/$account", visible).apply()
+        publish { view ->
+            if (currentSession() === login && view.account?.optString("id") == account)
+                view.copy(showFriendHouses = visible)
+            else view
+        }
+    }
 
     fun readFriendOrder(account: String): List<String> = runCatching {
         val stored = JSONArray(prefs().getString("friends-order/$account", "[]"))
@@ -127,14 +145,16 @@ internal class CloudSocialClient(
         if(currentSession() !== login || !ioAllowed())throw CloudFailure("UNAUTHORIZED")
         val result=transport.request("/v1/$path",if(payload==null)"GET" else "POST",login.token,payload,
             timeoutMillis=if(payload!=null && payload.length>131072)60000 else 15000)
-        if(currentSession() !== login)throw CloudFailure("UNAUTHORIZED")
-        decode(result)
+        if(currentSession() !== login || !ioAllowed())throw CloudFailure("UNAUTHORIZED")
+        val decoded = decode(result)
+        if(currentSession() !== login || !ioAllowed())throw CloudFailure("UNAUTHORIZED")
+        decoded
     }
 
-    suspend fun configureVillage(account:String,friend:String,visit:Boolean,build:Boolean):VillagePermit {
+    suspend fun configureVillage(account:String,friend:String,visit:Boolean):VillagePermit {
         require(UUID_PATTERN.matches(friend))
         val result=exchange(account,"friends/village",{
-            JSONObject().put("id",friend).put("visit",visit).put("build",build).toString()
+            VillagePermit.update(friend,visit).toString()
         },VillagePermit::read)
         refreshChangedFriends()
         return result
@@ -143,7 +163,20 @@ internal class CloudSocialClient(
     suspend fun visit(account:String,friend:String,library:com.blockcolc.preview.blueprints.NativeBlueprintLibrary,hidden:String):
         com.blockcolc.presentation.SettlementHistory {
         require(UUID_PATTERN.matches(friend))
-        return exchange(account,"friends/village/$friend"){CommunityWire.snapshot(it,library,hidden)}
+        val login = currentSession()?.takeIf { it.account == account } ?: throw CloudFailure("UNAUTHORIZED")
+        val initial = currentView()
+        val tracked = initial.friends.any { it.optString("id") == friend }
+        fun ensureVisible() {
+            if (currentSession() !== login || !ioAllowed()) throw CloudFailure("UNAUTHORIZED")
+            if (!currentView().mayReadVillage(account, friend, tracked)) throw CloudFailure("VILLAGE_PRIVATE")
+        }
+        ensureVisible()
+        return previewSlots.withPermit {
+            ensureVisible()
+            val book = exchange(account,"friends/village/$friend"){CommunityWire.snapshot(it,library,hidden)}
+            ensureVisible()
+            book
+        }
     }
 
     suspend fun receipts(account:String):List<DesignReceipt> = exchange(account,"blueprints/submissions"){result->
@@ -171,4 +204,15 @@ internal class CloudSocialClient(
     companion object {
         private val UUID_PATTERN = Regex("[a-f0-9-]{36}")
     }
+}
+
+/** The GET is always authorized by the server. If also backed by a list row,
+ * discard the result when a newer summary removes the row or its permission. */
+internal fun CloudView.mayReadVillage(accountId: String, peer: String, tracked: Boolean): Boolean {
+    val owner = account ?: return false
+    if (owner.optString("id") != accountId || !owner.optBoolean("friendsEnabled") ||
+        friendsError != null || error == "UNAUTHORIZED") return false
+    val row = friends.firstOrNull { it.optString("id") == peer } ?: return !tracked
+    return row.optString("status") == "accepted" && !row.optBoolean("readOnly") &&
+        row.optJSONObject("village")?.let { VillagePermit.read(it).canVisit } == true
 }

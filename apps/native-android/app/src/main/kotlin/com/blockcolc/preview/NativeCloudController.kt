@@ -46,6 +46,7 @@ internal data class CloudView(
     val friendOrder: List<String> = emptyList(),
     val syncRetry: CloudSyncRetry = CloudSyncRetry(),
     val duration: BoundConstruction? = null,
+    val showFriendHouses: Boolean = true,
 ) {
     val busy get() = requestBusy || receipt?.result == CloudResult.WORKING
     val syncIssue get() = syncRetry.visibleError
@@ -193,8 +194,14 @@ internal class NativeCloudController private constructor(
             value = next.copy(
                 account = account,
                 accountPending = account?.optString("id")?.let { accountOutbox.pending(it) != null } ?: false,
-                friends = if (account?.optBoolean("friendsEnabled") == false) emptyList() else next.friends,
+                friends = if (account?.optBoolean("friendsEnabled") != true ||
+                    accountId != value.account?.optString("id") || next.error == "UNAUTHORIZED") emptyList() else next.friends,
                 friendOrder = order,
+                showFriendHouses = when {
+                    accountId == null -> true
+                    accountId == value.account?.optString("id") -> next.showFriendHouses
+                    else -> social.readFriendHouses(accountId)
+                },
             )
         }
         // A queued server reply must not repaint over a newer local choice.
@@ -209,6 +216,7 @@ internal class NativeCloudController private constructor(
     }
 
     fun saveFriendOrder(account: String, ids: List<String>) = social.saveFriendOrder(account, ids)
+    fun setShowFriendHouses(account: String, visible: Boolean) = social.setShowFriendHouses(account, visible)
 
     @Synchronized fun start(syncOnOpen: Boolean = true) {
         if (started || !runtime.cloudIoAllowed(isolatedTransport)) return

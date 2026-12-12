@@ -11,13 +11,15 @@ import com.blockcolc.preview.blueprints.NativeBlueprintLibrary
 import org.json.JSONObject
 import java.time.LocalDate
 
-internal data class VillagePermit(
-    val visit:Boolean, val canVisit:Boolean, val build:Boolean, val invited:Boolean, val progress:Int?,
-) {
+/** Only the owner can grant a preview. Never infer it from presence or legacy fields. */
+internal data class VillagePermit(val visit: Boolean, val canVisit: Boolean) {
     companion object {
-        fun read(input:JSONObject)=VillagePermit(input.optBoolean("visit"),input.optBoolean("canVisit"),
-            input.optBoolean("build"),input.optBoolean("invited"),
-            if(input.has("progress"))input.getInt("progress").coerceIn(0,10000) else null)
+        fun read(input: JSONObject) = VillagePermit(input.opt("visit") == true, input.opt("canVisit") == true)
+
+        // Beta 1/2 servers require both flags in a per-peer write. The retired
+        // flag is only sent when the owner explicitly changes this preview.
+        fun update(peer: String, visit: Boolean) = JSONObject()
+            .put("id", peer).put("visit", visit).put("build", false)
     }
 }
 

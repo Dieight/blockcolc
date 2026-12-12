@@ -33,7 +33,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.util.concurrent.atomic.AtomicReference
 
 @Composable internal fun cloudText(zh:String,en:String)=if(LocalNativeUi.current.language=="en")en else zh
 
@@ -213,12 +212,10 @@ import java.util.concurrent.atomic.AtomicReference
     var passwordOpen by remember{mutableStateOf(false)}
     var passwordPending by remember{mutableStateOf(false)}
     var policyOpen by rememberSaveable{mutableStateOf(false)}
-    val commitAccount=remember{AtomicReference<()->Unit>({})}
     NativeSheet(Unit.takeIf{accountOpen},{tr("账户与云同步","Account & cloud")},onCloseAccount,
-        onHidden={commitAccount.getAndSet({}).invoke()},initiallyExpanded=true,
+        initiallyExpanded=true,
         contentSpacing=if(view.account==null)12.dp else 0.dp){
         if(view.account==null){
-            SideEffect{commitAccount.set({})}
             if(view.revocationUnconfirmed) Text(tr("已退出本机并停止同步。服务器未确认撤销会话；你可以在其他已登录设备上撤销此设备。","Signed out on this device and sync has stopped. The server did not confirm revocation; you can revoke this device from another signed-in device."),style=MaterialTheme.typography.bodySmall)
             Text(tr("不登录也能完整使用方块钟。登录后同步记录和偏好，导入的材质包、音频留在本机。","All features work without an account. Sync records and preferences; imported textures and audio stay on this device."),style=MaterialTheme.typography.bodySmall)
             NativeSegments(listOf("login" to tr("登录","Sign in"),"register" to tr("注册","Register")),if(registration)"register"else"login",{registration=it=="register"},!view.busy)
@@ -267,30 +264,15 @@ import java.util.concurrent.atomic.AtomicReference
                         enabled=!view.busy,pending=view.working(CloudAction.RESTORE))
                 }
             }
-            NativeSeparator()
-            if(account.has("friendsEnabled")&&account.has("sharing")){
-                val accountId=account.getString("id")
-                var base by rememberSaveable(accountId){mutableStateOf(AccountPreferenceOutbox.editable(account).toString())}
-                var chosen by rememberSaveable(accountId){mutableStateOf(base)}
-                SideEffect{commitAccount.set{
-                    val change=AccountPreferenceOutbox.difference(JSONObject(base),JSONObject(chosen))
-                    if(change.length()>0){controller.account(change,accountId);base=chosen}
-                }}
-                val local=JSONObject(chosen)
-                val enabled=local.getBoolean("friendsEnabled")&&local.getJSONObject("sharing").optBoolean("status")
-                CloudGroup(tr("好友功能","Friends")){
-                    NativeToggle(tr("专注状态","Focus status"),value=enabled){active->
-                        local.put("friendsEnabled",active).getJSONObject("sharing").put("status",active)
-                        chosen=local.toString()
-                    }
-                    NativeSeparator()
-                    CloudSharing(local.getJSONObject("sharing"),enabled,includeStatus=false){chosen=JSONObject(chosen).put("sharing",it).toString()}
-                    if(enabled)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-                        Text(account.optString("friendCode"),Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
-                        NativeCopyFriendCode(account.optString("friendCode"))
-                    }
-                }
-            }else if(view.busy)Text(tr("正在读取账户设置","Loading account settings"),style=MaterialTheme.typography.bodySmall)
+            LocalOpenFriendCenter.current?.let { openFriends ->
+                NativeSeparator()
+                NativeSettingLink(tr("好友功能","Friends"),openFriends,
+                    value=when {
+                        !account.has("friendsEnabled") -> tr("正在读取","Loading")
+                        !account.optBoolean("friendsEnabled") -> tr("未开启","Off")
+                        else -> null
+                    })
+            }
             NativeSeparator()
             CloudGroup(tr("第三方接入","App integrations")){
                 NativeIntegrations(controller,account.getString("id"),account.optBoolean("friendsEnabled"))
@@ -333,32 +315,43 @@ import java.util.concurrent.atomic.AtomicReference
         if(saved)Text(tr("密码已更新。","Password updated."),style=MaterialTheme.typography.bodySmall)
         CloudError(passwordError)
     }
-    NativeSheet(Unit.takeIf{friendsOpen},{tr("好友","Friends")},onCloseFriends,initiallyExpanded=true){
+    NativeSheet(Unit.takeIf{friendsOpen},{tr("好友","Friends")},onCloseFriends,initiallyExpanded=true,contentSpacing=0.dp){
+        val account=view.account
         when{
-            view.account==null->Text(tr("请先在设置中登录并开启好友功能。","Sign in and enable friends in Settings first."))
-            !view.account.optBoolean("friendsEnabled")||view.account.optJSONObject("sharing")?.optBoolean("status")==false->NativeAction(tr("开启好友功能","Enable friends"),{
-                val sharing=com.blockcolc.cloud.AccountPreferenceOutbox.editable(view.account).getJSONObject("sharing").put("status",true)
-                controller.account(JSONObject().put("friendsEnabled",true).put("sharing",sharing))
-            },Modifier.fillMaxWidth(),pending=view.busy)
-            else->NativeFriendsPanel(controller,view,onRemove={removing=it})
+            account==null->Text(tr("请先在设置中登录。","Sign in first in Settings."))
+            !account.has("friendsEnabled")||!account.has("sharing")->{
+                NativeInlineAction(tr("读取好友设置","Load friend settings"),controller::refresh,"reset",
+                    enabled=!view.busy,pending=view.busy)
+            }
+            !account.optBoolean("friendsEnabled")->{
+                NativeText(tr("新账户默认不分享。重新开启会沿用原有分享选项，聚落预览需另行授权。",
+                    "Sharing is off for new accounts. Re-enabling restores prior sharing choices. Settlement previews need separate permission."),
+                    NativeTextRole.BODY)
+                NativeAction(tr("开启好友功能","Enable friends"),{
+                    controller.account(JSONObject().put("friendsEnabled",true),account.getString("id"))
+                },Modifier.fillMaxWidth(),pending=view.accountPending,enabled=!view.busy&&!view.accountPending)
+            }
+            else->key(account.getString("id")){ NativeFriendsPanel(controller,view,onRemove={removing=it}) }
         }
         CloudError(view.friendsError)
+        if(view.accountPending)NativeText(tr("设置待同步，云端权限暂未更新。","Settings pending. Cloud access has not changed yet."),
+            NativeTextRole.CAPTION)
     }
     NativeSheet(Unit.takeIf{restoreConfirm},{tr("恢复云端备份？","Restore cloud backup?")},{restoreConfirm=false}){
         Text(tr("本机当前内容会先保留回滚点。其他设备需重新选择同步方式。","A local rollback is kept first. Other devices must choose how to sync again."))
-        NativeAction(tr("确认恢复","Restore"),{commitAccount.get().invoke();restoreConfirm=false;controller.restoreBackup()},Modifier.fillMaxWidth())
+        NativeAction(tr("确认恢复","Restore"),{restoreConfirm=false;controller.restoreBackup()},Modifier.fillMaxWidth())
     }
     val removable=view.friends.find{it.optString("id")==removing&&it.optString("status")=="accepted"}
     NativeSheet(removing?.takeIf{friendsOpen&&removable!=null},{tr("移除好友？","Remove friend?")},{removing=null}){id->
         val name=removable?.optString("name").orEmpty()
-        Text(tr("移除 $name 后，你们将不再看到彼此的专注状态和热力图。重新添加需要对方再次接受邀请。","After removing $name, neither of you will see the other's focus status or heatmap. Adding them again needs a new invite."))
+        Text(tr("移除 $name 后，彼此的专注状态、热力图和聚落预览将不再共享。重新添加需要对方再次接受邀请。","After removing $name, neither of you will see the other's focus status, heatmap or settlement preview. Adding them again needs a new invite."))
         NativeAction(tr("确认移除","Remove"),{
             if(removing==id&&removable!=null){removing=null;controller.respond(id,"remove")}
         },Modifier.fillMaxWidth(),enabled=!view.busy&&removing==id&&removable!=null,danger=true,icon="close")
     }
     NativeSheet(Unit.takeIf{logoutConfirm},{tr("退出登录？","Sign out?")},{logoutConfirm=false}){
         Text(tr("本机内容保留，停止云同步与好友状态上传。","Local data stays. Cloud sync and friend updates stop."))
-        NativeAction(tr("退出登录","Sign out"),{commitAccount.get().invoke();logoutConfirm=false;controller.logout()},Modifier.fillMaxWidth())
+        NativeAction(tr("退出登录","Sign out"),{logoutConfirm=false;controller.logout()},Modifier.fillMaxWidth())
     }
 }
 
@@ -482,5 +475,31 @@ private fun NativeIntegrations(controller: NativeCloudController, account: Strin
     val labels=listOf("status" to cloudText("专注状态","Focus status"),"name" to cloudText("当前任务","Current task"),"time" to cloudText("开始与结束时间","Start and end times"),"daily" to cloudText("每日专注时长","Daily focus time"))
     for((key,label)in labels)if(includeStatus||key!="status")NativeToggle(label,value=value.optBoolean(key),enabled=enabled){checked->
         onChange(JSONObject(value.toString()).put(key,checked))
+    }
+}
+
+/** Default sharing is independent of both the social account switch and
+ * local house visibility. The outbox keeps an offline change per account. */
+@Composable internal fun NativeFriendPrivacy(controller:NativeCloudController,view:CloudView){
+    val account=view.account ?: return
+    val accountId=account.getString("id")
+    val enabled=account.optBoolean("friendsEnabled")
+    val sharing=AccountPreferenceOutbox.editable(account).getJSONObject("sharing")
+    var confirming by remember(accountId){mutableStateOf(false)}
+    NativeText(cloudText("单独设置过的好友仍沿用各自的分享选项。","Individual friend settings override these defaults."),
+        NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.onSurfaceVariant)
+    CloudSharing(sharing,enabled&&!view.busy){ next ->
+        controller.account(JSONObject().put("sharing",next),accountId)
+    }
+    NativeSeparator()
+    FormalTextAction(cloudText("关闭好友功能","Disable friends"),"close",{confirming=true},
+        enabled=enabled&&!view.busy&&!view.accountPending)
+    NativeSheet(accountId.takeIf{confirming&&enabled},{cloudText("关闭好友功能？","Disable friends?")},{confirming=false}){
+        NativeText(cloudText("好友关系会保留，但双方的聚落预览授权将被清除，重新开启后需再次授权。只想隐藏专注状态，请关闭对应的分享选项。",
+            "Your friends stay connected, but both sides must grant settlement preview access again. To hide only your focus status, change its sharing option instead."),
+            NativeTextRole.BODY)
+        NativeAction(cloudText("确认关闭","Disable friends"),{ confirming=false
+            controller.account(JSONObject().put("friendsEnabled",false),accountId)
+        },Modifier.fillMaxWidth(),enabled=!view.busy&&!view.accountPending,danger=true,icon="close")
     }
 }
