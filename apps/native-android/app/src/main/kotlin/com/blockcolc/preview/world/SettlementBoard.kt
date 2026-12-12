@@ -22,7 +22,7 @@ internal data class BoardPlot(val plot:HistoryPlot, val asset:NativeBlueprintIte
  * just the saved dimensions. No terrain generation or voxel parse on touch. */
 internal data class SettlementBoard(
     val book:SettlementHistory, val plots:List<BoardPlot>, val roads:List<RoadCell>,
-    val plan:SettlementPlan, val roadDates:Map<RoadCell,Long> = emptyMap(),
+    val plan:SettlementPlan, val junction:RoadCell, val roadDates:Map<RoadCell,Long> = emptyMap(),
 ) {
     fun free(x:Int,z:Int,w:Double,d:Double,except:Long?=null,claim:ReservedLot?=null,hub:Boolean=false):Boolean {
         fun conflict(cx:Int,cz:Int,cw:Double,cd:Double) =
@@ -61,7 +61,8 @@ internal data class SettlementBoard(
                     if (date < (dates[cell] ?: Long.MAX_VALUE)) dates[cell] = date
                 }
             }
-            return SettlementBoard(book, items.mapIndexed { i,plot -> BoardPlot(plot,assets[i],positions[i]) },roads,changes,dates)
+            return SettlementBoard(book, items.mapIndexed { i,plot -> BoardPlot(plot,assets[i],positions[i]) },
+                roads,changes,VillageLayout.roadJunction(positions,grid,cancelled),dates)
         }
     }
 }

@@ -9,6 +9,7 @@ import { WorkspaceValidation } from './workspace-validation.mjs';
 import { BackupStore } from './backups.mjs';
 import { BlueprintQueue } from './blueprint-queue.mjs';
 import { Villages } from './villages.mjs';
+import { installDurationConstruction } from './duration-construction.mjs';
 import { FriendsStore } from './friends.mjs';
 import { Integrations } from './integrations.mjs';
 import { SyncV2, focusEffect, focusEntry, hasOverlappingHistory } from './sync-v2.mjs';
@@ -37,6 +38,7 @@ export class CloudStore {
       CREATE TABLE IF NOT EXISTS presence(user TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,value TEXT NOT NULL,expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS external_sources(id TEXT PRIMARY KEY,user TEXT UNIQUE NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,kind TEXT NOT NULL,origin TEXT NOT NULL,remote_account TEXT NOT NULL DEFAULT '',enabled INTEGER NOT NULL DEFAULT 1,projection TEXT,updated INTEGER,expires INTEGER NOT NULL DEFAULT 0,error TEXT);`);
     if(!this.db.prepare('PRAGMA table_info(external_sources)').all().some(c=>c.name==='remote_account'))this.db.exec("ALTER TABLE external_sources ADD COLUMN remote_account TEXT NOT NULL DEFAULT ''");
+    installDurationConstruction(this.db);
     this.authInFlight=0;
     this.auth=new AuthStore(this);
     this.assets=new AssetStore(this);

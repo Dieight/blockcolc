@@ -40,7 +40,8 @@ class WorldCpuPlan internal constructor(val facts:WorldFacts,val spatial:WorldSp
 }
 
 data class WorldTerrainOptions(val minimumRadius:Position2?=null,val refinedFar:Boolean?=null,val rendering:WorldRenderOptions?=null,val buildingCondition:Int?=null,
-    val resourceSelection:com.blockcolc.preview.resources.ResourceWorldSelection?=null) {
+    val resourceSelection:com.blockcolc.preview.resources.ResourceWorldSelection?=null,
+    val duration:com.blockcolc.preview.DurationConstruction?=null) {
     init {require(buildingCondition==null||buildingCondition in 0..10000)}
 }
 data class PreparedReward(val source:RewardBeforeTerrain,val support:SupportedDecoration)
@@ -94,10 +95,12 @@ class WorldPlanBuilder(private val sources:BlueprintSources=NativeBlueprintSourc
                 JSONObject().put("id",building.id).put("index",building.settlementIndex).put("minX",b.minX).put("maxX",b.maxX).put("minZ",b.minZ).put("maxZ",b.maxZ)
             }))
         val grid = facts.plan.gridPlan()
-        if(!grid.automatic) input.put("villagePlan",facts.plan.wire())
+        if(!grid.automatic) input.put("villagePlan",facts.plan.wire()).put("streetRevision",2)
         val key=StrictJson.sha(StrictJson.render(input))
         val spatial=lastSpatial?.takeIf{it.key==key}?:run {
-            val placements=VillageLayout.planned(ordered.map{VillageInput(it.settlementIndex,blueprints.getValue(it.id).bounds.footprint)},grid,cancelled)
+            val placements=VillageLayout.withDisplaySuffix(
+                ordered.map{VillageInput(it.settlementIndex,blueprints.getValue(it.id).bounds.footprint)},
+                grid,ordered.count { it.kind=="duration-credit" },cancelled)
             val supported=SettlementSupport.align(placements,environment,cancelled)
             val roads=VillageLayout.plannedRoads(supported.placements,grid,cancelled)
             WorldSpatialPlan(key,environment,supported,roads,SettlementSupport.roads(roads,supported.placements,supported.pads,environment,cancelled))

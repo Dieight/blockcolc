@@ -41,6 +41,49 @@ class VillageLayoutTest {
         assertEquals(layout,VillageLayout.planned(input.reversed(),map).reversed())
         assertThrows(CancellationException::class.java){VillageLayout.planned(input,map){true}}
     }
+    @Test fun streetsReachEveryDoorWithoutCrossingHomesOrReservedLots() {
+        val plan=GridPlan(lots=listOf(GridLot(-53,50,13)),hub=RoadCell(63,60))
+        for((w,d,n) in listOf(Triple(13,13,14), Triple(9,25,12), Triple(25,9,12), Triple(12,12,14))) {
+            val inputs=List(n){VillageInput(it.toLong(),FootprintBounds(0,w-1,0,d-1))}
+            val plots=VillageLayout.planned(inputs,plan)
+            val cells=VillageLayout.plannedRoads(plots,plan).toHashSet()
+            for(cell in cells) {
+                assertFalse("Reserved plot $cell",kotlin.math.abs(cell.x+53)<=6 && kotlin.math.abs(cell.z-50)<=6)
+                assertFalse("Paved a house at $cell",plots.any {
+                    kotlin.math.abs(cell.x-it.worldPosition.x)<=it.footprint.width/2 &&
+                        kotlin.math.abs(cell.z-it.worldPosition.z)<=it.footprint.depth/2
+                })
+            }
+            val reached=hashSetOf<RoadCell>()
+            val pending=ArrayDeque<RoadCell>()
+            pending.add(checkNotNull(plan.hub))
+            while(pending.isNotEmpty()) {
+                val p=pending.removeFirst()
+                if(p !in cells || !reached.add(p)) continue
+                pending.add(RoadCell(p.x+1,p.z))
+                pending.add(RoadCell(p.x-1,p.z))
+                pending.add(RoadCell(p.x,p.z+1))
+                pending.add(RoadCell(p.x,p.z-1))
+            }
+            for(plot in plots) assertTrue("Disconnected ${w}x$d: $plot",plot.entrance in reached)
+        }
+    }
+
+    @Test fun mapJunctionFollowsTheAutomaticPlazaAndItsDisplacement() {
+        val inputs=listOf(VillageInput(0,FootprintBounds(0,12,0,12)))
+        val placement=VillageLayout.generate(inputs)
+        val standard=VillageLayout.roadJunction(placement,GridPlan())
+        assertEquals(VillageLayout.plaza(placement),standard)
+        assertFalse(standard==RoadCell(0,0))
+        val plan=GridPlan(lots=listOf(GridLot(standard.x,standard.z,13)))
+        val moved=VillageLayout.roadJunction(placement,plan)
+        assertFalse(moved==standard)
+        val network=VillageLayout.plannedRoads(placement,plan)
+        for(dx in -2..2)for(dz in -2..2)assertTrue(RoadCell(moved.x+dx,moved.z+dz) in network)
+        val manual=plan.copy(hub=RoadCell(-20,-20))
+        assertEquals(manual.hub,VillageLayout.roadJunction(placement,manual))
+    }
+
     @Test fun sparseVisitPreservesTheRealSlotKeysWithoutScanningMissingHistory() {
         val distant=9_007_199_254_740_990L
         val bounds=FootprintBounds(0,9,0,12)

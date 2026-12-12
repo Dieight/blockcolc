@@ -742,7 +742,9 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         s.preferences.worldDisplayMode=="settlement",s.timer?.surface==TimerSurface.FOCUS,cloud::refreshFriends)
     val submitAccount = cloudView.account?.optString("id")
     val submissions=remember(cloud,submitAccount) { DesignAccount(cloud.community,submitAccount){accountOpen=true} }
-    CompositionLocalProvider(LocalNativeWindowLayout provides windowLayout, LocalSettlementReader provides settlementReader,
+    val construction = cloudView.duration?.visibleFor(submitAccount,runtime.committedWorld?.identity?.database,s.generation)
+    CompositionLocalProvider(LocalDurationConstruction provides (construction ?: LocalDurationConstruction.current),
+        LocalNativeWindowLayout provides windowLayout, LocalSettlementReader provides settlementReader,
         LocalDesignAccount provides submissions, com.blockcolc.preview.world.LocalVisitorLights provides lights) {
     Box(
         Modifier

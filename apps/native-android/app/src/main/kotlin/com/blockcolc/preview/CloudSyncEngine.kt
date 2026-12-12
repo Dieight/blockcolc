@@ -35,6 +35,7 @@ internal class CloudSyncEngine(
     private val readLocalChanges: () -> Long,
     private val startFocusUpload: () -> Long,
     private val markSynced: (remote: JSONObject, dirtyAtStart: Long, focusAtStart: Long) -> Unit,
+    private val refreshConstruction: (CloudSession, String, String) -> Unit = { _, _, _ -> },
 ) {
     fun packageHeads(state: JSONObject) = CloudPackageHead.readAll(state.getJSONObject("packages"))
 
@@ -219,6 +220,9 @@ internal class CloudSyncEngine(
                 },
             )
         }
+        // This account-owned read model can change with a completely unchanged
+        // v15 revision. A manual refresh must not depend on receiving a delta.
+        if (profile || reset) refreshConstruction(login, baseline.epoch, local.database)
         if (profile && account?.optBoolean("friendsEnabled") == true) refreshFriends()
         return CloudResult.COMPLETE
     }

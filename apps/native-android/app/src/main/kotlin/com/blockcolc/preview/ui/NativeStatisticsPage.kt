@@ -49,8 +49,6 @@ import java.time.LocalDate
     }
     val goalAccent=NativePalette.goalText(dark)
     val gildedPhase=rememberGildedPhase(selectionGoalReached)
-    var timeline by rememberSaveable{mutableStateOf(false)}
-    NativeTimeMachine(s,timeline,first,last){timeline=false}
     var achievementsOpen by rememberSaveable{mutableStateOf(false)}
     var monumentsOpen by rememberSaveable{mutableStateOf(false)}
     val layout=LocalNativeWindowLayout.current
@@ -91,7 +89,6 @@ import java.time.LocalDate
                 }
             }
             NativeHeatmap(workspace,first,last,selectionGoalReached){a,b->first=a;last=b}
-            FormalTextAction(ui.text("聚落时光机"),"clock",{timeline=true},Modifier.testTag("time-machine-open"))
         }
     }
 
@@ -155,6 +152,7 @@ import java.time.LocalDate
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min=48.dp)
+                        .testTag("monuments-open")
                         .combinedClickable(role=Role.Button,interactionSource=monInteraction,indication=null,
                             onLongClickLabel=if(ui.language=="en")"Knock on the chest"else"敲敲箱盖",
                             onLongClick={knock++},onClick={monumentsOpen=true})
@@ -165,7 +163,7 @@ import java.time.LocalDate
                 ){
                     NativeMonumentChest(knock,Modifier.size(20.dp),colors.primary)
                     NativeText(ui.text("纪念建筑"),NativeTextRole.SECTION,Modifier.weight(1f))
-                    NativeText(ui.text("{0} 座已完成",workspace.memories.archives.size),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+                    NativeText(ui.text("{0} 座已完成",workspace.memories.archives.size+(com.blockcolc.preview.LocalDurationConstruction.current?.buildings?.size?:0)),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
                     PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)
                 }
             }
@@ -251,6 +249,8 @@ import java.time.LocalDate
     // Timeline Stele Forest Monuments Sheet with interactive 3D preview & settlement jump
     NativeMonumentsSheet(
         open=monumentsOpen,
+        first=first,
+        last=last,
         s=s,
         workspace=workspace,
         onClose={monumentsOpen=false},

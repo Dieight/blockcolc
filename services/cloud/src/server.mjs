@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { ApiError,fail,hashPattern } from './wire.mjs';
 import { submissionBytes } from './blueprint-queue.mjs';
 import { isIntegrationApi } from './integrations.mjs';
+import { durationPath,readDurationConstruction } from './duration-construction.mjs';
 
 export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
   const rate=new Map();let largeReads=0;
@@ -43,7 +44,7 @@ export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
         }
         throw new ApiError(405,'METHOD_NOT_ALLOWED');
       }
-      const session=store.authenticate(header.slice(7),{touch:path!=='/v1/sync/head'&&path!=='/v1/weather/token'});limit('user:'+session.user,240,60000);
+      const session=store.authenticate(header.slice(7),{touch:path!==durationPath&&path!=='/v1/sync/head'&&path!=='/v1/weather/token'});limit('user:'+session.user,240,60000);
       if((path==='/v1/workspace'||path.startsWith('/v1/workspace/')||path==='/v1/backup/restore') &&
           req.headers['x-blockcolc-focus-credits']!=='1' && store.integrations.hasSettledFocus(session.user)){
         throw new ApiError(409,'CLIENT_UPDATE_REQUIRED');
@@ -59,7 +60,12 @@ export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
       const authorizedJson=async(max)=>{const input=await json(req,max);store.assertSession(session);checkReader();return input;};
       const authorizedRead=async(max)=>{const input=await read(req,max);store.assertSession(session);return input;};
       let result;
-      if(req.method==='POST'&&path==='/v1/weather/token'){
+      if(path===durationPath){
+        fail(req.method==='GET','METHOD_NOT_ALLOWED',405);
+        fail(req.url===path && (!req.headers['content-length'] || req.headers['content-length']==='0') &&
+          !req.headers['transfer-encoding'],'DURATION_NO_INPUT');
+        result=readDurationConstruction(store,session);
+      }else if(req.method==='POST'&&path==='/v1/weather/token'){
         // The client should not send any data for a weather credential; in particular, never read a body.
         fail(req.url===path&&(!req.headers['content-length']||req.headers['content-length']==='0')
           &&!req.headers['transfer-encoding']&&!req.headers['content-encoding'],'WEATHER_TOKEN_NO_INPUT');

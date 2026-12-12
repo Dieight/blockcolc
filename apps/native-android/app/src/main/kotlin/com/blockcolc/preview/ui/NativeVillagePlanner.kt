@@ -2,7 +2,10 @@ package com.blockcolc.preview.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -16,12 +19,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.blockcolc.domain.PlotSite
@@ -118,14 +123,21 @@ private enum class Tool { HOUSE, LOT, HUB }
     var lotSize by rememberSaveable { mutableIntStateOf(21) }
     var lotType by rememberSaveable { mutableStateOf("any") }
     var name by rememberSaveable(stateSaver=TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
-    var x by rememberSaveable(selected,tool) { mutableIntStateOf((creating?.current?.x ?: when(tool){
-        Tool.HOUSE->house?.x; Tool.HUB->plan.plaza?.first; Tool.LOT->24
-    } ?: 0).coerceIn(-112,112)) }
-    var z by rememberSaveable(selected,tool) { mutableIntStateOf((creating?.current?.z ?: when(tool){
-        Tool.HOUSE->house?.z; Tool.HUB->plan.plaza?.second; Tool.LOT->24
-    } ?: 0).coerceIn(-112,112)) }
-    var turns by rememberSaveable(selected) { mutableIntStateOf(creating?.current?.turns ?: house?.turns ?: 0) }
-    var positionedLot by rememberSaveable(tool) { mutableStateOf(false) }
+    // Keep one draft per tool. Gesture callbacks always address the same state
+    // objects, even when the selected building changes during the gesture.
+    val housePoint=rememberSaveable {
+        mutableStateOf((creating?.current?.x ?: house?.x ?: 0) to (creating?.current?.z ?: house?.z ?: 0))
+    }
+    val lotPoint=rememberSaveable { mutableStateOf(24 to 24) }
+    val hubPoint=rememberSaveable { mutableStateOf(board.junction.x to board.junction.z) }
+    val point=when(tool) {
+        Tool.HOUSE -> housePoint
+        Tool.LOT -> lotPoint
+        Tool.HUB -> hubPoint
+    }
+    val (x,z)=point.value
+    var turns by rememberSaveable { mutableIntStateOf(creating?.current?.turns ?: house?.turns ?: 0) }
+    var positionedLot by rememberSaveable { mutableStateOf(false) }
     // A new reservation starts on vacant ground. Changing its size must not
     // displace a point that the user has already placed by hand.
     LaunchedEffect(tool,lotSize) {
@@ -138,143 +150,240 @@ private enum class Tool { HOUSE, LOT, HUB }
                             yield(a*r to b*r)
                     }
                 }.firstOrNull { (a,b)->board.free(a,b,width,width) }
-                if(empty!=null) { x=empty.first; z=empty.second }
+                if(empty!=null) lotPoint.value=empty
             }
-            radius=max(radius,max(abs(x),abs(z))+lotSize/2+10).coerceAtMost(160)
+            val (a,b)=lotPoint.value
+            radius=max(radius,max(abs(a),abs(b))+lotSize/2+10).coerceAtMost(160)
         }
     }
-    val site=PlotSite(x,z,turns)
-    val hitLot=plan.lots.find { it.contains(site) }
-    val valid=when(tool) {
+    val inBounds=x in -112..112 && z in -112..112
+    val site=PlotSite(x.coerceIn(-112,112),z.coerceIn(-112,112),turns)
+    val atHome=house!=null && x==house.x && z==house.z && turns==house.turns
+    val atJunction=x==board.junction.x && z==board.junction.z
+    val hitLot=plan.lots.find { it.x==x && it.z==z }
+    val valid=inBounds && when(tool) {
         Tool.HOUSE -> house!=null && board.canPlace(house,site)
         Tool.LOT -> hitLot!=null || (plan.lots.size<24 && board.free(x,z,lotSize.toDouble(),lotSize.toDouble()))
-        Tool.HUB -> board.free(x,z,5.0,5.0,hub=true)
+        Tool.HUB -> atJunction || board.free(x,z,5.0,5.0,hub=true)
+    }
+    val swap=tool==Tool.HOUSE && house!=null && (turns-house.turns).mod(2)!=0
+    val w=when(tool) {
+        Tool.LOT -> (hitLot?.size ?: lotSize).toDouble()
+        Tool.HUB -> 5.0
+        Tool.HOUSE -> (if(swap) house?.depth else house?.width) ?: 1.0
+    }
+    val d=if(tool!=Tool.HOUSE) w else (if(swap) house?.width else house?.depth) ?: 1.0
+    fun select(plot:BoardPlot) {
+        if(plot.plot.index==selected) return
+        selected=plot.plot.index
+        housePoint.value=plot.x to plot.z
+        turns=plot.turns
+    }
+    fun hitHouse(nx:Int,nz:Int):BoardPlot? {
+        if(tool!=Tool.HOUSE || extra!=null) return null
+        return plots.firstOrNull { abs(it.x-nx)<=it.width/2 && abs(it.z-nz)<=it.depth/2 }
+    }
+    fun grab(nx:Int,nz:Int):Pair<Int,Int> {
+        if(locked) return 0 to 0
+        val insideDraft=abs(x-nx)<=w/2 && abs(z-nz)<=d/2
+        if(insideDraft) return (x-nx) to (z-nz)
+        val origin=hitHouse(nx,nz) ?: return 0 to 0
+        select(origin)
+        return (origin.x-nx) to (origin.z-nz)
     }
     fun move(nx:Int,nz:Int,tap:Boolean) {
         if(locked) return
-        if(tool==Tool.LOT) positionedLot=true
-        val obstacle=plots.firstOrNull { abs(it.x-nx)<=it.width/2 && abs(it.z-nz)<=it.depth/2 }
-        if(tap && tool==Tool.HOUSE && extra==null && obstacle!=null && obstacle!=house) {
-            selected=obstacle.plot.index
+        if(tap) hitHouse(nx,nz)?.let { plot ->
+            if(plot.plot.index==selected) housePoint.value=plot.x to plot.z else select(plot)
             return
         }
+        if(tool==Tool.LOT) positionedLot=true
         val lot=plan.lots.firstOrNull { abs(nx-it.x)<=it.size/2 && abs(nz-it.z)<=it.size/2 }
-        x=if(tap&&lot!=null)lot.x else nx.coerceIn(-112,112)
-        z=if(tap&&lot!=null)lot.z else nz.coerceIn(-112,112)
+        point.value=if(tool!=Tool.HUB && lot!=null && (tap || tool==Tool.HOUSE)) lot.x to lot.z
+            else nx.coerceIn(-112,112) to nz.coerceIn(-112,112)
     }
-    if(extra==null) {
-        NativeSegments(buildList {
-            if(plots.isNotEmpty()) add(Tool.HOUSE to ui.text("建筑"))
-            add(Tool.LOT to ui.text("预留地"))
-            add(Tool.HUB to ui.text("道路"))
-        },tool,{tool=it},enabled=!locked)
-    }
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-        val label=when(tool) {
-            Tool.HOUSE -> (house?.plot?.title?.takeIf(String::isNotBlank)
-                ?: extra?.let { library.items.find { row->row.id==it.blueprintId }?.let { row->if(row.localized) ui.text(row.displayName) else row.displayName } }).orEmpty()
-            Tool.LOT -> hitLot?.name?.takeIf(String::isNotBlank) ?: ui.text("预留地")
-            Tool.HUB -> ui.text("道路汇合点")
-        }
-        Column(Modifier.weight(1f)) {
-            NativeText(label,NativeTextRole.BODY,maxLines=2)
-            NativeText("X $x    Z $z"+if(tool==Tool.HOUSE)"    ${turns*90}°" else "",NativeTextRole.CAPTION,accent=true)
-        }
-        NativeIconAction(ui.text("缩小地图"),"minus",{radius=min(160,radius+16)},enabled=radius<160)
-        NativeIconAction(ui.text("放大地图"),"plus",{radius=max(24,radius-16)},enabled=radius>24)
-        if(tool==Tool.HOUSE) NativeIconAction(ui.text("旋转 90°"),"reset",{turns=(turns+1)%4},enabled=!locked)
-    }
-    val w=if(tool==Tool.LOT)hitLot?.size?.toDouble() ?: lotSize.toDouble() else if(tool==Tool.HUB)5.0 else house?.width?:1.0
-    val d=if(tool==Tool.HOUSE)house?.depth?:1.0 else w
-    val swap=tool==Tool.HOUSE && house!=null && (turns-house.turns).mod(2)!=0
-    val previewPlan = if(!valid) null else when(tool) {
-        Tool.HOUSE -> board.plan.place(selected,site,checkNotNull(house).plot.kind)
-        Tool.HUB -> plan.copy(plaza=x to z)
-        Tool.LOT -> null
-    }
-    var preview by remember(board) { mutableStateOf(board) }
-    LaunchedEffect(previewPlan) {
-        if(previewPlan==null || previewPlan==plan) preview=board else {
-            kotlinx.coroutines.delay(140)
-            preview=try {
-                withContext(Dispatchers.Default) { SettlementBoard.build(board.book,library,previewPlan,extra){ !isActive } }
-            } catch(e:kotlinx.coroutines.CancellationException) { throw e }
-            catch (_:IllegalArgumentException) { board }
+    val chooseTool: @Composable () -> Unit = {
+        if(extra==null) {
+            NativeSegments(buildList {
+                if(plots.isNotEmpty()) add(Tool.HOUSE to ui.text("建筑"))
+                add(Tool.LOT to ui.text("预留地"))
+                add(Tool.HUB to ui.text("道路"))
+            },tool,{tool=it},enabled=!locked)
         }
     }
-    PlannerMap(board.copy(roads=preview.roads),site,if(swap)d else w,if(swap)w else d,house.takeIf{tool==Tool.HOUSE},tool,radius,valid,::move)
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-        NativeText(ui.text(when {
-            !valid && hitLot!=null -> "类型不符或地块太小"
-            !valid -> "位置被占用，请留出道路"
-            hitLot!=null && tool==Tool.HOUSE -> "将使用这块预留地"
-            tool==Tool.HUB -> "移动汇合点，重新连接各栋入口"
-            else -> "点按或拖动地图选址"
-        }),NativeTextRole.CAPTION,Modifier.weight(1f),color=if(valid)colors.onSurfaceVariant else colors.error)
-        if(extra==null && tool==Tool.HOUSE && plots.size>1) {
-            val i=plots.indexOf(house)
-            NativeIconAction(ui.text("上一栋"),"minus",{selected=plots[(i-1).mod(plots.size)].plot.index},enabled=!locked)
-            NativeIconAction(ui.text("下一栋"),"plus",{selected=plots[(i+1)%plots.size].plot.index},enabled=!locked)
-        }
-    }
-    if(plan.lots.isNotEmpty() && tool!=Tool.HUB) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            plan.lots.forEachIndexed { i,lot ->
-                FormalTextAction(lot.name.ifBlank { ui.text("预留地")+" ${i+1}" }+" · ${lot.size}×${lot.size}","map",{
-                    x=lot.x;z=lot.z;radius=maxOf(radius,abs(x)+lot.size/2+4,abs(z)+lot.size/2+4)
-                },modifier=Modifier.widthIn(max=260.dp).width(IntrinsicSize.Max),enabled=!locked,maxLines=1)
+    val location: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            val label=when(tool) {
+                Tool.HOUSE -> (house?.plot?.title?.takeIf(String::isNotBlank)
+                    ?: extra?.let { library.items.find { row->row.id==it.blueprintId }?.let { row->if(row.localized) ui.text(row.displayName) else row.displayName } }).orEmpty()
+                Tool.LOT -> hitLot?.name?.takeIf(String::isNotBlank) ?: ui.text("预留地")
+                Tool.HUB -> ui.text("道路汇合点")
             }
+            Column(Modifier.weight(1f)) {
+                NativeText(label,NativeTextRole.BODY,maxLines=2)
+                NativeText("X $x    Z $z"+if(tool==Tool.HOUSE)"    ${turns*90}°" else "",NativeTextRole.CAPTION,accent=true)
+            }
+            NativeIconAction(ui.text("缩小地图"),"minus",{radius=min(160,radius+16)},enabled=radius<160)
+            NativeIconAction(ui.text("放大地图"),"plus",{radius=max(24,radius-16)},enabled=radius>24)
+            if(tool==Tool.HOUSE) NativeIconAction(ui.text("旋转 90°"),"reset",{turns=(turns+1)%4},enabled=!locked)
         }
-    }
-    if(tool==Tool.LOT && hitLot==null) {
-        NativeSegments(listOf("any" to ui.text("不限"),"finite" to ui.text("普通任务"),"habit" to ui.text("习惯任务")),lotType,{lotType=it})
-        NativeSegments(listOf(13,21,33,49).map{it to "$it×$it"},lotSize,{lotSize=it})
-        NativeTextEntry(ui.text("地块名称（可选）"),name,{if(it.text.length<=32)name=it})
     }
     val proposed = if(!valid) null else when(tool) {
-        Tool.HOUSE,Tool.HUB -> previewPlan
+        Tool.HOUSE -> if(atHome && creating==null) plan else plan.place(selected,site,checkNotNull(house).plot.kind)
+        Tool.HUB -> if(atJunction) plan else plan.copy(plaza=x to z)
         Tool.LOT -> if(hitLot!=null) plan.copy(lots=plan.lots-hitLot)
             else plan.copy(lots=plan.lots+ReservedLot(x,z,lotSize,lotType,name.text.trim()))
     }
+    // A lot's label and allowed task type don't change the pathfinding grid.
+    val layout=remember(proposed) { proposed?.gridPlan() }
+    var routes by remember(board,layout) {
+        mutableStateOf(board.takeIf { layout==null || proposed==plan })
+    }
+    var failed by remember(board,layout) { mutableStateOf(false) }
+    LaunchedEffect(board,layout) {
+        if(proposed!=null && routes==null) {
+            kotlinx.coroutines.delay(if(plots.size<=8)16 else 65)
+            try {
+                routes=withContext(Dispatchers.Default) { SettlementBoard.build(board.book,library,proposed,extra){ !isActive } }
+            } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+            catch (_:IllegalArgumentException) { failed=true }
+        }
+    }
+    // Never associate the previous drag's road network with this location.
+    val preview=routes
+    val map: @Composable (Modifier) -> Unit = { modifier ->
+        PlannerMap(board.copy(roads=preview?.roads.orEmpty(),junction=preview?.junction ?: board.junction),x,z,turns,w,d,
+            house.takeIf{tool==Tool.HOUSE},tool,radius,valid,
+            modifier=modifier, grab={a,b->grab(a,b)}, move={a,b,tap->move(a,b,tap)})
+    }
+    val guidance: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            NativeText(ui.text(when {
+                failed -> "该位置无法规划道路，请换一处"
+                !inBounds -> "请在规划范围内重新选址"
+                !valid && hitLot!=null -> "类型不符或地块太小"
+                !valid -> "位置被占用，请留出道路"
+                hitLot!=null && tool==Tool.HOUSE -> "将使用这块预留地"
+                tool==Tool.HUB -> "移动汇合点，重新连接各栋入口"
+                tool==Tool.HOUSE && extra==null -> "拖动建筑，或选中后点空地"
+                else -> "点按或拖动地图选址"
+            }),NativeTextRole.CAPTION,Modifier.weight(1f),color=if(valid && !failed)colors.onSurfaceVariant else colors.error)
+            if(extra==null && tool==Tool.HOUSE && plots.size>1) {
+                val i=plots.indexOf(house)
+                fun step(delta:Int) {
+                    val plot=plots[(i+delta).mod(plots.size)]
+                    select(plot)
+                    radius=maxOf(radius,abs(plot.x)+ceil(plot.width/2).toInt()+4,abs(plot.z)+ceil(plot.depth/2).toInt()+4).coerceAtMost(160)
+                }
+                NativeIconAction(ui.text("上一栋"),"chevron",{step(-1)},Modifier.graphicsLayer{rotationZ=90f},enabled=!locked)
+                NativeIconAction(ui.text("下一栋"),"chevron",{step(1)},Modifier.graphicsLayer{rotationZ=-90f},enabled=!locked)
+            }
+        }
+    }
+
     val revert = when(tool) {
         Tool.HOUSE -> plan.copy(sites=plan.sites-selected)
         Tool.HUB -> plan.copy(plaza=null)
         Tool.LOT -> plan
     }
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        if(creating!=null || revert!=plan) FormalTextAction(ui.text(if(tool==Tool.HUB)"自动连接" else "自动选址"),"reset",{
-            if(creating!=null) onPick(null) else onSave(revert)
-        },enabled=!locked)
-        val verb=when {
-            creating!=null -> "在这里建造"
-            tool==Tool.LOT && hitLot!=null -> "解除预留"
-            tool==Tool.LOT -> "预留这块地"
-            tool==Tool.HUB -> "调整道路"
-            else -> "移动到这里"
+    val applyChange: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            if(creating!=null || revert!=plan) FormalTextAction(ui.text(if(tool==Tool.HUB)"自动连接" else "自动选址"),"reset",{
+                if(creating!=null) onPick(null) else onSave(revert)
+            },enabled=!locked)
+            val verb=when {
+                creating!=null -> "在这里建造"
+                tool==Tool.LOT && hitLot!=null -> "解除预留"
+                tool==Tool.LOT -> "预留这块地"
+                tool==Tool.HUB -> "调整道路"
+                else -> "移动到这里"
+            }
+            NativeAction(ui.text(verb),{
+                if(creating!=null) onPick(site) else if(proposed!=null) onSave(proposed)
+            },Modifier.weight(1f),pending=locked,enabled=!locked && !failed && proposed!=null && proposed!=board.book.plan,icon="check")
         }
-        NativeAction(ui.text(verb),{
-            if(creating!=null) onPick(site) else if(proposed!=null) onSave(proposed)
-        },Modifier.weight(1f),pending=locked,enabled=!locked && proposed!=null && proposed!=board.book.plan,icon="check")
     }
+    val window=LocalNativeWindowLayout.current
+    val landscape=window.windowClass==NativeWindowClass.PHONE_LANDSCAPE
+    val showLots=plan.lots.isNotEmpty() && tool!=Tool.HUB
+    val editLot=tool==Tool.LOT && hitLot==null
+    val applyBesideMap=landscape && !showLots && !editLot
+    if(landscape) {
+        // Keep the map and the controls that operate on it visible together.
+        // A vertically scrolled canvas consumes a drag before the sheet can.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(16.dp),
+            verticalAlignment=Alignment.CenterVertically) {
+            val side=minOf(224.dp,window.contentHeight*.59f,window.contentWidth*.36f)
+            map(Modifier.size(side))
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                chooseTool()
+                location()
+                guidance()
+                if(applyBesideMap) applyChange()
+            }
+        }
+    } else {
+        chooseTool()
+        location()
+        map(Modifier.fillMaxWidth().height(294.dp))
+        guidance()
+    }
+    if(showLots) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            plan.lots.forEachIndexed { i,lot ->
+                FormalTextAction(lot.name.ifBlank { ui.text("预留地")+" ${i+1}" }+" · ${lot.size}×${lot.size}","map",{
+                    point.value=lot.x to lot.z
+                    if(tool==Tool.LOT) positionedLot=true
+                    radius=maxOf(radius,abs(lot.x)+lot.size/2+4,abs(lot.z)+lot.size/2+4)
+                },modifier=Modifier.widthIn(max=260.dp).width(IntrinsicSize.Max),enabled=!locked,maxLines=1)
+            }
+        }
+    }
+    if(editLot) {
+        NativeSegments(listOf("any" to ui.text("不限"),"finite" to ui.text("普通任务"),"habit" to ui.text("习惯任务")),lotType,{lotType=it})
+        NativeSegments(listOf(13,21,33,49).map{it to "$it×$it"},lotSize,{lotSize=it})
+        NativeTextEntry(ui.text("地块名称（可选）"),name,{if(it.text.length<=32)name=it})
+    }
+    if(!applyBesideMap) applyChange()
 }
 
 @Composable private fun PlannerMap(
-    board:SettlementBoard, site:PlotSite, w:Double, d:Double, house:BoardPlot?, tool:Tool, radius:Int,
-    valid:Boolean, move:(Int,Int,Boolean)->Unit,
+    board:SettlementBoard, x:Int, z:Int, turns:Int, w:Double, d:Double, house:BoardPlot?, tool:Tool, radius:Int,
+    valid:Boolean, modifier:Modifier, grab:(Int,Int)->Pair<Int,Int>, move:(Int,Int,Boolean)->Unit,
 ) {
     val ui=LocalNativeUi.current
     val colors=MaterialTheme.colorScheme
+    val grabNow by rememberUpdatedState(grab)
     val moveNow by rememberUpdatedState(move)
-    val label=ui.text("选址地图")+" · X${site.x} Z${site.z}"
-    fun grid(p:Offset,width:Int,height:Int,tap:Boolean) {
+    val label=ui.text("选址地图")+" · X$x Z$z"
+    val routing=ui.text("正在规划道路")
+    fun grid(p:Offset,width:Int,height:Int):Pair<Int,Int> {
         val unit=min(width,height).coerceAtLeast(1)/(2f*radius)
-        moveNow(((p.x-width/2f)/unit).roundToInt(),((p.y-height/2f)/unit).roundToInt(),tap)
+        return ((p.x-width/2f)/unit).roundToInt() to ((p.y-height/2f)/unit).roundToInt()
     }
-    val landscape=LocalNativeWindowLayout.current.windowClass==NativeWindowClass.PHONE_LANDSCAPE
-    Canvas(Modifier.fillMaxWidth().height(if(landscape) 206.dp else 294.dp).background(colors.surfaceVariant.copy(alpha=.58f))
-        .testTag("village-map").semantics { contentDescription=label }
-        .pointerInput(radius){detectTapGestures { grid(it,size.width,size.height,true) }}
-        .pointerInput(radius){detectDragGestures { change,_->change.consume(); grid(change.position,size.width,size.height,false) }}) {
+    Canvas(modifier.background(colors.surfaceVariant.copy(alpha=.58f))
+        .testTag("village-map").semantics {
+            contentDescription=label
+            if(board.roads.isEmpty()) stateDescription=routing
+        }
+        .pointerInput(radius,tool){detectTapGestures {
+            val (a,b)=grid(it,size.width,size.height)
+            moveNow(a,b,true)
+        }}
+        .pointerInput(radius,tool){
+            awaitEachGesture {
+                val down=awaitFirstDown(requireUnconsumed=false)
+                val start=awaitTouchSlopOrCancellation(down.id){change,_->change.consume()} ?: return@awaitEachGesture
+                val (fromX,fromZ)=grid(down.position,size.width,size.height)
+                val (dx,dz)=grabNow(fromX,fromZ)
+                fun update(position:Offset) {
+                    val (a,b)=grid(position,size.width,size.height)
+                    moveNow(a+dx,b+dz,false)
+                }
+                update(start.position)
+                drag(start.id) { change->change.consume();update(change.position) }
+            }
+        }) {
         val unit = min(size.width,size.height)/(2f*radius)
         fun spot(x:Int,z:Int) = center+Offset(x*unit,z*unit)
         val dash=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))
@@ -292,8 +401,8 @@ private enum class Tool { HOUSE, LOT, HUB }
             }
             // The central plaza and each stepped roof are drawn in the same
             // coordinates as the road tiles. Even a small plot has a doorway.
-            if(tool!=Tool.HUB)board.plan.plaza?.let { (x,z) ->
-                val point=spot(x,z)
+            if(tool!=Tool.HUB && board.roads.isNotEmpty()) {
+                val point=spot(board.junction.x,board.junction.z)
                 cell(point,5.0,5.0,colors.primary,false)
                 drawRect(colors.primary,point-Offset(unit,unit),Size(2*unit,2*unit))
             }
@@ -306,10 +415,10 @@ private enum class Tool { HOUSE, LOT, HUB }
                 }
                 drawRect(colors.surface,at-Offset(pitch*.5f,-pitch),Size(pitch,pitch*2))
             }
-            if(tool==Tool.HOUSE && house!=null && (house.x!=site.x||house.z!=site.z)){
+            if(tool==Tool.HOUSE && house!=null && (house.x!=x||house.z!=z)){
                 val origin=spot(house.x,house.z)
                 cell(origin,house.width,house.depth,colors.onSurfaceVariant.copy(alpha=.40f),true)
-                drawLine(colors.primary.copy(alpha=.65f),origin,spot(site.x,site.z),1.3.dp.toPx(),pathEffect=dash)
+                drawLine(colors.primary.copy(alpha=.65f),origin,spot(x,z),1.3.dp.toPx(),pathEffect=dash)
             }
             for(lot in board.plan.lots) cell(spot(lot.x,lot.z),lot.size.toDouble(),lot.size.toDouble(),colors.primary,true)
             for(p in board.plots) {
@@ -320,11 +429,11 @@ private enum class Tool { HOUSE, LOT, HUB }
                 drawCircle(colors.surface,1.8.dp.toPx(),spot(p.placement.entrance.x,p.placement.entrance.z))
             }
             val tint=if(valid) colors.primary else colors.error
-            val pos=spot(site.x,site.z)
+            val pos=spot(x,z)
             cell(pos,w,d,tint,true)
             if(tool!=Tool.HOUSE)drawCircle(tint,3.dp.toPx(),pos)
             if(tool==Tool.HOUSE){
-                val angle=site.turns*PI/2
+                val angle=turns*PI/2
                 val door=pos+Offset((sin(angle)*w*.5*unit).toFloat(),(cos(angle)*d*.5*unit).toFloat())
                 drawLine(tint,pos,door,1.5.dp.toPx())
                 if(min(w,d)*unit>=16.dp.toPx())roof(pos,w,d,tint)

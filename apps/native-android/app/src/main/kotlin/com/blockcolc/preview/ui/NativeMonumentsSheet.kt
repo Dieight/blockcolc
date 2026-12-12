@@ -9,6 +9,10 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,6 +58,8 @@ private data class MonumentEntry(
  * architectural spec grid, subtask proportion ribbon, and settlement jump. */
 @Composable internal fun NativeMonumentsSheet(
     open: Boolean,
+    first: String,
+    last: String,
     s: WorkspaceUiState,
     workspace: WorkspaceProjection,
     onClose: () -> Unit,
@@ -66,6 +72,11 @@ private data class MonumentEntry(
         runCatching { ZoneId.of(workspace.settings.timeZone) }.getOrDefault(ZoneId.systemDefault())
     }
     val canJumpToSettlement = s.preferences.worldDisplayMode != "single"
+    var inAlbum by rememberSaveable { mutableStateOf(false) }
+    var replayId by rememberSaveable { mutableStateOf<String?>(null) }
+    var replayDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    val listScroll = rememberScrollState()
+    val albumScroll = rememberScrollState()
 
     NativeSheet(
         model = Unit.takeIf { open },
@@ -74,13 +85,53 @@ private data class MonumentEntry(
         blurBackground = false,
         initiallyExpanded = true,
         contentSpacing = 0.dp,
+        contentScroll = if (inAlbum) albumScroll else listScroll,
+        onHidden = {
+            inAlbum = false
+            replayId = null
+            replayDay = null
+        },
     ) {
         val archives = workspace.memories.archives
         var filter by rememberSaveable { mutableStateOf("all") }
         var expandedId by rememberNativePageState<String?>("statistics/archive/expanded") { null }
 
+        var revealId by rememberSaveable { mutableStateOf<String?>(null) }
+        NativeSegments(
+            listOf(false to ui.text("落成档案"), true to ui.text("聚落时光机")),
+            inAlbum,
+            { next ->
+                if (next != inAlbum) {
+                    replayId = null
+                    replayDay = null
+                    inAlbum = next
+                }
+            },
+        )
+        Spacer(Modifier.height(14.dp))
+        if (inAlbum) {
+            LaunchedEffect(replayId) { albumScroll.scrollTo(0) }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                NativeTimeMachine(s, first, last, replayId, replayDay, archives) { archive ->
+                    val kind = if (archive.cycleNumber == null) "finite" else "habit"
+                    if (filter != "all" && filter != kind) filter = "all"
+                    expandedId = archive.id
+                    revealId = archive.id
+                    inAlbum = false
+                }
+            }
+            return@NativeSheet
+        }
+
+        val duration = com.blockcolc.preview.LocalDurationConstruction.current
+        if (duration != null) {
+            NativeDurationMonuments(duration, s, if (!canJumpToSettlement) null else { id ->
+                onClose()
+                onViewMonument(id)
+            })
+        }
         if (archives.isEmpty()) {
-            EmptyMonumentsStele()
+            if (duration == null) EmptyMonumentsStele()
         } else {
             val buildingById = remember(workspace.memories.buildings) {
                 workspace.memories.buildings.associateBy { it.id }
@@ -239,6 +290,13 @@ private data class MonumentEntry(
                                 onToggle = {
                                     expandedId = if (isExpanded) null else entry.archive.id
                                 },
+                                reveal = revealId == entry.archive.id,
+                                onRevealed = { revealId = null },
+                                onReplay = {
+                                    replayId = entry.archive.id
+                                    replayDay = entry.completedDate?.toEpochDay()
+                                    inAlbum = true
+                                },
                                 onViewInWorld = {
                                     onClose()
                                     onViewMonument(entry.archive.id)
@@ -279,6 +337,7 @@ private data class MonumentEntry(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable private fun MonumentTimelineRow(
     entry: MonumentEntry,
     journal: List<com.blockcolc.presentation.ConstructionNote>,
@@ -288,6 +347,9 @@ private data class MonumentEntry(
     timeZone: String,
     canJumpToSettlement: Boolean,
     onToggle: () -> Unit,
+    reveal: Boolean,
+    onRevealed: () -> Unit,
+    onReplay: () -> Unit,
     onViewInWorld: () -> Unit,
 ) {
     val ui = LocalNativeUi.current
@@ -310,6 +372,14 @@ private data class MonumentEntry(
     }
     val interaction = remember { MutableInteractionSource() }
     val reduce = ui.reduceMotion
+    val header = remember { BringIntoViewRequester() }
+    LaunchedEffect(reveal) {
+        if (reveal) {
+            withFrameNanos {}
+            header.bringIntoView()
+            onRevealed()
+        }
+    }
 
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         // Left Pixel Stele Rail (24dp wide)
@@ -368,6 +438,7 @@ private data class MonumentEntry(
             // Clickable Plaque Header
             Column(
                 Modifier
+                    .bringIntoViewRequester(header)
                     .fillMaxWidth()
                     .clickable(role = Role.Button, interactionSource = interaction, indication = null, onClick = onToggle)
                     .nativePressMotion(interaction)
@@ -608,15 +679,12 @@ private data class MonumentEntry(
                         }
                     }
 
-                    // Jump straight to this monument in the 3D Settlement
-                    if (canJumpToSettlement) {
-                        NativeAction(
-                            label = ui.text("前往聚落查看"),
-                            onClick = onViewInWorld,
-                            modifier = Modifier.fillMaxWidth(),
-                            icon = "map",
-                            primary = false,
-                        )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        FormalTextAction(ui.text("回看落成"), "clock", onReplay, Modifier.weight(1f, fill = false))
+                        if (canJumpToSettlement) {
+                            FormalTextAction(ui.text("前往聚落查看"), "map", onViewInWorld, Modifier.weight(1.2f, fill = false))
+                        }
                     }
                 }
             }

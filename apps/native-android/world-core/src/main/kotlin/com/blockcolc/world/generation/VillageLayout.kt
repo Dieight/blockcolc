@@ -81,7 +81,14 @@ object VillageLayout {
     }
     /** Preserve the V4 solution for every unaffected house. Only an auto plot
      * blocked by a reservation or a fixed house needs a new spiral search. */
-    fun planned(inputs:List<VillageInput>, plan:GridPlan, cancelled:()->Boolean={false}):List<VillagePlacement>{
+    fun planned(inputs:List<VillageInput>, plan:GridPlan, cancelled:()->Boolean={false}):List<VillagePlacement> =
+        withDisplaySuffix(inputs,plan,0,cancelled)
+
+    /** Resolve every ordinary plot (including displaced automatic ones) before
+     * admission of any display-only monuments. They own no planner positions. */
+    fun withDisplaySuffix(inputs:List<VillageInput>, plan:GridPlan, suffix:Int,
+        cancelled:()->Boolean={false}):List<VillagePlacement>{
+        require(suffix in 0..inputs.size)
         val automatic = generate(inputs,cancelled)
         if(plan.automatic) return automatic
         val occupied = plan.lots.map { rect(it.x.toDouble(), it.z.toDouble(), it.size.toDouble(), it.size.toDouble()) }.toMutableList()
@@ -90,7 +97,9 @@ object VillageLayout {
             val swap = abs(sin(angle-p.rotationY)) > .5
             val w = if(swap) p.footprint.depth else p.footprint.width
             val d = if(swap) p.footprint.width else p.footprint.depth
-            val reach = (if(abs(sin(angle))>.5) w else d)/2 + 2
+            // The first street tile is two cells past the last occupied
+            // centre. Use the rotated frontage and mirror both directions.
+            val reach = floor((if(abs(sin(angle))>.5) w else d)/2) + 2
             return p.copy(worldPosition=Position3(x,terrainHeightAt(x,z),z),rotationY=angle,footprint=Footprint(w,d),
                 entrance=RoadCell(jsRoundInt(x+sin(angle)*reach),jsRoundInt(z+cos(angle)*reach)))
         }
@@ -101,8 +110,15 @@ object VillageLayout {
             return true
         }
         val result = mutableMapOf<Long,VillagePlacement>()
-        val order = automatic.sortedBy { it.settlementIndex }
-        for(p in order){
+        if (suffix>0) {
+            val original=planned(inputs.dropLast(suffix),plan,cancelled)
+            for (p in original) {
+                occupied += rect(p.worldPosition.x,p.worldPosition.z,p.footprint.width,p.footprint.depth)
+                result[p.settlementIndex]=p
+            }
+        }
+        val order = (if (suffix==0) automatic else automatic.takeLast(suffix)).sortedBy { it.settlementIndex }
+        if (suffix==0) for(p in order){
             checkpoint(cancelled)
             val pin = plan.plots[p.settlementIndex] ?: continue
             val fixed = place(p,pin.x.toDouble(),pin.z.toDouble(),pin.turns*PI/2)
@@ -110,7 +126,11 @@ object VillageLayout {
             // same index. Never overlap geometry or fail to open that archive.
             if(admit(fixed)) result[p.settlementIndex]=fixed
         }
-        for(p in order) if(p.settlementIndex !in result && admit(p)) result[p.settlementIndex]=p
+        for(p in order) if(p.settlementIndex !in result && admit(p)) {
+            // Keep the V4 position and heading. Its saved road endpoint used
+            // the depth even on east/west faces of a rectangular footprint.
+            result[p.settlementIndex]=place(p,p.worldPosition.x,p.worldPosition.z,p.rotationY)
+        }
         return automatic.map { p -> result[p.settlementIndex] ?: run {
             var i=0L
             var candidate:VillagePlacement
@@ -129,17 +149,13 @@ object VillageLayout {
     fun plannedRoads(placements:List<VillagePlacement>,plan:GridPlan,cancelled:()->Boolean={false}) =
         roadNetwork(placements,plan,cancelled,null)
 
-    /** Optional ownership information lets a replay draw only streets that
-     * serve an existing house. The route solver is shared with the live map. */
-    fun roadNetwork(placements:List<VillagePlacement>,plan:GridPlan,cancelled:()->Boolean,
-                    record:((Long,RoadCell)->Unit)?):List<RoadCell>{
-        checkpoint(cancelled)
-        val cells=LinkedHashSet<RoadCell>()
+    /** The editor must start on the actual junction, including displaced automatic plazas. */
+    fun roadJunction(placements:List<VillagePlacement>,plan:GridPlan,cancelled:()->Boolean={false}):RoadCell{
         val nominal=plan.hub ?: plaza(placements)
         fun free(spot: RoadCell) = placements.none { p ->
             abs(spot.x-p.worldPosition.x) < p.footprint.width/2+3 && abs(spot.z-p.worldPosition.z)<p.footprint.depth/2+3
         } && plan.lots.none { abs(spot.x-it.x)<it.size/2.0+3 && abs(spot.z-it.z)<it.size/2.0+3 }
-        val plaza=if(plan.automatic || free(nominal)) nominal else {
+        return if(plan.automatic || free(nominal)) nominal else {
             var i=1L
             var candidate:RoadCell
             do {
@@ -149,21 +165,62 @@ object VillageLayout {
             } while(!free(candidate))
             candidate
         }
+    }
+
+    /** Optional ownership information lets a replay draw only streets that
+     * serve an existing house. The route solver is shared with the live map. */
+    fun roadNetwork(placements:List<VillagePlacement>,plan:GridPlan,cancelled:()->Boolean,
+                    record:((Long,RoadCell)->Unit)?):List<RoadCell>{
+        checkpoint(cancelled)
+        val cells=LinkedHashSet<RoadCell>()
+        val plaza=roadJunction(placements,plan,cancelled)
         for(x in plaza.x-2..plaza.x+2)for(z in plaza.z-2..plaza.z+2)cells+=RoadCell(x,z)
         val blocked=HashSet<RoadCell>()
+        val occupied=HashSet<RoadCell>()
+        fun blockPlot(x:Int,z:Int,halfWidth:Int,halfDepth:Int) {
+            // Only a single cell on each side is needed for a 3-wide road.
+            // Rounding both bounds outwards closes a legal three-cell lane.
+            for(i in -halfWidth-1..halfWidth+1)for(j in -halfDepth-1..halfDepth+1) {
+                val cell=RoadCell(x+i,z+j)
+                blocked+=cell
+                if(abs(i)<=halfWidth && abs(j)<=halfDepth) occupied+=cell
+            }
+        }
         for(lot in plan.lots) {
-            val margin = lot.size/2 + 2
-            for(x in lot.x-margin..lot.x+margin) for(z in lot.z-margin..lot.z+margin) blocked+=RoadCell(x,z)
+            blockPlot(lot.x,lot.z,lot.size/2,lot.size/2)
         }
         for(p in placements){
             checkpoint(cancelled)
-            val r=rect(p.worldPosition.x,p.worldPosition.z,p.footprint.width,p.footprint.depth)
-            for(x in floor(r.minX-1).toInt()..ceil(r.maxX+1).toInt())for(z in floor(r.minZ-1).toInt()..ceil(r.maxZ+1).toInt())blocked+=RoadCell(x,z)
+            if(plan.automatic) {
+                // Preserve established V4 streets in untouched settlements.
+                val r=rect(p.worldPosition.x,p.worldPosition.z,p.footprint.width,p.footprint.depth)
+                for(x in floor(r.minX-1).toInt()..ceil(r.maxX+1).toInt())
+                    for(z in floor(r.minZ-1).toInt()..ceil(r.maxZ+1).toInt())blocked+=RoadCell(x,z)
+            } else {
+                blockPlot(p.worldPosition.x.toInt(),p.worldPosition.z.toInt(),
+                    p.footprint.width.toInt()/2,p.footprint.depth.toInt()/2)
+            }
         }
+        // All planned streets share one destination. Expand out from it once
+        // per draft, stopping as soon as the last entrance has been reached.
+        val extent=maxOf(abs(plaza.x),abs(plaza.z),
+            placements.maxOfOrNull { max(abs(it.entrance.x),abs(it.entrance.z)) } ?: 0)
+        val network=if(plan.automatic) null else StreetSearch(plaza,blocked,0L,extent+72,cancelled)
+        val narrow by lazy { StreetSearch(plaza,occupied,0L,extent+72,cancelled) }
         for(p in placements){
             checkpoint(cancelled)
-            val points=path(p.entrance,plaza,blocked,p.settlementIndex,cancelled,if(plan.automatic) 18 else 72)
+            val entry=p.entrance
+            val points=if(network==null) {
+                val limit=maxOf(abs(entry.x),abs(entry.z),abs(plaza.x),abs(plaza.z))+18
+                StreetSearch(entry,blocked,p.settlementIndex,limit,cancelled).route(plaza) ?: listOf(entry)
+            } else {
+                // In a narrow gap between even footprints, keep a connected
+                // centreline and clip the shoulders at the neighbouring pads.
+                val wide=if(entry in blocked) null else network.route(entry)
+                wide ?: narrow.route(entry) ?: listOf(entry)
+            }
             fun mark(point:RoadCell) {
+                if(point in occupied) return
                 cells+=point
                 record?.invoke(p.settlementIndex,point)
             }
@@ -237,27 +294,38 @@ object VillageLayout {
         for(x in floor(rect.minX-1).toInt()..ceil(rect.maxX+1).toInt())for(z in floor(rect.minZ-1).toInt()..ceil(rect.maxZ+1).toInt())if(RoadCell(x,z)in roads)return true
         return false
     }
-    private fun path(start:RoadCell,goal:RoadCell,blocked:Set<RoadCell>,seed:Long,cancelled:()->Boolean,margin:Int):List<RoadCell>{
-        val limit=maxOf(abs(start.x),abs(start.z),abs(goal.x),abs(goal.z))+margin
-        val queue=java.util.ArrayDeque<RoadCell>();queue.add(start)
-        val parents=HashMap<RoadCell,RoadCell?>();parents[start]=null
-        val directions=if(stableHash("road:$seed")%2==0L)listOf(RoadCell(1,0),RoadCell(-1,0),RoadCell(0,1),RoadCell(0,-1))
+    private class StreetSearch(
+        origin:RoadCell,private val blocked:Set<RoadCell>,seed:Long,
+        private val limit:Int,private val cancelled:()->Boolean,
+    ) {
+        private val queue=java.util.ArrayDeque<RoadCell>().apply { add(origin) }
+        private val parents=HashMap<RoadCell,RoadCell?>().apply { put(origin,null) }
+        private val directions=if(stableHash("road:$seed")%2==0L)
+            listOf(RoadCell(1,0),RoadCell(-1,0),RoadCell(0,1),RoadCell(0,-1))
             else listOf(RoadCell(0,1),RoadCell(0,-1),RoadCell(1,0),RoadCell(-1,0))
-        var popped=0
-        while(queue.isNotEmpty()&&!parents.containsKey(goal)){
-            if(popped++%512==0)checkpoint(cancelled)
-            val current=queue.removeFirst()
-            for(direction in directions){
-                val next=RoadCell(current.x+direction.x,current.z+direction.z)
-                if(abs(next.x)>limit||abs(next.z)>limit||parents.containsKey(next))continue
-                if(next in blocked&&next!=start&&next!=goal)continue
-                parents[next]=current;queue.addLast(next)
+
+        fun route(goal:RoadCell):List<RoadCell>? {
+            var popped=0
+            while(queue.isNotEmpty() && goal !in parents) {
+                if(popped++%512==0) checkpoint(cancelled)
+                val current=queue.removeFirst()
+                for(direction in directions) {
+                    val next=RoadCell(current.x+direction.x,current.z+direction.z)
+                    if(abs(next.x)>limit || abs(next.z)>limit || next in parents) continue
+                    if(next in blocked && next!=goal) continue
+                    parents[next]=current
+                    queue.addLast(next)
+                }
             }
+            if(goal !in parents) return null
+            val reversed=ArrayList<RoadCell>()
+            var next:RoadCell?=goal
+            while(next!=null) {
+                reversed+=next
+                next=parents[next]
+            }
+            return reversed.asReversed()
         }
-        if(!parents.containsKey(goal))return listOf(start)
-        val reversed=ArrayList<RoadCell>();var next:RoadCell?=goal
-        while(next!=null){reversed+=next;next=parents[next]}
-        return reversed.asReversed()
     }
     private fun stableHash(value:String):Long{var hash=0x811c9dc5.toInt();for(char in value)hash=(hash xor char.code)*0x01000193;return hash.toLong() and 0xffff_ffffL}
     private fun jsRound(value:Double)=floor(value+.5).toLong()

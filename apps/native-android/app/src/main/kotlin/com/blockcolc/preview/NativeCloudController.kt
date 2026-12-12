@@ -45,6 +45,7 @@ internal data class CloudView(
     val revocationUnconfirmed: Boolean = false,
     val friendOrder: List<String> = emptyList(),
     val syncRetry: CloudSyncRetry = CloudSyncRetry(),
+    val duration: BoundConstruction? = null,
 ) {
     val busy get() = requestBusy || receipt?.result == CloudResult.WORKING
     val syncIssue get() = syncRetry.visibleError
@@ -137,6 +138,7 @@ internal class NativeCloudController private constructor(
         adoptHead = ::adoptHead,
         refreshAccount = ::refreshAccount,
         refreshFriends = social::refreshFriends,
+        refreshConstruction = ::refreshConstruction,
         currentSession = { session },
         currentView = { value },
         currentExecution = { execution },
@@ -369,6 +371,7 @@ internal class NativeCloudController private constructor(
                 ready = true,
                 requestBusy = false,
                 owned = if (revoked) false else current.owned,
+                duration = if (revoked) null else current.duration,
                 error = code,
                 conflicts = if (choice) keys else current.conflicts,
                 choiceRequired = current.choiceRequired || choice,
@@ -506,6 +509,35 @@ internal class NativeCloudController private constructor(
         runAction(action) { syncEngine.sync(strategy) }
     }
 
+    private fun refreshConstruction(login:CloudSession, epoch:String, database:String) {
+        val scope = signedIn?.takeIf { it.session === login } ?: return
+        val world = runtime.committedWorld?.identity?.takeIf { it.database == database } ?: return
+        val generation = world.replacementGeneration
+        fun current():Boolean = signedIn === scope && remoteHead?.optString("epoch") == epoch &&
+            runtime.cloudIoAllowed(isolatedTransport) && runtime.committedWorld?.identity?.let {
+                it.database == database && it.replacementGeneration == generation
+            } == true
+        // A catalog check can be expensive. Never hold up the domain writer,
+        // execution claim or cloud sync completion on an optional projection.
+        worker.execute {
+            if (!current()) return@execute
+            val prior = value.duration?.snapshot
+            val next = try {
+                val raw = transport.text("/v1/duration-construction","GET",login.token,null,8000,65536)
+                DurationConstruction.read(raw,login.account,epoch,prior)
+            } catch (failure:CloudFailure) {
+                if (!failure.code.startsWith("DURATION_") && failure.code !in setOf("UNAUTHORIZED","NOT_FOUND")) return@execute
+                null
+            } catch (_:java.io.IOException) {
+                return@execute // a transient outage must not clear an already verified same-owner display
+            } catch (_:Exception) { null }
+            if (current()) publish { view ->
+                view.copy(duration=next?.takeIf { it.account == view.account?.optString("id") }
+                    ?.let { BoundConstruction(it,database,generation) })
+            }
+        }
+    }
+
     private fun adoptHead(remote: JSONObject) {
         val control = remote.getJSONObject("execution")
         val owner = control.opt("owner") as? String
@@ -516,7 +548,8 @@ internal class NativeCloudController private constructor(
         }
         focusEditable = editable
         execution = control.getLong("generation")
-        publish { it.copy(owner = owner, owned = owned, backup = remote.optJSONObject("backup")) }
+        publish { view -> view.copy(owner = owner, owned = owned, backup = remote.optJSONObject("backup"),
+            duration = view.duration?.takeIf { it.snapshot.epoch == remote.optString("epoch") && it.snapshot.account == session?.account }) }
     }
 
     fun takeover() = runAction(CloudAction.TAKEOVER) {

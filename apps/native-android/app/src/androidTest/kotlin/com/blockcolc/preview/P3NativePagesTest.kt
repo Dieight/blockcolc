@@ -320,7 +320,8 @@ class P3NativePagesTest {
         }
     }
     private fun run(initialDocument:DomainDocument=initial(),firstUse:Boolean=false,fontScale:Float?=null,realTimeStartup:Boolean=true,
-        configure:(com.blockcolc.presentation.ClientPreferences)->com.blockcolc.presentation.ClientPreferences={it},block:(String)->Unit){
+        configure:(com.blockcolc.presentation.ClientPreferences)->com.blockcolc.presentation.ClientPreferences={it},
+        duration:State<DurationConstruction?>?=null,block:(String)->Unit){
         val originalFiles=AtomicReference<List<String>>()
         val name=runtime.testDatabase(true,beforeSwitch={originalFiles.set(filesIdentity())}).get(30,TimeUnit.SECONDS)
         val before=checkNotNull(originalFiles.get())
@@ -357,7 +358,8 @@ class P3NativePagesTest {
             if(realTimeStartup)compose.mainClock.autoAdvance=false
             compose.setContent{if(show){
                 val actual=LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(actual.density,fontScale?:actual.fontScale)){NativeApp(runtime)}
+                CompositionLocalProvider(LocalDensity provides Density(actual.density,fontScale?:actual.fontScale),
+                    LocalDurationConstruction provides duration?.value){NativeApp(runtime)}
             }};mounted=true
             compose.waitUntil(10000){runtime.latest.ready}
             if(realTimeStartup){
@@ -1684,6 +1686,70 @@ class P3NativePagesTest {
     @Test fun habitTwoRoundUiRetainsAutomaticAttributionAndFinalRound()=completeTwoRoundUiFlow(PlanMode.ROUNDS,true)
     @Test fun minimalTwoRoundUiKeepsItsImmersiveReportAndSeparateAllocations()=completeTwoRoundUiFlow(PlanMode.MINIMAL)
     @Test fun marathonTwoRoundUiKeepsItsImmersiveReportAndSeparateAllocations()=completeTwoRoundUiFlow(PlanMode.MARATHON)
+    @Test fun plannerDragSelectsTheGrabbedHouseAndKeepsToolDrafts()=run(configure={it.copy(lightingQuality="performance")}) {
+        nav("任务")
+        compose.onNodeWithContentDescription("聚落规划").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("village-map"),20000)
+        val map=compose.onNodeWithTag("village-map")
+        fun point():Pair<Int,Int> {
+            val value=map.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].first()
+            val (x,z)=Regex("X(-?[0-9]+) Z(-?[0-9]+)").find(value)!!.destructured
+            return x.toInt() to z.toInt()
+        }
+        map.performScrollTo()
+        fun waitForStreets() {
+            compose.waitUntil(10000) {
+                !map.fetchSemanticsNode().config.contains(SemanticsProperties.StateDescription)
+            }
+        }
+        val first=point()
+        compose.onNodeWithText("移动到这里").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("旋转 90°").assertIsDisplayed()
+        compose.onNodeWithContentDescription("下一栋").assertIsDisplayed().performClick()
+        val other=point()
+        compose.onNodeWithContentDescription("上一栋").performClick()
+        assertEquals(first,point())
+        map.performTouchInput {
+            val side=minOf(width,height).toFloat()
+            swipe(center-Offset(side*.22f,side*.22f),center+Offset(side*.35f,side*.30f),550)
+        }
+        compose.onNode(hasText("写作工程") and hasAnyAncestor(isDialog())).assertExists()
+        val moved=point()
+        assertTrue(moved.first>0 && moved.second>0)
+        map.performTouchInput { val offset=minOf(width,height)*.22f; click(center-Offset(offset,offset)) }
+        assertEquals(other,point())
+        map.performTouchInput { val side=minOf(width,height).toFloat(); click(center+Offset(side*.31f,side*.23f)) }
+        val draft=point()
+        assertTrue(draft.first>0 && draft.second>0 && draft!=moved)
+        compose.onNodeWithContentDescription("旋转 90°").performClick()
+        waitForStreets()
+        screen("moving-house")
+        compose.onNodeWithText("预留地").performClick()
+        map.performScrollTo().performTouchInput { click(Offset(width*.25f,height*.81f)) }
+        val lot=point()
+        compose.onNodeWithText("道路").performClick()
+        assertTrue(point()!=first)
+        compose.onNodeWithText("位置被占用，请留出道路").assertDoesNotExist()
+        compose.onNodeWithText("调整道路").assertIsNotEnabled()
+        map.performScrollTo().performTouchInput { click(Offset(width*.72f,height*.23f)) }
+        val road=point()
+        compose.onNodeWithText("调整道路").assertIsEnabled()
+        waitForStreets()
+        screen("junction")
+        compose.onNodeWithText("预留地").performClick()
+        assertEquals(lot,point())
+        compose.onNodeWithText("道路").performClick()
+        assertEquals(road,point())
+        compose.onNodeWithText("建筑").performClick()
+        assertEquals(draft,point())
+        compose.onNodeWithText("移动到这里").performScrollTo().assertIsEnabled().performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("village-map"),20000)
+        val plan=SettlementPlan.fromSettings(runtime.testRead().get(25,TimeUnit.SECONDS).domain.json().getJSONObject("worldSettings"))
+        val placed=plan.sites.values.single()
+        assertEquals(draft,placed.x to placed.z)
+        assertTrue(plan.plaza==null && plan.lots.isEmpty())
+    }
+
     @Test fun plannerRotationAndRoadPreviewReachTheSavedTimeline()=run(configure={it.copy(lightingQuality="performance")}) {
         nav("任务")
         compose.onNodeWithContentDescription("聚落规划").performClick()
@@ -1701,7 +1767,10 @@ class P3NativePagesTest {
         val site=plan.sites.values.single()
         assertTrue(site.x>0 && site.z>0)
         nav("统计")
-        compose.onNodeWithTag("time-machine-open").performScrollTo().performClick()
+        compose.onNodeWithText("聚落时光机").assertDoesNotExist()
+        compose.onNodeWithTag("monuments-open").performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasText("聚落时光机"),15000)
+        compose.onNodeWithText("聚落时光机").performClick()
         compose.waitUntilAtLeastOneExists(hasTestTag("village-album"),20000)
         compose.onNodeWithTag("village-album").performScrollTo()
         val dayBack = hasContentDescription("前一天") and hasAnyAncestor(isDialog())
@@ -2059,6 +2128,125 @@ class P3NativePagesTest {
     @Test fun minimalProjectCompletionStaysImmersiveAndNeverOpensOtherTasks()=completeProjectThroughReport(true)
     @Test fun ordinaryProjectCompletionOffersScrollableOtherTasksWithAnInlineStart()=completeProjectThroughReport(false)
 
+    @Test fun undatedExternalConstructionDoesNotChangeAProjectOrInventAnArchiveDate() {
+        // Test-only in-memory transport response. All page and GPU work uses the
+        // real app, Android actor, SQLite, actual catalog and world host.
+        val input=singleTaskDocument()
+        val catalog=com.blockcolc.world.generation.BuiltinBlueprintCatalog.load()
+        fun flatten(section:com.blockcolc.preview.blueprints.NativeBlueprintSection):
+            List<com.blockcolc.preview.blueprints.NativeBlueprintItem> =
+            if(section.collections.isEmpty())section.items else section.collections.flatMap(::flatten)
+        val items=com.blockcolc.preview.blueprints.NativeBlueprintLibrary.from(input,catalog)
+            .selectableSections().flatMap(::flatten)
+        val count=58
+        val records=JSONArray()
+        repeat(count) { i ->
+            val item=items[(10+i)%items.size]
+            val source=if(item.category=="native")JSONObject.NULL else
+                StrictJson.sha(StrictJson.render(com.blockcolc.preview.blueprints.NativeBlueprintLibrary
+                    .importedSnapshot(catalog.content(item.id).json())))
+            records.put(JSONObject().put("id",StrictJson.sha("preview-credit-"+i)).put("asset",source)
+                .put("blueprintId",item.id).put("policy",0))
+        }
+        val amount=1570037000L
+        val price=JSONObject().put("roundMs",2700000).put("targetRounds",10).put("totalMs",amount)
+        val totals=JSONObject().put("traceable",false).put("rows",325).put("totalMs",amount)
+            .put("untrustedRows",103).put("untrustedMs",360000000).put("buildings",records)
+            .put("balances",JSONArray().put(price))
+        val response=JSONObject().put("kind","duration-construction-v1").put("accountId","fixture")
+            .put("epoch","synthetic").put("revision",1).put("projection",totals)
+        response.put("digest",StrictJson.sha(StrictJson.render(response)))
+        val snapshot=DurationConstruction.read(StrictJson.render(response),"fixture","synthetic")
+        val display=mutableStateOf<DurationConstruction?>(null)
+        run(input,configure={it.copy(minimalMode=false,themeMode="light",lightingQuality="performance")},duration=display) {
+            fun targets():List<String> {
+                val match=hasContentDescription("聚落世界") and
+                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"世界已就绪")
+                val world=compose.onAllNodes(match).fetchSemanticsNodes().singleOrNull() ?: return emptyList()
+                return world.config[SemanticsActions.CustomActions].map { it.label }
+            }
+            val prior=runtime.testRead().get(30,TimeUnit.SECONDS).domain
+            compose.waitUntil(30000){targets().isNotEmpty()}
+            val old=targets()
+            val revision=runtime.latest.revision
+            compose.runOnIdle { display.value=snapshot.display }
+            compose.waitUntil(180000){targets().size==old.size+count}
+            assertTrue(targets().any { it.contains("外部专注-不可追溯") })
+            val gpu=worldDiagnostic(checkNotNull(renderedWorld()),false)
+            assertTrue(gpu.getLong("gpuReadyFrames")>0)
+            nav("统计")
+            compose.waitUntilAtLeastOneExists(hasTestTag("monuments-open"),20000)
+            compose.onNodeWithTag("monuments-open").performScrollTo().performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("duration-monuments"),15000)
+            compose.onNodeWithText("外部专注-不可追溯").assertIsDisplayed()
+            compose.onNodeWithTag("duration-total").assertTextContains("436 小时 7 分 17 秒",substring=true)
+            compose.onNodeWithText("余 1 轮 22 分 17 秒",substring=true).assertExists()
+            compose.onNodeWithTag("monuments-timeline").assertDoesNotExist()
+            screen("duration-summary")
+            compose.onNodeWithTag("duration-toggle").performScrollTo().performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("duration-blueprint"),10000)
+            compose.onNodeWithTag("duration-blueprint").assertTextContains("漂流灯塔",substring=true)
+            compose.onNodeWithTag("duration-next").performScrollTo().performClick()
+            compose.onNodeWithTag("duration-blueprint").assertTextContains("2 / 58",substring=true)
+            compose.onNodeWithTag("duration-jump").performScrollTo()
+            compose.waitUntilAtLeastOneExists(hasContentDescription("重置预览视角"),60000)
+            screen("duration-building")
+            compose.onNodeWithTag("duration-jump").performClick()
+            compose.waitUntil(90000){targets().size==old.size+count}
+            screen("duration-world")
+            compose.runOnIdle { display.value=null }
+            compose.waitUntil(90000){targets()==old}
+            assertEquals(prior.sha256,runtime.testRead().get(30,TimeUnit.SECONDS).domain.sha256)
+            assertEquals(revision,runtime.latest.revision)
+        }
+    }
+
+    @Test fun monumentReplayOpensItsActualDayAndCanReturnToTheArchive() {
+        val completion=java.time.LocalDate.now(java.time.ZoneOffset.UTC).minusDays(3)
+        var at=completion.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()+3600000L
+        var doc=DomainEngine.initial("UTC")
+        fun apply(type:String,vararg args:Pair<String,Any?>) {
+            val command=DomainEngine.execute(doc,DomainEngine.command(type,*args),at++)
+            check(command.ok) { "$type: ${command.error}" }
+            doc=command.state
+        }
+        apply("CreateProject","projectId" to "library","title" to "旧书店","blueprintId" to "builtin-small-workshop",
+            "subtasks" to JSONArray().put(JSONObject().put("id","shelf").put("title","装书架")))
+        apply("StartFocus","sessionId" to "reading","subtaskId" to "shelf","plannedDurationMs" to 60000)
+        at+=60000
+        apply("CompleteFocus")
+        apply("ReportSubtaskProgress","reportId" to "finish","subtaskId" to "shelf",
+            "focusSessionIds" to JSONArray(listOf("reading")),"progressBasisPoints" to 10000)
+        at+=86400000
+        apply("CreateProject","projectId" to "cafe","title" to "咖啡馆","blueprintId" to "builtin-timber-house",
+            "subtasks" to JSONArray().put(JSONObject().put("id","table").put("title","摆桌子")))
+        run(doc,configure={it.copy(lightingQuality="performance",themeMode="light")}) {
+            nav("统计")
+            compose.waitUntilAtLeastOneExists(hasTestTag("monuments-open"),20000)
+            compose.onNodeWithTag("monuments-open").performScrollTo().performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("monuments-timeline"),15000)
+            val archive=hasText("旧书店") and hasAnyAncestor(hasTestTag("monuments-timeline"))
+            compose.onNode(archive).performScrollTo().performClick()
+            compose.onNodeWithText("回看落成").performScrollTo().performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("album-selection"),20000)
+            compose.onNodeWithTag("time-machine-date").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,completion.toString()))
+            compose.onNode(hasText("旧书店",substring=true) and hasAnyAncestor(hasTestTag("album-selection"))).assertExists()
+            compose.waitUntilAtLeastOneExists(hasContentDescription("聚落图，点按查看建筑"),10000)
+            val image=compose.onNodeWithTag("village-album").fetchSemanticsNode()
+            assertTrue("The whole postcard must be visible before scrolling",
+                image.boundsInRoot.height>=image.size.height-1f && image.boundsInRoot.width>=image.size.width-1f)
+            screen("archived-day")
+            compose.onNodeWithText("查看档案").performScrollTo().performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("monument-3d-preview"),15000)
+            compose.onNode(archive).assertExists()
+            compose.onNodeWithText("聚落时光机").performScrollTo().performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("time-machine-date"),15000)
+            val today=java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
+            compose.onNodeWithTag("time-machine-date").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,today))
+            compose.onNodeWithTag("album-selection").assertDoesNotExist()
+        }
+    }
+
     @Test fun monumentTimelineShows3dPreviewAndJumpsToSettlement()=run(initialDocument=singleTaskDocument(),configure={it.copy(minimalMode=false,themeMode="dark")}){
         val now=System.currentTimeMillis()
         val date=DomainTime.localDate(DomainTime.format(now),"UTC")
@@ -2066,14 +2254,36 @@ class P3NativePagesTest {
         runtime.testOperation{c->c.begin("mon-focus",PlanRequest("mon-plan","work","first",PlanMode.ROUNDS,1,3000,0),false,now)}.get(30,TimeUnit.SECONDS)
         compose.waitUntil(15000){runtime.latest.phase=="REPORT"}
         compose.waitUntilAtLeastOneExists(hasText("完成小任务"),15000)
-        compose.onNodeWithText("完成小任务").performScrollTo().performClick()
-        compose.waitUntil(30000){runtime.latest.planId==null&&!runtime.latest.busy}
-        // Top banners auto-collapse cleanly after confetti; proceed once achievements appear
-        compose.waitUntilAtLeastOneExists(hasText("新的成就"),30000)
-        compose.onNode(isDialog()).assertDoesNotExist()
-        compose.onNodeWithTag("achievement-celebration-plaque").performClick()
+        compose.onNodeWithText("完成小任务").performScrollTo()
+        // The test session is only three seconds. Let the real renderer catch
+        // up before committing the build, then step through both milestones
+        // without skipping the short-lived achievement plaque.
+        compose.waitUntil(90000) {
+            renderedWorld()?.let { world ->
+                val frame=worldDiagnostic(world,false)
+                frame.optLong("gpuReadyFrames")>0 && frame.isNull("pendingPresentation") && !frame.optBoolean("fencePending")
+            }==true
+        }
+        compose.mainClock.autoAdvance=false
+        try {
+            compose.onNodeWithText("完成小任务").performClick()
+            val badge=compose.onNodeWithTag("achievement-celebration-plaque")
+            val minHeight=with(compose.density){48.dp.toPx()}
+            compose.waitUntil(60000) {
+                compose.mainClock.advanceTimeBy(80)
+                android.os.SystemClock.sleep(10)
+                runtime.latest.planId==null && !runtime.latest.busy &&
+                    compose.onAllNodesWithText("新的成就",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty() &&
+                    badge.isDisplayed() && badge.fetchSemanticsNode().boundsInRoot.height>=minHeight
+            }
+            compose.onNode(isDialog()).assertDoesNotExist()
+            badge.assertIsEnabled().performTouchInput { click() }
+        } finally {
+            compose.mainClock.autoAdvance=true
+        }
         compose.waitUntilDoesNotExist(hasTestTag("achievement-celebration-plaque"),15000)
         // Select habit so Timer has an active project title for alignment comparison
+        compose.waitUntilAtLeastOneExists(hasText("Daily habit") and hasClickAction(),15000)
         compose.onNode(hasText("Daily habit") and hasClickAction()).performScrollTo()
         screen("align-timer-dark")
 
@@ -2095,8 +2305,18 @@ class P3NativePagesTest {
         monumentNode.performClick()
         compose.waitUntilAtLeastOneExists(hasTestTag("monument-3d-preview"),15000)
         compose.onNodeWithText("前往聚落查看").performScrollTo().assertIsDisplayed()
-        Thread.sleep(1500)
+        compose.waitUntilAtLeastOneExists(hasContentDescription("重置预览视角") and hasAnyAncestor(hasTestTag("monument-3d-preview")),45000)
         screen("monuments-timeline-expanded-3d")
+        compose.onNodeWithText("回看落成").performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("album-selection"),20000)
+        compose.onNodeWithTag("monument-3d-preview").assertDoesNotExist()
+        compose.onNode(hasText("写作工程",substring=true) and hasAnyAncestor(hasTestTag("album-selection"))).assertExists()
+        compose.onNode(hasText("100%",substring=true) and hasAnyAncestor(hasTestTag("album-selection"))).assertExists()
+        compose.onNodeWithText("查看档案").performScrollTo()
+        screen("monument-on-completion-day")
+        compose.onNodeWithText("查看档案").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("monument-3d-preview"),15000)
+        compose.onNodeWithTag("village-album").assertDoesNotExist()
         compose.onNodeWithText("前往聚落查看").performScrollTo().performClick()
         compose.waitUntilDoesNotExist(hasTestTag("monuments-timeline"),15000)
         screen("monument-jumped-world")

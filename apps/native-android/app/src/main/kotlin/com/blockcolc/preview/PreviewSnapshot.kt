@@ -29,6 +29,7 @@ data class CommittedWorldInput(
     val document: DomainDocument,
     val environmentStyle: String,
     val sceneIdentity: WorldRequestIdentity = identity,
+    val duration: DurationConstruction? = null,
 )
 
 data class PreviewSnapshot(

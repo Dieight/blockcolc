@@ -77,24 +77,39 @@ internal class SettlementAlbum private constructor(
         fun u(x:Float,z:Float)=(x-z)*cos+(x+z)*sin
         fun v(x:Float,z:Float)=(x+z)*cos-(x-z)*sin
 
+        // Everything in the scene, including the waterline, shares this camera.
+        // Only the printed caption and precipitation use screen coordinates.
+        private val seaLine=.219f
+        private val terraceY=.575f
+        private val terraceWidth=.461f
+        private val terraceDepth=.275f
+        private fun screenX(x:Float)=w*(.5f+view.panX+(x-.5f)*view.zoom)
+        private fun screenY(y:Float)=h*(.5f+view.panY+(y-.5f)*view.zoom)
+        private val landX=screenX(.5f)
+        private val landY=screenY(terraceY)
         private val bounds=run {
-            var left=-8f;var right=8f;var far=-8f;var near=8f
+            var left=-8f;var right=8f;var far=-8f;var near=8f;var roof=-8f
             for(p in board.plots) {
                 val x=u(p.x.toFloat(),p.z.toFloat());val z=v(p.x.toFloat(),p.z.toFloat())
                 val r=(p.width+p.depth).toFloat()/2f+2
                 left=min(left,x-r);right=max(right,x+r)
-                far=min(far,z*.5f-r*.5f-(p.asset?.height?:7)*1.15f)
+                far=min(far,(z-r)*.5f)
+                roof=min(roof,(z-r)*.5f-(p.asset?.height?:7)*1.15f)
                 near=max(near,z*.5f+r*.5f)
             }
             for(road in board.roads){
                 val x=u(road.x.toFloat(),road.z.toFloat()); val y=v(road.x.toFloat(),road.z.toFloat())/2
                 left=min(left,x-1);right=max(right,x+1);far=min(far,y-1);near=max(near,y+1)
             }
-            floatArrayOf(left,right,far,near)
+            floatArrayOf(left,right,far,near,min(roof,far))
         }
-        val scale=minOf(w*.82f/(bounds[1]-bounds[0]),h*.66f/(bounds[3]-bounds[2]))*view.zoom
-        val cx=w*(.5f+view.panX)-(bounds[0]+bounds[1])*.5f*scale
-        val cy=h*(.5f+view.panY)-(bounds[2]+bounds[3])*.5f*scale
+        // Fit the footprint to the dry ground. Allow tall roofs to rise above
+        // its far edge without pushing the near foundations into the sea.
+        val scale=minOf(w*terraceWidth*1.60f/(bounds[1]-bounds[0]),
+            h*terraceDepth*1.43f/(bounds[3]-bounds[2]),
+            h*(terraceY+.19f-.08f)/(bounds[3]-bounds[4]))*view.zoom
+        val cx=landX-(bounds[0]+bounds[1])*.5f*scale
+        val cy=max(screenY(terraceY-.009f)-(bounds[2]+bounds[3])*.5f*scale,screenY(.08f)-bounds[4]*scale)
         val brightness=when(view.sky){AlbumSky.NIGHT->.65f;AlbumSky.RAIN->.83f;else->1f}
         val ocean=book.environment=="ocean-island" || book.environment=="mosaic-coast"
         fun tint(color:Int,k:Float):Int {
@@ -105,8 +120,6 @@ internal class SettlementAlbum private constructor(
         }
         // A broad, irregular terrace clips neither corner plots nor long rows.
         // Keep a single silhouette and seed throughout the replay and when panning.
-        private val landX=w*(.5f+view.panX)
-        private val landY=h*(.56f+view.panY)
         private fun coast(a:Double):Float {
             val rough=.022*cos(a*6)+.013*sin(a*11)-.012*cos(a*17)
             val x=cos(a);val y=sin(a)
@@ -121,45 +134,96 @@ internal class SettlementAlbum private constructor(
                 AlbumSky.RAIN->0xff516779 to 0xffbbd1ce
                 AlbumSky.SNOW->0xff87a4bd to 0xffebf5fa
             }
-            paint.shader=LinearGradient(0f,0f,0f,h*.66f,sky.toInt(),horizon.toInt(),Shader.TileMode.CLAMP)
+            val island=book.environment=="classic-island"
+            val horizonY=if(island).63f else seaLine
+            paint.shader=LinearGradient(0f,screenY(0f),0f,screenY(horizonY),sky.toInt(),horizon.toInt(),Shader.TileMode.CLAMP)
             canvas.drawPaint(paint);paint.shader=null
             val rng=java.util.Random(1673)
             fun rect(x:Float,y:Float,r:Float,d:Float,c:Int) {
                 paint.color=c
-                canvas.drawRect(x*w,y*h,(x+r)*w,(y+d)*h,paint)
+                canvas.drawRect(screenX(x),screenY(y),screenX(x+r),screenY(y+d),paint)
             }
-            if(night){
-                repeat(172){rect(rng.nextFloat(),rng.nextFloat()*.62f,.0026f,.0026f,0xaaffffff.toInt())}
-            }
-            if(!snow && view.sky!=AlbumSky.RAIN){
-                paint.color=if(night)0xfffff8c9.toInt() else 0xffffeed0.toInt()
-                canvas.drawCircle(.78f*w,.18f*h,.047f*w,paint)
-                repeat(if(night)2 else 7){
-                    val x=rng.nextFloat();val y=.05f+.29f*rng.nextFloat()
-                    rect(x,y,.137f,.017f,0x68ffffff);rect(x+.041f,y-.018f,.058f,.018f,0x68ffffff)
+            if(night) {
+                repeat(if(island)172 else 94) {
+                    rect(rng.nextFloat(),rng.nextFloat()*horizonY,.0026f,.0026f,0xaaffffff.toInt())
                 }
             }
-            val island=book.environment=="classic-island"
-            if(!island) for(layer in 0..1) {
-                for(i in 0..100) {
-                    val x=i*.01f
-                    val y=(.34+.12*layer+.052*sin(19*x+layer*2.0)+.067*sin(11*x+layer*3.0)+rng.nextDouble()*.022).toFloat()
-                    val color=if(snow)0xbed7df else if(layer==0)0x7ca7a2 else 0x5d8984
-                    rect(x,y,.011f,1f,tint(color,brightness))
+            val sunset=view.sky==AlbumSky.SUNSET
+            if(!snow && view.sky!=AlbumSky.RAIN) {
+                paint.color=if(night)0xfffff8c9.toInt() else 0xffffefd0.toInt()
+                val sunY=when { island->.15f; sunset->.137f; else->.079f }
+                canvas.drawCircle(screenX(.78f),screenY(sunY),.041f*w*view.zoom,paint)
+                repeat(if(night)2 else 6) { i->
+                    val x=(i+rng.nextFloat()*.7f)/6f
+                    val y=.033f+rng.nextFloat()*if(island).20f else .069f
+                    val length=.051f+.075f*rng.nextFloat()
+                    rect(x,y,length,.009f,0x68ffffff)
+                    rect(x+length*.33f,y-.011f,length*.39f,.011f,0x68ffffff)
                 }
             }
-            if(ocean) {
-                rect(0f,.51f,1f,.5f,tint(0x448fa2,brightness))
-                repeat(270){rect(rng.nextFloat(),.51f+.5f*rng.nextFloat(),.005f+.035f*rng.nextFloat(),.003f,0x3ffafbe6)}
+            if(!island) {
+                val mountainColors=when {
+                    snow -> intArrayOf(0xc3d7e4,0x9dbac8,0x7e9eab)
+                    sunset -> intArrayOf(0xc69390,0x946d7e,0x615a70)
+                    else -> intArrayOf(0x91b5b2,0x6d9c9e,0x4a787c)
+                }
+                // The mountains end at the waterline. Leave an unbroken strip
+                // of water behind the furthest possible part of the beach.
+                val outline=Path()
+                for(layer in 0..2) {
+                    paint.color=tint(mountainColors[layer],brightness)
+                    outline.rewind()
+                    outline.moveTo(screenX(0f),screenY(seaLine))
+                    for(i in 0 until 144) {
+                        val x=i/144f
+                        val ridge=.031*sin(19*x+layer*2.0)+.032*sin(11*x+layer*3.0)
+                        val y=(.124+.035*layer+ridge*(1-.20*layer)+rng.nextDouble()*.009)
+                            .toFloat().coerceIn(.063f,seaLine-.006f)
+                        outline.lineTo(screenX(x),screenY(y))
+                        outline.lineTo(screenX((i+1)/144f),screenY(y))
+                    }
+                    outline.lineTo(screenX(1f),screenY(seaLine))
+                    outline.close()
+                    canvas.drawPath(outline,paint)
+                }
+                val (distant,near)=when {
+                    !ocean -> (if(snow)0xcbdde5 else 0x8cb191) to (if(snow)0x9fbcc7 else 0x3d715c)
+                    night -> 0x477a91 to 0x0d3656
+                    sunset -> 0xf0aa81 to 0x38778d
+                    else -> 0x8bced1 to 0x29798e
+                }
+                val water=if(sunset && ocean) {
+                    intArrayOf(distant,0x8ca5ac,0x538d9f,near)
+                } else intArrayOf(distant,near)
+                paint.shader=LinearGradient(0f,screenY(seaLine),0f,screenY(1f),
+                    water.map { tint(it,brightness) }.toIntArray(),
+                    if(water.size==4) floatArrayOf(0f,.075f,.25f,1f) else null,Shader.TileMode.CLAMP)
+                paint.color=android.graphics.Color.WHITE
+                canvas.drawRect(0f,screenY(seaLine),w.toFloat(),h.toFloat(),paint)
+                paint.shader=null
+                if(ocean) {
+                    repeat(460) {
+                        val t=rng.nextFloat()
+                        val y=seaLine+.001f+(1f-seaLine)*t*t
+                        rect(rng.nextFloat(),y,.004f+(.010f+.026f*t)*rng.nextFloat(),.001f+.002f*t,0x3ffafbe6)
+                    }
+                    if(sunset || night) repeat(38) {
+                        val t=rng.nextFloat()
+                        val x=.78f+(rng.nextFloat()-.5f)*(.045f+.090f*t)
+                        val length=.005f+.032f*rng.nextFloat()
+                        rect(x-length*.5f,seaLine+.002f+t*.105f,length,.0018f,
+                            if(night)0x7fbeddea else 0x99ffe8b3.toInt())
+                    }
+                }
             }
             val path=Path()
             fun land(level:Float,color:Int,radius:Float=1f) {
                 path.reset()
                 repeat(97) { i->
                     val a=(i%96)*PI/48
-                    val r=coast(a)*radius*view.zoom
-                    val px=landX+w*.477f*cos(a).toFloat()*r
-                    val py=landY+h*(.306f*sin(a).toFloat()*r+level*view.zoom)
+                    val r=coast(a)*radius
+                    val px=screenX(.5f+terraceWidth*cos(a).toFloat()*r)
+                    val py=screenY(terraceY+terraceDepth*sin(a).toFloat()*r+level)
                     if(i==0)path.moveTo(px,py)else path.lineTo(px,py)
                 }
                 path.close()
@@ -201,8 +265,8 @@ internal class SettlementAlbum private constructor(
             for (i in 0 until shoots) {
                 val a=2*PI*(i/3*3+(i%3)*.53+rng.nextFloat()*.4)/shoots
                 val r=coast(a)*(edge-rng.nextFloat()*.17f)*view.zoom
-                val dx=(landX+w*.477f*cos(a).toFloat()*r-cx)/scale
-                val dy=(landY+h*.306f*sin(a).toFloat()*r-cy)*2f/scale
+                val dx=(landX+w*terraceWidth*cos(a).toFloat()*r-cx)/scale
+                val dy=(landY+h*terraceDepth*sin(a).toFloat()*r-cy)*2f/scale
                 val along=dx*cos-dy*sin
                 val across=dy*cos+dx*sin
                 val x=(along+across)*.5f
@@ -298,11 +362,12 @@ internal class SettlementAlbum private constructor(
                 }
             }
             if(caption!=null) {
+                val lightInk=night || ocean || (book.environment!="classic-island" && !snow)
                 paint.isAntiAlias=true
-                paint.color=if(night || ocean)0xfff7fff8.toInt() else 0xff112c2a.toInt()
+                paint.color=if(lightInk)0xfff7fff8.toInt() else 0xff112c2a.toInt()
                 paint.textSize=w*.036f;paint.typeface=android.graphics.Typeface.MONOSPACE
                 paint.textAlign=Paint.Align.CENTER
-                if(night || ocean)paint.setShadowLayer(w*.003f,0f,w*.0015f,0x9900273a.toInt())
+                if(lightInk)paint.setShadowLayer(w*.003f,0f,w*.0015f,0x9900273a.toInt())
                 canvas.drawText(caption,w*.5f,h*.94f,paint)
                 paint.textSize=w*.021f
                 canvas.drawText("blockcolc",w*.5f,h*.977f,paint)

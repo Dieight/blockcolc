@@ -19,7 +19,7 @@ import java.io.File
 
 /** Exercises Android's actual PNG and AVC codecs. All activity is in memory. */
 class SettlementAlbumTest {
-    private fun settlement(): SettlementAlbum {
+    private fun settlement(environment:String="ocean-island"): SettlementAlbum {
         var document: DomainDocument = DomainEngine.initial("UTC")
         var now = DomainTime.millis("2026-12-01T12:00:00.000Z")
         fun apply(type: String, vararg fields: Pair<String, Any?>) {
@@ -43,9 +43,40 @@ class SettlementAlbumTest {
                 "focusSessionIds" to JSONArray(listOf("s$i")), "progressBasisPoints" to 9500)
             now += 86400000
         }
-        val book = SettlementHistory.read(document, now)
+        val book = SettlementHistory.read(document, now).copy(environment=environment)
         val board = SettlementBoard.build(book, NativeBlueprintLibrary.from(document, catalog),dateStreets = true)
         return SettlementAlbum.prepare(board) { false }
+    }
+
+    @Test fun farShoreHasWaterBehindItAndTheCameraMovesTheWholeScene() {
+        for (environment in listOf("ocean-island","mosaic-coast")) {
+            val album=settlement(environment)
+            val view=AlbumView(album.book.beginning)
+            val empty=album.frame(view,512)
+            // Every column above the back beach must be sea, even behind the
+            // old mountain/grass overlap at the centre of the postcard.
+            fun waterline(frame:AlbumFrame, at:Float) {
+                val image=frame.pixels
+                val y=(at*image.height).toInt()
+                val water=(0 until image.width).count { x->
+                    val pixel=image.getPixel(x,y)
+                    android.graphics.Color.blue(pixel)>android.graphics.Color.green(pixel)
+                }
+                assertTrue("Missing far channel in $environment ($water pixels)",water>image.width*.95f)
+            }
+            waterline(empty,.25f)
+            val zoomed=album.frame(view.copy(zoom=2f,panY=.5f),512)
+            waterline(zoomed,.50f)
+            val mountain=empty.pixels.getPixel(256,108)
+            assertEquals(mountain,zoomed.pixels.getPixel(256,216))
+            empty.pixels.recycle()
+            zoomed.pixels.recycle()
+            for(angle in 0..3) {
+                val full=album.frame(AlbumView(album.book.today,angle=angle),512)
+                assertEquals(6,full.targets.filter { it>=0 }.distinct().size)
+                full.pixels.recycle()
+            }
+        }
     }
 
     @Test fun datesHitTestingAndEncodedFrames() {

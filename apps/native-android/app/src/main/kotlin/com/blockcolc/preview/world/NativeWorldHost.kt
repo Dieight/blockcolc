@@ -108,7 +108,17 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
             heldActiveProjectId = activeProjectId
         }
     }
-    val input = if (canHold) heldWorld else latestWorld
+    val base = if (canHold) heldWorld else latestWorld
+    val duration = com.blockcolc.preview.LocalDurationConstruction.current?.takeIf {
+        narrative == WorldDisplayNarrative.SETTLEMENT && it.buildings.isNotEmpty()
+    }
+    val input = remember(base,duration) { if (duration==null) base else base?.copy(duration=duration) }
+    val displayLabels = remember(labels,duration,ui.language) {
+        if (duration == null) labels else labels + duration.buildings.mapIndexed { i,b ->
+            b.id to if (ui.language=="en") "External focus · untraceable #"+(i+1)
+                else com.blockcolc.preview.DurationConstruction.TITLE+" · 第 "+(i+1)+" 座"
+        }.toMap()
+    }
     val effectiveActiveProjectId = if (canHold) heldActiveProjectId else activeProjectId
     val singleOwnerId = if (narrative == WorldDisplayNarrative.SINGLE) effectiveActiveProjectId else null
     val lifecycle = remember(context) {
@@ -295,7 +305,7 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
                     )
                     if (appearanceReady) {
                         customActions = owner.targetIds.map { id ->
-                            CustomAccessibilityAction(ui.text("查看 {0}", labels[id] ?: id)) {
+                            CustomAccessibilityAction(ui.text("查看 {0}", displayLabels[id] ?: id)) {
                                 interaction.pick(id)
                                 pickedCallback(id)
                                 true
@@ -366,7 +376,7 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
             immersive = backdrop?.immersive == true,
             projectionTop = projectionTop,
             environment = runtime.latest.workspace?.settings?.environment,
-            labels = labels,
+            labels = displayLabels,
             targetCount = owner.targetIds.size,
             room = room,
             narrative = narrative,

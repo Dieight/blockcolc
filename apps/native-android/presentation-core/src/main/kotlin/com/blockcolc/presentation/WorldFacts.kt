@@ -21,6 +21,19 @@ data class WorldBuildingFact(val id:String,val title:String,val cycleNumber:Long
  * global blueprint-ID override shared between different buildings. */
 class WorldFacts private constructor(val activeProjectId:String?,val seed:String,val environment:String,val terrainVersion:Int,buildings:List<WorldBuildingFact>,val plan:com.blockcolc.domain.SettlementPlan){
     val buildings:List<WorldBuildingFact> = Collections.unmodifiableList(buildings.toList())
+    /** Non-editable display suffix, outside the task, reward and replay models. */
+    fun withDurationMonuments(extra:List<WorldBuildingFact>):WorldFacts {
+        if (extra.isEmpty()) return this
+        val ids = buildings.mapTo(mutableSetOf()) { it.id }
+        val next = (buildings.maxOfOrNull { it.settlementIndex } ?: -1L) + 1L
+        if (extra.size > 128 || next > 9_007_199_254_740_992L-extra.size ||
+            extra.withIndex().any { (i,b) -> !ids.add(b.id) || b.settlementIndex != next+i ||
+                b.kind!="duration-credit" || b.status!="monument" || b.active || b.cycleNumber!=null ||
+                b.completion!=10000 || b.condition!=10000 || b.decorationDates.isNotEmpty() || b.rewards.isNotEmpty()
+            }) return this
+        return WorldFacts(activeProjectId,seed,environment,terrainVersion,buildings+extra,plan)
+    }
+
     companion object {
         private fun <T> owned(values:List<T>):List<T> = Collections.unmodifiableList(values.toList())
         fun from(domain:DomainDocument):WorldFacts{

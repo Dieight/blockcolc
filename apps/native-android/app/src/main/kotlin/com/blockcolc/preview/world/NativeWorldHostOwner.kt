@@ -157,6 +157,7 @@ internal class NativeWorldHostOwner(
         val singleBackdrop: SingleBuildingBackdrop = SingleBuildingBackdrop.MAQUETTE,
         val singleOwnerId: String? = null,
         val darkSurface: Boolean = false,
+        val durationDigest: String? = null,
     )
 
     private var queued by mutableStateOf<PreparationKey?>(null)
@@ -201,6 +202,7 @@ internal class NativeWorldHostOwner(
                 singleBackdrop,
                 singleOwnerId,
                 if (narrative == WorldDisplayNarrative.SINGLE && singleBackdrop == SingleBuildingBackdrop.MAQUETTE) darkSurface else false,
+                input.duration?.digest,
             )
         } == true
 
@@ -479,6 +481,7 @@ internal class NativeWorldHostOwner(
             singleBackdrop,
             singleOwnerId,
             effectiveDark,
+            input.duration?.digest,
         )
         if (queued == key) return
         if (hasScene && view != null && !recreateNeeded && !error && residentKey == key && pendingKey == key) {
@@ -530,6 +533,7 @@ internal class NativeWorldHostOwner(
                 ),
                 buildingCondition = buildingCondition,
                 resourceSelection = selectedResources,
+                duration = input.duration,
             ),
             onReady = { prepared ->
                 if (!closed && active && queued == key && target?.sceneIdentity == prepared.identity) {

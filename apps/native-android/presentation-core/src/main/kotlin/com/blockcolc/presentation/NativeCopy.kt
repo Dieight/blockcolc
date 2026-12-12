@@ -5,6 +5,13 @@ package com.blockcolc.presentation
  * through this lookup. This temporary development copy is not a feature flag. */
 internal object NativeCopy {
     val english=mapOf(
+        "正在规划道路" to "Routing streets",
+        "该位置无法规划道路，请换一处" to "Roads cannot be routed here. Try another spot.",
+        "查看档案" to "View archive",
+        "回看落成" to "Replay completion",
+        "落成档案" to "Archives",
+        "请在规划范围内重新选址" to "Choose a location inside the planning area",
+        "拖动建筑，或选中后点空地" to "Drag a building or select it and tap an empty spot",
         "空间音效" to "Spatial audio",
         "内置鸟鸣和水声随视角远近变化，室内雨声更轻。导入的音频保持原样。" to "Birdsong and water follow the camera. Rain is softer indoors. Imported recordings stay unchanged.",
         "季节" to "Season",

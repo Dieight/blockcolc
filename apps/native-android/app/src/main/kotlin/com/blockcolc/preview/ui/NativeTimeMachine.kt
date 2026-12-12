@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import com.blockcolc.presentation.BuildingArchive
 import com.blockcolc.presentation.SettlementHistory
 import com.blockcolc.preview.WorkspaceUiState
 import com.blockcolc.preview.blueprints.NativeBlueprintLibrary
@@ -32,19 +33,29 @@ import java.io.File
 import java.time.LocalDate
 import kotlin.math.*
 
-@Composable internal fun NativeTimeMachine(s:WorkspaceUiState,open:Boolean,first:String,last:String,onClose:()->Unit) {
-    val ui=LocalNativeUi.current
-    NativeSheet(Unit.takeIf{open},{ui.text("聚落时光机")},onClose,initiallyExpanded=true) {
-        WithSettlement(s,true) { book->
-            NativeAlbumPanel(book,s.blueprints,LocalDate.parse(first).toEpochDay(),LocalDate.parse(last).toEpochDay())
+@Composable internal fun NativeTimeMachine(
+    s:WorkspaceUiState, first:String, last:String, buildingId:String?, completionDay:Long?,
+    archives:List<BuildingArchive>, onArchive:(BuildingArchive)->Unit,
+) {
+    WithSettlement(s,true) { book->
+        val plot=book.plots.find { it.buildingId==buildingId }
+        val day=plot?.let {
+            val completion=it.days.firstOrNull { step->step.completion==10000 }?.date
+            (completion ?: completionDay ?: book.today).coerceIn(it.born,book.today)
         }
+        val byId=remember(archives){archives.associateBy { it.id }}
+        NativeAlbumPanel(book,s.blueprints,day ?: LocalDate.parse(first).toEpochDay(),
+            day ?: LocalDate.parse(last).toEpochDay(),focusIndex=plot?.index,
+            archives=byId,onArchive=onArchive)
     }
 }
 
 /** A friend's album is a single public snapshot. This UI gets neither their
  * backup nor any local task titles from the remote account. */
 @Composable internal fun NativeAlbumPanel(book:SettlementHistory,library:NativeBlueprintLibrary,
-                                          start:Long=book.today,end:Long=book.today,visit:Boolean=false) {
+                                          start:Long=book.today,end:Long=book.today,visit:Boolean=false,
+                                          focusIndex:Long?=null,archives:Map<String,BuildingArchive> = emptyMap(),
+                                          onArchive:(BuildingArchive)->Unit={}) {
     val ui=LocalNativeUi.current
     if(book.plots.isEmpty()){
         NativeText(ui.text("聚落中还没有建筑"),NativeTextRole.BODY)
@@ -66,12 +77,15 @@ import kotlin.math.*
     val loaded=album
     if(failed) NativeAction(ui.text("重新读取聚落"),{attempt++},icon="reset",primary=false)
     else if(loaded==null) Box(Modifier.fillMaxWidth().height(180.dp),contentAlignment=Alignment.Center){NativeBusy(Modifier.size(32.dp))}
-    else AlbumViewer(loaded,start,end,visit)
+    else AlbumViewer(loaded,start,end,visit,focusIndex,archives,onArchive)
 }
 
 private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
 
-@Composable private fun AlbumViewer(album:SettlementAlbum,start:Long,end:Long,visit:Boolean){
+@Composable private fun AlbumViewer(
+    album:SettlementAlbum,start:Long,end:Long,visit:Boolean,focusIndex:Long?,
+    archives:Map<String,BuildingArchive>,onArchive:(BuildingArchive)->Unit,
+){
     val ui=LocalNativeUi.current
     val colors=MaterialTheme.colorScheme
     val book=album.book
@@ -82,7 +96,7 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
     var highlight by rememberSaveable { mutableStateOf(range) }
     var angle by rememberSaveable { mutableIntStateOf(0) }
     var sky by rememberSaveable { mutableStateOf(AlbumSky.CLEAR) }
-    var selected by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selected by rememberSaveable { mutableStateOf(focusIndex) }
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var playing by remember { mutableStateOf(false) }
@@ -125,39 +139,44 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
     }
     val visible=if(playing)still?.view?.day?:day else day
     val focus=book.plots.find{it.index==selected && it.born<=visible}
-    val landscape=LocalNativeWindowLayout.current.windowClass==NativeWindowClass.PHONE_LANDSCAPE
+    val layout=LocalNativeWindowLayout.current
+    val landscape=layout.windowClass==NativeWindowClass.PHONE_LANDSCAPE
     val picture=still?.frame
     val date=LocalDate.ofEpochDay(visible).toString()
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-        if(visit) NativeText(ui.text("访客视角"),NativeTextRole.SECTION,Modifier.weight(1f))
-        else {
-            NativeIconAction(ui.text("前一天"),"minus",{seek(day-1)},enabled=day>minDay&&!playing)
-            NativeText(date,NativeTextRole.SECTION,Modifier.weight(1f),maxLines=1)
-            NativeIconAction(ui.text("后一天"),"plus",{seek(day+1)},enabled=day<maxDay&&!playing)
+    val dateBar:@Composable ()->Unit = {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            if(visit) NativeText(ui.text("访客视角"),NativeTextRole.SECTION,Modifier.weight(1f))
+            else {
+                NativeIconAction(ui.text("前一天"),"minus",{seek(day-1)},enabled=day>minDay&&!playing)
+                NativeText(date,NativeTextRole.SECTION,Modifier.weight(1f),maxLines=1)
+                NativeIconAction(ui.text("后一天"),"plus",{seek(day+1)},enabled=day<maxDay&&!playing)
+            }
+            NativeIconAction(ui.text("旋转 90°"),"reset",{angle=(angle+1)%4})
+            NativeIconAction(ui.text("重置视角"),"map",{angle=0;zoom=1f;pan=Offset.Zero})
         }
-        NativeIconAction(ui.text("旋转 90°"),"reset",{angle=(angle+1)%4})
-        NativeIconAction(ui.text("重置视角"),"map",{angle=0;zoom=1f;pan=Offset.Zero})
     }
     val imageLabel=ui.text("聚落图，点按查看建筑")
     val latest by rememberUpdatedState(picture)
-    Box(Modifier.fillMaxWidth().heightIn(max=if(landscape)236.dp else 410.dp),contentAlignment=Alignment.Center) {
-        val surface=Modifier.aspectRatio(1f,matchHeightConstraintsFirst=landscape)
-            .testTag("village-album").background(colors.surfaceVariant)
-            .pointerInput(album){detectTapGestures { pos->
-                stop()
-                val picked=latest?.pick(pos.x/size.width,pos.y/size.height)
-                val index=picked?.let{book.plots.getOrNull(it)?.index}
-                selected=if(selected==index)null else index
-            }}
-            .pointerInput(album){detectTransformGestures { _,delta,ratio,_->
-                zoom=(zoom*ratio).coerceIn(1f,4f)
-                val bound=(zoom-1)*.5f
-                pan=Offset((pan.x+delta.x/size.width).coerceIn(-bound,bound),(pan.y+delta.y/size.height).coerceIn(-bound,bound))
-            }}
-        if(picture==null)Box(surface,contentAlignment=Alignment.Center){NativeBusy(Modifier.size(28.dp))}
-        else Image(picture.pixels.asImageBitmap(),imageLabel,surface)
+    val postcard:@Composable (Modifier)->Unit = { modifier->
+        Box(modifier,contentAlignment=Alignment.Center) {
+            val surface=Modifier.aspectRatio(1f,matchHeightConstraintsFirst=landscape)
+                .testTag("village-album").background(colors.surfaceVariant)
+                .pointerInput(album){detectTapGestures { pos->
+                    stop()
+                    val picked=latest?.pick(pos.x/size.width,pos.y/size.height)
+                    val index=picked?.let{book.plots.getOrNull(it)?.index}
+                    selected=if(selected==index)null else index
+                }}
+                .pointerInput(album){detectTransformGestures { _,delta,ratio,_->
+                    zoom=(zoom*ratio).coerceIn(1f,4f)
+                    val bound=(zoom-1)*.5f
+                    pan=Offset((pan.x+delta.x/size.width).coerceIn(-bound,bound),(pan.y+delta.y/size.height).coerceIn(-bound,bound))
+                }}
+            if(picture==null)Box(surface,contentAlignment=Alignment.Center){NativeBusy(Modifier.size(28.dp))}
+            else Image(picture.pixels.asImageBitmap(),imageLabel,surface)
+        }
     }
-    if(!visit){
+    val timeline:@Composable ()->Unit = {
         val duration=(maxDay-minDay).toFloat()
         val dateLabel=ui.text("回看日期")
         Column(Modifier.fillMaxWidth()){
@@ -190,11 +209,38 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
             }
         }
     }
+    val selection:@Composable ()->Unit = {
+        if(focus!=null && !playing) {
+            val progress=focus.progress(visible)
+            Row(Modifier.fillMaxWidth().testTag("album-selection"),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                val label=(if(visit)ui.text(focus.title) else focus.title)+"  ·  "+(progress/100f).toString().removeSuffix(".0")+"%"
+                NativeText(label,NativeTextRole.BODY,Modifier.weight(1f),accent=true,maxLines=2)
+                if(!visit) archives[focus.buildingId]?.let { archive->
+                    FormalTextAction(ui.text("查看档案"),"map",{onArchive(archive)})
+                }
+            }
+        }
+    }
+    if(landscape && !visit) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(16.dp)) {
+            val side=minOf(200.dp,layout.contentHeight*.49f)
+            postcard(Modifier.size(side))
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                dateBar()
+                timeline()
+                selection()
+            }
+        }
+    } else {
+        dateBar()
+        postcard(Modifier.fillMaxWidth().heightIn(max=if(landscape)236.dp else 410.dp))
+        if(!visit) timeline()
+        selection()
+    }
     if(focus!=null&&!playing){
-        val events=focus.days.filter{it.date in (from?:visible)..visible}
-        val progress=focus.progress(visible)
-        NativeText((if(visit)ui.text(focus.title) else focus.title)+"  ·  "+(progress/100f).toString().removeSuffix(".0")+"%",NativeTextRole.BODY,accent=true)
         if(!visit){
+            val events=focus.days.filter{it.date in (from?:visible)..visible}
             val subjects=events.flatMap{it.subjects}.distinct().joinToString(" · ")
             val work=formatDuration(events.sumOf{it.durationMs})
             NativeText(listOf(work,subjects).filter{it.isNotBlank()}.joinToString("  ·  "),NativeTextRole.CAPTION,maxLines=4)
