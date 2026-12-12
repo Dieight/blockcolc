@@ -3330,21 +3330,52 @@ class P3NativePagesTest {
         nav("设置");compose.onNodeWithText("极简模式").performScrollTo().performClick()
         compose.waitUntil(10000){runtime.latest.preferences.minimalMode&&!runtime.latest.preferencesSaving}
         nav("计时");compose.onNodeWithTag("formal-normal-workbench").assertIsDisplayed()
-        compose.onNodeWithText("调整").performClick();compose.onNodeWithText("按结束时间").performClick()
-        compose.onNodeWithText("本次专注").assertDoesNotExist();compose.onNode(hasText("第一章") and hasAnyAncestor(isDialog())).assertDoesNotExist();screen("end-time-no-task-picker")
-        compose.onNodeWithContentDescription("返回").performClick();compose.waitUntilDoesNotExist(isDialog(),10000)
-        compose.onNodeWithTag("formal-normal-workbench").assertIsDisplayed()
+        val mode=compose.onNodeWithContentDescription("切换计时模式")
+        val subtask=compose.onNodeWithContentDescription("切换小任务")
+        subtask.assertIsDisplayed()
+        mode.assertIsEnabled().performClick()
+        compose.onNodeWithText("按结束时间").assertIsDisplayed()
+        compose.onNodeWithText("结束后统一分配").assertIsDisplayed()
+        subtask.assertDoesNotExist()
+        compose.onNodeWithText("第一章").assertDoesNotExist()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        screen("end-time-no-task-picker")
+        mode.performClick()
+        subtask.assertIsDisplayed()
+        assertNull(runtime.latest.planId)
         nav("任务");nav("设置");nav("计时");compose.onNodeWithTag("formal-normal-workbench").assertIsDisplayed()
-        val oldPresentation=worldDiagnostic(checkNotNull(renderedWorld())).getLong("presentationIdentity")
-        runtime.start();compose.waitUntil(15000){runtime.latest.ready&&!runtime.latest.busy};compose.onNodeWithTag("formal-normal-workbench").assertIsDisplayed()
-        compose.waitUntil(60000){renderedWorld()?.let{worldDiagnostic(it).let{d->d.getLong("generation")==runtime.latest.generation&&d.getLong("presentationIdentity")!=oldPresentation&&d.isNull("pendingPresentation")&&d.getLong("gpuReadyFrames")>0}}==true}
-        val world=checkNotNull(renderedWorld());val before=worldDiagnostic(world)
-        compose.onNodeWithText("极简").performClick();compose.waitUntilDoesNotExist(hasTestTag("mode-transition"),15000)
-        compose.onNodeWithText("正在准备视图").assertDoesNotExist();compose.onNodeWithTag("formal-minimal-panel").assertIsDisplayed()
-        compose.onNodeWithTag("formal-minimal-panel").performTouchInput{doubleClick(Offset(width*.5f,height*.94f))}
-        compose.onNodeWithText("返回普通模式").performClick();compose.waitUntilDoesNotExist(hasTestTag("mode-transition"),15000)
+
+        // The workbench is usable before the opening camera settles. An idle
+        // lifecycle observation reuses that scene, rather than replacing it.
+        compose.waitUntilAtLeastOneExists(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"世界已就绪"),90000)
+        val world=checkNotNull(renderedWorld())
+        fun settled():JSONObject {
+            compose.waitUntil(60000) {
+                val d=worldDiagnostic(world,false)
+                d.getLong("generation")==runtime.latest.generation && d.getLong("gpuReadyFrames")>0 &&
+                    d.isNull("pendingPresentation") && !d.getBoolean("fencePending") &&
+                    !d.getBoolean("cameraInMotion") && d.optJSONObject("navigation")?.optBoolean("opening")==false
+            }
+            return worldDiagnostic(world)
+        }
+        val oldPresentation=settled().getLong("presentationIdentity")
+        runtime.start()
+        runtime.testRead().get(30,TimeUnit.SECONDS) // Same actor: wait for start(), which does not lock the UI.
         compose.onNodeWithTag("formal-normal-workbench").assertIsDisplayed()
-        assertSame(world,renderedWorld());val after=worldDiagnostic(world)
+        assertSame(world,renderedWorld())
+        val before=settled()
+        assertEquals(oldPresentation,before.getLong("presentationIdentity"))
+        compose.onNodeWithContentDescription("极简").assertIsDisplayed().performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("formal-minimal-panel"),15000)
+        compose.waitUntilDoesNotExist(hasTestTag("mode-transition"),15000)
+        compose.onNodeWithTag("formal-loading-art",useUnmergedTree=true).assertDoesNotExist()
+        compose.onNodeWithTag("formal-minimal-panel").assertIsDisplayed()
+        compose.onNodeWithTag("formal-minimal-panel").performTouchInput{doubleClick(Offset(width*.5f,height*.94f))}
+        compose.onNodeWithText("返回普通模式").assertIsDisplayed().performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("formal-normal-workbench"),15000)
+        compose.waitUntilDoesNotExist(hasTestTag("mode-transition"),15000)
+        compose.onNodeWithTag("formal-normal-workbench").assertIsDisplayed()
+        assertSame(world,renderedWorld());val after=settled()
         assertEquals(before.getLong("presentationIdentity"),after.getLong("presentationIdentity"))
         assertEquals(before.getJSONObject("ownerIdentities").toString(),after.getJSONObject("ownerIdentities").toString())
         assertEquals(before.getJSONObject("camera").toString(),after.getJSONObject("camera").toString())
