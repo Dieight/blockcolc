@@ -494,7 +494,8 @@ private fun NativeIntegrations(controller: NativeCloudController, account: Strin
     NativeSeparator()
     FormalTextAction(cloudText("关闭好友功能","Disable friends"),"close",{confirming=true},
         enabled=enabled&&!view.busy&&!view.accountPending)
-    NativeSheet(accountId.takeIf{confirming&&enabled},{cloudText("关闭好友功能？","Disable friends?")},{confirming=false}){
+    val disableTitle = cloudText("关闭好友功能？","Disable friends?")
+    NativeSheet(accountId.takeIf{confirming&&enabled},{disableTitle},{confirming=false}){
         NativeText(cloudText("好友关系会保留，但双方的聚落预览授权将被清除，重新开启后需再次授权。只想隐藏专注状态，请关闭对应的分享选项。",
             "Your friends stay connected, but both sides must grant settlement preview access again. To hide only your focus status, change its sharing option instead."),
             NativeTextRole.BODY)
