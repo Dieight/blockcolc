@@ -1,5 +1,6 @@
 package com.blockcolc.world.generation
 
+import com.blockcolc.world.NativePacketBuffers
 import java.nio.FloatBuffer
 import java.nio.IntBuffer
 import java.util.Collections
@@ -21,17 +22,21 @@ sealed interface OriginalDrawMaterial {
  * surface has one instance but may contain many source cells. -1 means the
  * geometry is already owner-local, not an invented source voxel identity. */
 class OriginalDrawBatch internal constructor(val route:OriginalDrawRoute,val geometry:BlockGeometry,val material:OriginalDrawMaterial,val emission:EffectiveEmission,
-    private val members:IntArray,private val instances:IntArray,private val matrix:FloatArray,private val ao:FloatArray,private val faceAo:IntArray,
+    private val members:IntArray,private val instances:IntArray,matrix:FloatBuffer,private val ao:FloatArray,private val faceAo:IntArray,
     private val response:IntArray=IntArray(instances.size)) {
+    internal constructor(route:OriginalDrawRoute,geometry:BlockGeometry,material:OriginalDrawMaterial,emission:EffectiveEmission,
+        members:IntArray,instances:IntArray,matrix:FloatArray,ao:FloatArray,faceAo:IntArray,response:IntArray=IntArray(instances.size)):
+        this(route,geometry,material,emission,members,instances,FloatBuffer.wrap(matrix),ao,faceAo,response)
+    private val transforms=matrix.slice().asReadOnlyBuffer()
     val instanceCount get()=instances.size
-    init {require(matrix.size==instances.size*16&&ao.size==instances.size&&faceAo.size==instances.size&&response.size==instances.size)}
+    init {require(transforms.remaining()==instances.size*16&&ao.size==instances.size&&faceAo.size==instances.size&&response.size==instances.size)}
     fun members():IntBuffer=IntBuffer.wrap(members).asReadOnlyBuffer()
     fun instanceMembers():IntBuffer=IntBuffer.wrap(instances).asReadOnlyBuffer()
-    fun matrices():FloatBuffer=FloatBuffer.wrap(matrix).asReadOnlyBuffer()
+    fun matrices():FloatBuffer=transforms.asReadOnlyBuffer()
     fun occlusion():FloatBuffer=FloatBuffer.wrap(ao).asReadOnlyBuffer()
     fun faceOcclusion():IntBuffer=IntBuffer.wrap(faceAo).asReadOnlyBuffer()
     fun materialResponse():IntBuffer=IntBuffer.wrap(response).asReadOnlyBuffer()
-    val instanceByteSize get()=(members.size+instances.size+matrix.size+ao.size+faceAo.size+response.size)*4L
+    val instanceByteSize get()=(members.size+instances.size+transforms.remaining()+ao.size+faceAo.size+response.size)*4L
 }
 
 /** Original route only. Fluid cells retain their packed surface inputs, and
@@ -59,6 +64,29 @@ class OriginalStructure internal constructor(val inputKey:String,val sourceCount
 class OriginalStructureCompiler(private val styles:OriginalMaterialStyles=OriginalMaterialStyles(),private val shapePlans:OriginalBlockShapes=OriginalBlockShapes(),
     private val components:OriginalGeometryCompiler=OriginalGeometryCompiler(),private val assetBudget:Long=16L*1024*1024) {
     private data class StateKey(val id:String?,val properties:List<Pair<String,String>>,val material:String)
+    // A landmark cell can outlive the grouping pass in two lists. Keep only
+    // primitive indices, not one retained Integer per membership per cell.
+    private class MemberIndices : AbstractList<Int>() {
+        private var rows=IntArray(8)
+        override var size=0
+            private set
+        override fun get(index:Int):Int {
+            if(index !in 0 until size)throw IndexOutOfBoundsException()
+            return rows[index]
+        }
+        fun append(index:Int) {
+            if(size==rows.size)rows=rows.copyOf(size*2)
+            rows[size++]=index
+        }
+        fun snapshot()=rows.copyOf(size)
+    }
+    // The old scene remains visible while the replacement is prepared.
+    // Back large source transforms with the same scoped worker storage as
+    // final packet rows. No per-batch file for tiny groups or JVM callers.
+    private fun matrices(count:Int):FloatBuffer =
+        if(count>=1024 && NativePacketBuffers.hasPlatformAllocator)NativePacketBuffers.floats(count*16)
+        else FloatBuffer.allocate(count*16)
+
     private val details=OriginalBlockDetails(styles)
     private val fluidPlanner=OriginalFluids(styles)
     private class Asset(val geometry:BlockGeometry?=null,val texture:OriginalDetailTexture?=null) {val bytes=(geometry?.byteSize?:0)+(texture?.byteSize?:0)+256}
@@ -88,7 +116,7 @@ class OriginalStructureCompiler(private val styles:OriginalMaterialStyles=Origin
                 yield(index)
             }
         }
-        val invisible=ArrayList<Int>();val fluids=ArrayList<Int>();val entities=ArrayList<Int>();val remaining=ArrayList<Int>()
+        val invisible=ArrayList<Int>();val fluids=ArrayList<Int>();val entities=ArrayList<Int>();val remaining=MemberIndices()
         val flowers=linkedMapOf<String,MutableList<Int>>();val detailGroups=linkedMapOf<StateKey,Pair<List<DetailCuboid>,MutableList<Int>>>();val glass=linkedMapOf<String,MutableList<Int>>()
         for(index in order) {
             if(index%128==0)checkpoint();val v=voxels[index]
@@ -103,15 +131,16 @@ class OriginalStructureCompiler(private val styles:OriginalMaterialStyles=Origin
             if(parts!=null){detailGroups.getOrPut(key){parts to arrayListOf()}.second.add(index);continue}
             if(ConnectedOriginalGlass.accepts(v)){glass.getOrPut(v.sourceBlockId?:"builtin:glass"){arrayListOf()}.add(index);continue}
             if(styles.fluid(v.sourceBlockId)!=null){fluids+=index;continue}
-            remaining+=index
+            remaining.append(index)
         }
         val batches=ArrayList<OriginalDrawBatch>();val noEmission=EffectiveEmission("",0)
         fun batch(route:OriginalDrawRoute,geometry:BlockGeometry,material:OriginalDrawMaterial,members:List<Int>,emission:EffectiveEmission=noEmission,transforms:(Int)->BlockTransform,
             occlusion:Boolean=false) {
-            val matrices=FloatArray(members.size*16);val ao=FloatArray(members.size);val face=IntArray(members.size)
-            for((i,index)in members.withIndex()){if(i%128==0)checkpoint();val m=transforms(index);for(j in 0..15)matrices[i*16+j]=m[j].toFloat().also{require(it.isFinite())}
+            val matrices=matrices(members.size);val ao=FloatArray(members.size);val face=IntArray(members.size)
+            for((i,index)in members.withIndex()){if(i%128==0)checkpoint();val m=transforms(index);for(j in 0..15)matrices.put(i*16+j,m[j].toFloat().also{require(it.isFinite())})
                 if(occlusion){ao[i]=recipe.occlusion(index);face[i]=recipe.faceWord(index)}}
-            val ids=members.toIntArray();batches+=OriginalDrawBatch(route,geometry,material,emission,ids,ids,matrices,ao,face)
+            val ids=if(members is MemberIndices)members.snapshot()else members.toIntArray()
+            batches+=OriginalDrawBatch(route,geometry,material,emission,ids,ids,matrices,ao,face)
         }
         for((key,members)in flowers) {
             checkpoint();val geometry=asset("plant:$key"){Asset(geometry=OriginalFlowers.geometry(key))}.geometry!!
@@ -132,9 +161,9 @@ class OriginalStructureCompiler(private val styles:OriginalMaterialStyles=Origin
         }
         for(plan in listOf(fluidPlanner.waterlogged(voxels,cancelled=cancelled),fluidPlanner.free(voxels,cancelled=cancelled)))for(fluid in plan.batches) {
             checkpoint();val entries=fluid.entries.filter{it.sourceIndex !in if(fluid.waterlogged)excludedWaterloggedFluids else excludedFreeFluids};if(entries.isEmpty())continue
-            val members=IntArray(entries.size){entries[it].sourceIndex};val matrices=FloatArray(members.size*16)
+            val members=IntArray(entries.size){entries[it].sourceIndex};val matrices=matrices(members.size)
             for((i,index)in members.withIndex()){if(i%128==0)checkpoint();val v=voxels[index];val transform=BlockTransform.translation(v.x,v.y,v.z)
-                for(j in 0..15)matrices[i*16+j]=transform[j].toFloat().also{require(it.isFinite())}}
+                for(j in 0..15)matrices.put(i*16+j,transform[j].toFloat().also{require(it.isFinite())})}
             val geometry=asset("fluid:${fluid.faceMask}:${fluid.waterlogged}"){Asset(geometry=OriginalFluids.geometry(fluid.faceMask,fluid.waterlogged))}.geometry!!
             batches+=OriginalDrawBatch(OriginalDrawRoute.FLUID,geometry,OriginalDrawMaterial.Fluid(fluid.kind,fluid.waterlogged),noEmission,members,members,matrices,FloatArray(members.size),
                 IntArray(members.size){entries[it].packedMetadata},IntArray(members.size){entries[it].packedCorners})
@@ -144,14 +173,14 @@ class OriginalStructureCompiler(private val styles:OriginalMaterialStyles=Origin
         for(part in compiled.batches) {
             checkpoint();val indices=part.voxelIndices();val members=IntArray(indices.remaining()){static[indices.get()]}
             val matrix=part.matrices();batches+=OriginalDrawBatch(OriginalDrawRoute.COMPONENT,part.geometry,OriginalDrawMaterial.Pattern(part.material),part.emission,
-                members,members,FloatArray(matrix.remaining()){matrix.get()},FloatArray(members.size){recipe.occlusion(members[it])},IntArray(members.size){recipe.faceWord(members[it])})
+                members,members,matrix,FloatArray(members.size){recipe.occlusion(members[it])},IntArray(members.size){recipe.faceWord(members[it])})
         }
         data class CubeKey(val material:OriginalVisualStyle,val emission:EffectiveEmission)
-        val cubes=linkedMapOf<CubeKey,MutableList<Int>>();val styleCache=HashMap<Pair<String?,String>,OriginalVisualStyle>()
+        val cubes=linkedMapOf<CubeKey,MemberIndices>();val styleCache=HashMap<Pair<String?,String>,OriginalVisualStyle>()
         for(index in remaining)if(index !in handled){
             if(index%128==0)checkpoint();val v=voxels[index];val identity=v.sourceBlockId to v.materialId
             val style=styleCache[identity]?:styles.voxel(v).also{if(styleCache.size<4096)styleCache[identity]=it}
-            cubes.getOrPut(CubeKey(style,OriginalEmission.effective(v))){arrayListOf()}.add(index)
+            cubes.getOrPut(CubeKey(style,OriginalEmission.effective(v))){MemberIndices()}.append(index)
         }
         for((key,members)in cubes){checkpoint();batch(OriginalDrawRoute.CUBE,cube,OriginalDrawMaterial.Pattern(key.material),members,key.emission,
             transforms={i->voxels[i].let{BlockTransform.translation(it.x,it.y,it.z)}},occlusion=true)}
