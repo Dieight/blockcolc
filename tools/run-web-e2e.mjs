@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -9,8 +10,10 @@ import { fullRunExitCode, shouldStopFullRun } from './full-run-policy.mjs';
 const toolsDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.dirname(toolsDirectory);
 const webRoot = path.join(repositoryRoot, 'apps', 'web');
-const viteEntry = path.join(repositoryRoot, 'node_modules', 'vite', 'bin', 'vite.js');
-const playwrightEntry = path.join(repositoryRoot, 'node_modules', '@playwright', 'test', 'cli.js');
+// Resolve from the web workspace. Vitest can keep a different Vite at the repository root.
+const webRequire = createRequire(path.join(webRoot, 'package.json'));
+const viteEntry = path.join(path.dirname(webRequire.resolve('vite/package.json')), 'bin', 'vite.js');
+const playwrightEntry = webRequire.resolve('@playwright/test/cli');
 const commandArguments = process.argv.slice(2);
 const diagnosticMode = commandArguments.includes('--diagnostics');
 const productionMode = commandArguments.includes('--production');
