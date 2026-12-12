@@ -22,6 +22,7 @@ import com.blockcolc.world.NativeSceneCamera
 import com.blockcolc.world.NativeSceneEnvironment
 import com.blockcolc.world.NativeViewportWindow
 import com.blockcolc.world.NativeWorldNavigation
+import com.blockcolc.world.WorldOrbitTouch
 import com.blockcolc.world.WorldInterfacePackets
 import com.blockcolc.world.WorldInterfaceCompiler
 import com.blockcolc.world.WorldInterfaceTarget
@@ -263,7 +264,7 @@ class NativeWorldView(
     private var scaleStartX=0f
     private var scaleMinutes=0
     private var scaleMoved=false
-    private var motionTime=0L;private var flingX=0.0;private var flingY=0.0
+    private var orbitTouch: WorldOrbitTouch? = null
     private var installedInterface=listOf<Long>()
     @Volatile private var projectedInterface:List<WorldInterfaceTarget> = emptyList()
     @Volatile private var settledShot:com.blockcolc.world.WorldInterfaceShot?=null
@@ -1335,7 +1336,10 @@ class NativeWorldView(
         val c = camera ?: return; val r = renderer ?: return; val chain = swap ?: return; val v = view ?: return
         try {
             advanceDaylight(timestamp)
-            if(navigation?.advanceCoast(timestamp)==true)cameraDirty=true
+            if (navigation?.advanceCoast(timestamp) == true) {
+                outdoorUserBearing = navigation?.outdoorUserBearing
+                cameraDirty = true
+            }
             val edge=contourLight.sample(timestamp,immersiveStill)
             packets?.lightContour(edge)
             if(directedShot==com.blockcolc.world.WorldInterfaceShot.FOCUS && edge.opacity<=.002f && contourDrawn)clearContour()
@@ -1424,7 +1428,7 @@ class NativeWorldView(
                 }
                 if (cached) frameQueue?.submitted()
                 if(interfacePackets!=null)publishInterface()
-                if(!awaitingInterfacePlacement&&!pendingInkAdoption&&navigation?.transitionActive==false)
+                if(!awaitingInterfacePlacement&&!pendingInkAdoption&&navigation?.transitionActive==false && navigation?.holdingFlight != true)
                     settledShot=interfacePackets?.layout?.scene?.shot
                 cameraDirty = false; gestureChangedCamera = false; lastDrawNs = timestamp
                 if (fences.pendingInteriorFrame && departingInterior == null && navigation?.transitionActive != true) {
@@ -1483,7 +1487,7 @@ class NativeWorldView(
             } else {
                 requestFrame()
             }
-            if(animated || inkDeparture?.finished(timestamp)==false || revealingDestination && !awaitingInterfacePlacement ||
+            if(animated || inkDeparture?.finished(timestamp)==false || revealingDestination && !awaitingInterfacePlacement && navigation?.holdingFlight != true ||
                 skyFlight!=null || navigation?.coasting==true || mayTravel && navigation?.transitionActive==true ||
                 sceneMotion && contourDrawn && edge.opacity>.002f)requestFrame()
             if (measure != null && !measure.completed) requestFrame()
@@ -1495,13 +1499,34 @@ class NativeWorldView(
         }
     }
 
-    private var lastX=0f;private var lastY=0f
-    private var downX=0f;private var downY=0f;private var downTimeMs=0L;private var touchMoved=false;private var multiTouch=false;private var cameraMovedNotified=false
+    private var downTimeMs=0L;private var touchMoved=false;private var multiTouch=false;private var cameraMovedNotified=false
     private var chordStartX=0f;private var chordStartY=0f;private var chordSpan=0.0;private var chordPinched=false
     private var deferredClockTap:Runnable?=null;private var clockTapTime=0L;private var clockTapId:String?=null
     private var pinchDistance=0.0;private var pinchCenter=0.0
     private val touchSlop=android.view.ViewConfiguration.get(context).scaledTouchSlop
     private fun pinchReference(event:MotionEvent){pinchDistance=hypot((event.getX(1)-event.getX(0)).toDouble(),(event.getY(1)-event.getY(0)).toDouble());pinchCenter=(event.getY(0)+event.getY(1))/2.0}
+
+    private fun releaseInterfaceTap() {
+        navigation?.releaseTap()
+        requestFrame()
+    }
+
+    private fun moveOrbit(event: MotionEvent) {
+        val contact = orbitTouch ?: return
+        val rotate = { dx: Double, dy: Double ->
+            touchMoved = true
+            if (!cameraMovedNotified) {
+                cameraMovedNotified = true
+                onCameraMoved?.invoke()
+            }
+            render.post { moveCamera { drag(dx, dy) } }
+            Unit
+        }
+        for (i in 0 until event.historySize) {
+            contact.move(event.getHistoricalX(i), event.getHistoricalY(i), event.getHistoricalEventTime(i), rotate)
+        }
+        contact.move(event.x, event.y, event.eventTime, rotate)
+    }
 
     private fun interfaceTouch(event:MotionEvent):Boolean {
         val density=resources.displayMetrics.density.toDouble()
@@ -1509,7 +1534,9 @@ class NativeWorldView(
         if(event.actionMasked==MotionEvent.ACTION_DOWN&&(visibleBottom?.let{event.y>=it}==true||event.y<0f))return false
         if(event.actionMasked==MotionEvent.ACTION_DOWN){
             val touch=visibleInk
-            motionTime=event.eventTime;flingX=0.0;flingY=0.0
+            downTimeMs = event.eventTime
+            touchMoved = false; multiTouch = false; cameraMovedNotified = false
+            orbitTouch = null
             if(touch?.packets?.layout?.scene?.shot==com.blockcolc.world.WorldInterfaceShot.GALLERY){
                 val track=touch.target(event.x,event.y){it=="gallery/track"}
                 val id=if(track==null)touch.visibleBuildingAt(event.x,event.y) else null
@@ -1543,9 +1570,9 @@ class NativeWorldView(
                     val dx=event.x-drag.x;val dy=event.y-drag.y
                     drag.touch.move(dx,dy)
                     if(drag.building!=null && abs(dy)>touchSlop && abs(dy)>abs(dx)*1.3){
-                        heldGallery=null;touchMoved=true;multiTouch=false
-                        downX=drag.x;downY=drag.y;lastX=event.x;lastY=event.y;onCameraMoved?.invoke()
-                        render.post{moveCamera{drag(dx/density,dy/density)}}
+                        heldGallery = null
+                        orbitTouch = WorldOrbitTouch(drag.x, drag.y, downTimeMs, density, touchSlop)
+                        moveOrbit(event)
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -1554,12 +1581,12 @@ class NativeWorldView(
                     val scene = visibleInk?.packets?.layout?.scene
                     val action = if (scene?.shot == com.blockcolc.world.WorldInterfaceShot.GALLERY &&
                         (drag.building == null || drag.building == scene.buildingId)) drag.touch.finish(dx,dy) else null
-                    render.post{navigation?.releaseTap();lastPickId=drag.building?:drag.track?.id;pickCount++}
+                    render.post{releaseInterfaceTap();lastPickId=drag.building?:drag.track?.id;pickCount++}
                     action?.let(onInterfaceAction)
                 }
                 MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_POINTER_DOWN -> {
                     heldGallery=null;parent?.requestDisallowInterceptTouchEvent(false)
-                    render.post{navigation?.releaseTap()}
+                    render.post{releaseInterfaceTap()}
                     if(event.actionMasked==MotionEvent.ACTION_POINTER_DOWN){
                         multiTouch=true;touchMoved=true;cameraMovedNotified=false;pinchReference(event)
                         chordStartX=(event.getX(1)+event.x)/2;chordStartY=(event.getY(1)+event.y)/2
@@ -1575,12 +1602,12 @@ class NativeWorldView(
                     day.hit.target(event.x,event.y){it.startsWith("day/")}?.let{day.last=it.id.removePrefix("day/")}
                     if(event.actionMasked==MotionEvent.ACTION_UP){
                         heldDay=null;parent?.requestDisallowInterceptTouchEvent(false)
-                        render.post{navigation?.releaseTap();lastPickId="day/"+day.last;pickCount++}
+                        render.post{releaseInterfaceTap();lastPickId="day/"+day.last;pickCount++}
                         onInterfaceAction(if(day.first==day.last)"day/"+day.first else "day-range/"+day.first+"/"+day.last)
                     }
                 }
                 MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_POINTER_DOWN->{
-                    heldDay=null;parent?.requestDisallowInterceptTouchEvent(false);render.post{navigation?.releaseTap()}
+                    heldDay=null;parent?.requestDisallowInterceptTouchEvent(false);render.post{releaseInterfaceTap()}
                     if(event.actionMasked==MotionEvent.ACTION_POINTER_DOWN){
                         multiTouch=true;touchMoved=true;pinchReference(event);chordPinched=true
                     }
@@ -1597,7 +1624,7 @@ class NativeWorldView(
                     if(held.startOnTap && !scaleMoved){
                         if(event.actionMasked==MotionEvent.ACTION_UP){
                             heldScale=null;parent?.requestDisallowInterceptTouchEvent(false)
-                            render.post{contourLight.drag(null);navigation?.releaseTap()};onInterfaceAction("timer/start")
+                            render.post{contourLight.drag(null);releaseInterfaceTap()};onInterfaceAction("timer/start")
                         }
                         return true
                     }
@@ -1609,12 +1636,12 @@ class NativeWorldView(
                     }
                     if(event.actionMasked==MotionEvent.ACTION_UP){
                         heldScale=null;parent?.requestDisallowInterceptTouchEvent(false)
-                        render.post{contourLight.drag(null);navigation?.releaseTap()};onInterfaceAction("time/commit/"+minutes)
+                        render.post{contourLight.drag(null);releaseInterfaceTap()};onInterfaceAction("time/commit/"+minutes)
                     }
                 }
                 MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_POINTER_DOWN->{
                     heldScale=null
-                    parent?.requestDisallowInterceptTouchEvent(false);render.post{contourLight.drag(null);navigation?.releaseTap()}
+                    parent?.requestDisallowInterceptTouchEvent(false);render.post{contourLight.drag(null);releaseInterfaceTap()}
                     onInterfaceAction("time/cancel")
                     if(event.actionMasked==MotionEvent.ACTION_POINTER_DOWN){
                         multiTouch=true;touchMoved=true;pinchReference(event);chordPinched=true
@@ -1624,7 +1651,9 @@ class NativeWorldView(
             return true
         }
         when(event.actionMasked){
-            MotionEvent.ACTION_DOWN->{downX=event.x;downY=event.y;downTimeMs=event.eventTime;lastX=event.x;lastY=event.y;touchMoved=false;multiTouch=false;cameraMovedNotified=false;pinchDistance=0.0;parent?.requestDisallowInterceptTouchEvent(true)
+            MotionEvent.ACTION_DOWN->{
+                orbitTouch = WorldOrbitTouch(event.x, event.y, downTimeMs, density, touchSlop)
+                pinchDistance=0.0;parent?.requestDisallowInterceptTouchEvent(true)
                 render.post{navigation?.gesture(true);if(optimizeRendering)gestureChangedCamera=false}}
             MotionEvent.ACTION_POINTER_DOWN->{multiTouch=true;if(event.pointerCount==2){
                 pinchReference(event);chordStartX=(event.getX(1)+event.x)/2;chordStartY=(event.getY(1)+event.y)/2;chordSpan=pinchDistance;chordPinched=false
@@ -1645,31 +1674,37 @@ class NativeWorldView(
                         if(!cameraMovedNotified){cameraMovedNotified=true;onCameraMoved?.invoke()}
                         render.post{moveCamera{pinch(before,current,delta)}}
                     }}
-                else if(event.pointerCount==1&&!multiTouch){val dx=(event.x-lastX)/density;val dy=(event.y-lastY)/density;lastX=event.x;lastY=event.y
-                    if(hypot(event.x-downX,event.y-downY)>touchSlop)touchMoved=true
-                    if(touchMoved){
-                        val dt=((event.eventTime-motionTime).coerceIn(5L,100L))/1000.0
-                        flingX=flingX*.46+dx/dt*.54;flingY=flingY*.46+dy/dt*.54;motionTime=event.eventTime
-                        if(!cameraMovedNotified){cameraMovedNotified=true;onCameraMoved?.invoke()}
-                        render.post{moveCamera{drag(dx,dy)}}
-                    }}
+                else if (event.pointerCount == 1 && !multiTouch) moveOrbit(event)
             }
-            MotionEvent.ACTION_UP->{parent?.requestDisallowInterceptTouchEvent(false)
-                val plainTap=!touchMoved&&!multiTouch
-                val drift=touchMoved && !multiTouch && event.eventTime-motionTime in 0..80L && hasWorldInterface
-                val vx=flingX;val vy=flingY
+            MotionEvent.ACTION_UP->{
+                parent?.requestDisallowInterceptTouchEvent(false)
+                if (!multiTouch) moveOrbit(event)
+                val contact = orbitTouch
+                orbitTouch = null
+                val plainTap = !touchMoved && !multiTouch
+                val drift = !multiTouch && hasWorldInterface && contact?.canCoast(event.eventTime) == true
                 render.post{
-                    if(plainTap)navigation?.releaseTap() else navigation?.gesture(false)
-                    if(drift && !immersiveStill){navigation?.coast(vx,vy,System.nanoTime());requestFrame()}
+                    if(plainTap)releaseInterfaceTap() else navigation?.gesture(false)
+                    if (drift && !immersiveStill && contact != null) {
+                        navigation?.coast(contact.velocityX, contact.velocityY, System.nanoTime())
+                        requestFrame()
+                    }
                     if(optimizeRendering)gestureChangedCamera=false
                 }
-                if(!touchMoved&&!multiTouch&&hypot(event.x-downX,event.y-downY)<=touchSlop){performClick();onWorldTap?.invoke();val x=event.x.toDouble();val y=event.y.toDouble()
+                if (plainTap && contact != null) {performClick();onWorldTap?.invoke();val x=event.x.toDouble();val y=event.y.toDouble()
                     val held=event.eventTime-downTimeMs>=android.view.ViewConfiguration.getLongPressTimeout()
                     render.post{if(!closed&&active&&!failed)queryPick(x,y,held)}
                 }
             }
-            MotionEvent.ACTION_CANCEL->{parent?.requestDisallowInterceptTouchEvent(false);multiTouch=false;touchMoved=false;cameraMovedNotified=false;pinchDistance=0.0
-                render.post{navigation?.gesture(false);if(optimizeRendering)gestureChangedCamera=false}}
+            MotionEvent.ACTION_CANCEL->{
+                val plainTap = !touchMoved && !multiTouch
+                orbitTouch = null
+                parent?.requestDisallowInterceptTouchEvent(false);multiTouch=false;touchMoved=false;cameraMovedNotified=false;pinchDistance=0.0
+                render.post {
+                    if (plainTap) releaseInterfaceTap() else navigation?.gesture(false)
+                    if (optimizeRendering) gestureChangedCamera = false
+                }
+            }
         }
         return true
     }
@@ -1721,7 +1756,7 @@ class NativeWorldView(
     }
 
     private fun queryPick(x:Double,y:Double,held:Boolean=false){
-        if (scenePlayback != null) return
+        if (scenePlayback != null || hasWorldInterface && visibleInk == null) return
         // Walls and furniture must not become invisible pick-through surfaces
         // that unexpectedly select a building behind the viewer.
         val indoor=navigation?.indoors==true

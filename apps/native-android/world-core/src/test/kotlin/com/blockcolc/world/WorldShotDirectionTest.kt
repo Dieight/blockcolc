@@ -60,6 +60,106 @@ class WorldShotDirectionTest {
         orbit.gesture(true);val caught=orbit.frame
         assertFalse(orbit.advanceCoast(1_990_000_000));assertEquals(caught,orbit.frame)
     }
+    private fun closeCamera(shot: WorldInterfaceShot, aspect: Double, reduced: Boolean = false): NativeWorldNavigation {
+        val camera = camera(false)
+        return NativeWorldNavigation(camera, listOf(house), aspect).apply {
+            face(this, camera, shot)
+            val cue = ImmersiveCameraCue(ImmersiveShot.TIMER, house.id)
+            direct(cue, true)
+            if (!reduced) direct(cue, false)
+        }
+    }
+
+    @Test fun theSameNearDragTurnsTheSameAngleEvenWhenAndroidBatchesMoves() {
+        for (shot in listOf(WorldInterfaceShot.QUICK, WorldInterfaceShot.ARMED, WorldInterfaceShot.FOCUS)) {
+            for (aspect in listOf(.46, 2.17)) {
+                val orbit = closeCamera(shot, aspect)
+                val start = orbit.frame
+                for (length in listOf(16.0, -40.0, 90.0)) {
+                    var expected: Double? = null
+                    for (count in listOf(1, 2, 4, 8, 16)) {
+                        orbit.gesture(true)
+                        repeat(count) { orbit.drag(length / count, 0.0) }
+                        val turn = orbit.frame.azimuth - start.azimuth
+                        assertTrue("correct direction", turn * length > 0)
+                        if (expected == null) expected = turn else assertEquals(expected, turn, 1e-10)
+                        repeat(8) { orbit.drag(-length / 8, 0.0) }
+                        orbit.gesture(false)
+                        assertEquals("same contact returning to origin", start.azimuth, orbit.frame.azimuth, 1e-10)
+                        assertEquals(start.pitch, orbit.frame.pitch, 1e-10)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun releaseSpeedDecaysWithoutAnyExtraAccelerationFromFramesOrFrameDrops() {
+        fun coast(stepMs: Long, reduced: Boolean, drag: Double): Double {
+            val orbit = closeCamera(WorldInterfaceShot.QUICK, .46, reduced)
+            orbit.gesture(true)
+            orbit.drag(drag, 0.0)
+            orbit.gesture(false)
+            val release = orbit.frame
+            val start = 1_000_000_000L
+            orbit.coast(390.0, 55.0, start)
+            var previous = release.azimuth
+            var lastStep = Double.POSITIVE_INFINITY
+            for (age in stepMs..2000L step stepMs) {
+                orbit.advanceCoast(start + age * 1_000_000L)
+                val step = orbit.frame.azimuth - previous
+                assertTrue("no kick after releasing", step >= 0.0 && step <= lastStep + 1e-10)
+                lastStep = step
+                previous = orbit.frame.azimuth
+            }
+            assertFalse(orbit.coasting)
+            return orbit.frame.azimuth - release.azimuth
+        }
+        for (drag in listOf(0.0, 16.0, 54.0)) {
+            val reference = coast(8, false, drag)
+            assertTrue(reference > 0.0)
+            for (step in listOf(16L, 32L, 96L, 256L)) assertEquals(reference, coast(step, false, drag), 1e-9)
+            assertEquals(0.0, coast(16, true, drag), 0.0)
+        }
+    }
+
+    @Test fun touchingWithoutDraggingResumesTheInterruptedPushWithoutSkippingTheHoldTime() {
+        val orbit = closeCamera(WorldInterfaceShot.QUICK, .46)
+        val start = orbit.frame
+        face(orbit, camera(false), WorldInterfaceShot.ARMED)
+        orbit.advanceOpening(0)
+        orbit.advanceOpening(170_000_000L)
+        val touched = orbit.frame
+        orbit.gesture(true)
+        assertFalse(orbit.advanceOpening(900_000_000L))
+        assertEquals(touched, orbit.frame)
+        orbit.releaseTap()
+        orbit.advanceOpening(1_000_000_000L)
+        assertEquals(touched, orbit.frame)
+        orbit.advanceOpening(1_340_000_000L)
+        assertEquals(.948, orbit.frame.distance / start.distance, 1e-9)
+        assertFalse(orbit.transitionActive)
+    }
+
+    @Test fun aNewDestinationOrReducedMotionSupersedesTheFlightHeldByATap() {
+        for (reduced in listOf(false, true)) {
+            val orbit = closeCamera(WorldInterfaceShot.QUICK, .46)
+            val start = orbit.frame
+            face(orbit, camera(false), WorldInterfaceShot.ARMED)
+            orbit.advanceOpening(0)
+            orbit.advanceOpening(170_000_000L)
+            orbit.gesture(true)
+            assertTrue(orbit.holdingFlight)
+            if (reduced) orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER, house.id), true)
+            else face(orbit, camera(false), WorldInterfaceShot.FOCUS)
+            orbit.releaseTap()
+            assertFalse(orbit.holdingFlight)
+            assertEquals(!reduced, orbit.transitionActive)
+            orbit.advanceOpening(1_000_000_000L)
+            orbit.advanceOpening(1_920_000_000L)
+            assertEquals(if (reduced) .948 else .843, orbit.frame.distance / start.distance, 1e-9)
+        }
+    }
+
     @Test fun contourBreathesChangesDuringDragThenDissolvesOnFocus(){
         val light=WorldContourLight()
         light.change(WorldInterfaceShot.QUICK,1)
