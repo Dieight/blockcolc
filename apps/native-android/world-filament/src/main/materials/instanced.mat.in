@@ -26,8 +26,7 @@ material {
         { type : float, name : roughness },
         { type : float, name : metallic },
         { type : float, name : alphaCutoff },
-        { type : bool, name : flipV },
-        { type : bool, name : vertexColors },
+        { type : int, name : vertexFlags },
         { type : float3, name : effectDirection },
         { type : float3, name : effectLightTint },
         { type : float3, name : effectShadowTint },
@@ -126,7 +125,23 @@ vertex {
                     ? (localPosition.x < 0.0 ? nw : ne) : (localPosition.x < 0.0 ? sw : se)) - 0.5;
             }
         }
-        material.worldPosition = getWorldFromModelMatrix() * transform * localPosition;
+        // Packed with UV flip (1) and vertex tint (2) to fit matc's parameter limit.
+        if ((materialParams.vertexFlags & 4) != 0) {
+            // At a T junction the rasterizer rounds one long edge and two short
+            // edges independently. Overlap only the in-plane cell boundaries
+            // (~0.07 px head-on, at most 1/128 of a cell), never the face depth.
+            float3 axis = abs(material.sourceNormal.xyz);
+            float3 rim = vec3(equal(abs(localPosition.xyz), vec3(0.5))) * (vec3(1.0) - axis);
+            highp vec4 pivot = getWorldFromModelMatrix() * transform[3];
+            // clip.w tracks depth in perspective and is one in orthographic views.
+            highp float clipW = (getClipFromViewMatrix() * (getViewFromWorldMatrix() * pivot)).w;
+            highp float scale = abs(getClipFromViewMatrix()[1][1]) * materialParams.viewportSize.y;
+            highp float guard = clamp(0.14 * clipW / max(1.0, scale), 0.0, 1.0 / 128.0);
+            if (any(equal(axis, vec3(1.0)))) localPosition.xyz += sign(localPosition.xyz) * rim * guard;
+        }
+        // Adjacent cells must agree on the corner before subtracting the
+        // camera origin. (world * instance) * corner loses that property.
+        material.worldPosition = getWorldFromModelMatrix() * (transform * localPosition);
         if (materialParams.motionKind == 4) {
             material.sourcePosition.w = auxiliary.z;
             if (auxiliary.z < 0.5) material.worldPosition = getWorldFromModelMatrix() * vec4(0.0,0.0,0.0,1.0);
@@ -178,7 +193,7 @@ vertex {
             material.worldPosition = vec4(center + cameraAxes[0] * offset.x + cameraAxes[1] * offset.y, 1.0);
         }
         @NORMAL@
-        float4 vertexTint = materialParams.vertexColors ? material.color : float4(1.0);
+        float4 vertexTint = (materialParams.vertexFlags & 2) != 0 ? material.color : float4(1.0);
         if (materialParams.nativeSkyData[0].w > 0.5 && materialParams.nativeSkyData[0].w < 1.5) vertexTint.rgb =
             material.color.r * materialParams.nativeSkyData[0].xyz + material.color.g * materialParams.nativeSkyData[1].xyz
             + material.color.b * materialParams.nativeSkyData[2].xyz;
@@ -217,7 +232,7 @@ vertex {
             material.uv0 += (float2(mod(current, columns), floor(current / columns)) - cell) * cellSize / atlasSize;
             }
         }
-        if (materialParams.flipV) {material.uv0.y = 1.0 - material.uv0.y;material.sourceAtlas.y = 1.0 - material.sourceAtlas.y;}
+        if ((materialParams.vertexFlags & 1) != 0) {material.uv0.y = 1.0 - material.uv0.y;material.sourceAtlas.y = 1.0 - material.sourceAtlas.y;}
     }
 }
 fragment {

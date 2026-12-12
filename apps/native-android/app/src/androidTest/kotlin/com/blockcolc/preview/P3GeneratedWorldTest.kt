@@ -405,6 +405,82 @@ class P3GeneratedWorldTest {
                 .put("snow",afterSnow).put("recognized",recognized).put("clear",afterClear).put("scope","Generated Surface rain/snow movement, physical zoom density, visible-time pause, atomic weather owners and GPU reuse; not final weather/performance approval"))
         }finally{builder.clear();compiler.clear()}
     }
+    /** Compare equal-width faces with a two-half-height neighbour. Red behind
+     * the wall must remain visible through the one intended window, not through
+     * the T joints, for both the scenery owner and the building owner. */
+    @Test fun opaqueVoxelJunctionsStayClosedThroughCameraRotation() {
+        val centre = BlockPoint(-26.5, 7.5, 34.5)
+        val quad = NativeSkyGeometry.celestial() // unit XY face; no interior walls to hide a missed sample
+        val light = NativeEnvironment.sample(now, java.util.TimeZone.getTimeZone("UTC"), NativeLightingQuality.LOW,
+            40.0, 240.0, 100.0, override = NativeWeatherOverride(NativeWeatherKind.CLEAR)).lighting.copy(fog = null, exposure = 1f)
+        val volume = SourceCamera(36.0, listOf(listOf(-52.0,-18.0,30.0), listOf(-1.0,33.0,35.0)), 120.0,.82,.91,1.5,120.0)
+        fun matrix(x: Int, y: Float, z: Float, w: Float, h: Float) = floatArrayOf(
+            w,0f,0f,0f, 0f,h,0f,0f, 0f,0f,1f,0f, centre.x.toFloat()+x,centre.y.toFloat()+y,centre.z.toFloat()+z,1f)
+        fun wall(owner: String, columns: IntRange, voxel: Boolean): NativePacketSource {
+            val builder = NativePacketBuilder(owner)
+            if (owner == "world") builder.add(quad, NativeRenderMaterial(color = LinearRgb(1f,0f,0f), unlit = true, fog = false),
+                java.nio.FloatBuffer.wrap(matrix(0,0f,-2f,48f,48f)), castShadow = false, receiveShadow = false)
+            val rows = java.nio.FloatBuffer.allocate(columns.count() * 35 * 2 * 16)
+            for (x in columns) for (y in -17..17) {
+                if (x == 0 && y == 0) continue
+                if ((x+y) % 2 == 0) {
+                    rows.put(matrix(x,y-.25f,0f,1f,.5f))
+                    rows.put(matrix(x,y+.25f,0f,1f,.5f))
+                } else rows.put(matrix(x,y.toFloat(),0f,1f,1f))
+            }
+            rows.flip()
+            // The control has identical geometry but no per-voxel channels.
+            val aux = if (voxel) java.nio.FloatBuffer.allocate(rows.remaining() / 4) else null
+            builder.add(quad, NativeRenderMaterial(color = LinearRgb.BLACK, roughness = 1f, fog = false),
+                rows, aux = aux, castShadow = false, receiveShadow = false)
+            return builder.build()
+        }
+        val samples = JSONArray()
+        val totals = IntArray(2)
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        for (pass in 0..1) {
+            val walls = listOf(wall("world", -17..0, pass == 1), wall("building:seam-panel", 1..17, pass == 1))
+            for (i in 0..8) {
+                val angle = -.5037 + i * .126
+                val eye = BlockPoint(centre.x + 40.2*kotlin.math.sin(angle), centre.y + 5.1 + i*.34,
+                    centre.z + 40.2*kotlin.math.cos(angle))
+                val camera = NativeSceneCamera(centre, eye, 41.0, 31.0, volume)
+                present(NativeGeneratedScene(walls, light, SourcePost.NONE, camera, 0, samples.length()+1L), fixedCamera = true)
+                val copied = CountDownLatch(1)
+                val result = AtomicReference<android.graphics.Bitmap>()
+                foreground.scenario.onActivity { activity ->
+                    val view = checkNotNull(activity.generatedWorld)
+                    val image = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+                    assertTrue(view.copyBackdrop(image, handler) { ok -> if (ok) result.set(image); copied.countDown() })
+                }
+                assertTrue(copied.await(5, TimeUnit.SECONDS))
+                val frame = checkNotNull(result.get())
+                try {
+                    val w = frame.width; val h = frame.height; val row = IntArray(w)
+                    var left = 0; var right = 0; var window = 0
+                    for (y in h/8 until h*7/8) {
+                        frame.getPixels(row, 0, w, 0, y, w, 1)
+                        for (x in w/8 until w*7/8) {
+                            val pixel = row[x]
+                            if (android.graphics.Color.red(pixel) - android.graphics.Color.green(pixel) < 64) continue
+                            if (kotlin.math.abs(x - w/2) < w/12 && kotlin.math.abs(y - h/2) < h/12) window++
+                            else if (x < w/2) left++ else right++
+                        }
+                    }
+                    samples.put(JSONObject().put("pass",pass).put("angle",angle).put("window",window).put("landmark",left).put("building",right))
+                    if (i == 0 || left+right > 0) File(context.filesDir,"p3-world-$caseLabel-seams-$pass-$i.png").outputStream().use {
+                        assertTrue(frame.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
+                    }
+                    assertTrue("Missing positive control: $samples", window > 20)
+                    totals[pass] += left + right
+                } finally { frame.recycle() }
+            }
+        }
+        record("seams", JSONObject().put("angles", samples).put("control", totals[0]).put("voxel", totals[1]))
+        assertEquals("Visible background through opaque seams: $samples", 0, totals[1])
+    }
+
+
     @Test fun qualityAndWorldColourChangeOnTheSameWorldWithoutReplacingOwners(){
         val base=doubleArrayOf(.8,.6,.4)
         val source=NativePacketBuilder("world").also{packets->
