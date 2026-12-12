@@ -1503,7 +1503,7 @@ class NativeWorldView(
         }
     }
 
-    private var downTimeMs=0L;private var touchMoved=false;private var multiTouch=false;private var cameraMovedNotified=false
+    private var downTimeMs=0L;private var multiTouch=false;private var cameraMovedNotified=false
     private var chordStartX=0f;private var chordStartY=0f;private var chordSpan=0.0;private var chordPinched=false
     private var deferredClockTap:Runnable?=null;private var clockTapTime=0L;private var clockTapId:String?=null
     private var pinchDistance=0.0;private var pinchCenter=0.0
@@ -1518,7 +1518,6 @@ class NativeWorldView(
     private fun moveOrbit(event: MotionEvent) {
         val contact = orbitTouch ?: return
         val rotate = { dx: Double, dy: Double ->
-            touchMoved = true
             if (!cameraMovedNotified) {
                 cameraMovedNotified = true
                 onCameraMoved?.invoke()
@@ -1556,7 +1555,7 @@ class NativeWorldView(
                 onInterfaceAction("time/cancel")
             }
             downTimeMs = event.eventTime
-            touchMoved = false; multiTouch = false; cameraMovedNotified = false
+            multiTouch = false; cameraMovedNotified = false
             orbitTouch = null
             if(touch?.packets?.layout?.scene?.shot==com.blockcolc.world.WorldInterfaceShot.GALLERY){
                 val track=touch.target(event.x,event.y){it=="gallery/track"}
@@ -1621,7 +1620,7 @@ class NativeWorldView(
                     heldGallery=null;parent?.requestDisallowInterceptTouchEvent(false)
                     render.post{releaseInterfaceTap()}
                     if(event.actionMasked==MotionEvent.ACTION_POINTER_DOWN){
-                        multiTouch=true;touchMoved=true;cameraMovedNotified=false;pinchReference(event)
+                        multiTouch=true;cameraMovedNotified=false;pinchReference(event)
                         chordStartX=(event.getX(1)+event.x)/2;chordStartY=(event.getY(1)+event.y)/2
                         chordSpan=pinchDistance;chordPinched=false;render.post{navigation?.gesture(true)}
                     }
@@ -1642,7 +1641,7 @@ class NativeWorldView(
                 MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_POINTER_DOWN->{
                     heldDay=null;parent?.requestDisallowInterceptTouchEvent(false);render.post{releaseInterfaceTap()}
                     if(event.actionMasked==MotionEvent.ACTION_POINTER_DOWN){
-                        multiTouch=true;touchMoved=true;pinchReference(event);chordPinched=true
+                        multiTouch=true;pinchReference(event);chordPinched=true
                     }
                 }
             }
@@ -1677,7 +1676,6 @@ class NativeWorldView(
                     if (valid) onInterfaceAction("time/cancel")
                     if (pinch) {
                         multiTouch = true
-                        touchMoved = true
                         pinchReference(event)
                         chordPinched = true
                     }
@@ -1692,7 +1690,11 @@ class NativeWorldView(
         }
         when(event.actionMasked){
             MotionEvent.ACTION_DOWN->{
-                orbitTouch = WorldOrbitTouch(event.x, event.y, downTimeMs, density, touchSlop)
+                val nearWidth = when (visibleInk?.packets?.layout?.scene?.shot) {
+                    WorldInterfaceShot.QUICK, WorldInterfaceShot.ARMED, WorldInterfaceShot.FOCUS -> width
+                    else -> 0
+                }
+                orbitTouch = WorldOrbitTouch(event.x, event.y, downTimeMs, density, touchSlop, nearWidth)
                 pinchDistance=0.0;parent?.requestDisallowInterceptTouchEvent(true)
                 render.post{navigation?.gesture(true);if(optimizeRendering)gestureChangedCamera=false}}
             MotionEvent.ACTION_POINTER_DOWN->{multiTouch=true;if(event.pointerCount==2){
@@ -1721,7 +1723,7 @@ class NativeWorldView(
                 if (!multiTouch) moveOrbit(event)
                 val contact = orbitTouch
                 orbitTouch = null
-                val plainTap = !touchMoved && !multiTouch
+                val plainTap = !multiTouch && contact?.moved == false
                 val drift = !multiTouch && hasWorldInterface && contact?.canCoast(event.eventTime) == true
                 render.post{
                     if(plainTap)releaseInterfaceTap() else navigation?.gesture(false)
@@ -1731,12 +1733,12 @@ class NativeWorldView(
                     }
                     if(optimizeRendering)gestureChangedCamera=false
                 }
-                if (plainTap && contact != null) pickInterfaceTap(event)
+                if (plainTap) pickInterfaceTap(event)
             }
             MotionEvent.ACTION_CANCEL->{
-                val plainTap = !touchMoved && !multiTouch
+                val plainTap = !multiTouch && orbitTouch?.moved == false
                 orbitTouch = null
-                parent?.requestDisallowInterceptTouchEvent(false);multiTouch=false;touchMoved=false;cameraMovedNotified=false;pinchDistance=0.0
+                parent?.requestDisallowInterceptTouchEvent(false);multiTouch=false;cameraMovedNotified=false;pinchDistance=0.0
                 render.post {
                     if (plainTap) releaseInterfaceTap() else navigation?.gesture(false)
                     if (optimizeRendering) gestureChangedCamera = false

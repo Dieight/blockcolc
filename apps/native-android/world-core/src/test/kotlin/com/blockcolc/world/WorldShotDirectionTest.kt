@@ -93,6 +93,29 @@ class WorldShotDirectionTest {
         }
     }
 
+    @Test fun shortDirectorSwipesStayFineOnLandscapePhonesAndTabletsIncludingInertia() {
+        val screens = listOf(Triple(1080, 2340, 2.75), Triple(2340, 1080, 2.75),
+            Triple(2560, 1600, 2.0), Triple(1600, 2560, 2.0), Triple(2880, 1800, 1.75))
+        for ((w, h, density) in screens) {
+            val slop = (8 * density).roundToInt()
+            val distance = max(w * .036f, slop * 2f + 2f).toInt()
+            var reference: Double? = null
+            for (steps in listOf(1, 9, 36)) {
+                val orbit = closeCamera(WorldInterfaceShot.QUICK, w.toDouble() / h)
+                val start = orbit.frame.azimuth
+                val touch = WorldOrbitTouch(0f, 0f, 0, density, slop, w)
+                orbit.gesture(true)
+                for (i in 1..steps) touch.move(distance * i.toFloat() / steps, 0f, 360L * i / steps, orbit::drag)
+                orbit.gesture(false)
+                orbit.coast(touch.velocityX, touch.velocityY, 1_000_000_000L)
+                orbit.advanceCoast(2_000_000_000L)
+                val degrees = Math.toDegrees(orbit.frame.azimuth - start)
+                assertTrue("${w}x$h @ $density: $degrees", degrees > .5 && degrees <= 7.0)
+                if (reference == null) reference = degrees else assertEquals(reference, degrees, .0001)
+            }
+        }
+    }
+
     @Test fun releaseSpeedDecaysWithoutAnyExtraAccelerationFromFramesOrFrameDrops() {
         fun coast(stepMs: Long, reduced: Boolean, drag: Double): Double {
             val orbit = closeCamera(WorldInterfaceShot.QUICK, .46, reduced)

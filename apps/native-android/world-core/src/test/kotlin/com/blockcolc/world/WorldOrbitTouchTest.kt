@@ -29,6 +29,14 @@ class WorldOrbitTouchTest {
         }
     }
 
+    @Test fun waitingBeforeLiftDoesNotLaunchTheLastFastSample() {
+        val contact = WorldOrbitTouch(0f, 0f, 0L, 1.0, 8)
+        contact.move(40f, 0f, 100L) { _, _ -> }
+        assertTrue(contact.velocityX > 390.0)
+        contact.move(40f, 0f, 170L) { _, _ -> fail("stationary fingers cannot turn the camera") }
+        assertTrue(contact.velocityX in 0.0..20.0)
+    }
+
     @Test fun tappingInsideSlopNeverMovesTheCameraOrStartsInertia() {
         val contact = WorldOrbitTouch(120f, 180f, 0, 2.75, 22)
         for (i in 1..10) contact.move(120f + i, 180f - i, i * 8L) { _, _ -> fail("inside slop") }
