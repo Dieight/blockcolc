@@ -1156,6 +1156,8 @@ class P3NativePagesTest {
                         compose.waitUntilAtLeastOneExists(hasTestTag("formal-minimal-panel"), 15000)
                         compose.waitUntilDoesNotExist(hasTestTag("mode-transition"), 15000)
                         assertLampInPanel(true)
+                        compose.onNodeWithContentDescription("结束时间，上下滑动或按方向键调整")
+                            .performSemanticsAction(SemanticsActions.SetProgress) { it(3f) }
                         compose.waitUntil(20000) {
                             val f = frame()
                             !f.getBoolean("cameraInMotion") && (f.optJSONArray("houseTargets")?.length() ?: 0) >= 2
@@ -1228,6 +1230,10 @@ class P3NativePagesTest {
                     compose.onNodeWithContentDescription("关闭好友信息").performTouchInput { click() }
                     assertLampInPanel(true)
                     if (minimal) {
+                        val clock = compose.onNodeWithContentDescription("结束时间，上下滑动或按方向键调整")
+                        val remaining = clock.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+                        assertTrue("The clock draft was lost behind the friend page", remaining > 1f)
+                        screen("friends-minimal-return")
                         repeat(2) {
                             compose.onNodeWithTag("minimal-info-pager").performTouchInput { swipeLeft() }
                             compose.waitForIdle()
