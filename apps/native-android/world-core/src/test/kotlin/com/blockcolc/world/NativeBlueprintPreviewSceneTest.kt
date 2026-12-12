@@ -28,6 +28,15 @@ class NativeBlueprintPreviewSceneTest {
             }
         }finally{compiler.clear()}
     }
+    @Test fun smallQuestionMarkFitsTheFrontalPreviewCamera(){
+        val source=BlueprintSnapshot.read(BuiltinBlueprintCatalog.load().content(BuiltinBlueprintCatalog.QUESTION_MARK_ID).json())
+        val compiler=NativeBlueprintPreviewScene()
+        try{
+            val preview=compiler.prepare(source,false,.75)
+            assertEquals(SourceCamera.MIN_FRAMING_RADIUS,preview.camera.volume.framingRadius,1e-6)
+            assertTrue(preview.sources.single{it.owner=="building:blueprint-preview"}.world!!.packets.isNotEmpty())
+        }finally{compiler.clear()}
+    }
     @Test fun closingOrReplacingPreparationCancelsBeforeDelivery(){
         val catalog=BuiltinBlueprintCatalog.load();val source=BlueprintSnapshot.read(catalog.content("builtin-small-workshop").json())
         val compiler=NativeBlueprintPreviewScene()

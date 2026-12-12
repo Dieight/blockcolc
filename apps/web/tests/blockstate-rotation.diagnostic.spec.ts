@@ -512,7 +512,7 @@ test('compares fixed 26.3 blockstate rotation on the production renderer with re
       .toContainText('已导入并启用', { timeout: 150_000 });
     const selectedPack = await page.evaluate(async (databaseName) => {
       const database = await new Promise<IDBDatabase>((resolveDatabase, rejectDatabase) => {
-        const request = indexedDB.open(databaseName, 1);
+        const request = indexedDB.open(databaseName);
         request.onsuccess = () => resolveDatabase(request.result);
         request.onerror = () => rejectDatabase(request.error);
       });
@@ -625,7 +625,7 @@ test('compares fixed 26.3 blockstate rotation on the production renderer with re
 
   const buttonOnlySetup = await page.evaluate(async ({ databaseName, packId, blueprint, world: initialWorld }) => {
       const database = await new Promise<IDBDatabase>((resolveDatabase, rejectDatabase) => {
-        const request = indexedDB.open(databaseName, 1);
+        const request = indexedDB.open(databaseName);
         request.onsuccess = () => resolveDatabase(request.result);
         request.onerror = () => rejectDatabase(request.error);
       });
@@ -706,7 +706,7 @@ test('compares fixed 26.3 blockstate rotation on the production renderer with re
       const renderer = (window as typeof window & { __blockstateRotationButtonRouteRenderer: VoxelRenderer })
         .__blockstateRotationButtonRouteRenderer;
       const database = await new Promise<IDBDatabase>((resolveDatabase, rejectDatabase) => {
-        const request = indexedDB.open(databaseName, 1);
+        const request = indexedDB.open(databaseName);
         request.onsuccess = () => resolveDatabase(request.result);
         request.onerror = () => rejectDatabase(request.error);
       });
@@ -782,7 +782,7 @@ test('compares fixed 26.3 blockstate rotation on the production renderer with re
         .__blockstateRotationRenderer;
       const before = renderer.getDiagnostics().worldRebuildCount;
       const database = await new Promise<IDBDatabase>((resolveDatabase, rejectDatabase) => {
-        const request = indexedDB.open(databaseName, 1);
+        const request = indexedDB.open(databaseName);
         request.onsuccess = () => resolveDatabase(request.result);
         request.onerror = () => rejectDatabase(request.error);
       });
@@ -852,7 +852,7 @@ test('compares fixed 26.3 blockstate rotation on the production renderer with re
       const renderer = (window as typeof window & { __blockstateRotationRenderer: VoxelRenderer })
         .__blockstateRotationRenderer;
       const database = await new Promise<IDBDatabase>((resolveDatabase, rejectDatabase) => {
-        const request = indexedDB.open(databaseName, 1);
+        const request = indexedDB.open(databaseName);
         request.onsuccess = () => resolveDatabase(request.result);
         request.onerror = () => rejectDatabase(request.error);
       });

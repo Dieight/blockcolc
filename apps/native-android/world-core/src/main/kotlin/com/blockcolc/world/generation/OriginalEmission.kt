@@ -15,7 +15,13 @@ object OriginalEmission {
         if(voxel.emissiveLevel==0)return null
         if(voxel.emissiveKind!=null||(voxel.emissiveLevel?:0)>0) {
             val kind=voxel.emissiveKind?:"light";val value=kind.lowercase(Locale.ROOT)
-            return SourceBlockEmission(kind,voxel.emissiveLevel?:15,if("soul" in value)0x65cfe3 else if("redstone" in value)0xe94b35 else 0xffb45f)
+            val color = when {
+                value == "ice_crystal" -> 0xb0dad3
+                "soul" in value -> 0x65cfe3
+                "redstone" in value -> 0xe94b35
+                else -> 0xffb45f
+            }
+            return SourceBlockEmission(kind, voxel.emissiveLevel ?: 15, color)
         }
         val id=voxel.sourceBlockId?.let(SourceNumbers::trim)?.lowercase(Locale.ROOT)
         if(id!="minecraft:lantern"&&id!="minecraft:soul_lantern")return null

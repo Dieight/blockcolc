@@ -26,8 +26,8 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private var fitted=camera.fittedDistance
     private var minimum=1.0;private var maximum=1.0
     private var distance=1.0
-    private var pitch=38*PI/180
-    private var azimuth=PI/4
+    private var pitch=camera.defaultPitch
+    private var azimuth=camera.defaultAzimuth
     private var interior:NativeInteriorPose?=null
     private var interiorAzimuth=PI/2
     private var interiorPitch=0.0
@@ -64,9 +64,12 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             distance,fitted,minimum,maximum,pitch,azimuth,camera.fov,selected)}
     val targetIds:List<String> get()=Collections.unmodifiableList(targets.map{it.id})
     fun adopt(camera:NativeSceneCamera,targets:List<NativeOrbitTarget>,resetSpatial:Boolean){
+        val orientationChanged=abs(this.camera.defaultPitch-camera.defaultPitch)>1e-6||abs(this.camera.defaultAzimuth-camera.defaultAzimuth)>1e-6
         this.camera=camera;this.targets=owned(targets)
-        if(selected!=null&&targets.none{it.id==selected}){selected=null;fit(true)}
-        else if(resetSpatial)fit(true)
+        pitch=pitch.coerceIn(camera.minPitch,64*PI/180)
+        if(selected!=null&&targets.none{it.id==selected}){opening=null;selected=null;if(orientationChanged){pitch=camera.defaultPitch;azimuth=camera.defaultAzimuth};fit(true)}
+        else if(resetSpatial){opening=null;pitch=camera.defaultPitch;azimuth=camera.defaultAzimuth;fit(true)}
+        else if(orientationChanged&&camera.preview){opening=null;pitch=camera.defaultPitch;azimuth=camera.defaultAzimuth;fit(true)}
     }
     fun resize(aspect:Double){
         require(aspect.isFinite()&&aspect>0);if(this.aspect==aspect)return
@@ -108,7 +111,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val toTarget=target;val toDist=distance;val toPitch=pitch;val toAzimuth=azimuth
         val fromTarget=BlockPoint(toTarget.x,toTarget.y-0.55,toTarget.z)
         val fromDist=(toDist*1.12).coerceIn(minimum,maximum)
-        val fromPitch=(toPitch+0.07).coerceIn(24*PI/180,64*PI/180)
+        val fromPitch=(toPitch+0.07).coerceIn(camera.minPitch,64*PI/180)
         val fromAzimuth=toAzimuth-0.24
         opening=CameraTransition(fromTarget,toTarget,fromDist,toDist,fromPitch,toPitch,fromAzimuth,toAzimuth,460_000_000L,arcLift=0.0,isOpening=false)
         target=fromTarget;distance=fromDist;pitch=fromPitch;azimuth=fromAzimuth
@@ -144,14 +147,14 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         azimuth=value.fromAzimuth+(value.toAzimuth-value.fromAzimuth)*eased
         if(p>=1.0)opening=null
     }
-    fun resetView(){opening=null;interior?.let{interiorAzimuth=PI/2;interiorPitch=it.pitch;interiorFov=it.fov;return};pitch=38*PI/180;azimuth=PI/4;fit(true)}
+    fun resetView(){opening=null;interior?.let{interiorAzimuth=PI/2;interiorPitch=it.pitch;interiorFov=it.fov;return};pitch=camera.defaultPitch;azimuth=camera.defaultAzimuth;fit(true)}
     fun resetMap(){selected=null;resetView()}
-    fun drag(dx:Double,dy:Double){require(dx.isFinite()&&dy.isFinite());opening=null;if(interior!=null){interiorAzimuth+=dx*.006;interiorPitch=(interiorPitch+dy*.0045).coerceIn(-65*PI/180,68*PI/180);return};azimuth+=dx*.011;pitch=(pitch+dy*.0045).coerceIn(24*PI/180,64*PI/180)}
+    fun drag(dx:Double,dy:Double){require(dx.isFinite()&&dy.isFinite());opening=null;if(interior!=null){interiorAzimuth+=dx*.006;interiorPitch=(interiorPitch+dy*.0045).coerceIn(-65*PI/180,68*PI/180);return};azimuth+=dx*.011;pitch=(pitch+dy*.0045).coerceIn(camera.minPitch,64*PI/180)}
     fun pinch(previous:Double,current:Double,centerDelta:Double=0.0){
         require(listOf(previous,current,centerDelta).all{it.isFinite()}&&previous>0&&current>0)
         opening=null
         if(interior!=null){interiorFov=(interiorFov*previous/current).coerceIn(38.0,72.0);return}
-        distance=(distance*previous/current).coerceIn(minimum,maximum);pitch=(pitch+centerDelta*.0025).coerceIn(24*PI/180,64*PI/180)
+        distance=(distance*previous/current).coerceIn(minimum,maximum);pitch=(pitch+centerDelta*.0025).coerceIn(camera.minPitch,64*PI/180)
     }
     private fun fit(reset:Boolean,opening:Boolean=false){
         val focus=targets.firstOrNull{it.id==selected}

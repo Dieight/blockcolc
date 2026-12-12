@@ -3,9 +3,11 @@ import {
   isP2BlockGeometry,
   mapBlockGeometryToAtlas,
   resolveBlockGeometry,
+  rotateBlockstateVector,
   type AtlasBlockGeometry,
   type AtlasGeometryFaceReference,
   type BlockFace,
+  type BlockStateRotation,
   type ResourcePackManifest,
   type TextureAlphaMode,
 } from "@blockcolc/resource-pack";
@@ -664,7 +666,7 @@ function transformGeometryPoint(
       : rotateEuler(relative, rotation.euler);
     output = addVector(relative, rotation.origin);
   }
-  if (blockRotation !== undefined) output = rotateBlockPoint(output, blockRotation.x, blockRotation.y);
+  if (blockRotation !== undefined) output = rotateBlockPoint(output, blockRotation);
   return output;
 }
 
@@ -679,7 +681,7 @@ function transformGeometryNormal(
       ? rotateAroundAxis(output, rotation.axis, rotation.angle)
       : rotateEuler(output, rotation.euler);
   }
-  if (blockRotation !== undefined) output = rotateBlockVector(output, blockRotation.x, blockRotation.y);
+  if (blockRotation !== undefined) output = rotateBlockstateVector(output, blockRotation.x, blockRotation.y, blockRotation.z);
   const length = Math.hypot(...output);
   return length === 0 ? normal : [output[0] / length, output[1] / length, output[2] / length];
 }
@@ -709,23 +711,9 @@ function rotateEuler(
 
 function rotateBlockPoint(
   point: readonly [number, number, number],
-  x: 0 | 90 | 180 | 270,
-  y: 0 | 90 | 180 | 270,
+  turn: BlockStateRotation,
 ): readonly [number, number, number] {
-  return addVector(rotateBlockVector(subtractVector(point, [8, 8, 8]), x, y), [8, 8, 8]);
-}
-
-function rotateBlockVector(
-  vector: readonly [number, number, number],
-  x: 0 | 90 | 180 | 270,
-  y: 0 | 90 | 180 | 270,
-): readonly [number, number, number] {
-  let output = vector;
-  // Match Minecraft 26.3 Variant model-state quadrants: positive blockstate
-  // X/Y values are negative-axis matrices; apply X before Y as composed there.
-  for (let turns = 0; turns < x / 90; turns += 1) output = [output[0], output[2], -output[1]];
-  for (let turns = 0; turns < y / 90; turns += 1) output = [-output[2], output[1], output[0]];
-  return output;
+  return addVector(rotateBlockstateVector(subtractVector(point, [8, 8, 8]), turn.x, turn.y, turn.z), [8, 8, 8]);
 }
 
 function addVector(
@@ -813,7 +801,7 @@ function rotateGeometryFace(
         : face === "south" ? [0, 0, 1]
           : face === "west" ? [-1, 0, 0]
             : [1, 0, 0];
-  const [x, y, z] = rotateBlockVector(vector, rotation.x, rotation.y);
+  const [x, y, z] = rotateBlockstateVector(vector, rotation.x, rotation.y, rotation.z);
   if (y < 0) return "down";
   if (y > 0) return "up";
   if (z < 0) return "north";

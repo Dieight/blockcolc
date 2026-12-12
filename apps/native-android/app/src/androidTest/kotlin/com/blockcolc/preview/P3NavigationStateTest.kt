@@ -78,6 +78,19 @@ class P3NavigationStateTest {
             swipe("tasks",false);selected("计时")
             // Short, slow drag cancels; vertical scroll doesn't change a tab.
             swipe("timer",true,.08f);selected("计时")
+            // Interrupt the released page before it reaches its destination.
+            // Use workspace coordinates because moving pages hide their semantics.
+            val root=compose.onNodeWithTag("workspace-ready")
+            val timer=compose.onNodeWithTag("native-page-timer").fetchSemanticsNode().boundsInRoot
+            val y=timer.top-root.fetchSemanticsNode().boundsInRoot.top+timer.height*.78f
+            compose.mainClock.autoAdvance=false
+            try{
+                root.performTouchInput{swipe(Offset(width*.86f,y),Offset(width*.46f,y),200)}
+                compose.mainClock.advanceTimeBy(48)
+                root.performTouchInput{swipe(Offset(width*.18f,y),Offset(width*.85f,y),150)}
+            }finally{compose.mainClock.autoAdvance=true}
+            compose.waitForIdle()
+            selected("计时")
             tab("任务");scroller("tasks").performTouchInput{swipeDown()};selected("任务")
             // World drag remains world rotation, never a page swipe.
             tab("计时")

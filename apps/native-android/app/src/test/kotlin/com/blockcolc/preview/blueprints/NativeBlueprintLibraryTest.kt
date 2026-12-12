@@ -28,6 +28,27 @@ class NativeBlueprintLibraryTest {
         for(item in after.items.filter{it.category=="holiday"&&!it.locked})assertEquals(catalog.find(item.id)!!.displayName,item.displayName)
         assertTrue(before.items.filter{it.category=="holiday"}.all{it.locked})
     }
+    @Test fun waitingSculptureCanBeSelectedBuiltAndRestoredAsAnOrdinaryProject(){
+        val catalog=BuiltinBlueprintCatalog.load()
+        val initial=DomainEngine.initial("UTC")
+        val library=NativeBlueprintLibrary.from(initial,catalog)
+        val sculpture=library.selectableSections().flatMap{it.items}.single{it.id==BuiltinBlueprintCatalog.QUESTION_MARK_ID}
+        assertEquals("问号雕塑",sculpture.displayName)
+        assertTrue(sculpture.selectable)
+        assertEquals("native",sculpture.category)
+        val command=DomainEngine.command("CreateProject","projectId" to "mark","title" to "建造问号",
+            "blueprintId" to sculpture.id,"subtasks" to JSONArray().put(JSONObject().put("id","t").put("title","T")))
+        val created=DomainEngine.execute(initial,command,0)
+        assertTrue(created.error,created.ok)
+        val restored=DomainDocument.parse(created.state.canonical)
+        val savedId=restored.projectionJson().getJSONArray("projects").getJSONObject(0).getString("blueprintId")
+        assertEquals(sculpture.id,savedId)
+        assertEquals(sculpture,NativeBlueprintLibrary.from(restored,catalog).resolveForBuilding("mark",savedId))
+        val voxels=catalog.resolve(savedId).json().getJSONArray("voxels")
+        assertEquals(13,voxels.length())
+        for(i in 0 until voxels.length())assertEquals("minecraft:cyan_terracotta",voxels.getJSONObject(i).getString("sourceBlockId"))
+        assertEquals("builtin-unknown-placeholder",catalog.resolve("missing-old-blueprint").entry.id)
+    }
     @Test fun importedNamesRemainUserTextAndSupplementalSnapshotsRemainIndependent(){
         val catalog=BuiltinBlueprintCatalog.load();val entry=catalog.entries.first{it.category=="supplemental"}
         val source=NativeBlueprintLibrary.importedSnapshot(catalog.content(entry.id).json())

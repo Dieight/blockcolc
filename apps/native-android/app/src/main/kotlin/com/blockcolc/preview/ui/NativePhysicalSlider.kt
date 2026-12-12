@@ -76,7 +76,8 @@ private data class TrailDot(val x:Double,val y:Double,val life:Float)
                 if(!released)return@awaitEachGesture
                 if(!vertical){commit(SliderPhysics.valueAt(origin+pullX,width,min,max,step));clear()}
                 else {
-                    val f=SliderPhysics.flight(origin,pullX,pullY,width);val landing=SliderPhysics.landingValueAt(f.landing,width,min,max,step,f.vx);aiming=null;flying=f;flightValue(landing);announce(null)
+                    val clampedPullX=pullX.coerceIn(-160.0,160.0)
+                    val f=SliderPhysics.flight(origin,clampedPullX,pullY,width);val landing=SliderPhysics.landingValueAt(f.landing,width,min,max,step,f.vx);aiming=null;flying=f;flightValue(landing);announce(null)
                     if(ui.reduceMotion){commit(landing);clear()}
                     else job=scope.launch{
                         val start=withFrameNanos{it};val impact=f.vy+f.gravity*f.duration;val bounce=SliderPhysics.firstBounceDuration(impact);val aligned=(landing-min).toDouble()/(max-min)*width;var saved=false;var bounceSounded=false

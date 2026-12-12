@@ -87,6 +87,28 @@ class SnapshotStoreTest {
             assertEquals(s, store.load())
         }
     }
+    @Test fun clockCorrectionCapturesNewFactsWithoutLosingLastRecoveryOnFailure() {
+        db().use { db ->
+            val store = NativeStateStore(db)
+            val initial = store.initialize(state("notes"))
+            val ahead = store.captureDaily(initial.token, "2031-10-22T08:00:00.000Z", targetDate = "2031-10-21").root!!
+            val token = store.commit(initial.token, "clock-corrected", state("decay"), RecoveryContext()).token
+            // The next alarm is yesterday relative to the corrected device date.
+            val at = "2026-10-22T08:00:00.000Z"
+            val due = "2026-10-21"
+            assertTrue(store.captureDaily(token, at, maximumBytes = 1, targetDate = due).overBudget)
+            assertEquals(ahead, store.backupRoots().single())
+            val failed = NativeStateStore(db) { if (it == "after-daily-root") error("interrupted") }
+            assertThrows(IllegalStateException::class.java) { failed.captureDaily(token, at, targetDate = due) }
+            assertEquals(ahead, store.backupRoots().single())
+            val recovered = NativeStateStore(db).captureDaily(token, at, targetDate = due)
+            assertTrue(recovered.changed)
+            assertEquals(due, recovered.root!!.date)
+            assertEquals(state("decay"), db.transaction { SnapshotStore.read(it, recovered.root!!.id) })
+            assertEquals(listOf(recovered.root), store.backupRoots())
+            assertFalse(store.captureDaily(token, at, targetDate = due).changed)
+        }
+    }
     @Test fun dailyFailureRollsBackRootPruningAndBlockCollection() {
         db().use { db ->
             val store = NativeStateStore(db); val initial = store.initialize(state("notes")); val first = store.captureDaily(initial.token, at).root!!

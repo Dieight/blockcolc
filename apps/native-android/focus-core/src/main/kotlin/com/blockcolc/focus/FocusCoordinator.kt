@@ -8,6 +8,8 @@ import org.json.JSONObject
 data class PlanRequest(val id: String, val projectId: String, val subtaskId: String?, val mode: PlanMode,
     val rounds: Int, val focusMs: Long, val restMs: Long, val exactEndAt: String? = null,val extendAfterPlan:Boolean=false)
 data class DeadlineTicket(val database: String, val generation: Long, val plan: String?, val session: String?, val phase: String, val end: String) {
+    /** A pending user stop is already due, even if wall time moved back after acceptance. */
+    fun delayMillis(now:Long):Long = if(phase=="FINISH_EXTENSION")0 else (DomainTime.millis(end)-now).coerceAtLeast(0L)
     fun json() = DomainEngine.command("deadline", "database" to database, "generation" to generation, "plan" to plan, "session" to session, "phase" to phase, "end" to end)
     companion object { fun parse(x: JSONObject) = DeadlineTicket(x.getString("database"), x.getLong("generation"), if (x.isNull("plan")) null else x.getString("plan"), if (x.isNull("session")) null else x.getString("session"), x.getString("phase"), x.getString("end")) }
 }
@@ -31,23 +33,44 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
         val active = state.domain.activeFocusSession()
         val end = p?.phaseEndsAt ?: active?.getString("endsAt") ?: return null
         if (p != null && p.phase !in setOf(PlanPhase.FOCUS, PlanPhase.REST)) return null
-        return DeadlineTicket(databaseIdentity, state.token.replacementGeneration, p?.id, active?.getString("id"), p?.phase?.name ?: "IMPORTED_FOCUS", end)
+        return DeadlineTicket(databaseIdentity, state.token.replacementGeneration, p?.id, active?.getString("id"), if(p?.extensionFinishAt!=null)"FINISH_EXTENSION" else p?.phase?.name ?: "IMPORTED_FOCUS", end)
     }
     @Synchronized fun confirm(requestId: String, spec: PlanRequest, now: Long): Operation {
         val intent = spec.json("confirm")
         return change(requestId, intent) { m -> m.confirm(spec,now) }
     }
-    @Synchronized fun begin(requestId:String,spec:PlanRequest,automatic:Boolean,now:Long,replacingUnstartedPlanId:String?=null):Operation=change(
+    @Synchronized fun begin(requestId:String,spec:PlanRequest,automatic:Boolean,now:Long,replacingUnstartedPlanId:String?=null,
+        backgroundReason:String?=null):Operation=change(
         requestId,spec.json("begin").put("automatic",automatic).apply{if(replacingUnstartedPlanId!=null)put("replacingUnstartedPlanId",replacingUnstartedPlanId)}
     ){m->
         if(replacingUnstartedPlanId!=null){
             m.clearUnstartedPlan(replacingUnstartedPlanId)
         }
-        m.confirm(spec,now);m.start(requestId,automatic,now)
+        m.confirm(spec,now);m.start(requestId,automatic,now,backgroundReason)
     }
     @Synchronized fun amend(requestId:String,expectedPlanId:String,spec:PlanRequest,now:Long):Operation=change(requestId,spec.json("amend").put("expectedPlanId",expectedPlanId)){m->
         m.clearUnstartedPlan(expectedPlanId)
         m.confirm(spec,now)
+    }
+    /** Record what the user submitted, not the plan produced from mutable preferences,
+     * current time or workspace. Only a new request is prepared and validated. */
+    @Synchronized fun submitPlanDraft(requestId:String,draft:JSONObject,replace:String?,start:Boolean,now:Long,
+        backgroundReason:String?=null,prepare:(DomainDocument,RecoveryContext)->Pair<PlanRequest,Boolean>):Operation =
+        change(requestId,planDraftIntent(draft,replace,start)){m->
+            if(replace!=null)m.clearUnstartedPlan(replace)
+            val (spec,automatic)=prepare(m.doc,m.context)
+            m.confirm(spec,now)
+            if(start)m.start(requestId,automatic,now,backgroundReason)
+        }
+    private fun planDraftIntent(draft:JSONObject,replace:String?,start:Boolean)=
+        DomainEngine.command("ui-plan","draft" to draft,"replace" to replace,"start" to start)
+    /** Check without writing before asking the cloud for a new focus-start reservation. */
+    @Synchronized fun replayPlanDraft(requestId:String,draft:JSONObject,replace:String?,start:Boolean):Operation? =
+        replay(requestId,planDraftIntent(draft,replace,start))
+    @Synchronized fun replayStartFromUi(requestId:String):Operation? = replay(requestId,DomainEngine.command("ui-start-plan"))
+    private fun replay(requestId:String,intent:JSONObject):Operation? {
+        val before=load()
+        return replayReceipt(before,requestId,StrictJson.sha(StrictJson.render(intent)))
     }
     @Synchronized fun acknowledgeReturnReminder(requestId:String,key:String):Operation=change(requestId,DomainEngine.command("ack-return-reminder","key" to key)){m->
         if(m.context.returnReminder?.let{it.database==databaseIdentity&&it.key==key}==true)m.context=m.context.copy(returnReminder=null)
@@ -69,16 +92,19 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
     @Synchronized fun revokeAutomatic(requestId:String):Operation=change(requestId,DomainEngine.command("revoke-automatic")){m->
         m.context=m.context.copy(automatic=null)
     }
-    @Synchronized fun start(requestId: String, automatic: Boolean, now: Long): Operation = change(requestId, DomainEngine.command("start", "automatic" to automatic)) { m ->
-        m.start(requestId,automatic,now)
-    }
+    @Synchronized fun startFromUi(requestId:String,now:Long,backgroundReason:String?,automatic:()->Boolean):Operation =
+        change(requestId,DomainEngine.command("ui-start-plan")){m->m.start(requestId,automatic(),now,backgroundReason)}
+    @Synchronized fun start(requestId: String, automatic: Boolean, now: Long, backgroundReason:String?=null): Operation =
+        change(requestId, DomainEngine.command("start", "automatic" to automatic)) { m ->
+            m.start(requestId,automatic,now,backgroundReason)
+        }
     @Synchronized fun reconcile(requestId: String, now: Long, ticket: DeadlineTicket? = null): Operation {
         val current = load()
         if (ticket != null && ticket != deadline(current)) return Operation(current, replayed = true)
         // A scheduler can wake slightly early (or wall time can move back).
         // Such a delivery is not an acknowledged deadline: persisting its
         // stable request ID would suppress the later, actually-due delivery.
-        if (ticket != null && now < DomainTime.millis(ticket.end)) return Operation(current, replayed = true)
+        if (ticket != null && ticket.delayMillis(now)>0) return Operation(current, replayed = true)
         return change(requestId, DomainEngine.command("reconcile", "ticket" to ticket?.json()),current) { m -> m.advance(now) }
     }
     /** Opening the process observes current facts; it is not an externally
@@ -117,7 +143,8 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
             val owner = m.project(next.projectId)
             val finished = ids.size >= p.totalRounds || owner?.getString("status") == "monument" || owner?.optJSONObject("habit")?.getBoolean("awaitingNextBuilding") == true
             m.context = when {
-                cancelPlan -> m.finish(next.copy(cancelled=true,cancellationCategory=category,cancellationNote=note?.trim()?.takeIf{it.isNotEmpty()}))
+                cancelPlan || !early && active != null && p.totalRounds == 1 ->
+                    m.finish(next.copy(cancelled=true,cancellationCategory=category,cancellationNote=note?.trim()?.takeIf{it.isNotEmpty()}))
                 !early&&p.mode==PlanMode.ROUNDS&&p.totalRounds==1&&ids.isEmpty() -> RecoveryContext()
                 // Ordinary CompleteFocusEarly already completes and reports
                 // this subtask in the formal domain. End its schedule instead
@@ -128,14 +155,12 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
             }
         }
     @Synchronized fun finishExtension(requestId:String,now:Long):Operation=change(requestId,DomainEngine.command("finish-extension")){m->
-        if(m.context.plan?.extensionStartedAt==null||m.active()==null)throw FocusFailure("FOCUS_NOT_ACTIVE")
-        // Account for full boundaries before deciding whether the tail earns a round.
-        do { m.advance(now) } while(m.active()?.let{DomainTime.millis(it.getString("endsAt"))<=now}==true)
-        val plan=checkNotNull(m.context.plan)
-        val id=checkNotNull(m.active()).getString("id")
-        m.command(DomainEngine.command("FinishExtendedRound"),now)
-        val rounds=plan.extensionRounds+if(m.history(id)?.getString("status")=="completed")1 else 0
-        m.endExtension(plan.copy(extensionRounds=rounds),now)
+        val plan=m.context.plan?:throw FocusFailure("FOCUS_NOT_ACTIVE")
+        if(plan.extensionStartedAt==null||m.active()==null)throw FocusFailure("FOCUS_NOT_ACTIVE")
+        // Commit the original cutoff with this request's receipt. A scheduled
+        // ticket or restart can then finish in bounded batches without a new tap.
+        if(plan.extensionFinishAt==null)m.context=m.context.copy(plan=plan.copy(extensionFinishAt=DomainTime.format(now)))
+        m.advance(now)
     }
     /** Package preparation is one restricted transaction before startup
      * reconciliation. Advancing between imports could settle an overdue focus
@@ -169,6 +194,17 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
         // an acknowledged creation must not consult a subsequently deleted
         // library entry, or change the original user-intent receipt identity.
         val prepared=prepareCommand?.invoke(m.doc,StrictJson.copy(command) as JSONObject)?:command
+        applyPreparedCommand(m,command,prepared,now)
+    }
+
+    @Synchronized fun submitReportDraft(requestId:String,draft:JSONObject,now:Long,
+        prepare:(DomainDocument,RecoveryContext)->JSONObject):Operation =
+        change(requestId,DomainEngine.command("ui-report","draft" to draft)){m->
+            val cmd=prepare(m.doc,m.context)
+            require(cmd.getString("type") in setOf("ReportMarathonFocus","ReportSubtaskProgress"))
+            applyPreparedCommand(m,cmd,cmd,now)
+        }
+    private fun applyPreparedCommand(m:Mutation,command:JSONObject,prepared:JSONObject,now:Long){
         val type = command.getString("type")
         require(type !in setOf("StartFocus", "CompleteFocus", "CompleteFocusEarly", "CancelFocus", "FinishExtendedRound")) { "Use plan commands for focus transitions" }
         if(type in setOf("CreateProject","CreateHabitProject","SwitchActiveProject"))require(m.context.plan==null){"A confirmed plan still owns the task context"}
@@ -182,10 +218,22 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
             require(reporting?.phase==PlanPhase.REPORT&&reporting.extensionStartedAt!=null&&
                 prepared.getString("partialExtensionSessionId")==reporting.extensionSessionId(reporting.extensionRounds+1))
         }
+        var partialMarathonReport=false
         if(type=="ReportMarathonFocus") {
             if(reporting?.phase!=PlanPhase.REPORT)throw FocusFailure("PLAN_NOT_REPORTING")
             val ids=command.getJSONArray("focusSessionIds")
-            require((0 until ids.length()).map{ids.getString(it)}.toSet()==m.unsettled(reporting).toSet()){"Report must settle this plan, not unrelated history"}
+            val submitted=List(ids.length()){ids.getString(it)}
+            val unsettled=m.unsettled(reporting).toSet()
+            require(submitted.isNotEmpty()&&submitted.size==submitted.distinct().size&&submitted.all{it in unsettled}){"Report must settle this plan, not unrelated history"}
+            partialMarathonReport=submitted.size<unsettled.size
+            if(partialMarathonReport){
+                require(!prepared.has("partialExtensionSessionId")){"Partial report cannot settle the extension tail yet"}
+                val hArr=command.optJSONArray("habitAllocations")
+                val eArr=command.optJSONArray("entries")
+                val hSum=if(hArr==null)0 else (0 until hArr.length()).sumOf{hArr.getJSONObject(it).getInt("rounds")}
+                val eSum=if(eArr==null)0 else (0 until eArr.length()).sumOf{eArr.getJSONObject(it).optInt("rounds",0)}
+                require(hSum+eSum==submitted.size){"Partial report must allocate every submitted round"}
+            }
         }
         if(type=="ReportSubtaskProgress"&&reporting?.phase==PlanPhase.REPORT){
             val ids=command.getJSONArray("focusSessionIds")
@@ -198,7 +246,7 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
         val p = m.context.plan
         if (previous != null && m.active() == null) m.afterObservedEnd(previous, now)
         if (type == "ReportMarathonFocus") {
-            m.context = RecoveryContext()
+            if(!partialMarathonReport)m.context = RecoveryContext()
         } else if (type == "ReportSubtaskProgress" && p?.phase == PlanPhase.REPORT) {
             m.afterReport(p, now)
         }
@@ -225,11 +273,13 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
         // The write boundary still reloads and validates actual rows/CAS; this
         // removes only the duplicate read before mutation preparation.
         val before = current?:load(); val sha = StrictJson.sha(StrictJson.render(intent))
-        store.receipt(before.token.replacementGeneration, requestId, sha)?.let { return Operation(load(), replayed = true) }
+        replayReceipt(before,requestId,sha)?.let{return it}
         val m = Mutation(before,databaseIdentity); work(m)
         normalizeReminder(m,before)
         return persist(requestId,sha,before,m)
     }
+    private fun replayReceipt(before:StoredState,requestId:String,sha:String):Operation? =
+        store.receipt(before.token.replacementGeneration,requestId,sha)?.let{Operation(load(),replayed=true)}
     private fun normalizeReminder(m:Mutation,before:StoredState){
         m.context.returnReminder?.let{r->if(r.database!=databaseIdentity||!r.matches(m.context.plan,before.token.replacementGeneration))m.context=m.context.copy(returnReminder=null)}
     }
@@ -260,6 +310,7 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
         }
         fun active() = doc.activeFocusSession()
         fun recordLifecycle(foreground:Boolean,reason:String,now:Long){
+            if(context.plan?.extensionFinishAt!=null)return // historical rounds already stopped by the user
             val before=active()
             command(if(foreground)DomainEngine.command("RecordFocusForegrounded")else DomainEngine.command("RecordFocusBackgrounded","reason" to reason),now)
             if (before != null && active() == null) afterObservedEnd(before, now)
@@ -313,10 +364,11 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
             if(image.opt("activeProjectId")!=spec.projectId)command(DomainEngine.command("SwitchActiveProject","projectId" to spec.projectId),now)
             context=RecoveryContext(SavedPlan(spec.id,spec.projectId,spec.subtaskId,spec.mode,spec.rounds,emptyList(),PlanPhase.READY,spec.focusMs,spec.restMs,exactEndAt=spec.exactEndAt,extendAfterPlan=spec.extendAfterPlan))
         }
-        fun start(requestId:String,automatic:Boolean,now:Long){
+        fun start(requestId:String,automatic:Boolean,now:Long,backgroundReason:String?){
             val p=context.plan?:throw FocusFailure("PLAN_NOT_FOUND");if(p.phase!=PlanPhase.READY)throw FocusFailure("PLAN_NOT_READY")
             val grant=if(automatic&&p.completedSessionIds.size+1<p.totalRounds)ContinuationGrant("grant:$requestId",base.token.replacementGeneration,p.completedSessionIds.lastOrNull())else null
             context=RecoveryContext(p,grant);startAt(now,requestId)
+            if(backgroundReason!=null&&context.plan?.phase==PlanPhase.FOCUS)recordLifecycle(false,backgroundReason,now)
         }
         fun project(id: String) = objects("projects").firstOrNull { it.getString("id") == id }
         private fun objects(name: String): List<JSONObject> { val a = image.getJSONArray(name); return List(a.length()) { a.getJSONObject(it) } }
@@ -412,7 +464,21 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
                 if (context.automatic != null) startAt(at, "${context.automatic!!.id}:${p.completedSessionIds.size + 1}")
             } else context = context.copy(plan = p.copy(phase = PlanPhase.REST, restStartedAt=DomainTime.format(at), phaseEndsAt = DomainTime.format(end), terminalRest = p.exactEndAt?.let { end >= DomainTime.millis(it) } == true))
         }
-        fun advance(now: Long) {
+        fun advance(observedAt: Long) {
+            val cutoff=context.plan?.extensionFinishAt?.let(DomainTime::millis)
+            advanceThrough(cutoff?:observedAt)
+            if(cutoff!=null){
+                // Do not alarm for historical boundaries while draining an accepted stop.
+                reachedDeadline=null
+                val active=checkNotNull(active())
+                if(DomainTime.millis(active.getString("endsAt"))<=cutoff)return
+                val plan=checkNotNull(context.plan)
+                command(DomainEngine.command("FinishExtendedRound"),cutoff)
+                val credited=history(active.getString("id"))?.getString("status")=="completed"
+                endExtension(plan.copy(extensionRounds=plan.extensionRounds+if(credited)1 else 0,extensionFinishAt=null),cutoff)
+            }
+        }
+        private fun advanceThrough(now: Long) {
             repeat(50) {
                 val p = context.plan
                 val active = active()

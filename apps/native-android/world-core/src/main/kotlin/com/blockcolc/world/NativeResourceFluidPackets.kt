@@ -58,7 +58,7 @@ class NativeResourceFluidPackets(private val textures:NativeAtlasTextures){
             val matrices=FloatArray(draw.entries.size*16);val colors=FloatArray(draw.entries.size*4){1f};val aux=FloatArray(draw.entries.size*4)
             for((i,e)in draw.entries.withIndex()){val v=voxels[e.surface.sourceIndex];val m=parent*BlockTransform.translation(v.x-prepared.origin.x,v.y-prepared.origin.y,v.z-prepared.origin.z)
                 repeat(16){matrices[i*16+it]=m[it].toFloat()};aux[i*4]=e.surface.packedMetadata.toFloat();aux[i*4+1]=e.surface.packedCorners.toFloat()}
-            target.add(draw.geometry,material,FloatBuffer.wrap(matrices),FloatBuffer.wrap(colors),FloatBuffer.wrap(aux),castShadow=false,receiveShadow=water&&!draw.batch.waterlogged,priority=if(material.transparent)5 else 4,lod=lod)
+            target.add(draw.geometry,material,FloatBuffer.wrap(matrices),FloatBuffer.wrap(colors),FloatBuffer.wrap(aux),castShadow=false,receiveShadow=water&&!draw.batch.waterlogged,priority=if(material.transparent)5 else 4,lod=lod,sourceMember={i->draw.entries[i].surface.sourceIndex})
         }
     }
 }

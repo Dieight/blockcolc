@@ -135,6 +135,13 @@ internal object JsonChecks {
         is ClockZone.Region->at.atZone(resolved.id).toLocalDateTime()
         is ClockZone.Offset->at.plusSeconds(resolved.minutes*60L).atOffset(java.time.ZoneOffset.UTC).toLocalDateTime()
     }
+    fun nextLocalMidnightMillis(epochMs:Long,zone:String):Long = when(val resolved=clockZone(zone,"$.timeZone")){
+        is ClockZone.Region->Instant.ofEpochMilli(epochMs).atZone(resolved.id).toLocalDate().plusDays(1).atStartOfDay(resolved.id).toInstant().toEpochMilli()
+        is ClockZone.Offset->{
+            val localDate=Instant.ofEpochMilli(epochMs).plusSeconds(resolved.minutes*60L).atOffset(java.time.ZoneOffset.UTC).toLocalDate()
+            localDate.plusDays(1).atStartOfDay().toEpochSecond(java.time.ZoneOffset.UTC)*1000L-resolved.minutes*60_000L
+        }
+    }
     fun localDate(s: String, zone: String): String {
         // Validation has usually just proved this exact instant. Reuse the
         // checked epoch; the fallback retains sub-millisecond parsing.

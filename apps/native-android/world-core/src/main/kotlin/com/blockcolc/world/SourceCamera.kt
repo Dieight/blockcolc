@@ -15,13 +15,14 @@ data class SourceCamera(val framingRadius:Double,val visibility:List<List<Double
         return CameraFrame(near,far,min(far*skyFarRatio,max(skyBaseRadius,near*starNearMargin/starRadiusRatio)))
     }
     companion object {
+        const val MIN_FRAMING_RADIUS = 6.0
         fun read(value:JSONObject):SourceCamera {
             require(value.getInt("schema")==1)
             fun n(raw:Any,min:Double,max:Double):Double{require(raw is Number);return raw.toDouble().also{require(it.isFinite()&&it in min..max)}}
             val raw=value.getJSONArray("visibility");require(raw.length()==2)
             val bounds=(0..1).map{i->val p=raw.getJSONArray(i);require(p.length()==3);(0..2).map{n(p.get(it),-1e6,1e6)}}
             require((0..2).all{bounds[1][it]>=bounds[0][it]})
-            return SourceCamera(n(value.get("framingRadius"),6.0,1e6),bounds,n(value.get("skyBaseRadius"),1.0,1e6),
+            return SourceCamera(n(value.get("framingRadius"),MIN_FRAMING_RADIUS,1e6),bounds,n(value.get("skyBaseRadius"),1.0,1e6),
                 n(value.get("skyFarRatio"),.001,1.0),n(value.get("starRadiusRatio"),.001,1.0),n(value.get("starNearMargin"),1.0,100.0),
                 n(value.get("sourceSkyRadius"),.001,1e6))
         }

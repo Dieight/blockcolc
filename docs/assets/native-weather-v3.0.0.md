@@ -1,6 +1,6 @@
 # 原生天气协议与数据来源
 
-原生预览的天气平台实现位于 `apps/native-android/platform-weather`。当前交付状态与验证见 [P3 工作包](../versions/3.0.0-p3.md)，本文只记录来源和转换边界。
+原生客户端的天气平台实现位于 `apps/native-android/platform-weather`（历史迁移验收见 `archive/docs-2026-12:docs/versions/3.0.0-p3.md`），本文记录来源和转换边界。
 
 ## 代码复用
 
@@ -15,11 +15,11 @@
 
 ## 接口与身份
 
-实时天气使用专用 API Host 的 `/weather/v1/current/{latitude}/{longitude}`，坐标为两位小数，语言随界面传 `zh` 或 `en`。天文日历沿用已授权的每日天气数据路径，最多七天；日历按 12 小时和连续 48 小时覆盖条件复用。[和风实时天气接口](https://dev.qweather.com/docs/api/weather/weather-current/)
+原生 APK 不包含和风签名私钥或共享 API key；手机也不会向方块时钟云发位置或天气查询。用户须先登录，并在本机设置中单独允许和风接收粗略位置。此前授权（包括旧直连或代理的同意）不会迁移为新授权；关闭同步撤销本机授权，清除位置缓存和内存令牌。
 
-Android 请求携带本机构建注入的 API Key，以及当前 APK 的 `X-Android-Package-Name`／`X-Android-Cert`。预览包使用自身身份；服务端白名单是否包含它须经实际请求确认。凭据文件不进入公开源码、Web、协议清单、备份或日志。[Android 应用限制](https://dev.qweather.com/docs/best-practices/security-guidelines/#android-apps)
+客户端用现有云 TLS 与会话发不带参数、无请求体的 `POST /v1/weather/token`，获取和风专用 Host 和短期令牌。响应不缓存到磁盘。发行量限制由云端的账号、IP 和全局限速，以及账号和全局持久日额度约束。按照[和风身份认证文档](https://dev.qweather.com/docs/configuration/authentication/)，后台使用 Ed25519，令牌有效期 5 分钟（含 30 秒时钟余量）；令牌不含方块时钟用户信息。短期令牌过期前按需刷新；云端没有天气代理或坐标路由。超过额度、未配置或旧服务返回明确的本地天气状态。
 
-网络只走 HTTPS，禁止自动跳转；连接／读取超时分别为 8／10 秒，压缩和解压后的响应各不超过 64 KiB。服务端错误映射为固定原因，原始响应和异常文字不对外发布。
+有可用令牌和 Android 位置授权时，手机仅把 0.1° 精度的网格位置直接发给专用和风 HTTPS 域名。只使用固定的实时和 7 天日历路径，不跟随跳转，不向和风发方块时钟登录凭据。Android 包名和签名证书指纹支持[和风的 Android 应用限制](https://dev.qweather.com/docs/best-practices/security-guidelines/#android-apps)。天气链路失败时仍显示本地天气。和风根据凭据设置和独立使用额度决定数据可用性；云端的令牌限额不等同于和风 API 请求限额。
 
 ## 位置与数据展示
 

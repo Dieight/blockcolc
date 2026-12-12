@@ -15,6 +15,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /** No permission changes, settings launches, network sink or ADB. Runtime isolation is restored in finally. */
@@ -58,6 +59,90 @@ class P3IsolationOutboxTest {
         assertEquals(original.token,restored.token);assertEquals(original.domain.sha256,restored.domain.sha256)
         assertEquals(original.recovery,restored.recovery);assertEquals(files,receiptsIdentity())
     }
+    @Test fun waitingForCloudFocusLeavesTheWriterFreeAndRechecksTheExecutionOwner(){
+        val runtime=PreviewRuntime.get(context)
+        val database=runtime.testDatabase(true,prepareAssets=false).get(30,TimeUnit.SECONDS)
+        class HeldRequest(private val onSent:(HeldRequest)->Unit):FocusReservation {
+            val cancelled=CountDownLatch(1)
+            private val reply=java.util.concurrent.atomic.AtomicReference<((Result<Boolean>)->Unit)?>(null)
+            override fun reserve(done:(Result<Boolean>)->Unit){reply.set(done);onSent(this)}
+            fun finish(result:Result<Boolean>){reply.getAndSet(null)?.invoke(result)}
+            override fun isCurrent()=true
+            override fun cancel(){cancelled.countDown()}
+        }
+        val requests=LinkedBlockingQueue<HeldRequest>()
+        var pending:HeldRequest?=null
+        fun heldRequest()=checkNotNull(requests.poll(5,TimeUnit.SECONDS)).also{pending=it}
+        try{
+            runtime.testCloud(true){HeldRequest{requests.add(it)}}.get(30,TimeUnit.SECONDS)
+            runtime.cloudPermission(owned=true).get(30,TimeUnit.SECONDS)
+            runtime.dispatch(WorkspaceMutation.CreateProject("work","Work","builtin-small-workshop",
+                listOf(WorkspaceMutation.NewSubtask("read","Read"))),"create-work")
+            runtime.testRead().get(30,TimeUnit.SECONDS)
+            val draft=FocusDraft("work",null,PlanMode.MINIMAL,DraftSchedule.EndAt(System.currentTimeMillis()+900000))
+
+            runtime.beginFocus(draft,"owner-change")
+            val first=heldRequest()
+            runtime.dispatch(WorkspaceMutation.AddNote("note","Save while the server waits"),"save-note")
+            val waiting=runtime.testRead().get(5,TimeUnit.SECONDS)
+            assertEquals("note",waiting.domain.projectionJson().getJSONArray("quickNotes").getJSONObject(0).getString("id"))
+            assertNull(waiting.domain.activeFocusSession())
+            runtime.cloudPermission(owned=false).get(5,TimeUnit.SECONDS)
+            first.finish(Result.success(true))
+            assertEquals(waiting,runtime.testRead().get(5,TimeUnit.SECONDS))
+            assertEquals(UiReceipt("owner-change",false,"CLOUD_VIEW_ONLY"),runtime.latest.receipts.last())
+            assertTrue(first.cancelled.await(5,TimeUnit.SECONDS))
+
+            runtime.cloudPermission(owned=true).get(5,TimeUnit.SECONDS)
+            runtime.beginFocus(draft,"external-conflict")
+            heldRequest().finish(Result.failure(FocusFailure("EXTERNAL_FOCUS_IN_PROGRESS")))
+            assertEquals(waiting,runtime.testRead().get(5,TimeUnit.SECONDS))
+            assertEquals(UiReceipt("external-conflict",false,"EXTERNAL_FOCUS_IN_PROGRESS"),runtime.latest.receipts.last())
+
+            runtime.beginFocus(draft,"workspace-replaced")
+            val stale=heldRequest()
+            val replacement=runtime.testOperation{coordinator->
+                val now=System.currentTimeMillis()
+                val backup=BackupCodec.read(BackupCodec.write(waiting.domain,DomainTime.format(now)))
+                coordinator.importBackup("replace-while-waiting",backup,now)
+            }.get(30,TimeUnit.SECONDS).state
+            stale.finish(Result.success(true))
+            assertEquals(replacement,runtime.testRead().get(5,TimeUnit.SECONDS))
+            assertEquals(UiReceipt("workspace-replaced",false,"VIEW_NOT_READY"),runtime.latest.receipts.last())
+            assertTrue(stale.cancelled.await(5,TimeUnit.SECONDS))
+
+            runtime.beginFocus(draft,"offline-start")
+            val offlineRequest=heldRequest()
+            runtime.foreground(false,screenLocked=true)
+            assertNull(runtime.testRead().get(5,TimeUnit.SECONDS).domain.activeFocusSession())
+            offlineRequest.finish(Result.success(false))
+            val offline=runtime.testRead().get(5,TimeUnit.SECONDS)
+            assertEquals(PlanPhase.FOCUS,offline.recovery.plan?.phase)
+            val active=checkNotNull(offline.domain.activeFocusSession())
+            assertEquals("screen-lock",active.getJSONObject("integrity").getString("backgroundReason"))
+            assertEquals(active.getString("startedAt"),active.getJSONObject("integrity").getString("backgroundedAt"))
+            assertEquals(UiReceipt("offline-start",true),runtime.latest.receipts.last())
+            // Retry exactly the same UI request after acknowledgement. The cloud
+            // is not consulted again, even if the network policy has changed.
+            runtime.beginFocus(draft,"offline-start")
+            assertEquals(offline,runtime.testRead().get(5,TimeUnit.SECONDS))
+            assertEquals(UiReceipt("offline-start",true),runtime.latest.receipts.last())
+            assertTrue(requests.isEmpty())
+            runtime.beginFocus(draft.copy(schedule=DraftSchedule.Rounds(1)),"offline-start")
+            assertEquals(offline,runtime.testRead().get(5,TimeUnit.SECONDS))
+            assertEquals(UiReceipt("offline-start",false,"REQUEST_ID_REUSED"),runtime.latest.receipts.last());assertTrue(requests.isEmpty())
+            runtime.foreground(true)
+            val resumed=checkNotNull(runtime.testRead().get(5,TimeUnit.SECONDS).domain.activeFocusSession())
+            assertEquals(0,resumed.getJSONObject("integrity").getInt("effectiveExcursions"))
+        }finally{
+            pending?.finish(Result.failure(FocusFailure("CLOUD_VIEW_ONLY")))
+            requests.forEach{it.finish(Result.failure(FocusFailure("CLOUD_VIEW_ONLY")))}
+            runtime.foreground(true)
+            runtime.testCloud(false).get(30,TimeUnit.SECONDS)
+            runtime.testDatabase(false,prepareAssets=false).get(30,TimeUnit.SECONDS)
+            context.deleteDatabase(database)
+        }
+    }
     @Test fun syntheticAcknowledgementAndConsumedCelebrationDoNotTouchFormalPresentation(){
         val runtime=PreviewRuntime.get(context);val before=receiptsIdentity();val formal=runtime.celebrations
         var formalVersion=0;instrumentation.runOnMainSync{formalVersion=formal.version}
@@ -67,7 +152,9 @@ class P3IsolationOutboxTest {
             val isolated=runtime.celebrations
             instrumentation.runOnMainSync{
                 isolated.accept(listOf(JSONObject().put("type","DailyGoalReached").put("date","2099-01-01").toString()),false)
-                assertNotNull(isolated.take());assertNull(isolated.peek())
+                isolated.present(worldReady=true,allowMilestone=true)
+                isolated.finish(checkNotNull(isolated.presenting).serial)
+                assertFalse(isolated.hasMilestone())
             }
             val done=CountDownLatch(1);var failed=true
             runtime.acknowledgeAchievements(listOf("synthetic-only")){_,error->failed=error;done.countDown()}

@@ -3,9 +3,10 @@ import type { BlueprintV1, BlueprintVoxel } from './blueprint-model';
 import { conditionVisualForVoxels, type ConditionVisual } from './environment';
 import { blockOcclusionFor, createLocalOcclusionField } from './local-occlusion';
 import { planMovingPistonRenderVoxels } from './resource-special-piston';
+import { withImplicitConnections } from './original-static-shapes';
 
 export const BUILDING_CPU_CACHE_REVISION=2;
-export const STATIC_RENDER_CPU_CACHE_REVISION=3;
+export const STATIC_RENDER_CPU_CACHE_REVISION=4;
 export const BUILDING_CPU_CACHE_MAX_BYTES=32*1024*1024;
 export interface CpuGeometry {
   attributes: Record<string,{array:Float32Array;itemSize:number}>;
@@ -67,10 +68,10 @@ export function blueprintGeometryFingerprint(blueprint:BlueprintV1):string {
   return fingerprint;
 }
 export function buildingCpuKey(blueprint:BlueprintV1,projectId:string,completion:number,condition:number):string {
-  return JSON.stringify([BUILDING_CPU_CACHE_REVISION,blueprintGeometryFingerprint(blueprint),projectId,completion,condition]);
+  return JSON.stringify([BUILDING_CPU_CACHE_REVISION,"connections-v1",blueprintGeometryFingerprint(blueprint),projectId,completion,condition]);
 }
 export function prepareBuildingCpuRecipe(key:string,blueprint:BlueprintV1,projectId:string,completion:number,condition:number):BuildingCpuRecipe {
-  const voxels=planMovingPistonRenderVoxels(blueprint.voxels).displayVoxels.filter(v=>v.buildOrder<=completion);
+  const voxels=withImplicitConnections(planMovingPistonRenderVoxels(blueprint.voxels).displayVoxels).filter(v=>v.buildOrder<=completion);
   const visual=conditionVisualForVoxels(projectId,voxels,condition);
   const field=createLocalOcclusionField(visual.intactVoxels);
   return {key,visual,occlusion:Float32Array.from(visual.intactVoxels,v=>blockOcclusionFor(v,field)),originals:new Map(),cubeMatrices:new Map()};

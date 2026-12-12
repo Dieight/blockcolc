@@ -5,6 +5,7 @@ import {
   BUILTIN_DAILY_REWARD_BLUEPRINTS,
   BUILTIN_LOCAL_BUILDING_BLUEPRINTS,
   CORE_BUILTIN_BLUEPRINT_CATALOG,
+  QUESTION_MARK_BLUEPRINT,
   CONSTRUCTION_STAGES,
   SMALL_WORKSHOP_BLUEPRINT,
   TIMBER_HOUSE_BLUEPRINT,
@@ -25,6 +26,7 @@ describe("built-in blueprint catalog", () => {
       "builtin-small-workshop",
       "builtin-timber-house",
       "builtin-village-chapel",
+      "builtin-question-mark",
     ]);
   });
 
@@ -41,24 +43,43 @@ describe("built-in blueprint catalog", () => {
       SMALL_WORKSHOP_BLUEPRINT,
       TIMBER_HOUSE_BLUEPRINT,
       VILLAGE_CHAPEL_BLUEPRINT,
+      QUESTION_MARK_BLUEPRINT,
     ]));
-    expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 0 || BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 43).toBe(true);
+    expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 0 || BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 61).toBe(true);
     expect(BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 0 || BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 15).toBe(true);
     expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.every((blueprint) => blueprint.id.startsWith("builtin-local-") && blueprint.title)).toBe(true);
     expect(BUILTIN_DAILY_REWARD_BLUEPRINTS.every((blueprint) => blueprint.id.startsWith("builtin-local-") && blueprint.title)).toBe(true);
-    if (BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 43) {
+    if (BUILTIN_LOCAL_BUILDING_BLUEPRINTS.length === 61) {
       expect(BUILTIN_LOCAL_BUILDING_BLUEPRINTS.map((blueprint) => [blueprint.id, blueprint.title])).toEqual([
         ["builtin-local-advanced-matchbox-plus", "Dieight的高级火柴盒plus"],
         ["builtin-local-advanced-matchbox-pro", "Dieight的高级火柴盒pro"],
         ["builtin-local-advanced-matchbox", "Dieight的高级火柴盒"],
+        ["builtin-local-bottle-amethyst-moon", "微缩瓶景·星穹晶洞"],
+        ["builtin-local-bottle-desert-oasis", "微缩瓶景·沙海月泉"],
+        ["builtin-local-bottle-duck-reflection", "微缩瓶景·浮鸭倒影"],
+        ["builtin-local-bottle-lighthouse-cove", "微缩瓶景·漂流灯塔"],
+        ["builtin-local-bottle-sakura-pond", "微缩瓶景·樱落庭灯"],
+        ["builtin-local-bottle-snowglobe-cabin", "微缩瓶景·雪夜松屋"],
         ["builtin-local-dieight-christmas-tree", "Dieight的圣诞树"],
         ["builtin-local-dieight-xilian-figurine", "Dieight的昔涟Q版手办_byMC烤河马"],
+        ["builtin-local-founding-general-store", "桥头杂货铺"],
+        ["builtin-local-founding-granary", "石墩粮仓"],
+        ["builtin-local-founding-post-house", "村口驿站"],
         ["builtin-local-gkr-mansion", "karry_steven的豪宅"],
         ["builtin-local-gyp-cherry-storage-furnace", "GYPpro的樱花仓库熔炉"],
         ["builtin-local-gyp-cherry-tree", "GYPpro的樱花树"],
         ["builtin-local-gyp-mansion-first-floor", "GYPpro的豪宅（一层）"],
         ["builtin-local-gyp-ritual-sword", "GYPpro的昔涟-仪式剑"],
         ["builtin-local-gyp-simple-warehouse", "GYPpro的简易小仓库"],
+        ["builtin-local-hakimi-astral-belltower", "暮云星廊·浮灯钟鸣阁"],
+        ["builtin-local-hakimi-astral-conservatory", "暮云星廊·月华水晶温室"],
+        ["builtin-local-hakimi-astral-orrery", "暮云星廊·紫晶星仪台"],
+        ["builtin-local-hakimi-bamboo-apothecary", "青瓦竹院·百草药匣楼"],
+        ["builtin-local-hakimi-bamboo-pavilion", "青瓦竹院·听雨重檐阁"],
+        ["builtin-local-hakimi-bamboo-teahouse", "青瓦竹院·叠翠曲水茶轩"],
+        ["builtin-local-hakimi-catcafe-espresso", "哈基米的猫爪小馆·猫耳咖啡屋"],
+        ["builtin-local-hakimi-catcafe-koipavilion", "哈基米的猫爪小馆·锦鲤鱼糕亭"],
+        ["builtin-local-hakimi-catcafe-tower", "哈基米的猫爪小馆·晒太阳猫爬架塔"],
         ["builtin-local-momo-mysterious-house", "m0m0kA_QWQ的神秘小房子"],
         ["builtin-local-redrock-oasis-caravan-court", "赤岩绿洲·层岩商旅院"],
         ["builtin-local-redrock-oasis-palm-garden", "赤岩绿洲·棕榈渠园"],
@@ -191,6 +212,18 @@ describe("built-in blueprint catalog", () => {
     for (const x of [-3, 3]) expect(hasVoxel(TIMBER_HOUSE_BLUEPRINT, x, 7, 4, "glass")).toBe(true);
     for (const x of [-3, 3]) expect(hasVoxel(VILLAGE_CHAPEL_BLUEPRINT, x, 9, 6, "glass")).toBe(true);
     for (const x of [-2, 2]) for (const z of [3, 10]) expect(hasVoxel(VILLAGE_CHAPEL_BLUEPRINT, x, 9, z, "glass")).toBe(true);
+  });
+
+  it("builds the cyan waiting glyph bottom-up as a selectable project, not a reward or missing-ID fallback", () => {
+    const { id, bounds, voxels } = QUESTION_MARK_BLUEPRINT;
+    expect(resolveBuiltinBlueprint(id)).toBe(QUESTION_MARK_BLUEPRINT);
+    expect(BUILTIN_DAILY_REWARD_BLUEPRINTS.map(reward => reward.id)).not.toContain(id);
+    expect(bounds).toEqual({ minX: -2, maxX: 2, minY: 0, maxY: 6, minZ: 0, maxZ: 0 });
+    const silhouette = Array.from({ length: 7 }, (_, row) => [-2, -1, 0, 1, 2].map(x =>
+      voxels.some(voxel => voxel.x === x && voxel.y === 6 - row) ? "#" : ".").join(""));
+    expect(silhouette).toEqual([".###.", "##.##", "...##", "..##.", "..#..", ".....", "..#.."]);
+    expect(voxels.every(voxel => voxel.sourceBlockId === "minecraft:cyan_terracotta")).toBe(true);
+    expect(voxels.map(v => v.y)).toEqual(voxels.map(v => v.y).sort((a, b) => a - b));
   });
 
   it("resolves unknown and blank IDs to a non-catalog placeholder", () => {

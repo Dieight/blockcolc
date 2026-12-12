@@ -20,7 +20,7 @@ class WorkspaceCommandsTest {
         val cases=listOf(
             WorkspaceMutation.CreateProject("p",title,"house",listOf(WorkspaceMutation.NewSubtask("t",title))) to cmd("CreateProject","projectId" to "p","title" to title,"blueprintId" to "house","subtasks" to JSONArray().put(JSONObject().put("id","t").put("title",title))),
             WorkspaceMutation.CreateHabit("h",title,"house",12) to cmd("CreateHabitProject","projectId" to "h","title" to title,"blueprintId" to "house","targetRounds" to 12),
-            WorkspaceMutation.NextHabitBuilding("h","house",12) to cmd("SelectNextHabitBuilding","blueprintId" to "house","targetRounds" to 12),
+            WorkspaceMutation.NextHabitBuilding("h","house",12) to cmd("SelectNextHabitBuilding","projectId" to "h","blueprintId" to "house","targetRounds" to 12),
             WorkspaceMutation.SwitchProject("p") to cmd("SwitchActiveProject","projectId" to "p"),
             WorkspaceMutation.DeleteProject("p") to cmd("DeleteActiveProject","projectId" to "p"),
             WorkspaceMutation.RenameProject("p",title) to cmd("RenameProject","title" to title),
@@ -42,7 +42,7 @@ class WorkspaceCommandsTest {
         )
         for((intent,wire)in cases)assertEquals(intent.javaClass.simpleName,StrictJson.render(wire),StrictJson.render(WorkspaceCommands.encode(intent).command))
         assertEquals("p",WorkspaceCommands.encode(WorkspaceMutation.RenameProject("p",title)).expectedProject)
-        assertEquals("h",WorkspaceCommands.encode(WorkspaceMutation.NextHabitBuilding("h","house",12)).expectedProject)
+        assertNull(WorkspaceCommands.encode(WorkspaceMutation.NextHabitBuilding("h","house",12)).expectedProject)
         assertNull(WorkspaceCommands.encode(WorkspaceMutation.AddNote("n",title)).expectedProject)
     }
     @Test fun delayedNoteRemovalCannotDeleteTheSameNoteAfterBackupRestore()=coordinator{c,_->

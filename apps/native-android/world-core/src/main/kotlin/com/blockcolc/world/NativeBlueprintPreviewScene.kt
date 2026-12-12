@@ -10,6 +10,11 @@ import kotlin.math.*
  * studio lighting matching the app's gallery canvas. It takes only source
  * values: no domain project, repository, actor, terrain cache, animals or
  * permanent world identity can be read or changed by a preview. */
+/** Specimen-bottle & shallow-relief diorama blueprints read best straight-on
+ * near eye level, while remaining freely rotatable across 0°..64° pitch. */
+fun isFrontalDioramaBlueprint(id:String?):Boolean =
+    id==BuiltinBlueprintCatalog.QUESTION_MARK_ID || id?.startsWith("builtin-local-bottle-")==true
+
 class NativeBlueprintPreviewScene(private val rasterizer:NativeSignRasterizer?=null) {
     private val materials=NativeOriginalMaterials()
     private val originals=NativeOriginalPackets(materials)
@@ -23,10 +28,12 @@ class NativeBlueprintPreviewScene(private val rasterizer:NativeSignRasterizer?=n
         val width=(b.maxX-b.minX+1).toDouble()
         val depth=(b.maxZ-b.minZ+1).toDouble()
         val height=(b.maxY-b.minY+1).toDouble()
+        val frontal=isFrontalDioramaBlueprint(blueprint.id)
         val recipe=BuildingPreparation.prepare(blueprint,"blueprint-preview",10000,10000,cancelled)
         val origin=BlockPoint(b.minX.toDouble(),b.minY.toDouble(),b.minZ.toDouble())
-        val hx=(ceil(width/2.0).toInt()+2).coerceIn(4,34)
-        val hz=(ceil(depth/2.0).toInt()+2).coerceIn(4,34)
+        val padMargin=if(frontal)1 else 2
+        val hx=(ceil(width/2.0).toInt()+padMargin).coerceIn(if(frontal)3 else 4,34)
+        val hz=(ceil(depth/2.0).toInt()+padMargin).coerceIn(if(frontal)2 else 4,34)
         val cx=(b.minX+b.maxX)/2.0
         val cz=(b.minZ+b.maxZ)/2.0
         val placement=NativeStructurePlacement(BlockPoint(0.0,-b.minY.toDouble(),0.0),0.0,Position2(-cx,-cz))
@@ -35,21 +42,26 @@ class NativeBlueprintPreviewScene(private val rasterizer:NativeSignRasterizer?=n
         val padDepth=(hz*2+1).toDouble()
         val sceneWidth=max(padWidth,width)
         val sceneDepth=max(padDepth,depth)
-        val target=BlockPoint(0.0,max(1.2,height*0.42),0.0)
+        val target=BlockPoint(0.0,if(frontal)max(1.2,height*0.48) else max(1.2,height*0.42),0.0)
         val halfY=max(target.y+2.5,height-target.y)
-        val framing=max(5.5,sqrt((sceneWidth/2.0).pow(2)+(sceneDepth/2.0).pow(2)+halfY.pow(2)))
-        val fov=36.0
+        val framing=if(frontal)max(SourceCamera.MIN_FRAMING_RADIUS,max(sceneWidth*0.54,(height+2.0)*0.52))
+            else max(5.5,sqrt((sceneWidth/2.0).pow(2)+(sceneDepth/2.0).pow(2)+halfY.pow(2)))
+        val fov=if(frontal)28.0 else 36.0
         val fit=framing/sin(min(fov*PI/180,2*atan(tan(fov*PI/360)*max(.1,aspect)))/2)*1.04
-        val pitch=34*PI/180
+        val pitch=if(frontal)3.0*PI/180 else 34*PI/180
+        val azimuth=if(frontal)PI/2 else PI/4
         val extent=max(sceneWidth,sceneDepth)*1.4
         val camera=NativeSceneCamera(
             target,
-            BlockPoint(fit*cos(pitch)/sqrt(2.0),target.y+fit*sin(pitch),fit*cos(pitch)/sqrt(2.0)),
+            BlockPoint(fit*cos(pitch)*cos(azimuth),target.y+fit*sin(pitch),fit*cos(pitch)*sin(azimuth)),
             fit,
             fov,
             SourceCamera(framing,listOf(listOf(-extent,-6.0,-extent),listOf(extent,height+10.0,extent)),max(120.0,fit+framing*2.5),.9,.98,1.02,1.0),
             aspect,
             preview=true,
+            defaultPitch=if(frontal)3.0*PI/180 else 38*PI/180,
+            defaultAzimuth=azimuth,
+            minPitch=0.0,
         )
 
         // Studio maquette lighting: matches the app's gallery paper/obsidian

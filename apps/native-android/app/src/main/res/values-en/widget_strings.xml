@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_label_gallery_goal_square">Project Dial</string>
+    <string name="widget_desc_gallery_goal_square">Gallery paper 2×2 square featuring the radial dot-matrix ring, pixel percentage and daily goal bar</string>
+
+    <string name="widget_label_split_paper_smoke">Today Rhythm</string>
+    <string name="widget_desc_split_paper_smoke">Unified Gallery 4×2 card pairing pixel focus duration and live timer with the 24-hour pixel skyline</string>
+
+    <string name="widget_label_blueprint_heatmap">Focus Heatmap</string>
+    <string name="widget_desc_blueprint_heatmap">18-week pixel focus heatmap matching Statistics: blank zero days and matte champagne goal caps</string>
+
+    <string name="widget_label_frosted_notes">Notes &amp; Steps</string>
+    <string name="widget_desc_frosted_notes">Subtle frosted Gallery checklist showing quick notes first, or active subtask steps when empty</string>
+
+    <string name="widget_label_countdown_stele">Countdown Plate</string>
+    <string name="widget_desc_countdown_stele">Clean Gallery 4×1 strip displaying your date countdown plaque, or a live ticking timer while focusing</string>
+</resources>

@@ -141,13 +141,12 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
         val digest=ExactReadDigest()
         digest.table(sql.query("SELECT * FROM backup_roots ORDER BY sequence"))
         digest.table(sql.query("SELECT root_id,sha FROM backup_links ORDER BY root_id,sha"))
-        val blockRows=sql.largeTextRows("SELECT sha,canonical,CAST(bytes AS TEXT) AS bytes FROM backup_blocks ORDER BY sha")
-        digest.table(blockRows)
+        SnapshotStore.digestBlocks(sql,digest)
         val proof=digest.finish()
         val roots=SnapshotStore.list(sql)
         if(proof!=validatedRoots){
-            val blocks=blockRows.associate{it[0] to SnapshotBlockRow(it[1],it[2])}
-            roots.forEach { SnapshotStore.read(sql,it.id,validated?.content,blocks) }
+            // Each root's domain can be released before decoding the next one.
+            roots.forEach { SnapshotStore.read(sql,it.id,validated?.content) }
             validatedRoots=proof
         }
         val result=java.util.Collections.unmodifiableList(roots.toList())
@@ -180,13 +179,18 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
         if (state.token != expected) throw StorageConflict("REVISION_CONFLICT")
         val today = com.blockcolc.domain.DomainTime.localDate(at, state.domain.focusControlJson().getJSONObject("calendar").getString("timeZone"))
         val date = targetDate?.let { com.blockcolc.domain.DomainTime.date(it).also { value -> require(value <= today) } } ?: today
+        // An explicitly stale backfill must not displace a newer root. But a
+        // future-dated root (clock/time-zone correction) is not evidence that
+        // today's or yesterday's scheduled capture already contains current facts.
+        val staleRequest = date < com.blockcolc.domain.DomainTime.addDays(today, -1)
+        fun alreadyCovered(root: BackupRoot) = root.date == date || (staleRequest && root.date!! > date)
         // A completed backup for this date needs no new blueprint expansion.
         // Still inspect and validate the actual recovery rows before returning.
         val existing=db.transaction{sql->
             if(meta(sql)?.token!=expected)throw StorageConflict("REVISION_CONFLICT")
             val roots=checkedBackupRoots(sql).filter{it.kind=="daily"}
             if(roots.size>1)throw StorageCorruption("Multiple daily roots")
-            roots.singleOrNull()?.takeIf{it.date!!>=date}
+            roots.singleOrNull()?.takeIf(::alreadyCovered)
         }
         if(existing!=null)return DailyCapture(existing,false)
         val prepared = SnapshotStore.prepare(state.domain, backupPreferences())
@@ -198,7 +202,14 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
             val roots = checkedBackupRoots(sql).filter{it.kind=="daily"}
             if (roots.size > 1) throw StorageCorruption("Multiple daily roots")
             val previous = roots.singleOrNull()
-            if (previous != null && previous.date!! >= date) return@transaction DailyCapture(previous, false)
+            if (previous != null && alreadyCovered(previous)) return@transaction DailyCapture(previous, false)
+            if (previous != null && previous.date!! > date) {
+                // Reuse a verified future root only when it represents exactly
+                // this domain *and* the backed-up preferences. Otherwise save
+                // the corrected-day root before retiring the old one, atomically.
+                val manifest = sql.query("SELECT manifest_sha FROM backup_roots WHERE id=?", listOf(previous.id)).single()[0]
+                if (manifest == prepared.manifestSha) return@transaction DailyCapture(previous, false)
+            }
             val bytes = prepared.bytes + SnapshotStore.metadataBytes("daily:$date", "daily", at, date, expected.revision, "daily-merged", null, prepared.domainSha, prepared.manifestSha)
             if (bytes > maximumBytes) return@transaction DailyCapture(previous, false, true)
             val next = SnapshotStore.save(sql, "daily:$date", "daily", at, date, expected.revision, "daily-merged", null, prepared)
@@ -211,7 +222,8 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
     private fun write(expected: StateToken, requestId: String, domain: DomainDocument, recovery: RecoveryContext, replacement: Boolean, intentSha: String?, rollback: RollbackRequest?,extra:(SqlSession)->Unit={}): CommitReceipt {
         require(expected.revision >= 0 && expected.replacementGeneration >= 0)
         require(requestId.isNotBlank() && requestId.length <= 128)
-        recovery.validate(domain, expected.replacementGeneration)
+        val targetGeneration = if (replacement) Math.addExact(expected.replacementGeneration, 1) else expected.replacementGeneration
+        recovery.validate(domain, targetGeneration)
         val local = recovery.canonical(); val kind = if (replacement) "replace" else "commit"
         if (intentSha != null) require(Regex("[a-f0-9]{64}").matches(intentSha))
         val digest = StrictJson.sha("$kind\n${domain.sha256}\n$local\n${rollback?.reason.orEmpty()}\n${rollback?.source.orEmpty()}")
@@ -377,8 +389,8 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
         catch (e: Exception) { throw StorageCorruption("Stored state is invalid; retain database for recovery", e) }
     }
     private fun readControls(sql:SqlSession):ControlRows {
-        val values = sql.query("SELECT name,canonical FROM domain_values").associate { it[0] as String to it[1] as String }
-        val records = sql.query("SELECT section,record_key,ordinal,canonical FROM domain_records ORDER BY section,ordinal").map {
+        val values = sql.query("SELECT name,canonical FROM domain_values ORDER BY name").associate { it[0] as String to it[1] as String }
+        val records = sql.query("SELECT section,record_key,ordinal,canonical FROM domain_records ORDER BY section,ordinal,record_key").map {
             val ordinal = (it[2] as Number).toLong(); if (ordinal !in 0..Int.MAX_VALUE.toLong()) throw StorageCorruption("Invalid ordinal")
             StateRecord(it[0] as String, it[1] as String, ordinal.toInt(), it[3] as String)
         }

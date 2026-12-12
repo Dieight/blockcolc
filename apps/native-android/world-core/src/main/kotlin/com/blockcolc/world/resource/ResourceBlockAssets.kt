@@ -32,16 +32,31 @@ class ResourceModelFace internal constructor(val texture:String,val uv:ResourceF
         if(tintIndex!=null)it.put("tintIndex",tintIndex);if(cullFace!=null)it.put("cullFace",cullFace);if(forceTranslucent)it.put("forceTranslucent",true)
     }
 }
+data class ResourceBlockRotation(val x: Int, val y: Int, val z: Int = 0) {
+    internal val isIdentity get() = x == 0 && y == 0 && z == 0
+
+    internal fun rotate(v: ResourceVector3): ResourceVector3 {
+        var (a, b, c) = v
+        repeat(x / 90) { val previous = b; b = c; c = -previous }
+        repeat(y / 90) { val previous = a; a = -c; c = previous }
+        repeat(z / 90) { val previous = a; a = b; b = -previous }
+        // Face-basis comparisons distinguish signed zero in Kotlin data classes.
+        return ResourceVector3(if (a == 0.0) 0.0 else a, if (b == 0.0) 0.0 else b, if (c == 0.0) 0.0 else c)
+    }
+
+    internal fun json() = JSONObject().put("x", x).put("y", y).also { if (z != 0) it.put("z", z) }
+}
+
 class ResourceBlockElement internal constructor(val from:ResourceVector3,val to:ResourceVector3,val shade:Boolean,
-    val shadeDirectionOverride:String?,faces:Map<String,ResourceModelFace>,val rotation:ResourceElementRotation?=null,val blockRotation:Pair<Int,Int>?=null){
+    val shadeDirectionOverride:String?,faces:Map<String,ResourceModelFace>,val rotation:ResourceElementRotation?=null,val blockRotation:ResourceBlockRotation?=null){
     val faces=resourceMap(faces)
     fun json()=JSONObject().put("from",from.json()).put("to",to.json()).put("shade",shade).put("faces",jsonMap(faces.mapValues{it.value.json()})).also{
         if(shadeDirectionOverride!=null)it.put("shadeDirectionOverride",shadeDirectionOverride)
-        if(rotation!=null)it.put("rotation",rotation.json());if(blockRotation!=null)it.put("blockRotation",JSONObject().put("x",blockRotation.first).put("y",blockRotation.second))
+        if(rotation!=null)it.put("rotation",rotation.json());if(blockRotation!=null)it.put("blockRotation",blockRotation.json())
     }
 }
-class ResourceModelReference internal constructor(val model:String,val x:Int,val y:Int,val uvlock:Boolean,val weight:Int){
-    fun json()=JSONObject().put("model",model).put("x",x).put("y",y).put("uvlock",uvlock).put("weight",weight)
+class ResourceModelReference internal constructor(val model:String,val rotation:ResourceBlockRotation,val uvlock:Boolean,val weight:Int){
+    fun json()=rotation.json().put("model",model).put("uvlock",uvlock).put("weight",weight)
 }
 class ResourceBlockVariant internal constructor(val key:String,conditions:Map<String,String>,choices:List<ResourceModelReference>){
     val conditions=resourceMap(conditions);val choices=resourceList(choices)
@@ -153,8 +168,13 @@ object NativeResourceBlocks {
     private fun choices(raw:Any?,maximum:Int=128,name:String="variant"):List<ResourceModelReference>{
         val values=if(raw is JSONArray)List(raw.length()){raw.get(it)}else listOf(raw)
         require(values.size in 1..maximum){"$name must contain 1-$maximum model choices."}
-        return values.map{val o=obj(it,"$name model");ResourceModelReference(location(o.opt("model"),true),rotation(o.opt("x")),rotation(o.opt("y")),
-            if(o.has("uvlock"))bool(o.get("uvlock"),"uvlock")else false,if(o.has("weight"))integer(o.get("weight"),1,10000,"weight")else 1)}
+        return values.map {
+            val model = obj(it, "$name model")
+            val turn = ResourceBlockRotation(rotation(model.opt("x")), rotation(model.opt("y")), rotation(model.opt("z")))
+            ResourceModelReference(location(model.opt("model"), true), turn,
+                if (model.has("uvlock")) bool(model.get("uvlock"), "uvlock") else false,
+                if (model.has("weight")) integer(model.get("weight"), 1, 10000, "weight") else 1)
+        }
     }
     private fun conditions(raw:String):Map<String,String>{
         if(raw.isEmpty())return emptyMap();val out=LinkedHashMap<String,String>();val parts=raw.split(',')

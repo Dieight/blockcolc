@@ -23,6 +23,8 @@ data class SavedPlan(
     val extendAfterPlan:Boolean=false,
     val extensionStartedAt:String?=null,
     val extensionRounds:Int=0,
+    // A user-accepted stop still draining overdue rounds in bounded transactions.
+    val extensionFinishAt:String?=null,
 ) {
     fun extensionSessionId(round:Int)="session:$id:extension:${mode.name}:$round"
     fun completed(id:String):Boolean {
@@ -51,10 +53,14 @@ data class RecoveryContext(val plan: SavedPlan? = null, val automatic: Continuat
         check(p.totalRounds in 1..24 && p.completedSessionIds.size <= p.totalRounds && p.completedSessionIds.toSet().size == p.completedSessionIds.size, "Invalid round counts")
         check(p.focusDurationMs in 1..10800000 && p.restDurationMs in 0..3600000, "Invalid schedule inputs")
         fun instant(s: String?) { if (s != null) check(runCatching { Instant.parse(s).toEpochMilli() }.isSuccess, "Invalid absolute deadline") }
-        instant(p.phaseEndsAt); instant(p.exactEndAt); instant(p.extensionStartedAt)
+        instant(p.phaseEndsAt); instant(p.exactEndAt); instant(p.extensionStartedAt); instant(p.extensionFinishAt)
         val extending=p.extensionStartedAt!=null
         check(p.extensionRounds>=0&&(extending||p.extensionRounds==0),"Invalid extended round count")
         check(!extending||p.extendAfterPlan&&p.completedSessionIds.size==p.totalRounds&&p.phase in setOf(PlanPhase.FOCUS,PlanPhase.REPORT)&&automatic==null,"Invalid extended focus phase")
+        p.extensionFinishAt?.let{cutoff->
+            check(extending&&p.phase==PlanPhase.FOCUS&&p.phaseEndsAt?.let{DomainTime.millis(it)<=DomainTime.millis(cutoff)}==true,
+                "Pending stop must have a full extension round left to settle")
+        }
         val state = domain.focusControlJson(); val projects = state.getJSONArray("projects")
         val owner = (0 until projects.length()).map { projects.getJSONObject(it) }.find { it.getString("id") == p.projectId }
         check(owner != null && (owner.getString("status") in setOf("active", "paused") || p.phase == PlanPhase.REPORT && owner.getString("status") == "monument"), "Plan owner unavailable"); owner!!
@@ -115,6 +121,7 @@ data class RecoveryContext(val plan: SavedPlan? = null, val automatic: Continuat
                 if(p.restStartedAt!=null)it.put("restStartedAt",p.restStartedAt)
                 if(p.extendAfterPlan)it.put("extendAfterPlan",true)
                 if(p.extensionStartedAt!=null)it.put("extensionStartedAt",p.extensionStartedAt).put("extensionRounds",p.extensionRounds)
+                if(p.extensionFinishAt!=null)it.put("extensionFinishAt",p.extensionFinishAt)
             } }
         val a = automatic?.let { a -> JSONObject().put("id", a.id).put("replacementGeneration", a.replacementGeneration).put("predecessorSessionId", nullable(a.predecessorSessionId)) }
         return StrictJson.render(JSONObject().put("schema", 1).put("plan", p ?: JSONObject.NULL).put("automatic", a ?: JSONObject.NULL).also{x->returnReminder?.let{r->x.put("returnReminder",JSONObject().put("database",r.database).put("generation",r.generation).put("plan",r.plan).put("completed",r.completed).put("restEnd",r.restEnd))}})
@@ -131,7 +138,7 @@ data class RecoveryContext(val plan: SavedPlan? = null, val automatic: Continuat
                 val cancellation=p.has("cancelled")
                 val started=p.has("hasStarted")
                 keys(p, "id projectId subtaskId mode totalRounds completedSessionIds phase focusDurationMs restDurationMs currentSessionId phaseEndsAt exactEndAt" + (if (legacy) "" else " terminalRest")+(if(cancellation)" cancelled cancellationCategory cancellationNote" else "")+(if(started)" hasStarted" else "")+(if(p.has("restStartedAt"))" restStartedAt" else "")+
-                    (if(p.has("extendAfterPlan"))" extendAfterPlan" else "")+(if(p.has("extensionStartedAt"))" extensionStartedAt extensionRounds" else ""))
+                    (if(p.has("extendAfterPlan"))" extendAfterPlan" else "")+(if(p.has("extensionStartedAt"))" extensionStartedAt extensionRounds" else "")+(if(p.has("extensionFinishAt"))" extensionFinishAt" else ""))
                 val ids = p.getJSONArray("completedSessionIds"); val rounds = number(p, "totalRounds"); require(rounds in 1..24)
                 SavedPlan(text(p, "id"), text(p, "projectId"), nullable(p, "subtaskId"), PlanMode.valueOf(text(p, "mode")), rounds.toInt(),
                     (0 until ids.length()).map { ids.get(it).also { require(it is String) } as String }, PlanPhase.valueOf(text(p, "phase")),
@@ -148,7 +155,8 @@ data class RecoveryContext(val plan: SavedPlan? = null, val automatic: Continuat
                     },if(p.has("restStartedAt"))nullable(p,"restStartedAt")else null,
                     p.has("extendAfterPlan").also{if(it)require(p.opt("extendAfterPlan")==true)},
                     if(p.has("extensionStartedAt"))text(p,"extensionStartedAt")else null,
-                    if(p.has("extensionRounds"))number(p,"extensionRounds").also{require(it in 0..Int.MAX_VALUE.toLong())}.toInt()else 0)
+                    if(p.has("extensionRounds"))number(p,"extensionRounds").also{require(it in 0..Int.MAX_VALUE.toLong())}.toInt()else 0,
+                    if(p.has("extensionFinishAt"))text(p,"extensionFinishAt")else null)
             }
             val a = if (x.isNull("automatic")) null else x.getJSONObject("automatic").let { a ->
                 keys(a, "id replacementGeneration predecessorSessionId"); ContinuationGrant(text(a, "id"), number(a, "replacementGeneration"), nullable(a, "predecessorSessionId"))

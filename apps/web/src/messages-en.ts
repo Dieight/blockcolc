@@ -854,7 +854,7 @@ Android 天气插件返回格式异常，未确认服务端收到请求|Invalid 
 已删除资源包；相关外观或基础层已自动取消。|Pack deleted; its active layers were removed.
 已删除资源包。|Pack deleted.
 方块材质包|Resource packs
-导入 ZIP 或 Java 26.3 JAR，外观优先、基础包补缺。|ZIP or Java 26.3 JAR; base fills missing textures.
+导入 ZIP 或 Java 26.3、26.4 JAR，外观优先、基础包补缺。|ZIP or Java 26.3/26.4 JAR; base fills missing textures.
 方块钟原创材质|Blockcolc original
 正在使用|Active
 安全回退外观|Safe fallback
@@ -881,11 +881,11 @@ Android 天气插件返回格式异常，未确认服务端收到请求|Invalid 
 删除中…|Deleting…
 删除资源包|Delete pack
 未命名资源包|Untitled pack
-资源包超过当前格式的导入上限（普通 ZIP 32 MB，26.3 客户端 JAR 64 MB）。|Pack too large (ZIP 32 MB; 26.3 client JAR 64 MB).
+资源包超过当前格式的导入上限（普通 ZIP 32 MB，客户端 JAR 64 MB）。|Pack too large (ZIP 32 MB; client JAR 64 MB).
 资源包中有单个文件超过 4 MB 安全上限。|A pack entry exceeds 4 MB.
 资源包展开后超过 64 MB 安全上限。|Unpacked resources exceed 64 MB.
 资源包文件数超过当前格式的安全上限。|Too many pack entries.
-资源包缺少有效的 pack.mcmeta；客户端 JAR 还需为 Java 26.3。|Missing valid pack.mcmeta; client JAR must be Java 26.3.
+资源包缺少有效的 pack.mcmeta；客户端 JAR 须为 Java 26.3 或 26.4。|Missing valid pack.mcmeta; client JAR must be Java 26.3 or 26.4.
 资源包包含不安全、重复、大小写冲突或加密的文件路径。|Pack contains unsafe, duplicate, case-conflicting or encrypted paths.
 无法解析这个 Java 资源包。|Cannot parse this Java resource pack.
 资源包操作失败，请重试。|Resource pack operation failed. Please retry.
@@ -1215,6 +1215,8 @@ Android 天气插件返回格式异常，未确认服务端收到请求|Invalid 
 村庄礼拜堂|Village chapel
 拥有石砌礼拜空间、钟塔与高耸屋脊的聚落地标。|A stone village landmark with a bell tower and tall roof.
 小型工坊|Small workshop
+问号雕塑|Question Mark Sculpture
+从一点开始，用青色陶瓦拼出悬空的像素问号。|Build a floating pixel question mark from cyan terracotta, starting with its dot.
 林边工坊|Woodland workshop
 石基、木墙与陡坡屋顶组成的紧凑工坊。|A compact workshop with a stone foundation, timber walls and a steep roof.
 蓝图库暂不可用，请稍后重试|Blueprint library unavailable. Please try again.
@@ -1352,6 +1354,42 @@ zdrcgubjo4的小喷泉|zdrcgubjo4's Small Fountain
 林间工艺村·蜂蜜小架|Woodland Crafts · Honey Rack
 林间工艺村·叶影书台|Woodland Crafts · Trail Lectern
 林间工艺村·喂鸟台|Woodland Crafts · Bird Feeder
+村口驿站|Village Post House
+桥头杂货铺|Bridgehead General Store
+石墩粮仓|Stilt Granary
+白桦墙配深木坡顶，檐灯照着门廊和室内的信架。|A dark gable over birch walls, with a lit porch and shelves for letters.
+橙白布棚下是敞开的货台，屋里摆着成排储桶。|An orange-and-white awning shades an open counter and rows of storage barrels.
+石墩托起木仓，沿爬梯上平台，里面收着谷袋和谷桶。|Stone piers support a timber loft with a ladder, sacks and grain barrels.
+微缩瓶景·浮鸭倒影|Bottle Diorama · Floating Duck Reflection
+微缩瓶景·漂流灯塔|Bottle Diorama · Driftbottle Lighthouse
+微缩瓶景·樱落庭灯|Bottle Diorama · Sakura Koi Jar
+微缩瓶景·雪夜松屋|Bottle Diorama · Winter Cabin Snowglobe
+微缩瓶景·星穹晶洞|Bottle Diorama · Amethyst Moon Flask
+微缩瓶景·沙海月泉|Bottle Diorama · Desert Oasis Amphora
+哈基米的猫爪小馆·猫耳咖啡屋|Hakimi's Paw Cafe · Cat-Ear Espresso House
+哈基米的猫爪小馆·晒太阳猫爬架塔|Hakimi's Paw Cafe · Sunlit Cat Tree Tower
+哈基米的猫爪小馆·锦鲤鱼糕亭|Hakimi's Paw Cafe · Koi Taiyaki Pavilion
+暮云星廊·紫晶星仪台|Duskcloud Star Gallery · Amethyst Orrery
+暮云星廊·浮灯钟鸣阁|Duskcloud Star Gallery · Lantern Belfry
+暮云星廊·月华水晶温室|Duskcloud Star Gallery · Moonlight Conservatory
+青瓦竹院·听雨重檐阁|Blue-Tile Bamboo Courtyard · Rain-Listening Pavilion
+青瓦竹院·叠翠曲水茶轩|Blue-Tile Bamboo Courtyard · Winding Stream Teahouse
+青瓦竹院·百草药匣楼|Blue-Tile Bamboo Courtyard · Herbal Apothecary House
+软木塞玻璃瓶中浮着一只青头小鸭，平静水面下映出对称倒影、枯枝新芽与随波海带。|A corked glass bottle frames a teal-headed duck floating above its mirror reflection, bare spring twigs and swaying kelp.
+细长漂流瓶托起红白条纹灯塔与深石海崖，铜顶暖灯照向木栈道、小帆船与水下珊瑚。|A tall drift bottle holds a red-and-white striped lighthouse on dark cliffs with a warm beacon above a tiny jetty, sailboat and reef.
+深木盖圆腹玻璃罐里探出一株斜倚樱花盆景，小拱桥与石庭灯守着游动锦鲤的青池。|A wide dark-wood-lidded jar shelters a leaning cherry bonsai over an arched bridge, stone lantern and turquoise koi pond.
+铜牌木座雪景球罩住积雪尖顶木屋与暖橙窗火，炊烟、霜松与冰湖灯柱在细雪中静立。|A brass-plated snowglobe covers a snow-laden spruce cabin glowing warmly beside chimney wisps, frosted pines and a frozen pond.
+铜塞药水瓶底裂开紫水晶晶洞，弯月与细链灵魂灯悬在深暗星幕之间微光流转。|A copper-stoppered flask opens onto an amethyst geode beneath a glowing crescent moon and chained soul lantern against a starry backdrop.
+陶塞玻璃瓶收进红金沙丘与一弯翡翠绿洲，斜生椰枣树与土坯拱门映着落日微光。|A terracotta-stoppered bottle gathers red-gold dunes, an emerald oasis pool, a leaning palm tree and an adobe arch at sunset.
+屋顶翘起一对猫耳天窗，条纹棚下摆着临街咖啡窗、花箱与暖灯吧台。|Twin pointed cat-ear dormers crown a cherry-and-oak roof above a striped awning, street espresso window, flower boxes and warm bar.
+四层错落木台盘绕磨爪木柱向上延展，吊着毛线球暖灯通往玻璃晒太阳阁。|Four staggered timber perches spiral up a scratching-post core with dangling yarn-ball lanterns leading to a sunlit glass lookout.
+木拱桥跨过游着橙白锦鲤的石池，红柱翘檐亭里飘着烤炉暖光与茶香。|An arched wooden bridge crosses a stone koi pond to an upturned-eave red-pillared pavilion glowing with a warm tea counter.
+八角深板岩柱廊托起交错铜金浑天仪环，中央悬浮着散发柔光的紫晶星核。|An octagonal deepslate colonnade supports intersecting copper-and-gold armillary rings around a luminous floating amethyst core.
+细长飞扶壁高塔嵌满蓝紫尖拱彩窗，氧化铜尖顶下的敞廊悬着金色大钟与魂灯。|A slender flying-buttress spire glows with blue-and-violet lancet glass beneath an open belfry holding a golden bell and soul lanterns.
+淡蓝与品红彩玻穹顶罩住下沉月泉水镜，杜鹃花丛、紫晶簇与观星书案错落其间。|A vaulted cyan-and-magenta glass conservatory shelters a sunken moon reflection pool, azalea beds, amethyst clusters and an astronomer's lectern.
+白墙黛瓦间开出一轮月洞门，双层青瓦飞檐与二楼竹栏回廊在翠竹旁静听雨声。|A circular moon gate opens through whitewashed walls beneath double dark-tile upturned eaves, a bamboo veranda and courtyard bamboo.
+竹木拱桥连起白沙汀步与临水茶轩，溪流穿堂而过，岸边一株红叶盆景映着暖烛。|A bamboo footbridge links white-sand stepping stones to a waterside teahouse spanning a glowing creek beside a red-leaf bonsai.
+二层青瓦木楼门前架着竹制晒药棚，屋内满墙药匣、炼药台与暖色窗纸透出灯火。|A two-story dark-slate herbalist shop pairs front bamboo drying racks with floor-to-ceiling medicine drawers, a brewing counter and glowing loft screens.
 红色吊厢停在松脊站的架空索道上，检票台和山线图设在木梁下。|A red cabin hangs from the raised cable beside a timber terminal with a ticket desk and route chart.
 雪线上的石台托起铜制观测筒，塔内藏着记录云况和风向的桌案。|A copper telescope sits on a snowbound stone terrace above a desk for weather observations.
 沿宽檐进屋能看见石砌炉火，楼上朝雪坡的窗旁摆着几张暖色卧铺。|A masonry hearth warms the lodge beneath a loft of bunks facing the snow.

@@ -52,7 +52,7 @@ object SettingsCatalog {
         SettingsEntry("画面调试","advanced","画面调试","Visual debug",keywords="时间 天气 腐败 time weather decay"),
         SettingsEntry("新手教程","advanced","新手教程","Tutorial",keywords="双击 结束 复位 地图 double tap end reset map"),
         SettingsEntry("自动检查并下载更新","advanced","自动检查并下载更新","Automatically check & download updates"),
-        SettingsEntry("加入 Beta 测试","advanced","加入 Beta 测试","Join Beta testing",keywords="prerelease 更新 update"),
+        SettingsEntry("更新渠道","advanced","更新渠道","Update channel",keywords="Beta Iris Rendering prerelease 更新 测试"),
         SettingsEntry("关于","advanced","关于","About",keywords="开源 许可 license version 版本"),
     )
     init {require(groups.map{it.id}.distinct().size==groups.size);require(entries.map{it.id}.distinct().size==entries.size);require(entries.all{entry->groups.any{it.id==entry.group}&&entry.parents.all{parent->entries.any{it.id==parent}}})}

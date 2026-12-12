@@ -13,22 +13,23 @@ Blockcolc 是本地优先的 Android 专注计时应用。普通任务按汇报�
 - 固定轮次、按结束时间、极简时钟和沉浸专注。可开启自动接续、计划结束后加时、离开保护和系统提醒。
 - 每日目标、专注热力图和任务投入。纪念建筑保留完成记录，成就可解锁书房陈设。
 - 四种聚落、室内书房视角、动物、昼夜与天气。纸雕画质适合性能较低的设备。
-- 建筑蓝图库汇集原生、奖励和导入内容，支持 `.litematic` 预览与导入。兼容 Minecraft Java 26.3 资源包的模型、纹理、染色和动画，部分方块实体支持静态显示。
+- 建筑蓝图库汇集原生、奖励和导入内容，支持 `.litematic` 预览与导入。兼容 Minecraft Java 26.3 和 26.4 资源包的模型、纹理、染色和动画，部分方块实体支持静态显示。
 - JSON 导入导出、每日合并备份和操作回滚。可开启账户，在设备间同步记录与偏好，使用云端备份或分享专注状态。
 - 简体中文与 English，像素、系统和混合字体。可选便签、日期倒计时、自然录音与随天气播放的雨声。
 
 ## 安装与运行
 
-从 [GitHub Releases](https://github.com/Dieight/blockcolc/releases) 下载 Android APK。现有用户可以先导出一份 JSON，再用同签名 APK 覆盖升级。想体验测试版，可以在「设置 → 高级与数据 → 加入 Beta 测试」开启测试版更新通道。
+从 [GitHub Releases](https://github.com/Dieight/blockcolc/releases) 下载 Android APK。现有用户可以先导出一份 JSON，再用同签名 APK 覆盖升级。v3.2.0 起可在「设置 → 高级与数据 → 更新渠道」选择正式版、Beta 或 Iris Rendering。
 
 本地构建使用 Node.js 24、JDK 21、Android SDK 35 和 Filament 1.56.0 的 `matc`。
 
-```powershell
+```bash
 npm ci
-.\apps\android\android\gradlew.bat -p apps/native-android :app:assembleDebug '-PmatcPath=C:\dev\filament\bin\matc.exe'
+node apps/native-android/tools/restore-ci-blueprints.mjs
+./apps/android/android/gradlew -p apps/native-android :app:assembleDebug -PmatcPath=<path-to-matc>
 ```
 
-原生模块、环境配置与离线验证见[原生工程说明](apps/native-android/README.md)。旧 Web 和 Android 工程保留作迁移对照及回退依据，当前 Android APK 由原生工程构建。
+原生模块、环境配置与离线验证见[原生工程说明](apps/native-android/README.md)。当前 Android APK 由 `apps/native-android` 构建，但仍直接复用 `apps/android/android/` 中的 Gradle Wrapper、启动图标／启动屏 XML 以及 `platform-audio`／`platform-weather` 的部分共享 Java/XML 源码；`apps/web` 与 `packages/*` 保留用于云服务共享领域校验、资产生成工具、离线对照 Oracle 及回退依据。
 
 ## 数据与版权
 
@@ -57,7 +58,7 @@ Minecraft 是 Mojang Studios 的商标。本项目与 Mojang Studios 或 Microso
 | Lucide | 界面图标 | [Lucide](https://github.com/lucide-icons/lucide) |
 | Vite、Vitest、Playwright | 构建、单元测试和浏览器交互验证 | [Vite](https://github.com/vitejs/vite)、[Vitest](https://github.com/vitest-dev/vitest)、[Playwright](https://github.com/microsoft/playwright) |
 
-现实天气使用 [和风天气 API](https://dev.qweather.com/docs/)，由用户选择开启，离线时回退本地天气。
+现实天气为可选：登录并在本机明确授权后，手机直接向 [和风天气](https://dev.qweather.com/docs/) 发送 0.1° 网格位置。方块时钟云只签发短期令牌，不接收位置或天气查询；未登录、未授权、服务未启用或离线时使用本地天气。
 世界生成和装饰布局由项目实现，参考 Minecraft 的方块形态与环境构成；
 不是 Minecraft 世界生成器，也不随包分发其原版资源。用户导入的材质包与蓝图按原作者许可使用。
 视觉参考见 [设计来源](docs/assets/design-sources.md)；补充蓝图见[来源与稳定 ID](docs/assets/local-blueprints.md)。
@@ -66,8 +67,13 @@ SunCalc 的版权声明和完整许可随应用保留，可在关于页单独查
 
 ## 工程入口
 
+- [工作约定](AGENTS.md)
 - [当前产品规则](BLOCKCOLC.md)
+- [架构约定](ARCHITECTURE.md)
+- [视觉与交互](DESIGN.md)
+- [资源包兼容说明](MINECRAFT-VISUAL-COMPATIBILITY.md)
 - [当前工作范围](docs/TODO.md)
 - [验证与交付](docs/TESTING.md)
-- [工作区维护](docs/WORKSPACE-MAINTENANCE.md)
+- [工具入口索引](tools/README.md)
 - [版本记录](docs/versions/README.md)
+- [安全说明](SECURITY.md)

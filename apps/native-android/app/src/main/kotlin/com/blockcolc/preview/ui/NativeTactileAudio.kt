@@ -16,9 +16,14 @@ import kotlin.math.sin
  * and system sound-effects settings, and never requests audio focus. */
 internal object NativeTactileAudio {
     private const val SAMPLE_RATE = 22_050
-    private val worker = Executors.newSingleThreadExecutor { r ->
+    private val tickWorker = Executors.newSingleThreadExecutor { r ->
         Thread(r, "blockcolc-tactile-sfx").apply { isDaemon = true }
     }
+    private val chimeWorker = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "blockcolc-tactile-chime").apply { isDaemon = true }
+    }
+    private val pendingCue = java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>(null)
+    private val cueScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun allowed(context: Context): Boolean = runCatching {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
@@ -26,23 +31,63 @@ internal object NativeTactileAudio {
         Settings.System.getInt(context.contentResolver, Settings.System.SOUND_EFFECTS_ENABLED, 1) != 0
     }.getOrDefault(false)
 
+    internal fun enqueueLatestCueForDrain(task: () -> Unit) {
+        pendingCue.set(task)
+        scheduleCueDrain()
+    }
+
+    private fun enqueueLatestCue(task: () -> Unit) = enqueueLatestCueForDrain(task)
+
+    private fun scheduleCueDrain() {
+        if (!cueScheduled.compareAndSet(false, true)) return
+        try {
+            tickWorker.execute {
+                try {
+                    while (true) {
+                        val next = pendingCue.getAndSet(null) ?: break
+                        next()
+                    }
+                } finally {
+                    cueScheduled.set(false)
+                    if (pendingCue.get() != null) scheduleCueDrain()
+                }
+            }
+        } catch (error: Throwable) {
+            cueScheduled.set(false)
+            throw error
+        }
+    }
+
     fun tick(context: Context, freqHz: Float = 1180f) {
-        if (!allowed(context)) return
         val appCtx = context.applicationContext
-        worker.execute { playPcm(appCtx, synthSweep(freqHz, freqHz * 0.42f, 22, 0.09f, triangle = true)) }
+        enqueueLatestCue {
+            if (allowed(appCtx)) playPcm(synthSweep(freqHz, freqHz * 0.42f, 22, 0.09f, triangle = true))
+        }
     }
 
     fun bounce(context: Context, amplitude: Float = 0.7f) {
-        if (!allowed(context)) return
         val amp = amplitude.coerceIn(0.15f, 1f)
         val appCtx = context.applicationContext
-        worker.execute { playPcm(appCtx, synthSweep(320f + amp * 130f, 165f, 44, 0.12f * amp, triangle = false)) }
+        enqueueLatestCue {
+            if (allowed(appCtx)) playPcm(synthSweep(320f + amp * 130f, 165f, 44, 0.12f * amp, triangle = false))
+        }
     }
 
     fun chime(context: Context) {
-        if (!allowed(context)) return
         val appCtx = context.applicationContext
-        worker.execute { playPcm(appCtx, synthChime()) }
+        chimeWorker.execute { if (allowed(appCtx)) playPcm(synthChime()) }
+    }
+
+    /** Radiant ascending 4-note golden bell arpeggio for daily goal attainment. */
+    fun goalChime(context: Context) {
+        val appCtx = context.applicationContext
+        chimeWorker.execute { if (allowed(appCtx)) playPcm(synthGoalChime()) }
+    }
+
+    /** Crisp 5-note celesta harmonic flourish (D major 9th) for achievement unlocks. */
+    fun achievementChime(context: Context) {
+        val appCtx = context.applicationContext
+        chimeWorker.execute { if (allowed(appCtx)) playPcm(synthAchievementChime()) }
     }
 
     private fun synthSweep(startHz: Float, endHz: Float, durationMs: Int, gain: Float, triangle: Boolean): ShortArray {
@@ -85,9 +130,55 @@ internal object NativeTactileAudio {
         }
     }
 
-    private fun playPcm(context: Context, samples: ShortArray) {
+    private fun synthGoalChime(): ShortArray {
+        val notes = floatArrayOf(523.25f, 659.25f, 783.99f, 1046.50f)
+        val totalMs = 1120
+        val count = SAMPLE_RATE * totalMs / 1000
+        val mix = DoubleArray(count)
+        notes.forEachIndexed { idx, hz ->
+            val start = idx * (SAMPLE_RATE * 66 / 1000)
+            val noteGain = 0.13 / (1.0 + idx * 0.35)
+            for (i in start until count) {
+                val sec = (i - start).toDouble() / SAMPLE_RATE
+                val attack = (sec / 0.015).coerceAtMost(1.0)
+                val decay = exp(-3.1 * sec)
+                val body = sin(2.0 * PI * hz * sec)
+                val shimmer = 0.22 * sin(2.0 * PI * hz * 2.0 * sec) * exp(-5.0 * sec)
+                mix[i] += (body + shimmer) * attack * decay * noteGain
+            }
+        }
+        return ShortArray(count) { i ->
+            (mix[i] * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+    }
+
+    private fun synthAchievementChime(): ShortArray {
+        // D5 -> F#5 -> A5 -> D6 -> E6 sparkling celesta flourish with glassy 3rd harmonic.
+        val notes = floatArrayOf(587.33f, 739.99f, 880.00f, 1174.66f, 1318.51f)
+        val offsetsMs = intArrayOf(0, 56, 112, 184, 244)
+        val totalMs = 1280
+        val count = SAMPLE_RATE * totalMs / 1000
+        val mix = DoubleArray(count)
+        notes.forEachIndexed { idx, hz ->
+            val start = SAMPLE_RATE * offsetsMs[idx] / 1000
+            val noteGain = if (idx >= 3) 0.085 else 0.115 / (1.0 + idx * 0.22)
+            for (i in start until count) {
+                val sec = (i - start).toDouble() / SAMPLE_RATE
+                val attack = (sec / 0.009).coerceAtMost(1.0)
+                val decay = exp(-(2.7 + idx * 0.18) * sec)
+                val fundamental = sin(2.0 * PI * hz * sec)
+                val glassOvertone = 0.24 * sin(2.0 * PI * hz * 3.0 * sec) * exp(-7.5 * sec)
+                val warmOctave = 0.14 * sin(2.0 * PI * hz * 2.0 * sec) * exp(-4.8 * sec)
+                mix[i] += (fundamental + warmOctave + glassOvertone) * attack * decay * noteGain
+            }
+        }
+        return ShortArray(count) { i ->
+            (mix[i] * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+    }
+
+    private fun playPcm(samples: ShortArray) {
         runCatching {
-            if (!allowed(context)) return
             val bytes = samples.size * 2
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)

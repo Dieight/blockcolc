@@ -248,6 +248,23 @@ function addTowerWalls(builder: BlueprintBuilder, y: number): void {
   }
 }
 
+/** The waiting sculpture is also a real project blueprint. Build upwards
+ * from its dot; Android renders the same complete asset for an empty plinth.
+ * The missing-ID fallback below is a different model used by existing saves. */
+function buildQuestionMark(): BlueprintV1 {
+  const rows = [".###.", "##.##", "...##", "..##.", "..#..", ".....", "..#.."];
+  const blocks = rows.slice().reverse().flatMap((row, y) =>
+    Array.from(row).flatMap((pixel, column) => pixel === "#" ? [{
+      x: column - 2, y, z: 0, materialId: "accent" as const, sourceBlockId: "minecraft:cyan_terracotta",
+    }] : []));
+  const voxels = blocks.map((block, index) => ({
+    ...block, buildOrder: Math.round(index * 10_000 / (blocks.length - 1)),
+  }));
+  return validateBlueprint({
+    schemaVersion: 1, id: "builtin-question-mark", title: "Question Mark Sculpture", bounds: boundsFor(voxels), voxels,
+  });
+}
+
 function buildUnknownPlaceholder(): BlueprintV1 {
   const builder = new BlueprintBuilder();
   for (let x = -2; x <= 2; x += 1) for (let z = -2; z <= 2; z += 1) builder.add(x, 0, z, "stone", "foundation");
@@ -266,6 +283,7 @@ function buildUnknownPlaceholder(): BlueprintV1 {
 export const SMALL_WORKSHOP_BLUEPRINT: BlueprintV1 = buildSmallWorkshop();
 export const TIMBER_HOUSE_BLUEPRINT: BlueprintV1 = buildTimberHouse();
 export const VILLAGE_CHAPEL_BLUEPRINT: BlueprintV1 = buildVillageChapel();
+export const QUESTION_MARK_BLUEPRINT: BlueprintV1 = buildQuestionMark();
 export const UNKNOWN_BLUEPRINT_PLACEHOLDER: BlueprintV1 = buildUnknownPlaceholder();
 
 function catalogEntry(
@@ -291,6 +309,7 @@ export const CORE_BUILTIN_BLUEPRINT_CATALOG: readonly BlueprintCatalogEntry[] = 
   catalogEntry(SMALL_WORKSHOP_BLUEPRINT, "林边工坊", "石基、木墙与陡坡屋顶组成的紧凑工坊。", "simple"),
   catalogEntry(TIMBER_HOUSE_BLUEPRINT, "河岸木屋", "带挑出上层、烟囱和双层木构的宽体住宅。", "moderate"),
   catalogEntry(VILLAGE_CHAPEL_BLUEPRINT, "村庄礼拜堂", "拥有石砌礼拜空间、钟塔与高耸屋脊的聚落地标。", "detailed"),
+  catalogEntry(QUESTION_MARK_BLUEPRINT, "问号雕塑", "从一点开始，用青色陶瓦拼出悬空的像素问号。", "simple"),
 ] as const;
 
 const localBuildingAssets = import.meta.glob<unknown>("./local-blueprints/buildings/*.json", {

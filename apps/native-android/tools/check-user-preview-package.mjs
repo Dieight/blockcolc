@@ -3,8 +3,35 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {X509Certificate} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 import {apkIdentity,dexClassNames} from './native-apk-identity.mjs';
 import {verifyBundledBlueprints} from './verify-bundled-blueprints.mjs';
+export function validateUpgradeVersion({ version, beta, releaseCode, betaCode, betaTarget, manifestCode, manifestName }) {
+ if (beta === undefined) {
+  assert.match(releaseCode ?? '', /^[1-9][0-9]{0,8}$/, 'Specify the formal Android versionCode with --release-code');
+  const code = Number(releaseCode);
+  const minimum = version.versionCode;
+  assert.ok(Number.isSafeInteger(code) && code >= minimum, 'Formal versionCode must not predate version.json');
+  assert.equal(manifestCode, code, 'APK versionCode differs from --release-code');
+  assert.equal(manifestName, version.versionName, 'APK versionName differs from version.json');
+  return { versionName: manifestName, versionCode: manifestCode };
+ }
+ assert.match(beta, /^[1-9][0-9]{0,5}$/, 'Beta number must be a positive integer');
+ const code = Number(betaCode);
+ assert.ok(Number.isSafeInteger(code) && code > version.versionCode, 'Beta versionCode must advance version.json');
+ assert.equal(manifestCode, code, 'APK versionCode differs from --beta-code');
+ const target = betaTarget ?? version.versionName;
+ assert.match(target, /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/, 'Beta target must use MAJOR.MINOR.PATCH');
+ assert.equal(manifestName, `${target}-beta.${beta}`, 'APK versionName differs from expected Beta version');
+ return { versionName: manifestName, versionCode: manifestCode };
+}
+
+function readVersionMetadata() {
+ const override = process.env.BLOCKCOLC_VERSION_FILE;
+ return JSON.parse(fs.readFileSync(override ? path.resolve(override) : new URL('../../../version.json', import.meta.url), 'utf8'));
+}
+
+function main() {
 const upgrade=process.argv.includes('--upgrade-candidate');
 const rehearsalSigner=process.argv.find(arg=>arg.startsWith('--rehearsal-signer='))?.split('=')[1];
 if(rehearsalSigner!==undefined) assert.ok(upgrade&&/^[0-9a-f]{64}$/.test(rehearsalSigner),'A rehearsal requires an explicit certificate SHA-256');
@@ -12,6 +39,9 @@ const {apk,identity}=apkIdentity(process.argv[2]);assert.equal(identity.mode,upg
 const cloudCaAsset = 'assets/blockcolc-cloud-ca.pem';
 assert.ok(apk.names.includes(cloudCaAsset), 'Missing account service CA certificate in APK');
 const cloudCa = apk.read(cloudCaAsset);
+// The bundled account service CA is intentionally pinned against the checkout running
+// this verifier (protected main in GitHub Actions) so a source branch cannot silently swap
+// the TLS root anchor. Rotate the CA by merging to main first.
 const sourceCa = fs.readFileSync(new URL('../platform-cloud/src/main/assets/blockcolc-cloud-ca.pem', import.meta.url));
 assert.match(cloudCa.toString('ascii'), /^-----BEGIN CERTIFICATE-----\r?\n(?:[A-Za-z0-9+/=]+\r?\n)+-----END CERTIFICATE-----\r?\n?$/,
     'Account service CA asset must contain a single public PEM certificate');
@@ -36,27 +66,19 @@ assert.equal(/^package: name='([^']+)'/m.exec(badging)?.[1],identity.application
 if(upgrade){
  assert.equal(identity.accountBased,true,'Public native APK must contain account support');
  assert.equal(identity.privateRelay,false,'Public native APK must not contain the legacy private relay');
- const version=JSON.parse(fs.readFileSync(new URL('../../../version.json',import.meta.url),'utf8'));
+ const version=readVersionMetadata();
  const beta=process.argv.find(arg=>arg.startsWith('--beta='))?.slice(7);
  const manifestCode=Number(/^package: .* versionCode='([0-9]+)'/m.exec(badging)?.[1]);
  const manifestName=/^package: .* versionName='([^']+)'/m.exec(badging)?.[1];
- if(beta===undefined){
-  const configuredCode=process.argv.find(arg=>arg.startsWith('--release-code='))?.slice(15);
-  assert.match(configuredCode??'',/^[1-9][0-9]{0,8}$/,'Specify the formal Android versionCode with --release-code');
-  const code=Number(configuredCode);
-  const minimum=version.versionCode;
-  assert.ok(Number.isSafeInteger(code)&&code>=minimum);
-  assert.equal(manifestCode,code);
-  assert.equal(manifestName,version.versionName);
- }else{
-  assert.match(beta,/^[1-9][0-9]{0,5}$/);
-  const code=Number(process.argv.find(arg=>arg.startsWith('--beta-code='))?.slice(12));
-  assert.ok(Number.isSafeInteger(code)&&code>version.versionCode);
-  assert.equal(manifestCode,code);
-  const target=process.argv.find(arg=>arg.startsWith('--beta-target='))?.slice(14)??version.versionName;
-  assert.match(target,/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/);
-  assert.equal(manifestName,`${target}-beta.${beta}`);
- }
+ validateUpgradeVersion({
+  version,
+  beta,
+  releaseCode: process.argv.find(arg=>arg.startsWith('--release-code='))?.slice(15),
+  betaCode: process.argv.find(arg=>arg.startsWith('--beta-code='))?.slice(12),
+  betaTarget: process.argv.find(arg=>arg.startsWith('--beta-target='))?.slice(14),
+  manifestCode,
+  manifestName,
+ });
 }
 const debuggable=/^application-debuggable\s*$/m.test(badging);
 assert.ok(!debuggable||!upgrade&&process.argv.includes('--allow-debuggable'),'Delivery must be optimized and non-debuggable');
@@ -106,3 +128,8 @@ if(upgrade){
  signingEvidence.alignedFor16KiB=true;
 }
 console.log(JSON.stringify({userPreviewPackageVerified:!upgrade,upgradeCandidateVerified:upgrade&&rehearsalSigner===undefined,rehearsalVerified:rehearsalSigner!==undefined,configuration:identity,debuggable,deliveryEligible:!debuggable&&!upgrade,bundledBlueprints,entries:apk.names.length,diagnosticAssets:0,diagnosticImplementations:0,cloudCaFingerprint:certificate.fingerprint256,...signingEvidence}));
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
+ main();
+}

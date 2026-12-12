@@ -10,7 +10,7 @@ class BuiltinBlueprintCatalogTest {
     private fun bundled(name:String)=javaClass.classLoader!!.getResourceAsStream(name)!!.use{it.readBytes()}
     @Test fun allRegisteredBlueprintCategoriesAreActualDataRatherThanFrozenWorlds(){
         val catalog=BuiltinBlueprintCatalog.load()
-        assertEquals(3,catalog.entries.count{it.category=="native"})
+        assertEquals(4,catalog.entries.count{it.category=="native"})
         assertTrue(catalog.entries.count{it.category=="supplemental"}>=16)
         assertTrue(catalog.entries.count{it.category=="daily"}>=6)
         assertEquals(20,catalog.entries.count{it.category=="holiday"})

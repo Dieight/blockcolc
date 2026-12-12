@@ -36,7 +36,7 @@ class StartedFocusSpliceTest {
      * then checks every shape, reference and canonical blueprint body. */
     private fun whole(state:DomainDocument,command:JSONObject,at:Long=now):DomainOutcome=try{
         val mutation=DomainMutation(state.json(),StrictJson.copy(command) as JSONObject,DomainTime.format(at))
-        check(TaskCommands.run(mutation)||FocusCommands.run(mutation));DomainOutcome(true,DomainDocument.adopt(mutation.s),mutation.events.map(StrictJson::render))
+        check(TaskCommands.run(mutation)||FocusCommands.run(mutation)||PolicyCommands.run(mutation));DomainOutcome(true,DomainDocument.adopt(mutation.s),mutation.events.map(StrictJson::render))
     }catch(error:CommandFailure){DomainOutcome(false,state,error=error.code)}
     catch(error:Exception){DomainOutcome(false,state,error="INVALID_INPUT")}
     @Test fun normalHabitAndDeferredStartsMatchWholeValidationAndKeepExactBlueprintSpans(){
@@ -148,5 +148,77 @@ class StartedFocusSpliceTest {
         assertEquals(10, current.focusControlJson().getJSONArray("focusHistory").length())
         assertEquals(habitBody, current.blueprintCanonical("habitBuildings", "habit-building:habit:1"))
         assertTrue(current.focusControlJson().getJSONArray("projects").getJSONObject(1).getJSONObject("habit").getBoolean("awaitingNextBuilding"))
+    }
+
+    @Test fun dailyGoalAndDecorationPoolRetainLargeBlueprintsAndMatchWholeExecution() {
+        val source = large(importedHabit = true)
+        val decoVoxel = JSONObject().put("x", 0).put("y", 0).put("z", 0).put("materialId", "stone").put("stage", "foundation").put("buildOrder", 0)
+        val deco = JSONObject().put("schemaVersion", 1).put("id", "deco-lantern").put("title", "Lantern")
+            .put("bounds", JSONObject().put("minX", 0).put("maxX", 0).put("minY", 0).put("maxY", 0).put("minZ", 0).put("maxZ", 0))
+            .put("voxels", JSONArray().put(decoVoxel))
+        val registered = DomainEngine.importDecorationBlueprints(source, listOf(deco), now)
+        assertTrue(registered.error, registered.ok)
+        assertEquals(source.blueprintCanonical("projects", "work"), registered.state.blueprintCanonical("projects", "work"))
+        assertEquals(source.blueprintCanonical("buildingBlueprintResources", "glaze"), registered.state.blueprintCanonical("buildingBlueprintResources", "glaze"))
+        assertTrue("deco-lantern" in registered.state.registeredDailyRewardIds())
+
+        val started = DomainEngine.execute(registered.state, command(), now)
+        assertTrue(started.error, started.ok)
+        val done = DomainEngine.execute(started.state, DomainEngine.command("CompleteFocus"), now + 60_000)
+        assertTrue(done.error, done.ok)
+
+        val date = DomainTime.localDate(DomainTime.format(now + 60_000), "UTC")
+        val setGoal = DomainEngine.command("SetDailyGoal", "date" to date, "targetPomodoros" to 1)
+        val reached = DomainEngine.execute(done.state, setGoal, now + 61_000)
+        assertTrue(reached.error, reached.ok)
+        assertEquals(whole(done.state, setGoal, now + 61_000), reached)
+        assertEquals(source.blueprintCanonical("projects", "work"), reached.state.blueprintCanonical("projects", "work"))
+        assertEquals(1, reached.state.projectionJson().getJSONArray("decorationRewards").length())
+
+        val disableGoal = DomainEngine.command("DisableDailyGoal", "date" to date)
+        val disabled = DomainEngine.execute(reached.state, disableGoal, now + 62_000)
+        assertTrue(disabled.error, disabled.ok)
+        assertEquals(whole(reached.state, disableGoal, now + 62_000), disabled)
+        assertEquals(source.blueprintCanonical("projects", "work"), disabled.state.blueprintCanonical("projects", "work"))
+    }
+
+    @Test fun habitBuildingUsesLatestCompletedAtAcrossOutOfOrderMarathonSlots() {
+        var state = DomainEngine.initial("UTC")
+        for (cmd in listOf(
+            DomainEngine.command("CreateProject", "projectId" to "work", "title" to "Work", "blueprintId" to "cottage", "subtasks" to JSONArray().put(JSONObject().put("id", "t1").put("title", "T1"))),
+            DomainEngine.command("CreateHabitProject", "projectId" to "habit", "title" to "Habit", "blueprintId" to "cottage", "targetRounds" to 10),
+            DomainEngine.command("SwitchActiveProject", "projectId" to "work"),
+        )) {
+            val res = DomainEngine.execute(state, cmd, now); assertTrue(res.error, res.ok); state = res.state
+        }
+        val sessionIds = JSONArray()
+        val allocationOrder = JSONArray()
+        // Round 0 completes early (earliest completedAt, shorter actualDurationMs) -> sorted last by orderFullFirst.
+        val s0 = DomainEngine.execute(state, command("work", JSONObject.NULL, deferred = true).put("sessionId", "r0"), now)
+        assertTrue(s0.error, s0.ok)
+        val c0 = DomainEngine.execute(s0.state, DomainEngine.command("CompleteFocusEarly", "reportId" to "early-0"), now + 30_000)
+        assertTrue(c0.error, c0.ok)
+        state = c0.state; sessionIds.put("r0"); allocationOrder.put("habit:habit")
+        // Rounds 1..9 complete full (later completedAt, full actualDurationMs).
+        var lastCompletedAt = now + 30_000
+        for (i in 1..9) {
+            val startAt = now + i * 60_000L
+            val endAt = startAt + 60_000L
+            val s = DomainEngine.execute(state, command("work", JSONObject.NULL, deferred = true).put("sessionId", "r$i"), startAt)
+            assertTrue(s.error, s.ok)
+            val c = DomainEngine.execute(s.state, DomainEngine.command("CompleteFocus"), endAt)
+            assertTrue(c.error, c.ok)
+            state = c.state; sessionIds.put("r$i"); allocationOrder.put("habit:habit"); lastCompletedAt = endAt
+        }
+        val report = DomainEngine.command(
+            "ReportMarathonFocus",
+            "focusSessionIds" to sessionIds,
+            "habitAllocations" to JSONArray().put(JSONObject().put("projectId", "habit").put("rounds", 10)),
+            "allocationOrder" to allocationOrder,
+        )
+        val settled = DomainEngine.execute(state, report, lastCompletedAt + 5_000)
+        assertTrue(settled.error, settled.ok)
+        val building = settled.state.json().getJSONArray("habitBuildings").getJSONObject(0)
+        assertEquals(DomainTime.format(lastCompletedAt), building.getString("completedAt"))
     }
 }

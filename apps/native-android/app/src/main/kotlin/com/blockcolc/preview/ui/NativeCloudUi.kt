@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
@@ -21,7 +20,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
@@ -215,13 +213,13 @@ import java.util.concurrent.atomic.AtomicReference
     var passwordOpen by remember{mutableStateOf(false)}
     var passwordPending by remember{mutableStateOf(false)}
     var policyOpen by rememberSaveable{mutableStateOf(false)}
-    val clipboard=LocalClipboardManager.current
     val commitAccount=remember{AtomicReference<()->Unit>({})}
     NativeSheet(Unit.takeIf{accountOpen},{tr("账户与云同步","Account & cloud")},onCloseAccount,
         onHidden={commitAccount.getAndSet({}).invoke()},initiallyExpanded=true,
         contentSpacing=if(view.account==null)12.dp else 0.dp){
         if(view.account==null){
             SideEffect{commitAccount.set({})}
+            if(view.revocationUnconfirmed) Text(tr("已退出本机并停止同步。服务器未确认撤销会话；你可以在其他已登录设备上撤销此设备。","Signed out on this device and sync has stopped. The server did not confirm revocation; you can revoke this device from another signed-in device."),style=MaterialTheme.typography.bodySmall)
             Text(tr("不登录也能完整使用方块钟。登录后同步记录和偏好，导入的材质包、音频留在本机。","All features work without an account. Sync records and preferences; imported textures and audio stay on this device."),style=MaterialTheme.typography.bodySmall)
             NativeSegments(listOf("login" to tr("登录","Sign in"),"register" to tr("注册","Register")),if(registration)"register"else"login",{registration=it=="register"},!view.busy)
             CloudField(tr("用户名","Username"),username,{username=it})
@@ -289,7 +287,7 @@ import java.util.concurrent.atomic.AtomicReference
                     CloudSharing(local.getJSONObject("sharing"),enabled,includeStatus=false){chosen=JSONObject(chosen).put("sharing",it).toString()}
                     if(enabled)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
                         Text(account.optString("friendCode"),Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
-                        NativeIconAction(tr("复制好友码","Copy friend code"),"copy",{clipboard.setText(AnnotatedString(account.optString("friendCode")))})
+                        NativeCopyFriendCode(account.optString("friendCode"))
                     }
                 }
             }else if(view.busy)Text(tr("正在读取账户设置","Loading account settings"),style=MaterialTheme.typography.bodySmall)
@@ -339,7 +337,7 @@ import java.util.concurrent.atomic.AtomicReference
         when{
             view.account==null->Text(tr("请先在设置中登录并开启好友功能。","Sign in and enable friends in Settings first."))
             !view.account.optBoolean("friendsEnabled")||view.account.optJSONObject("sharing")?.optBoolean("status")==false->NativeAction(tr("开启好友功能","Enable friends"),{
-                val sharing=JSONObject(view.account.optJSONObject("sharing")?.toString()?:"{}").put("status",true)
+                val sharing=com.blockcolc.cloud.AccountPreferenceOutbox.editable(view.account).getJSONObject("sharing").put("status",true)
                 controller.account(JSONObject().put("friendsEnabled",true).put("sharing",sharing))
             },Modifier.fillMaxWidth(),pending=view.busy)
             else->NativeFriendsPanel(controller,view,onRemove={removing=it})

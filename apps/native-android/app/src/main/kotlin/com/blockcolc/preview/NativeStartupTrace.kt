@@ -1,8 +1,24 @@
 package com.blockcolc.preview
 
+/** Device output is unchanged; plain JVM tests can provide their own clock and
+ * section/log sinks without replacing Android classes or disabling tracing. */
+@PublishedApi internal interface StartupTraceOutput {
+    fun nanos():Long
+    fun begin(section:String)
+    fun end()
+    fun info(message:String)
+}
+private object AndroidStartupTraceOutput:StartupTraceOutput {
+    override fun nanos()=android.os.SystemClock.elapsedRealtimeNanos()
+    override fun begin(section:String)=android.os.Trace.beginSection(section)
+    override fun end()=android.os.Trace.endSection()
+    override fun info(message:String){android.util.Log.i("BlockcolcStartup",message)}
+}
+
 /** Bounded diagnostic spans. Production takes the direct path and publishes
  * normal Android fully-drawn timing, without experimental data or a sampler. */
 object NativeStartupTrace {
+    @Volatile @PublishedApi internal var output:StartupTraceOutput=AndroidStartupTraceOutput
     private data class Span(val id:Long,val stage:String,val thread:String,val start:Long,val end:Long)
     private val gate=Any()
     private val spans=ArrayDeque<Span>()
@@ -30,13 +46,13 @@ object NativeStartupTrace {
     inline fun <T> measure(stage:String,benchmark:Boolean=false,work:()->T):T {
         val diagnostic=BuildConfig.NATIVE_DIAGNOSTICS
         if(!diagnostic&&(!benchmark||BuildConfig.BUILD_TYPE!="benchmark"))return work()
-        val start=android.os.SystemClock.elapsedRealtimeNanos()
-        if(diagnostic)android.os.Trace.beginSection("blockcolc:$stage")
+        val sink=output;val start=sink.nanos()
+        if(diagnostic)sink.begin("blockcolc:$stage")
         try{return work()}finally{
-            if(diagnostic)android.os.Trace.endSection()
-            val end=android.os.SystemClock.elapsedRealtimeNanos()
+            if(diagnostic)sink.end()
+            val end=sink.nanos()
             if(diagnostic)record(stage,start,end)
-            android.util.Log.i("BlockcolcStartup","stage=$stage startNs=$start endNs=$end durationMs=${(end-start)/1e6}")
+            sink.info("stage=$stage startNs=$start endNs=$end durationMs=${(end-start)/1e6}")
         }
     }
     /** Inclusive wall times for the first real focus command. No SQL, data,
@@ -59,11 +75,11 @@ object NativeStartupTrace {
             },work)
         }finally{
             val timings=org.json.JSONObject(totals.mapValues{it.value/1e6})
-            android.util.Log.i("BlockcolcStartup","$label=$timings")
+            output.info("$label=$timings")
         }
     }
     // Benchmark uses only these existing low-frequency lifecycle receipts;
     // full spans, buffers and diagnostic routes remain disabled. The user
     // release removes this branch as well as the loading comparison extras.
-    fun point(stage:String){if(BuildConfig.NATIVE_DIAGNOSTICS||BuildConfig.BUILD_TYPE=="benchmark")android.util.Log.i("BlockcolcStartup","point=$stage atNs=${android.os.SystemClock.elapsedRealtimeNanos()}")}
+    fun point(stage:String){if(BuildConfig.NATIVE_DIAGNOSTICS||BuildConfig.BUILD_TYPE=="benchmark")output.let{it.info("point=$stage atNs=${it.nanos()}")}}
 }

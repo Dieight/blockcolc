@@ -26,23 +26,25 @@ object TodayFocusProjection {
         val earliest=nominal-15*3600000L;val latest=nominal+39*3600000L
         val history=state.getJSONArray("focusHistory").let{a->List(a.length()){a.getJSONObject(it)}}
         val sources=history.associateBy{it.getString("id")}
+        val bySessionId=attribution.associateBy{it.getString("sessionId")}
         data class Row(val title:String,val unknown:Boolean,val buckets:LongArray=LongArray(96),var total:Long=0)
         val rows=linkedMapOf<String,Row>()
         for(a in attribution){
             val source=sources[a.getString("sessionId")]?:continue
             val duration=a.getLong("actualDurationMs");if(duration<=0)continue
+            val owner=a.optString("reportedIntoSessionId","").takeIf{it.isNotEmpty()}?.let{bySessionId[it]}?:a
             val start=DomainTime.millis(source.getString("startedAt"))
             val end=minOf(DomainTime.millis(a.getString("endedAt")),start+duration,latest)
             if(end<=earliest)continue
-            val unknown=a.getString("kind")=="unallocated"
-            val key=if(unknown)"unallocated"else JSONArray().put(a.opt("projectId")).put(a.opt("subtaskId")).toString()
+            val unknown=owner.getString("kind")=="unallocated"
+            val key=if(unknown)"unallocated"else JSONArray().put(owner.opt("projectId")).put(owner.opt("subtaskId")).toString()
             var at=maxOf(start,earliest)
             while(at<end){
                 val until=minOf(end,(Math.floorDiv(at,60000L)+1)*60000L)
                 val local=DomainTime.localDateTime(at,zone)
                 if(local.toLocalDate()==day){
                     val row=rows.getOrPut(key){
-                        val title=a.getString("projectTitle")+if(a.isNull("subtaskId")||a.isNull("targetTitle"))""else " · "+a.getString("targetTitle")
+                        val title=owner.getString("projectTitle")+if(owner.isNull("subtaskId")||owner.isNull("targetTitle"))""else " · "+owner.getString("targetTitle")
                         Row(title,unknown)
                     }
                     row.buckets[local.hour*4+local.minute/15]+=until-at;row.total+=until-at

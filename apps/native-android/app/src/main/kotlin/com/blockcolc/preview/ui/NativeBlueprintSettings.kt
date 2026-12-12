@@ -4,6 +4,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -11,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.TextFieldValue
@@ -20,10 +24,10 @@ import com.blockcolc.preview.*
 import com.blockcolc.preview.blueprints.*
 import com.blockcolc.world.importing.NativeLitematicLimits
 
-private val blueprintGroups=listOf("native" to "原生图纸","supplemental" to "补充图纸","user" to "自添加图纸","daily" to "每日奖励","holiday" to "节日奖励","birthday" to "生日礼物")
-
 @Composable fun NativeBlueprintSettings(s:WorkspaceUiState,runtime:WorkspaceActions,importer:NativeBlueprintImport,onImport:()->Unit){
     val ui=LocalNativeUi.current;val library=s.blueprints
+    val sections=remember(library.items){library.librarySections()}
+    val listHeight=(LocalConfiguration.current.screenHeightDp.dp*.55f).coerceIn(160.dp,360.dp)
     var state by remember(importer){mutableStateOf(importer.snapshot())}
     DisposableEffect(importer){val unsubscribe=importer.subscribe{state=it};onDispose{unsubscribe()}}
     var preview by remember{mutableStateOf<NativeBlueprintItem?>(null)}
@@ -42,34 +46,12 @@ private val blueprintGroups=listOf("native" to "原生图纸","supplemental" to 
         ))
         NativeIconAction(ui.text("导入 .litematic"),"plus",onImport,pending=state.busy,enabled=available)
     }){
-        for((index,group)in blueprintGroups.withIndex()){
-            val (category,label)=group
-            if(index>0)NativeSeparator()
-            val entries=library.items.filter{it.category==category}
-            var expanded by rememberNativePageState("blueprints/library/$category"){false}
-            NativeDisclosure(ui.text(label),expanded=expanded,onExpandedChange={expanded=it},valueLabel=entries.size.toString(),contentSpacing=0.dp){
-                if(entries.isEmpty())Text(ui.text("暂无图纸"),style=MaterialTheme.typography.bodySmall)
-                entries.forEachIndexed{i,item->key(item.id){
-                    if(i>0)NativeSeparator()
-                    Row(Modifier.fillMaxWidth().testTag("blueprint-library-${item.id}"),verticalAlignment=Alignment.CenterVertically){
-                        val interaction=remember{MutableInteractionSource()}
-                        Row(Modifier.weight(1f).heightIn(min=NativeSettingsRowHeight).clickable(enabled=available,
-                            interactionSource=interaction,indication=null){preview=item}.nativePressMotion(interaction,available),
-                            verticalAlignment=Alignment.CenterVertically){
-                            if(item.locked)Text("?",Modifier.width(36.dp),style=MaterialTheme.typography.titleLarge)
-                            else PixelGlyph("cube",Modifier.size(24.dp).padding(end=4.dp))
-                            Column(Modifier.weight(1f)){
-                                Text(if(item.localized)ui.text(item.displayName)else item.displayName,style=MaterialTheme.typography.bodyLarge)
-                                Text(ui.text(if(item.locked)"待发现"else item.description),style=MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                        if(category=="user"){
-                            NativeIconAction(ui.text("重命名"),"edit",{renaming=item.id;renameValue=TextFieldValue(item.displayName)},enabled=available)
-                            NativeIconAction(ui.text("删除蓝图"),"close",{deleting=item.id},enabled=available)
-                        }
-                    }
-                }}
-            }
+        for ((index, section) in sections.withIndex()) {
+            if (index > 0) NativeSeparator()
+            NativeBlueprintManagementSection(section, listHeight, available, { preview = it }, { item ->
+                renaming = item.id
+                renameValue = TextFieldValue(item.displayName)
+            }, { deleting = it.id })
         }
     }
     // Failure remains visible even when its catalogue row is collapsed.
@@ -102,7 +84,8 @@ private val blueprintGroups=listOf("native" to "原生图纸","supplemental" to 
             if(!decoration&&full)Text(ui.text("最多保存 {0} 份，请先删除一份。",NativeBlueprintLibrary.MAX_BUILDINGS),color=MaterialTheme.colorScheme.error)
             NativeRequestError(request)
             NativeAction(ui.text(if(decoration)"加入每日奖励装饰池"else"保存到建筑蓝图库"),{
-                request.submit{runtime.dispatch(WorkspaceMutation.ImportBlueprint(candidate.canonical,decoration),it)}
+                val wire=if(decoration)candidate.canonical else normalizeImportedBuildingTitle(candidate.canonical)
+                request.submit{runtime.dispatch(WorkspaceMutation.ImportBlueprint(wire,decoration),it)}
             },Modifier.fillMaxWidth(),pending=request.busy,enabled=!s.busy&&(if(decoration)fits else !full))
         }
     }
@@ -119,6 +102,62 @@ private val blueprintGroups=listOf("native" to "原生图纸","supplemental" to 
     }
 }
 
+@Composable private fun NativeBlueprintManagementSection(
+    section: NativeBlueprintSection,
+    listHeight: androidx.compose.ui.unit.Dp,
+    available: Boolean,
+    onPreview: (NativeBlueprintItem) -> Unit,
+    onRename: (NativeBlueprintItem) -> Unit,
+    onDelete: (NativeBlueprintItem) -> Unit,
+) {
+    val ui = LocalNativeUi.current
+    val category = section.key
+    var expanded by rememberNativePageState("blueprints/library/$category") { false }
+    val entries = section.items
+    NativeDisclosure(ui.text(section.label), expanded = expanded, onExpandedChange = { expanded = it },
+        valueLabel = entries.size.toString(), contentSpacing = 0.dp) {
+        if (section.collections.isNotEmpty()) {
+            Column(Modifier.padding(start = 12.dp)) {
+                section.collections.forEachIndexed { index, collection ->
+                    key(collection.key) {
+                        if (index > 0) NativeSeparator()
+                        NativeBlueprintManagementSection(collection, listHeight, available, onPreview, onRename, onDelete)
+                    }
+                }
+            }
+        } else {
+            val listState by rememberNativePageState("blueprints/list/$category", stateSaver = LazyListState.Saver) { LazyListState() }
+            @Composable fun blueprintRow(index: Int, item: NativeBlueprintItem) {
+                if (index > 0) NativeSeparator()
+                Row(Modifier.fillMaxWidth().testTag("blueprint-library-${item.id}"), verticalAlignment = Alignment.CenterVertically) {
+                    val interaction = remember { MutableInteractionSource() }
+                    Row(
+                        Modifier.weight(1f).heightIn(min = NativeSettingsRowHeight).clickable(enabled = available,
+                            interactionSource = interaction, indication = null) { onPreview(item) }.nativePressMotion(interaction, available),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (item.locked) Text("?", Modifier.width(36.dp), style = MaterialTheme.typography.titleLarge)
+                        else PixelGlyph("cube", Modifier.size(24.dp).padding(end = 4.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(if (item.localized) ui.text(item.displayName) else item.displayName, style = MaterialTheme.typography.bodyLarge)
+                            Text(ui.text(if (item.locked) "待发现" else item.description), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (item.category == "user") {
+                        NativeIconAction(ui.text("重命名"), "edit", { onRename(item) }, enabled = available)
+                        NativeIconAction(ui.text("删除蓝图"), "close", { onDelete(item) }, enabled = available)
+                    }
+                }
+            }
+            if (entries.isEmpty()) Text(ui.text("暂无图纸"), style = MaterialTheme.typography.bodySmall)
+            else if (entries.size <= 24) Column(Modifier.fillMaxWidth()) { entries.forEachIndexed { i, item -> blueprintRow(i, item) } }
+            else LazyColumn(Modifier.fillMaxWidth().heightIn(max = listHeight), state = listState) {
+                itemsIndexed(entries, key = { _, item -> item.id }) { i, item -> blueprintRow(i, item) }
+            }
+        }
+    }
+}
+
 @Composable private fun NativeBlueprintMystery(){
     val color=MaterialTheme.colorScheme.primary;val ui=LocalNativeUi.current
     val pixels=listOf("001111100","011111110","110000011","110000011","000000110","000011100","000110000","000110000","000000000","000000000","000110000","000110000")
@@ -128,25 +167,51 @@ private val blueprintGroups=listOf("native" to "原生图纸","supplemental" to 
     }
 }
 
-@Composable fun NativeBlueprintPicker(library:NativeBlueprintLibrary,selected:String,enabled:Boolean,onSelect:(String)->Unit){
+@Composable fun NativeBlueprintPicker(library:NativeBlueprintLibrary,selected:String,enabled:Boolean,previewHeight:androidx.compose.ui.unit.Dp=280.dp,onSelect:(String)->Unit){
     val ui=LocalNativeUi.current;val entry=library.items.firstOrNull{it.id==selected&&it.selectable}
-            if(entry!=null){NativeBlueprintPreview(entry);Text(ui.text(entry.description),style=MaterialTheme.typography.bodySmall)}
-    else Text(ui.text("请选择可用的建筑蓝图。"),color=MaterialTheme.colorScheme.error)
+    if(entry!=null){NativeBlueprintPreview(entry,previewHeight=previewHeight);Text(ui.text(entry.description),style=MaterialTheme.typography.bodySmall)}
+    else Text(ui.text("请选择可用的建筑蓝图。"),color=if(selected.isEmpty())MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+    val sections=remember(library.items){library.selectableSections()}
     Column{
-        for((index,group)in blueprintGroups.take(3).withIndex()){
-            val (category,label)=group
-            if(index>0)NativeSeparator()
-            val items=library.items.filter{it.category==category&&it.selectable}
-            var expanded by rememberSaveable(category){mutableStateOf(category=="native")}
-            NativeDisclosure(ui.text(label),expanded=expanded,onExpandedChange={expanded=it},valueLabel=items.size.toString(),contentSpacing=0.dp){
-                for((itemIndex,item)in items.withIndex()){
-                    if(itemIndex>0)NativeSeparator()
-                    val complexity=ui.text(when(item.complexity){"simple"->"紧凑";"moderate"->"适中";else->"丰富"})
-                    val description="${item.width} × ${item.depth} ${ui.text("方块 ·")} $complexity"
-                    NativeChoice(if(item.localized)ui.text(item.displayName)else item.displayName,item.id==selected,enabled,"cube",description){onSelect(item.id)}
-                }
+        sections.forEachIndexed { index, section ->
+            key(section.key) {
+                if (index > 0) NativeSeparator()
+                NativeBlueprintPickerSection(section, selected, enabled, onSelect)
             }
         }
     }
     Text(ui.text("蓝图在创建后不可更换，请确认完整预览。"),style=MaterialTheme.typography.bodySmall)
+}
+
+
+@Composable private fun NativeBlueprintPickerSection(
+    section: NativeBlueprintSection,
+    selected: String,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    val ui = LocalNativeUi.current
+    val items = section.items
+    var expanded by rememberSaveable(section.key) { mutableStateOf(section.defaultExpanded) }
+    NativeDisclosure(ui.text(section.label), expanded = expanded, onExpandedChange = { expanded = it },
+        valueLabel = items.size.toString(), contentSpacing = 0.dp) {
+        if (section.collections.isNotEmpty()) {
+            Column(Modifier.padding(start = 12.dp)) {
+                section.collections.forEachIndexed { index, collection ->
+                    key(collection.key) {
+                        if (index > 0) NativeSeparator()
+                        NativeBlueprintPickerSection(collection, selected, enabled, onSelect)
+                    }
+                }
+            }
+        } else if (items.isEmpty()) {
+            Text(ui.text("暂无图纸"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
+        } else items.forEachIndexed { index, item ->
+            if (index > 0) NativeSeparator()
+            val complexity = ui.text(when (item.complexity) { "simple" -> "紧凑"; "moderate" -> "适中"; else -> "丰富" })
+            val description = "${item.width} × ${item.depth} ${ui.text("方块 ·")} $complexity"
+            NativeChoice(if (item.localized) ui.text(item.displayName) else item.displayName,
+                item.id == selected, enabled, "cube", description) { onSelect(item.id) }
+        }
+    }
 }

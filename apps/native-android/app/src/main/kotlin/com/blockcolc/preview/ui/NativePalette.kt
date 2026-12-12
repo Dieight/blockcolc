@@ -7,6 +7,30 @@ import androidx.compose.ui.graphics.Color
 /** Fully specified semantic palette: leaving Material roles at their defaults
  * leaks unrelated purple tracks/containers into otherwise green controls. */
 internal object NativePalette {
+    val onGoalGold=Color(0xff262015)
+    fun goalGold(dark:Boolean)=if(dark)Color(0xffcbb88c)else Color(0xffdccba0)
+    fun goalGoldDeep(dark:Boolean)=if(dark)Color(0xffa49269)else Color(0xffa99259)
+    fun goalGoldBright(dark:Boolean)=if(dark)Color(0xfff7f1de)else Color(0xfffaf6e8)
+    fun goalText(dark:Boolean)=if(dark)Color(0xffdfd0aa)else Color(0xff7d693d)
+    fun goalClock(dark:Boolean)=if(dark)Color(0xffe3d5b1)else Color(0xff806b3d)
+    fun goalTint(dark:Boolean)=if(dark)Color(0x1edfd0aa)else Color(0x18b59f6c)
+    fun goalBorder(dark:Boolean)=if(dark)Color(0x5edfd0aa)else Color(0x669c8656)
+    fun goalGlassInk(lightInk:Boolean)=if(lightInk)Color(0xffeadec0)else Color(0xff665530)
+    fun goalGlassBorder(lightInk:Boolean)=if(lightInk)Color(0x8ae6d8b3)else Color(0x82998456)
+    fun goalGlassTint(lightInk:Boolean)=if(lightInk)Color(0x20e6d8b3)else Color(0x18b8a26e)
+    fun goalHeatmapJewel(dark:Boolean)=if(dark)Color(0xffe8d9ac)else Color(0xffc9b374)
+
+    // Porcelain slate-indigo tokens for Achievement unlock celebrations (distinct
+    // from Pine Green building completion and Matte Champagne Gold daily goals).
+    fun achievementInk(dark:Boolean)=if(dark)Color(0xff84bee0)else Color(0xff2b5978)
+    fun achievementDeep(dark:Boolean)=if(dark)Color(0xff5b99bf)else Color(0xff20455e)
+    fun achievementBright(dark:Boolean)=if(dark)Color(0xffedf6fc)else Color(0xffd9ecf7)
+    fun achievementTint(dark:Boolean)=if(dark)Color(0x2484bee0)else Color(0x162b5978)
+    fun achievementBorder(dark:Boolean)=if(dark)Color(0x6b84bee0)else Color(0x662b5978)
+    fun achievementGlassInk(lightInk:Boolean)=if(lightInk)Color(0xffaad6f0)else Color(0xff214863)
+    fun achievementGlassBorder(lightInk:Boolean)=if(lightInk)Color(0x90a3d1ec)else Color(0x7c2b5978)
+    fun achievementGlassTint(lightInk:Boolean)=if(lightInk)Color(0x2484bee0)else Color(0x182b5978)
+
     val dark=darkColorScheme(
         primary=Color(0xff6fce96),onPrimary=Color(0xff0b0d0c),primaryContainer=Color(0xff181d1a),onPrimaryContainer=Color(0xffefeee9),inversePrimary=Color(0xff256244),
         secondary=Color(0xff6fce96),onSecondary=Color(0xff0b0d0c),secondaryContainer=Color(0xff181d1a),onSecondaryContainer=Color(0xffefeee9),

@@ -15,6 +15,7 @@ import androidx.compose.ui.layout.*
 import androidx.compose.ui.unit.*
 import com.blockcolc.world.NativeAtmosphereFacts
 import com.blockcolc.world.filament.NativeWorldView
+import com.blockcolc.preview.world.WorldRequestIdentity
 import kotlin.math.*
 import kotlin.coroutines.resume
 
@@ -36,6 +37,7 @@ class NativeBackdrop:AutoCloseable {
     var immersive by mutableStateOf(false)
     var bounds=Rect.Zero;private set
     var ready by mutableStateOf(false)
+    internal var presentedWorld by mutableStateOf<WorldRequestIdentity?>(null)
     // Standalone hosts can prepare immediately. The App's first workspace
     // holds CPU world preparation until its core has crossed a draw frame.
     var corePresented by mutableStateOf(true)
@@ -99,16 +101,27 @@ object LocalNativePageActive {
 }
 val LocalNativeBackdrop=staticCompositionLocalOf<NativeBackdrop?>{null}
 val LocalNativeAtmosphere=compositionLocalOf<NativeAtmosphereFacts?>{null}
+/** Non-null inside NativeGlass: true means light ink (dark/night glass), false means dark ink (daytime glass). */
+val LocalNativeGlassLightInk=compositionLocalOf<Boolean?>{null}
+/** True when NativeGlass is actively refracting the live 3D world rather than falling back to opaque paper. */
+val LocalNativeGlassLive=compositionLocalOf{false}
 
 /** Text stays in Compose; world scattering is performed inside Filament's
  * submitted frame. Fixed sheets use their own reading surface, never a retained
  * bitmap from the minimal view that happened to precede them. */
-@Composable fun NativeGlass(transparency:Int,modifier:Modifier=Modifier,weatherEnabled:Boolean=true,content:@Composable ()->Unit){
+@Composable fun NativeGlass(
+    transparency:Int,
+    modifier:Modifier=Modifier,
+    weatherEnabled:Boolean=true,
+    gpuSampling:Boolean=weatherEnabled,
+    goalReached:Boolean=false,
+    content:@Composable ()->Unit,
+){
     val ui=LocalNativeUi.current;val backdrop=LocalNativeBackdrop.current
     val colors=MaterialTheme.colorScheme;val dark=colors.background.luminance()<.5f
     val night=(LocalNativeAtmosphere.current?.sun?.nightFactor?:0.0)>.55
-    val sampling=(LocalNativePageActive.current||backdrop?.immersive==true)&&weatherEnabled&&!ui.reduceTransparency&&backdrop!=null
-    val fixedBlur=LocalNativeFixedBlur.current&&!weatherEnabled&&!ui.reduceTransparency
+    val sampling=(LocalNativePageActive.current||backdrop?.immersive==true)&&gpuSampling&&!ui.reduceTransparency&&backdrop!=null
+    val fixedBlur=LocalNativeFixedBlur.current&&!gpuSampling&&!ui.reduceTransparency
     val material=remember(transparency,dark,night){com.blockcolc.world.NativeGlassMaterial.forClarity(transparency,dark,night)}
     val key=remember{Any()};val nativeView=androidx.compose.ui.platform.LocalView.current
     var localBounds by remember{mutableStateOf(Rect.Zero)}
@@ -116,22 +129,54 @@ val LocalNativeAtmosphere=compositionLocalOf<NativeAtmosphereFacts?>{null}
     // not subscribe this scope, so its initial zero rectangle stayed published
     // even though onGloballyPositioned had already received the correct size.
     val panelBounds=localBounds
-    DisposableEffect(backdrop,sampling){if(sampling&&backdrop!=null)backdrop.glassConsumers++
-        onDispose{backdrop?.remove(key);if(sampling&&backdrop!=null)backdrop.glassConsumers--}}
+    DisposableEffect(backdrop,sampling){if(sampling)backdrop.glassConsumers++
+        onDispose{backdrop?.remove(key);if(sampling)backdrop.glassConsumers--}}
     SideEffect{if(sampling)backdrop?.panel(key,panelBounds,material)else backdrop?.remove(key)}
-    val ink=if(dark||sampling&&backdrop?.ready==true&&com.blockcolc.world.NativeGlassMaterial.usesLightInk(transparency,dark,night))Color.White else Color.Black
+    val lightInk=dark||sampling&&backdrop?.ready==true&&com.blockcolc.world.NativeGlassMaterial.usesLightInk(transparency,dark,night)
+    val ink=if(lightInk)Color.White else Color.Black
+    val gildedPhase=rememberGildedPhase(goalReached&&sampling)
     Box(modifier.onGloballyPositioned{localBounds=it.nativeScreenBounds(nativeView)}){
         Canvas(Modifier.matchParentSize()){
             if(fixedBlur)drawRect(Brush.verticalGradient(if(dark)listOf(Color(0xff141816).copy(alpha=.90f),Color(0xff0b0d0c).copy(alpha=.86f))
                 else listOf(Color(0xfffaf9f6).copy(alpha=.94f),Color(0xfff6f5f1).copy(alpha=.90f))))
             else drawRect(colors.surface.copy(alpha=if(sampling&&backdrop?.ready==true)material.tintAlpha else 1f))
+            if(goalReached){
+                val washTop=if(lightInk)Color(0x20e6d8b3)else Color(0x18b8a26e)
+                val washHeight=minOf(size.height,32.dp.toPx())
+                drawRect(
+                    Brush.verticalGradient(listOf(washTop,Color.Transparent),0f,washHeight),
+                    size=Size(size.width,washHeight),
+                )
+            }
             if(sampling){
-                drawLine(Color.White.copy(alpha=material.highlightAlpha),Offset.Zero,Offset(size.width,0f),1.dp.toPx())
-                drawLine(ink.copy(alpha=.12f),Offset(0f,size.height-1),Offset(size.width,size.height-1),1f)
+                if(goalReached){
+                    val rimBase=if(lightInk)Color(0x8ae6d8b3)else Color(0x889c8656)
+                    val rimPeak=if(lightInk)Color(0xfff9f3e2)else Color(0xffdccba0)
+                    val sweep=gildedSweepFraction(gildedPhase.value)
+                    val rimStroke=1.5.dp.toPx()
+                    drawLine(rimBase,Offset(0f,rimStroke/2f),Offset(size.width,rimStroke/2f),rimStroke)
+                    if(sweep!=null){
+                        val glintW=size.width*0.34f
+                        val cx=-glintW+(size.width+glintW*2f)*sweep
+                        drawLine(
+                            Brush.horizontalGradient(listOf(Color.Transparent,rimPeak,Color.Transparent),cx-glintW,cx+glintW),
+                            Offset(0f,rimStroke/2f),
+                            Offset(size.width,rimStroke/2f),
+                            rimStroke,
+                        )
+                    }
+                    drawLine(rimBase.copy(alpha=0.32f),Offset(0f,size.height-1),Offset(size.width,size.height-1),1f)
+                }else{
+                    drawLine(Color.White.copy(alpha=material.highlightAlpha),Offset.Zero,Offset(size.width,0f),1.dp.toPx())
+                    drawLine(ink.copy(alpha=.12f),Offset(0f,size.height-1),Offset(size.width,size.height-1),1f)
+                }
             }
         }
         if(weatherEnabled)NativePanelWeather(Modifier.matchParentSize())
-        CompositionLocalProvider(LocalContentColor provides ink){MaterialTheme(colorScheme=colors.withGlassInk(ink)){content()}}
+        val liveGlass=sampling&&backdrop?.ready==true
+        CompositionLocalProvider(LocalContentColor provides ink,LocalNativeGlassLightInk provides lightInk,LocalNativeGlassLive provides liveGlass){
+            MaterialTheme(colorScheme=colors.withGlassInk(ink)){content()}
+        }
     }
 }
 

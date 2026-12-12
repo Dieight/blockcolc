@@ -9,15 +9,22 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.RectangleShape
@@ -36,43 +43,49 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     }
 }
 
-@Composable fun NativeAction(label:String,onClick:()->Unit,modifier:Modifier=Modifier,pending:Boolean=false,enabled:Boolean=true,icon:String="check",primary:Boolean=true,danger:Boolean=false,tag:String?=null,holdAccent:Boolean=false,leading:(@Composable ()->Unit)?=null){
+@Composable fun NativeAction(label:String,onClick:()->Unit,modifier:Modifier=Modifier,pending:Boolean=false,enabled:Boolean=true,icon:String="check",primary:Boolean=true,danger:Boolean=false,tag:String?=null,holdAccent:Boolean=false,goalReached:Boolean=false,leading:(@Composable ()->Unit)?=null){
     val colors=MaterialTheme.colorScheme
-    val reduce=LocalNativeUi.current.reduceMotion
+    val ui=LocalNativeUi.current
+    val reduce=ui.reduceMotion
     val interaction=remember{MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()
+    val active=LocalNativePageActive.current
     val settings=LocalNativeSettingsActions.current
     var motion by remember{mutableIntStateOf(0)}
+    var acknowledged by remember{mutableIntStateOf(0)}
     val sweep=remember{Animatable(0f)}
     val lockedAccent=primary&&!danger&&(pending||holdAccent)
-    val currentLockedAccent by rememberUpdatedState(lockedAccent)
     val showSweep=primary&&!danger&&(enabled||lockedAccent)
-    LaunchedEffect(pressed,lockedAccent,showSweep,reduce){
-        if(lockedAccent){
-            if(reduce||sweep.value>=0.99f)sweep.snapTo(1f)
-            else sweep.animateTo(1f,tween(180,easing=CubicBezierEasing(0.16f,1f,0.3f,1f)))
-        }else if(!showSweep){
-            sweep.snapTo(0f)
-        }else if(pressed){
-            if(reduce)sweep.snapTo(1f)
-            else sweep.animateTo(1f,tween(280,easing=CubicBezierEasing(0.16f,1f,0.3f,1f)))
-        }else if(sweep.value>0f&&motion==0){
-            if(reduce)sweep.snapTo(0f)
-            else sweep.animateTo(0f,tween(260,easing=FastOutSlowInEasing))
-        }
-    }
-    LaunchedEffect(motion){
-        if(motion>0&&showSweep&&!reduce){
-            sweep.animateTo(1f,tween(220,easing=CubicBezierEasing(0.16f,1f,0.3f,1f)))
-            kotlinx.coroutines.delay(140)
-            if(!pressed&&!currentLockedAccent)sweep.animateTo(0f,tween(280,easing=FastOutSlowInEasing))
+    LaunchedEffect(pressed,motion,lockedAccent,showSweep,reduce,active){
+        val clicked=acknowledged!=motion
+        acknowledged=motion
+        when {
+            lockedAccent->sweep.snapTo(1f)
+            !showSweep||!active->sweep.snapTo(0f)
+            reduce->sweep.snapTo(if(pressed)1f else 0f)
+            pressed->sweep.animateTo(1f,tween(280,easing=CubicBezierEasing(.16f,1f,.3f,1f)))
+            else->{
+                if(clicked){
+                    sweep.animateTo(1f,tween(220,easing=CubicBezierEasing(.16f,1f,.3f,1f)))
+                    kotlinx.coroutines.delay(140)
+                }
+                if(sweep.value>0f)sweep.animateTo(0f,tween(260,easing=FastOutSlowInEasing))
+            }
         }
     }
     val visualEnabled=enabled||lockedAccent
-    val baseInk=if(primary)if(danger)colors.onError else colors.inverseOnSurface else if(danger)colors.error else colors.onSurface
-    val ink=if(showSweep&&(lockedAccent||sweep.value>0.42f))colors.onPrimary else baseInk
-    val background=if(primary)if(danger)colors.error else colors.inverseSurface else androidx.compose.ui.graphics.Color.Transparent
-    val sweepColor=colors.primary
+    val gold=goalReached&&primary&&!danger
+    val baseInk=if(gold)NativePalette.onGoalGold else if(primary)if(danger)colors.onError else colors.inverseOnSurface else if(danger)colors.error else colors.onSurface
+    val filled by remember(showSweep,lockedAccent){derivedStateOf{showSweep&&(lockedAccent||sweep.value>.42f)}}
+    val ink=if(filled&&!gold)colors.onPrimary else baseInk
+    val background=when{
+        gold->NativePalette.goalGold(colors.surface.luminance()<.5f)
+        !primary->Color.Transparent
+        danger->colors.error
+        else->colors.inverseSurface
+    }
+    val sweepColor=if(gold)lerp(background,Color(0xff6b5c3b),.16f)else colors.primary
+    val goldPhase=rememberGildedPhase(gold&&visualEnabled)
     Box(
         modifier
             .heightIn(min=if(tag!=null)50.dp else 48.dp)
@@ -85,12 +98,40 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
             }
             .then(if(!primary)Modifier.border(1.dp,if(danger)colors.error else colors.outline)else Modifier)
             .background(if(visualEnabled)background else colors.surfaceVariant)
-            .semantics{if(pending)stateDescription=label},
+            .semantics{
+                if(pending)stateDescription=label
+                else if(gold&&enabled)stateDescription=ui.text("今日目标已达成")
+            },
     ){
-        val sweepFraction=if(lockedAccent)maxOf(sweep.value,if(reduce)1f else 0.01f)else sweep.value
-        if(showSweep&&(lockedAccent||sweepFraction>0.001f)){
+        if(showSweep){
             Canvas(Modifier.matchParentSize()){
-                drawRect(sweepColor,Offset.Zero,Size(size.width*if(lockedAccent&&sweep.value==0f)1f else sweep.value,size.height))
+                val fraction=if(lockedAccent)1f else sweep.value
+                if(fraction>0f)drawRect(sweepColor,Offset.Zero,Size(size.width*fraction,size.height))
+                if(gold){
+                    val base=lerp(background,sweepColor,fraction)
+                    val topH=2.5.dp.toPx()
+                    val bottom=3.dp.toPx()
+                    val edge=1.dp.toPx()
+                    val corner=3.dp.toPx()
+                    drawRect(lerp(base,Color(0xfffaf5e6),.48f),size=Size(size.width,topH))
+                    drawRect(lerp(base,Color(0xff6b5c3b),.34f),topLeft=Offset(0f,size.height-bottom),size=Size(size.width,bottom))
+                    // Subtle milled-champagne vertical framing hairlines & corner glints (leaves interior fill pure)
+                    drawRect(lerp(base,Color(0xfffaf5e6),.30f),Offset.Zero,Size(edge,size.height-bottom))
+                    drawRect(lerp(base,Color(0xff6b5c3b),.20f),Offset(size.width-edge,0f),Size(edge,size.height))
+                    val cornerBright=Color(0xfffbf7eb).copy(alpha=0.58f+0.26f*gildedPulse(goldPhase.value))
+                    drawRect(cornerBright,Offset(edge,topH),Size(corner,edge))
+                    drawRect(cornerBright,Offset(size.width-edge-corner,topH),Size(corner,edge))
+                    val glint=gildedSweepFraction(goldPhase.value)
+                    if(glint!=null){
+                        val glintW=size.width*0.32f
+                        val cx=-glintW+(size.width+glintW*2f)*glint
+                        drawRect(
+                            Brush.horizontalGradient(listOf(Color.Transparent,Color(0xfffcf9ef).copy(alpha=0.90f),Color.Transparent),cx-glintW,cx+glintW),
+                            Offset.Zero,
+                            Size(size.width,topH),
+                        )
+                    }
+                }
             }
         }
         Row(
@@ -191,8 +232,12 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     var shown by remember{mutableStateOf(model)}
     var dismissed by remember{mutableStateOf<T?>(null)}
     var closing by remember{mutableStateOf(false)}
-    val draftKey=remember(shown){java.util.UUID.randomUUID().toString()}
-    DisposableEffect(draftKey){onDispose{drafts.removeState(draftKey)}}
+    var draftKey by rememberSaveable{mutableStateOf(java.util.UUID.randomUUID().toString())}
+    fun resetDraft(){
+        val old=draftKey
+        drafts.removeState(old)
+        draftKey=java.util.UUID.randomUUID().toString()
+    }
     val currentModel by rememberUpdatedState(model)
     val canDismiss by rememberUpdatedState(dismissible)
     val closeCallback by rememberUpdatedState(onClose)
@@ -204,19 +249,29 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
         val density=androidx.compose.ui.platform.LocalDensity.current
         remember(density){SheetState(skipPartiallyExpanded=true,density=density,initialValue=SheetValue.Expanded,confirmValueChange=confirmChange)}
     }else rememberModalBottomSheetState(skipPartiallyExpanded=true,confirmValueChange=confirmChange)
-    LaunchedEffect(model,pageActive){
+    LaunchedEffect(model,pageActive,closing){
         if(model==null){
             dismissed=null
-            if(shown!=null){closing=true;try{if(pageActive&&sheetState.isVisible)sheetState.hide()}finally{shown=null;closing=false;hiddenCallback()}}
-        }else if(model!=dismissed&&!closing)shown=model
+            if(shown!=null&&!closing){closing=true;try{if(pageActive&&sheetState.isVisible)sheetState.hide()}finally{shown=null;resetDraft();closing=false;hiddenCallback()}}
+        }else if(model!=dismissed&&!closing){
+            if(shown!=null&&shown!=model)resetDraft()
+            shown=model
+        }
     }
     fun close(){
         if(!canDismiss||closing)return
-        closing=true;val outgoing=shown
+        closing=true;val outgoing=shown;val outgoingClose=closeCallback
         scope.launch{
             try{if(sheetState.isVisible)sheetState.hide()}finally{
-                if(shown==outgoing){dismissed=outgoing;shown=null;hiddenCallback()}
-                closing=false;closeCallback()
+                val sameModel=currentModel==outgoing
+                if(shown==outgoing){
+                    if(sameModel)dismissed=outgoing
+                    shown=null
+                    resetDraft()
+                    hiddenCallback()
+                }
+                closing=false
+                if(sameModel)outgoingClose()
             }
         }
     }
@@ -225,29 +280,66 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     // Retain its model and saveable form state; hiding is not user dismissal.
     if(!pageActive)return
     val colors=MaterialTheme.colorScheme
+    val sheetMaxWidth=LocalNativeWindowLayout.current.sheetMaxWidth
+    val boundedSheet=sheetMaxWidth!=Dp.Unspecified
     // Compose UI 1.7.5's generic full-width Dialog fixes its height from
     // screenHeightDp. On the measured edge-to-edge OnePlus window this placed
     // a 2779px child at y=140, below the physical display. Material's sheet
     // owns a MATCH_PARENT window and derives IME/safe-area bounds there; never
     // compensate for a misplaced window with per-page or device px offsets.
+    var sheetCoversStatusBar by remember{mutableStateOf(false)}
     ModalBottomSheet(onDismissRequest={close()},sheetState=sheetState,
-        sheetMaxWidth=Dp.Unspecified,shape=RectangleShape,dragHandle=null,
+        sheetMaxWidth=sheetMaxWidth,shape=RectangleShape,dragHandle=null,
         containerColor=androidx.compose.ui.graphics.Color.Transparent,contentColor=colors.onSurface,
         // The window drawable uses the sheet's physical travel for both
         // shade and blur, including a drag or a nested dialog's dismissal.
         scrimColor=androidx.compose.ui.graphics.Color.Transparent,
-        contentWindowInsets={WindowInsets.safeDrawing},
+        contentWindowInsets={WindowInsets(0)},
         properties=ModalBottomSheetProperties(shouldDismissOnBackPress=dismissible)){
-        NativeWindowAppearance()
-        drafts.SaveableStateProvider(draftKey){NativeFixedSheetGlass(Modifier.fillMaxWidth(),blurBackground){Column(Modifier.fillMaxWidth()){
-            HorizontalDivider(color=colors.outlineVariant)
-            Column(Modifier.fillMaxWidth().padding(start=22.dp,end=22.dp,top=18.dp,bottom=22.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){if(heading==null)Text(title(held),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,color=colors.onBackground)else heading(held)
-                    NativeIconAction(ui.text("返回"),"close",::close,enabled=dismissible&&!closing)}
-                HorizontalDivider(color=colors.outlineVariant.copy(alpha=0.75f))
-                Column(Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(contentScroll?:rememberScrollState()),verticalArrangement=Arrangement.spacedBy(contentSpacing)){content(held)}
+        NativeWindowAppearance(sheetCoversStatusBar=sheetCoversStatusBar)
+        val density=LocalDensity.current
+        val topInsetPx=WindowInsets.statusBars.union(WindowInsets.displayCutout).union(WindowInsets.waterfall).getTop(density)
+        val bottomAndSides=if(boundedSheet)WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) else WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom+WindowInsetsSides.Horizontal)
+        val placedTopOffset=remember{intArrayOf(0)}
+        val topBorderColor=colors.outlineVariant
+        drafts.SaveableStateProvider(draftKey){NativeFixedSheetGlass(Modifier.fillMaxWidth(),blurBackground,onStatusBarCoverageChanged={sheetCoversStatusBar=it}){
+            Layout(
+                modifier=Modifier.fillMaxWidth().drawWithContent{
+                    drawContent()
+                    val stroke=1.dp.toPx()
+                    if(placedTopOffset[0]==0){
+                        drawLine(topBorderColor,Offset(0f,stroke/2f),Offset(size.width,stroke/2f),stroke)
+                    }
+                    if(boundedSheet){
+                        drawLine(topBorderColor,Offset(stroke/2f,0f),Offset(stroke/2f,size.height),stroke)
+                        drawLine(topBorderColor,Offset(size.width-stroke/2f,0f),Offset(size.width-stroke/2f,size.height),stroke)
+                    }
+                },
+                content={
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .windowInsetsPadding(bottomAndSides)
+                            .padding(start=22.dp,end=22.dp,top=18.dp,bottom=22.dp),
+                        verticalArrangement=Arrangement.spacedBy(12.dp),
+                    ){
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){if(heading==null)Text(title(held),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,color=colors.onBackground)else heading(held)
+                            NativeIconAction(ui.text("返回"),"close",{ close() },enabled=dismissible&&!closing)}
+                        HorizontalDivider(color=colors.outlineVariant.copy(alpha=0.75f))
+                        Column(Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(contentScroll?:rememberScrollState()),verticalArrangement=Arrangement.spacedBy(contentSpacing)){content(held)}
+                    }
+                },
+            ){measurables,constraints->
+                val bounded=constraints.hasBoundedHeight
+                val maxInner=if(bounded)(constraints.maxHeight-topInsetPx).coerceAtLeast(0)else constraints.maxHeight
+                val placeable=measurables.single().measure(constraints.copy(minHeight=0,maxHeight=maxInner))
+                val fillTop=bounded&&topInsetPx>0&&placeable.height>=maxInner
+                val offsetY=if(fillTop)topInsetPx else 0
+                placedTopOffset[0]=offsetY
+                layout(placeable.width,if(fillTop)constraints.maxHeight else placeable.height){
+                    placeable.placeRelative(0,offsetY)
+                }
             }
-        }}}
+        }}
     }
 }
 

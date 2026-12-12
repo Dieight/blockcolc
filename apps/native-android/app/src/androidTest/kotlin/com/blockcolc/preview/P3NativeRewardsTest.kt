@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -52,36 +53,119 @@ class P3NativeRewardsTest {
     @Test fun historicalBatchWaitsForReceiptRetryThenOnlyNewAchievementsShow(){
         val port=Receipts();var entries by mutableStateOf(achievements("goals-seven"));var visit by mutableIntStateOf(0)
         theme{key(visit){NativeAchievementUnlock(entries,port)}}
-        compose.onNodeWithText("全部关闭").performScrollTo().performClick()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithTag("achievement-celebration-plaque").assertIsDisplayed()
+        compose.onNodeWithText("全部关闭").performClick()
         compose.runOnIdle{assertEquals(19,port.requested.size);assertTrue(port.saved.isEmpty());port.finish(true)}
-        compose.onNodeWithText("展示回执未保存，请重试。").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("展示回执未保存，请重试。").assertIsDisplayed()
         compose.onNodeWithText("重试").performClick()
         compose.runOnIdle{port.finish(false)}
         compose.onNodeWithText("新的成就").assertDoesNotExist()
         compose.runOnIdle{visit++};compose.onNodeWithText("新的成就").assertDoesNotExist()
         compose.runOnIdle{assertEquals(19,port.saved.size);entries=achievements()}
+        compose.onNode(isDialog()).assertDoesNotExist()
         compose.onNodeWithText("七次如约").assertIsDisplayed()
-        compose.onNodeWithText("全部关闭").performScrollTo().performClick()
+        compose.onNodeWithText("全部关闭").performClick()
         compose.runOnIdle{assertEquals(listOf("goals-seven"),port.requested);port.finish(false)}
         compose.onNodeWithText("新的成就").assertDoesNotExist()
+    }
+
+    @Test fun freshAchievementPlaysFireworksTopBannerLeavesTouchesUnobstructedAndAutoAcknowledges(){
+        val port=Receipts()
+        val entry=AchievementProjection.definitions.first{it.id=="goals-seven"}.let{AchievementProgress(it,it.target,true,"2026-12-06T08:00:00.000Z")}
+        var worldTaps by mutableIntStateOf(0)
+        compose.mainClock.autoAdvance=false
+        theme{Box(Modifier.fillMaxSize()){
+            Text("World $worldTaps",Modifier.align(Alignment.BottomCenter).size(120.dp).clickable{worldTaps++})
+            NativeAchievementUnlock(listOf(entry),port,canPresent=true,includeHistorical=false,eligible=setOf("goals-seven"))
+        }}
+        compose.mainClock.advanceTimeBy(420)
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithTag("achievement-celebration-plaque").assertIsDisplayed()
+        compose.onNodeWithTag("achievement-fireworks-canvas").assertExists()
+        compose.onNodeWithText("新的成就").assertIsDisplayed()
+        compose.onNodeWithText("七次如约").assertIsDisplayed()
+        // Touches on the world below the top banner stay completely unobstructed
+        compose.onNodeWithText("World 0").performClick()
+        compose.mainClock.advanceTimeBy(40)
+        compose.runOnIdle{assertEquals(1,worldTaps)}
+        // Once the 3800ms starburst fireworks complete, durable acknowledgement runs automatically
+        compose.mainClock.advanceTimeBy(3600)
+        compose.runOnIdle{assertEquals(listOf("goals-seven"),port.requested);port.finish(false)}
+        compose.mainClock.advanceTimeBy(400)
+        compose.onNodeWithTag("achievement-celebration-plaque").assertDoesNotExist()
     }
     @Test fun celebrationWaitsForVisibleWorldPausesAndDoesNotInterceptThePage(){
         val queue=NativeCelebrations();var ready by mutableStateOf(false);var foreground by mutableStateOf(true);var taps by mutableIntStateOf(0)
         compose.mainClock.autoAdvance=false
-        queue.accept(listOf("{\"type\":\"ProjectSealedAsMonument\"}"),false)
+        queue.accept(listOf("{\"type\":\"BirthdayRewardGranted\"}"),false)
         theme{Box(Modifier.fillMaxSize()){
             Text("Tap $taps",Modifier.size(100.dp).clickable{taps++})
             NativeCelebrationOverlay(queue,foreground,ready)
         }}
         compose.mainClock.advanceTimeBy(100)
-        compose.onNodeWithContentDescription("建筑落成！").assertDoesNotExist()
+        val message="生日快乐！小蛋糕已送到聚落。"
+        compose.onNodeWithContentDescription(message).assertDoesNotExist()
         compose.runOnIdle{ready=true};compose.mainClock.advanceTimeBy(1000)
-        compose.onNodeWithContentDescription("建筑落成！").assertExists()
+        compose.onNodeWithContentDescription(message).assertExists()
         compose.onNodeWithText("Tap 0").performClick();compose.runOnIdle{assertEquals(1,taps);foreground=false}
-        compose.mainClock.advanceTimeBy(10000);compose.onNodeWithContentDescription("建筑落成！").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(10000);compose.onNodeWithContentDescription(message).assertDoesNotExist()
         compose.runOnIdle{foreground=true};compose.mainClock.advanceTimeBy(1000)
-        compose.onNodeWithContentDescription("建筑落成！").assertExists()
-        compose.mainClock.advanceTimeBy(2500);compose.onNodeWithContentDescription("建筑落成！").assertDoesNotExist()
+        compose.onNodeWithContentDescription(message).assertExists()
+        compose.mainClock.advanceTimeBy(2500);compose.onNodeWithContentDescription(message).assertDoesNotExist()
+    }
+
+    @Test fun immersedMilestonesWaitForReportAndOpenTwoDistinctSheets(){
+        val queue=NativeCelebrations()
+        var reportOpen by mutableStateOf(true)
+        var worldTaps by mutableIntStateOf(0)
+        compose.mainClock.autoAdvance=false
+        queue.accept(listOf("{\"type\":\"HabitBuildingCompleted\"}",
+            "{\"type\":\"DailyGoalReached\",\"date\":\"2026-12-01\"}"),false,ProjectCompletion("h","每日阅读",habit=true))
+        theme{Box(Modifier.fillMaxSize()){
+            Text("World $worldTaps",Modifier.align(Alignment.BottomCenter).size(120.dp).clickable{worldTaps++})
+            NativeCelebrationOverlay(queue,true,false,allowMilestone=!reportOpen,minimal=true,
+                dailyTargets=listOf(DailyTarget("2026-12-01",4,true,4,true)))
+        }}
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithText("习惯建筑落成").assertDoesNotExist()
+        compose.onNodeWithText("今日目标达成").assertDoesNotExist()
+        compose.runOnIdle{reportOpen=false}
+        compose.mainClock.advanceTimeBy(450)
+        compose.onNodeWithTag("milestone-celebration-plaque").assertIsDisplayed()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithText("习惯建筑落成").assertIsDisplayed()
+        compose.onNodeWithText("每日阅读",substring=true).assertIsDisplayed()
+        compose.onNodeWithText("今日目标达成").assertDoesNotExist()
+        // Touches on the 3D world below the top banner stay unobstructed
+        compose.onNodeWithText("World 0").performClick()
+        compose.mainClock.advanceTimeBy(50)
+        compose.runOnIdle{assertEquals(1,worldTaps)}
+        compose.onNodeWithTag("milestone-celebration-plaque").performClick()
+        compose.mainClock.advanceTimeBy(900)
+        compose.onNodeWithText("今日目标达成").assertIsDisplayed()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithText("4 / 4 轮").assertIsDisplayed()
+        // Wait for confetti + bottom-to-top collapse to auto-dismiss cleanly
+        compose.mainClock.advanceTimeBy(4000)
+        compose.onNodeWithText("今日目标达成").assertDoesNotExist()
+    }
+
+    @Test fun milestoneTopBannerAutoCollapsesAfterConfettiFinishes(){
+        val queue=NativeCelebrations()
+        compose.mainClock.autoAdvance=false
+        queue.accept(listOf("{\"type\":\"DailyGoalReached\",\"date\":\"2026-12-02\"}"),false)
+        theme{Box(Modifier.fillMaxSize()){
+            NativeCelebrationOverlay(queue,true,true,allowMilestone=true,minimal=false,
+                dailyTargets=listOf(DailyTarget("2026-12-02",2,true,2,true)))
+        }}
+        compose.mainClock.advanceTimeBy(450)
+        compose.onNodeWithTag("milestone-celebration-plaque").assertIsDisplayed()
+        compose.onNodeWithText("今日目标达成").assertIsDisplayed()
+        // Advance past confetti duration (3400ms) + bottom-to-top collapse (300ms)
+        compose.mainClock.advanceTimeBy(3800)
+        compose.onNodeWithTag("milestone-celebration-plaque").assertDoesNotExist()
+        compose.onNodeWithText("今日目标达成").assertDoesNotExist()
     }
     @Test fun actualAtomicReceiptsReopenAndBadBytesRemainRecoverable(){
         val context=InstrumentationRegistry.getInstrumentation().targetContext

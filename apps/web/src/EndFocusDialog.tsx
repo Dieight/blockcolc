@@ -26,7 +26,7 @@ export function EndFocusDialog({taskTitle,habit=false,marathon=false,isLastMarat
   const interrupt = (reason: FocusInterruptionCategory | null) => perform(reason ?? 'none', () => onInterrupt(reason));
   const cancelPlan = () => {
     if (!onCancelPlan || cancelReason === null) return;
-    return perform('cancel', async () => {
+    return perform(cancelReason, async () => {
       if (!await onCancelPlan(cancelReason, cancelNote.trim())) setCancelError(t("取消未完成，请重试；当前计划仍保留。"));
     });
   };
@@ -48,17 +48,17 @@ export function EndFocusDialog({taskTitle,habit=false,marathon=false,isLastMarat
       <p>{mode === 'choose' ? taskTitle : mode === 'interrupt' ? t("选择一项便于以后复盘，也可以不记录。") : t("已完成轮次会保留并进入汇报；当前未完成轮次会按中断记录。")}</p>
       {cancelError && <p className="plan-sheet-error" role="alert">{cancelError}</p>}
       {mode === 'choose' ? <div className="end-focus-choices">
-        <button disabled={busy} onClick={() => setMode('interrupt')}><Square/><span><strong>{t("中断本轮")}</strong><small>{t("保留已有任务进度，不计完整轮次")}{marathon ? t("；本轮计划继续") : ''}</small></span></button>
+        <button disabled={busy} onClick={() => setMode('interrupt')}><Square/><span><strong>{t("中断本轮")}</strong><small>{t("保留已有任务进度，不计完整轮次")}{multiRound ? t("；本轮计划继续") : ''}</small></span></button>
         <button disabled={busy} aria-busy={pendingAction === 'early'} onClick={() => void early()}><Check/><span><strong>{pendingAction === 'early' ? t("正在保存…") : earlyLabel}</strong><small>{earlyDetail}</small></span></button>
         {multiRound && marathon && onCancelPlan && <button disabled={busy} onClick={() => { setCancelError(''); setMode('cancel-plan'); }}><X/><span><strong>{t("取消整个计划")}</strong><small>{t("结束后续轮次，已完成轮次仍可汇报")}</small></span></button>}
       </div> : mode === 'interrupt' ? <>
         <div className="interruption-options">{INTERRUPTION_OPTIONS.map(option => <button key={option.value ?? 'none'} disabled={busy} aria-busy={pendingAction === (option.value ?? 'none')} onClick={() => void interrupt(option.value)}>{pendingAction === (option.value ?? 'none') ? t("正在保存…") : t(option.label)}</button>)}</div>
         <button className="dialog-back" disabled={busy} onClick={() => setMode('choose')}>{t("返回")}</button>
       </> : <>
-        <div className="interruption-options">{INTERRUPTION_OPTIONS.filter(option => option.value !== null).map(option => <button key={option.value} type="button" aria-pressed={cancelReason === option.value} disabled={busy} onClick={() => setCancelReason(option.value)}>{t(option.label)}</button>)}</div>
+        <div className="interruption-options">{INTERRUPTION_OPTIONS.filter(option => option.value !== null).map(option => <button key={option.value} type="button" aria-pressed={cancelReason === option.value} aria-busy={pendingAction !== null && pendingAction === option.value} disabled={busy} onClick={() => setCancelReason(option.value)}>{t(option.label)}</button>)}</div>
         <label className="cancel-plan-note">{t("补充说明（可选）")}<textarea maxLength={200} rows={3} value={cancelNote} disabled={busy} onChange={event => setCancelNote(event.target.value)} placeholder={t("需要时再写")}/></label>
         <small className="cancel-plan-count">{cancelNote.length} {t("/ 200 字")}</small>
-        <button className="primary destructive" aria-busy={pendingAction === 'cancel'} disabled={busy || cancelReason === null} onClick={() => void cancelPlan()}>{busy ? t("正在保存…") : t("确认取消整个计划")}</button>
+        <button className="primary destructive" disabled={busy || cancelReason === null} onClick={() => void cancelPlan()}>{t("确认取消整个计划")}</button>
         <button className="dialog-back" disabled={busy} onClick={() => setMode('choose')}>{t("返回")}</button>
       </>}
     </div>

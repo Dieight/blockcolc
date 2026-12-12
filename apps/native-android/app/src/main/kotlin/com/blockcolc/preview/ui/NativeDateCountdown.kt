@@ -32,7 +32,8 @@ internal data class DateCountdown(val title:String,val date:LocalDate)
 internal val LocalDateCountdownPreference=staticCompositionLocalOf<CountdownPreference?>{null}
 
 internal class CountdownPreference(context:Context) {
-    private val storage=context.getSharedPreferences("date-countdown",Context.MODE_PRIVATE)
+    private val appContext=context.applicationContext
+    private val storage=appContext.getSharedPreferences("date-countdown",Context.MODE_PRIVATE)
     var value by mutableStateOf(read())
         private set
 
@@ -47,6 +48,7 @@ internal class CountdownPreference(context:Context) {
         else edit.putString("date",countdown.date.toString()).putString("title",countdown.title)
         edit.apply()
         value=countdown
+        com.blockcolc.preview.widget.BlockcolcWidgets.notifyCountdownChanged(appContext)
     }
 }
 

@@ -63,19 +63,7 @@ test('both candidate kinds run the complete Gradle gate and cannot sign after an
   for (const essential of [':world-core:test', 'state-store-android', 'testReleaseUnitTest', 'lintRelease', 'checkAndroidJsonAbi'])
     assert.ok(aggregate.includes(essential));
 });
-// Only protected main has the compatibility lane for historical non-Beta sources.
-test('protected Beta build never receives a weather secret and does not pass a credential file', () => {
-  const config=step('Build and test the candidate');
-  for(const name of ['HOST','KEY']) assert.ok(config.includes("needs.plan.outputs.source_branch != 'codex/native-beta' && secrets.BLOCKCOLC_WEATHER_"+name+" || ''"));
-  const full=script('Build and test the candidate');
-  const slice=full.slice(full.indexOf('args=(-PnativeUpgradeCandidate'),full.indexOf('if [[ -n "$BETA_NUMBER"'));
-  const fixture='RUNNER_TEMP=$(mktemp -d); cleanup(){ rm -f "$RUNNER_TEMP"/blockcolc-weather.*; rmdir "$RUNNER_TEMP"; }; '+
-    'trap cleanup EXIT;\n'+slice+'\n echo "${args[@]}"; if [[ -n "${weather_file:-}" ]]; then rm -f "$weather_file"; fi; rmdir "$RUNNER_TEMP"; trap - EXIT';
-  const env={SOURCE_BRANCH:'codex/native-beta',REHEARSAL:'false',WEATHER_HOST:'',WEATHER_KEY:''};
-  const beta=run(fixture,env);assert.equal(beta.status,0,beta.stderr);assert.doesNotMatch(beta.stdout,/nativeWeatherConfigFile/);
-  assert.notEqual(run(fixture,{...env,WEATHER_KEY:'unexpected'}).status,0);
-  for(const e of [
-    {...env,SOURCE_BRANCH:'main',WEATHER_HOST:'fixture.qweatherapi.com',WEATHER_KEY:'0'.repeat(32)},
-    {...env,REHEARSAL:'true'},
-  ]){const legacy=run(fixture,e);assert.equal(legacy.status,0,legacy.stderr);assert.match(legacy.stdout,/nativeWeatherConfigFile/);}
+
+test('no release channel bundles shared weather credentials', () => {
+  assert.doesNotMatch(workflow, /BLOCKCOLC_WEATHER_|WEATHER_(HOST|KEY)|nativeWeatherConfigFile/);
 });

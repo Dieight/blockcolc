@@ -38,6 +38,28 @@ class UpdateEngineTest {
         f.downloads.progress=TransferProgress(TransferPhase.DOWNLOADING)
         assertEquals(UpdatePhase.DOWNLOADING,f.engine().start(asset).phase);assertEquals(2,f.downloads.starts)
     }
+    @Test fun explicitResetForgetsUnusableRecordWithoutActingOnItsJobOrFile(){
+        val f=Fixture(installed);val engine=f.engine()
+        f.store.value=DownloadRecord(0,"bad-token",asset)
+        assertEquals(UpdateProblem.RECORD_INVALID,engine.status().problem)
+        assertEquals(UpdatePhase.FAILED,engine.status().phase)
+        reject(UpdateProblem.RECORD_INVALID){engine.start(asset)}
+        assertNotNull(f.store.value)
+        reject(UpdateProblem.INTEGRITY){engine.install()}
+        assertEquals(UpdatePhase.IDLE,engine.cancel().phase)
+        assertNull(f.store.value);assertTrue(f.downloads.removed.isEmpty());assertTrue(f.files.deleted.isEmpty());assertTrue(f.installer.installs.isEmpty())
+        assertEquals(UpdatePhase.DOWNLOADING,engine.start(asset).phase)
+    }
+    @Test fun transientStoreReadFailureDoesNotEraseJobOnCancel(){
+        val f=Fixture(installed)
+        val jobs=object:UpdateJobStore {
+            override fun read():DownloadRecord?=throw UpdateFailure(UpdateProblem.STORAGE)
+            override fun write(record:DownloadRecord?){error("Unexpected reset")}
+        }
+        val engine=UpdateEngine(installed,"2.9.0",jobs,f.downloads,f.files,f.installer)
+        reject(UpdateProblem.STORAGE){engine.cancel()}
+        assertTrue(f.downloads.removed.isEmpty());assertTrue(f.files.deleted.isEmpty())
+    }
     @Test fun saveFailureRemovesSystemJobAndNeverReportsSuccess(){
         val f=Fixture(installed);var writes=0
         val failing=object:UpdateJobStore {override fun read():DownloadRecord?=null;override fun write(record:DownloadRecord?){if(++writes>1)error("disk")}}

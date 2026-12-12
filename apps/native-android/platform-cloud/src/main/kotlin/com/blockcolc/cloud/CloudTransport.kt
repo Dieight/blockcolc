@@ -38,16 +38,20 @@ class CloudTransport(context:Context,private val base:String="https://107.150.98
     }
     fun request(path:String,method:String="GET",token:String?=null,body:String?=null,timeoutMillis:Long=totalTimeoutMillis):JSONObject =
         JSONObject(text(path,method,token,body,timeoutMillis))
-    fun text(path:String,method:String="GET",token:String?=null,body:String?=null,timeoutMillis:Long=totalTimeoutMillis):String {
+    fun text(path:String,method:String="GET",token:String?=null,body:String?=null,timeoutMillis:Long=totalTimeoutMillis,
+        maxResponseChars:Long=110L*1024*1024, bind:((HttpsURLConnection)->Boolean)?=null, release:((HttpsURLConnection)->Unit)?=null):String {
         require(path.startsWith("/v1/")||path=="/healthz")
         require(timeoutMillis in 1000..600000)
+        require(maxResponseChars in 1..110L*1024*1024)
         val budget=minOf(timeoutMillis,totalTimeoutMillis)
         val connection=(if(proxy==null)URL(base+path).openConnection()else URL(base+path).openConnection(proxy)) as HttpsURLConnection
         connection.setRequestProperty("X-Blockcolc-Focus-Credits", "1")
         connection.setRequestProperty("X-Blockcolc-Sync-Protocol", "2")
+        if(path=="/healthz")connection.useCaches=false
         connection.sslSocketFactory=ssl;connection.connectTimeout=minOf(15000L,budget).toInt();connection.readTimeout=minOf(90000L,budget).toInt()
         connection.instanceFollowRedirects=false;connection.requestMethod=method
         connection.setRequestProperty("Accept","application/json");token?.let{connection.setRequestProperty("Authorization","Bearer $it")}
+        if(bind?.invoke(connection)==false){connection.disconnect();throw CloudFailure("REQUEST_CANCELLED")}
         val expired=AtomicBoolean(false)
         // readTimeout only limits one stalled read, not a slow stream or a
         // blocked request-body write. A complete operation also has a deadline.
@@ -60,13 +64,13 @@ class CloudTransport(context:Context,private val base:String="https://107.150.98
             val input=if(status in 200..299)connection.inputStream else connection.errorStream
             val result=input?.bufferedReader(Charsets.UTF_8)?.use{reader->
                 val out=StringBuilder();val buffer=CharArray(32768);var n=reader.read(buffer)
-                while(n>=0){require(out.length.toLong()+n<=110L*1024*1024){"CLOUD_RESPONSE_TOO_LARGE"};out.append(buffer,0,n);n=reader.read(buffer)};out.toString()
+                while(n>=0){require(out.length.toLong()+n<=maxResponseChars){"CLOUD_RESPONSE_TOO_LARGE"};out.append(buffer,0,n);n=reader.read(buffer)};out.toString()
             }.orEmpty()
             if(status !in 200..299){val error=runCatching{JSONObject(result)}.getOrNull();throw CloudFailure(error?.optString("error")?.takeIf{it.isNotEmpty()}?:"HTTP_$status",error?.optJSONObject("details"))}
             if(expired.get())throw CloudFailure("REQUEST_TIMEOUT")
             return result
         }catch(error:Exception){if(expired.get())throw CloudFailure("REQUEST_TIMEOUT")else throw error}
-        finally{deadline.cancel(false);connection.disconnect()}
+        finally{deadline.cancel(false);release?.invoke(connection);connection.disconnect()}
     }
     companion object {
         private val deadlines=ScheduledThreadPoolExecutor(1){work->Thread(work,"blockcolc-cloud-deadlines").apply{isDaemon=true}}.apply{removeOnCancelPolicy=true}
@@ -94,7 +98,14 @@ class CloudSessionStorage(context:Context,directory:File=context.noBackupFilesDi
         }catch(error:Exception){throw CloudFailure("LOCAL_CREDENTIALS_UNAVAILABLE")}
     }
     fun write(session:CloudSession?) {
-        if(session==null){file.delete();return}
+        if(session==null){
+            file.delete()
+            // AtomicFile.delete has no success return. A surviving backup would
+            // otherwise restore the supposedly signed-out account on next launch.
+            if(file.baseFile.exists()||File(file.baseFile.path+".bak").exists()||File(file.baseFile.path+".new").exists())
+                throw CloudFailure("LOCAL_CREDENTIALS_UNAVAILABLE")
+            return
+        }
         val clear=JSONObject().put("token",session.token).put("account",session.account).put("username",session.username).put("device",session.device).toString()
         val cipher=Cipher.getInstance("AES/GCM/NoPadding").apply{init(Cipher.ENCRYPT_MODE,key())}
         val wire=JSONObject().put("iv",Base64.encodeToString(cipher.iv,Base64.NO_WRAP)).put("data",Base64.encodeToString(cipher.doFinal(clear.toByteArray(Charsets.UTF_8)),Base64.NO_WRAP)).toString()

@@ -11,6 +11,7 @@ const compilerSha256=createHash('sha256').update(await readFile(compiler)).diges
 const template=await readFile(path.join(root,'world-filament/src/main/materials/instanced.mat.in'),'utf8');
 const sourceColor=await readFile(path.join(root,'world-filament/src/main/materials/source-color.glsl.in'),'utf8');
 const directionalShading=await readFile(path.join(root,'world-filament/src/main/materials/directional-shadow.glsl.in'),'utf8');
+const surfaceWeather=await readFile(path.join(root,'world-filament/src/main/materials/surface-weather.glsl.in'),'utf8');
 let field=await readFile(path.join(root,'world-filament/src/main/materials/night-field.glsl.in'),'utf8');
 field=field.replace(/^uniform .*;\r?\n/gm,'');
 for(const [source,target] of Object.entries({bcSkyStars:'skyStars',bcSkyGalaxy:'skyGalaxy',bcSkyAurora:'skyAurora',bcSkyDensity:'skyDensity',bcSkyColdDirection:'skyColdDirection',bcSkyGalaxyNormal:'skyGalaxyNormal'}))
@@ -28,10 +29,10 @@ for(const program of ['lit','unlit','lit-cached-shadow'])for(const blending of [
     .replaceAll('@CUSTOM_SHADING@',cachedShadow?'customSurfaceShading : true,':'')
     .replaceAll('@CACHED_SHADOW_DEFINE@',cachedShadow?'#define BLOCKCOLC_CACHED_SHADOW':'')
     .replaceAll('@DIRECTIONAL_SHADING@',cachedShadow?directionalShading:'')
+    .replaceAll('@SURFACE_WEATHER@',surfaceWeather)
     .replaceAll('@LIGHT_PARAMETERS@',cachedShadow?`
         ,{ type : sampler2d, name : directionalDepth, precision : high }
         ,{ type : mat4, name : directionalProjection, precision : high }`:`
-        ,{ type : sampler2d, name : weatherGround, precision : high }
         ,{ type : mat4, name : lambertHemisphere, precision : high }
         ,{ type : float3, name : lambertDirection, precision : high }
         ,{ type : float3, name : lambertDirect, precision : high }`)
@@ -59,6 +60,9 @@ for(const program of ['lit','unlit','lit-cached-shadow'])for(const blending of [
             material.roughness = mix(1.0, r < 0.5 ? 0.9 : r < 1.5 ? 0.96 : r < 2.5 ? 0.82 : r < 3.5 ? 0.5 : 0.16, materialParams.motionData[1].z);
             material.metallic = r > 2.5 && r < 3.5 ? 0.32 : 0.0;
         }
+        material.roughness = mix(material.roughness, 0.36, weather.wet * 0.78);
+        material.roughness = mix(material.roughness, 0.92, weather.snow);
+        material.metallic *= 1.0 - weather.snow;
         // The public view-vector getter returns mediump on mobile. Half-float
         // quantization turns the fine directional star field into large blobs.
         float3 incident = normalize(getWorldPosition() - getWorldCameraPosition());
@@ -76,7 +80,7 @@ for(const name of ['terminal-color','color-probe','bloom-bright','bloom-blur','g
 const paper=await readFile(path.join(root,'world-filament/src/main/materials/paper.mat.in'),'utf8');
 for(const blend of ['opaque','fade']) {
   const source=path.join(output,'paper-'+blend+'.mat');
-  await writeFile(source,paper.replaceAll('@BLEND@',blend).replaceAll('@DEPTH@',String(blend==='opaque')));
+  await writeFile(source,paper.replaceAll('@BLEND@',blend).replaceAll('@DEPTH@',String(blend==='opaque')).replaceAll('@SURFACE_WEATHER@',surfaceWeather));
   execFileSync(compiler,['-p','mobile','-a','opengl','-a','vulkan','--optimize-size','-o',path.join(output,'paper-'+blend+'.filamat'),source],{stdio:'inherit'});
 }
 await writeFile(path.join(output,'compiler.json'),JSON.stringify({filament:'1.56.0',version,compilerSha256,backends:['opengl','vulkan']},null,2));

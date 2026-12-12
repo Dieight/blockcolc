@@ -18,17 +18,19 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.blockcolc.presentation.WorkspaceActions
 import com.blockcolc.presentation.WorkspaceMutation
 import com.blockcolc.preview.*
 import kotlin.math.*
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class,ExperimentalFoundationApi::class)
 @Composable fun NativeTasksPage(
     s:WorkspaceUiState,
     runtime:WorkspaceActions,
@@ -37,6 +39,7 @@ import kotlin.math.*
     onEdit:(TitleEditor)->Unit,
     onSelect:(String,String?)->Unit,
     onNextHabit:()->Unit,
+    onNextHabitFor:(String)->Unit={onNextHabit()},
     onView:(String)->Unit={},
     onFriends:()->Unit={},
     friendsEnabled:Boolean=false,
@@ -66,8 +69,11 @@ import kotlin.math.*
         switchTo(next.id)
     }
 
-    NativePageScroll{
-        // Unified page heading matching Statistics & Settings pages, keeping utility actions flush-right
+    val layout=LocalNativeWindowLayout.current
+    val twoPane=layout.useTwoPaneContent
+    val compactLandscape=layout.windowClass==NativeWindowClass.PHONE_LANDSCAPE
+
+    val pageHeader:@Composable ()->Unit={
         NativePageTitle(ui.text("任务")){
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)){
                 if(friendsEnabled){
@@ -85,14 +91,68 @@ import kotlin.math.*
                 }
             }
         }
+    }
 
-        if(current!=null){
-            var managing by rememberNativePageState("tasks/${current.id}/managing"){false}
-            var deleting by rememberNativePageState("tasks/${current.id}/deleting"){false}
-            val edit=rememberNativeRequest(s)
-            val details=workspace?.projects?.find{it.id==current.id}
+    val goalSection:@Composable ColumnScope.()->Unit={
+        if(workspace!=null){
+            val goal=workspace.todayGoal
+            val dark=colors.surface.luminance()<.5f
+            val goalAccent=if(goal.isComplete)NativePalette.goalText(dark)else colors.primary
+            val goalPhase=rememberGildedPhase(goal.isComplete)
+            FormalCard(padding=12.dp){
+                val goalInteraction=remember{MutableInteractionSource()}
+                var goalKnock by remember{mutableIntStateOf(0)}
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min=44.dp)
+                        .combinedClickable(role=Role.Button,interactionSource=goalInteraction,indication=null,
+                            onClick=onGoal,onLongClick={goalKnock++})
+                        .nativePressMotion(goalInteraction),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(10.dp),
+                ){
+                    NativePixelSecretMark(NativePixelSecret.GOAL,goalKnock,Modifier.size(18.dp),if(goal.enabled)goalAccent else colors.onSurfaceVariant)
+                    NativeText(ui.text("今日目标"),NativeTextRole.BODY,Modifier.weight(1f))
+                    if(goal.enabled){
+                        Row(verticalAlignment=Alignment.Bottom){
+                            NativeText("${goal.completed}",NativeTextRole.SECTION,color=goalAccent,accent=true)
+                            NativeText(ui.text(" / {0} 轮",goal.target),NativeTextRole.CAPTION,Modifier.padding(bottom=2.dp),color=colors.onSurfaceVariant)
+                        }
+                    }else{
+                        NativeText(ui.text("关闭"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+                    }
+                    PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)
+                }
+                if(goal.enabled){
+                    Spacer(Modifier.height(10.dp))
+                    FormalProgress(goal.completed,max=goal.target,segments=goal.target.coerceIn(1,20),height=if(goal.isComplete)4.dp else 3.dp,fill=if(goal.isComplete)NativePalette.goalGoldDeep(dark)else goalAccent,gilded=goal.isComplete)
+                    val left=(goal.target-goal.completed).coerceAtLeast(0)
+                    Row(Modifier.padding(top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        if(goal.isComplete)PixelSparkleGlyph(Modifier.size(13.dp),goalAccent,{goalPhase.value},!ui.reduceMotion)
+                        NativeText(
+                            if(left==0)ui.text("今日目标已达成")else ui.text("还差 {0} · 约 {1}",ui.rounds(left),formatDuration(left*s.preferences.focusMinutes*60_000L)),
+                            NativeTextRole.CAPTION,
+                            color=if(goal.isComplete)goalAccent else colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
 
-            // Clean DEMO-style Monograph Folio Title Row: Flush-left editorial serif title (NO caret/directory popup) + right hairline steppers [ < ] [ > ]
+    val quickNotesSection:@Composable ColumnScope.()->Unit={
+        if(s.preferences.quickNotesEnabled)FormalCard(padding=16.dp){NativeQuickNotes(s,runtime)}
+    }
+
+    if(current!=null){
+        var managing by rememberNativePageState("tasks/${current.id}/managing"){false}
+        var deleting by rememberNativePageState("tasks/${current.id}/deleting"){false}
+        val edit=rememberNativeRequest(s)
+        val details=workspace?.projects?.find{it.id==current.id}
+
+        val heroOverview:@Composable ColumnScope.()->Unit={
+            // Clean DEMO-style Monograph Folio Title Row: Flush-left editorial serif title + right hairline steppers [ < ] [ > ]
             Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 if(switchable.size>1){
                     NativeText(
@@ -111,7 +171,7 @@ import kotlin.math.*
                         current.title,
                         modifier=Modifier
                             .weight(1f)
-                            .pointerInput(current.id){detectTapGestures(onDoubleTap={onEdit(TitleEditor(projectId=current.id,taskId=null,initial=current.title))})},
+                            .pointerInput(current.id,current.title){detectTapGestures(onDoubleTap={onEdit(TitleEditor(projectId=current.id,taskId=null,initial=current.title))})},
                         style=MaterialTheme.typography.headlineLarge,
                         color=colors.onBackground,
                         maxLines=2,
@@ -125,7 +185,6 @@ import kotlin.math.*
                         }
                     }
                 }
-                // Architectural Hairline Index Segments (tap any segment to jump directly to that project)
                 if(switchable.size>1){
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                         for(choice in switchable){
@@ -145,7 +204,7 @@ import kotlin.math.*
                 NativeRequestError(switch)
             }
 
-            // Compact Editorial Hero Row: Flush-left Hero Percentage + Spec beside Interactive 124dp Magnetic Radial Dot Sculpture
+            // Compact Editorial Hero Row: Flush-left Hero Percentage + Spec beside Interactive Magnetic Radial Dot Sculpture
             val progressFraction=if(current.kind=="habit"){
                 val target=(details?.habitTarget?:10).coerceAtLeast(1)
                 val applied=if(details?.awaitingBuilding==true)target else details?.habitApplied?:0
@@ -185,54 +244,34 @@ import kotlin.math.*
                     GalleryRadialDotSculpture(
                         projectId=current.id,
                         fraction=progressFraction,
+                        diameter=if(compactLandscape)104.dp else 124.dp,
                         onTapRipple={NativeTactileAudio.tick(context,1220f)},
                     )
                 }
                 if(current.kind=="habit"&&details?.awaitingBuilding==true){
-                    NativeAction(ui.text("选择下一栋建筑"),onNextHabit,Modifier.fillMaxWidth(),enabled=!s.busy)
+                    NativeAction(ui.text("选择下一栋建筑"),{onNextHabitFor(current.id)},Modifier.fillMaxWidth(),enabled=!s.busy)
                 }
-            }
-
-            // Cardless Today's Goal Strip (sole daily-goal entry across the app)
-            if(workspace!=null){
-                val goal=workspace.todayGoal
-                FormalCard(padding=12.dp){
-                    val goalInteraction=remember{MutableInteractionSource()}
+                val otherAwaitingHabits=s.choices.filter{it.habit&&!it.canStart&&it.id!=current.id}
+                for(awaiting in otherAwaitingHabits){
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .heightIn(min=44.dp)
-                            .clickable(role=Role.Button,interactionSource=goalInteraction,indication=null,onClick=onGoal)
-                            .nativePressMotion(goalInteraction),
+                            .border(1.dp,colors.outlineVariant)
+                            .background(colors.surfaceContainer)
+                            .clickable(enabled=!s.busy,role=Role.Button){onNextHabitFor(awaiting.id)}
+                            .padding(horizontal=12.dp,vertical=9.dp),
                         verticalAlignment=Alignment.CenterVertically,
-                        horizontalArrangement=Arrangement.spacedBy(10.dp),
+                        horizontalArrangement=Arrangement.spacedBy(8.dp),
                     ){
-                        PixelGlyph("target",Modifier.size(18.dp),if(goal.enabled)colors.primary else colors.onSurfaceVariant)
-                        NativeText(ui.text("今日目标"),NativeTextRole.BODY,Modifier.weight(1f))
-                        if(goal.enabled){
-                            Row(verticalAlignment=Alignment.Bottom){
-                                NativeText("${goal.completed}",NativeTextRole.SECTION,color=colors.primary,accent=true)
-                                NativeText(ui.text(" / {0} 轮",goal.target),NativeTextRole.CAPTION,Modifier.padding(bottom=2.dp),color=colors.onSurfaceVariant)
-                            }
-                        }else{
-                            NativeText(ui.text("关闭"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
-                        }
-                        PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)
-                    }
-                    if(goal.enabled){
-                        Spacer(Modifier.height(10.dp))
-                        FormalProgress(goal.completed,max=goal.target,segments=goal.target.coerceIn(1,20),height=3.dp)
-                        val left=(goal.target-goal.completed).coerceAtLeast(0)
-                        NativeText(
-                            if(left==0)ui.text("今日目标已达成")else ui.text("还差 {0} · 约 {1}",ui.rounds(left),formatDuration(left*s.preferences.focusMinutes*60_000L)),
-                            NativeTextRole.CAPTION,
-                            Modifier.padding(top=8.dp),
-                            color=if(left==0)colors.primary else colors.onSurfaceVariant,
-                        )
+                        PixelGlyph("cube",Modifier.size(15.dp),colors.primary)
+                        NativeText(ui.text("习惯「{0}」已落成，选择下一栋",awaiting.title),NativeTextRole.CAPTION,Modifier.weight(1f),color=colors.onSurface,maxLines=1)
+                        NativeText(ui.text("选择蓝图"),NativeTextRole.CAPTION,color=colors.primary,accent=true)
                     }
                 }
             }
+        }
 
+        val ledgerSection:@Composable ColumnScope.()->Unit={
             // Cardless Construction Subtask Ledger / Habit Cycle Facts
             FormalCard(padding=12.dp){
                 Row(Modifier.fillMaxWidth().heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically){
@@ -259,7 +298,7 @@ import kotlin.math.*
                     NativeSeparator()
                     Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
                         NativeText(ui.text("当前蓝图"),NativeTextRole.BODY,Modifier.weight(1f))
-                        NativeText(if(details?.awaitingBuilding==true)ui.text("前往计时页选择")else s.blueprintNames[current.blueprint]?:current.blueprint,NativeTextRole.BODY,color=colors.onSurfaceVariant)
+                        NativeText(if(details?.awaitingBuilding==true)ui.text("点击上方按钮选择")else s.blueprintNames[current.blueprint]?:current.blueprint,NativeTextRole.BODY,color=colors.onSurfaceVariant)
                     }
                 }else{
                     if(details?.structureLocked==true&&managing)NativeText(ui.text("已有进度后不能增删，可继续改名和排序。"),NativeTextRole.CAPTION,Modifier.padding(vertical=6.dp),color=colors.onSurfaceVariant)
@@ -267,13 +306,20 @@ import kotlin.math.*
                     @Composable fun taskRow(task:TaskRow){
                         val index=current.tasks.indexOf(task);val complete=task.progress>=10000
                         val activeRow=task.id==next?.id
-                        Row(Modifier.fillMaxWidth().heightIn(min=52.dp).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                        Row(Modifier.fillMaxWidth().heightIn(min=52.dp).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                             if(complete)PixelGlyph("check",Modifier.size(18.dp),colors.primary)
                             else FormalTaskFlag(activeRow)
                             NativeText(
+                                String.format(java.util.Locale.ROOT,"%02d",index+1),
+                                NativeTextRole.CAPTION,
+                                color=if(activeRow)colors.primary else colors.onSurfaceVariant.copy(alpha=if(complete)0.54f else 0.78f),
+                                accent=true,
+                                maxLines=1,
+                            )
+                            NativeText(
                                 task.title,
                                 NativeTextRole.BODY,
-                                Modifier.weight(1f).pointerInput(task.id){detectTapGestures(onDoubleTap={onEdit(TitleEditor(projectId=current.id,taskId=task.id,initial=task.title))})},
+                                Modifier.weight(1f).pointerInput(task.id,task.title){detectTapGestures(onDoubleTap={onEdit(TitleEditor(projectId=current.id,taskId=task.id,initial=task.title))})},
                                 color=if(activeRow)colors.primary else if(complete)colors.onSurfaceVariant else colors.onBackground,
                                 maxLines=2,
                             )
@@ -311,13 +357,52 @@ import kotlin.math.*
                 }
                 NativeRequestError(edit)
             }
-        }else{
-            NativeText(ui.text("还没有当前任务"),NativeTextRole.BODY)
-            NativeAction(ui.text("新增任务"),onCreate,Modifier.fillMaxWidth(),icon="plus",enabled=!s.busy)
         }
 
-        // Cardless Quick Notes directly on canvas
-        if(s.preferences.quickNotesEnabled)FormalCard(padding=16.dp){NativeQuickNotes(s,runtime)}
+        if(twoPane){
+            val leftScroll=LocalNativePageScroll.current?:rememberScrollState()
+            val rightScroll=rememberScrollState()
+            Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
+                Column(
+                    Modifier.fillMaxSize().widthIn(max=layout.maxTwoPaneWidth)
+                        .padding(start=layout.pageHorizontalPadding,end=layout.pageHorizontalPadding,top=6.dp),
+                    verticalArrangement=Arrangement.spacedBy(if(compactLandscape)10.dp else 16.dp),
+                ){
+                    pageHeader()
+                    Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(if(compactLandscape)20.dp else 28.dp)){
+                        Column(
+                            Modifier.weight(0.95f).fillMaxHeight().verticalScroll(leftScroll).padding(bottom=28.dp),
+                            verticalArrangement=Arrangement.spacedBy(if(compactLandscape)12.dp else 18.dp),
+                        ){
+                            heroOverview()
+                            goalSection()
+                        }
+                        Column(
+                            Modifier.weight(1.05f).fillMaxHeight().verticalScroll(rightScroll).padding(bottom=28.dp),
+                            verticalArrangement=Arrangement.spacedBy(if(compactLandscape)12.dp else 18.dp),
+                        ){
+                            ledgerSection()
+                            quickNotesSection()
+                        }
+                    }
+                }
+            }
+        }else{
+            NativePageScroll{
+                pageHeader()
+                heroOverview()
+                goalSection()
+                ledgerSection()
+                quickNotesSection()
+            }
+        }
+    }else{
+        NativePageScroll{
+            pageHeader()
+            NativeText(ui.text("还没有当前任务"),NativeTextRole.BODY)
+            NativeAction(ui.text("新增任务"),onCreate,Modifier.fillMaxWidth(),icon="plus",enabled=!s.busy)
+            quickNotesSection()
+        }
     }
 }
 
@@ -333,7 +418,7 @@ import kotlin.math.*
             .semantics{contentDescription=title},
         contentAlignment=Alignment.Center,
     ){
-        PixelGlyph("chevron",Modifier.size(14.dp).graphicsLayer{rotationZ=rotateDeg},if(enabled)colors.onBackground else colors.onSurfaceVariant.copy(alpha=0.4f))
+        PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=rotateDeg},if(enabled)colors.onBackground else colors.onSurfaceVariant.copy(alpha=0.4f))
     }
 }
 
@@ -341,63 +426,50 @@ import kotlin.math.*
  * Gallery DEMO's RadialDotSculpture & editorial reference): touching or dragging
  * inside the circular disc bends & expands nearby dots with spring physics, and
  * tapping or switching projects emits a concentric pine-green wave ripple. */
-@Composable private fun GalleryRadialDotSculpture(projectId:String,fraction:Float,onTapRipple:()->Unit){
+@Composable private fun GalleryRadialDotSculpture(projectId:String,fraction:Float,diameter:Dp=124.dp,onTapRipple:()->Unit){
     val ui=LocalNativeUi.current
     val colors=MaterialTheme.colorScheme
     val activePage=LocalNativePageActive.current
     val rings=6
     val perRing=26
     val totalDots=rings*perRing
-    val targetFraction by rememberUpdatedState(fraction.coerceIn(0f,1f))
-
-    val ox=remember{FloatArray(totalDots)}
-    val oy=remember{FloatArray(totalDots)}
+    val targetFraction=fraction.coerceIn(0f,1f)
+    val radialDirections=remember{
+        List(perRing){i->
+            val angle=-PI/2.0+2.0*PI*i/perRing
+            Offset(cos(angle).toFloat(),sin(angle).toFloat())
+        }
+    }
+    var offsets by remember{mutableStateOf(FloatArray(totalDots*2),neverEqualPolicy())}
     var entrance by remember{mutableFloatStateOf(if(ui.reduceMotion)1f else 0f)}
-    var hasEntered by remember{mutableStateOf(false)}
-    var displayProgress by remember{mutableFloatStateOf(if(ui.reduceMotion)fraction.coerceIn(0f,1f)else 0f)}
+    var displayProgress by remember{mutableFloatStateOf(if(ui.reduceMotion)targetFraction else 0f)}
     var ripple by remember{mutableFloatStateOf(0f)}
+    var pulseRequest by remember{mutableIntStateOf(0)}
+    var lastPulseRequest by remember{mutableIntStateOf(0)}
+    var lastProject by remember{mutableStateOf<String?>(null)}
+    var lastFraction by remember{mutableFloatStateOf(0f)}
     var pointerPos by remember{mutableStateOf<Offset?>(null)}
+    val pointerActive by remember{derivedStateOf{pointerPos!=null}}
     var canvasPx by remember{mutableFloatStateOf(0f)}
-    var frameTick by remember{mutableLongStateOf(0L)}
 
-    // Trigger first-view radial bloom + progress sweep only when the Tasks page
-    // actually becomes active (NativeApp preloads Tasks offscreen while activePage == false).
-    LaunchedEffect(activePage,ui.reduceMotion){
-        if(!activePage)return@LaunchedEffect
-        if(!hasEntered){
-            hasEntered=true
-            if(ui.reduceMotion){
+    LaunchedEffect(activePage,ui.reduceMotion,projectId,targetFraction,pulseRequest,pointerActive){
+        if(!activePage||ui.reduceMotion){
+            if(activePage){
                 entrance=1f
                 displayProgress=targetFraction
-                ripple=0f
-            }else{
-                entrance=0f
-                displayProgress=0f
-                ripple=1f
+                lastProject=projectId
+                lastFraction=targetFraction
             }
-        }
-    }
-
-    // Emit gentle ripple when switching project or when progress advances while visible!
-    LaunchedEffect(projectId,fraction){
-        if(!hasEntered)return@LaunchedEffect
-        if(!ui.reduceMotion)ripple=1f else displayProgress=fraction.coerceIn(0f,1f)
-    }
-
-    // Only animate frames while entering, pointer is active, ripple is running, progress is settling, or dots are springing back!
-    LaunchedEffect(activePage,ui.reduceMotion,pointerPos,ripple,fraction,hasEntered){
-        if(!activePage){
             ripple=0f
-            ox.fill(0f);oy.fill(0f)
+            offsets=offsets.apply{fill(0f)}
             return@LaunchedEffect
         }
-        if(ui.reduceMotion){
-            entrance=1f
-            displayProgress=targetFraction
-            ripple=0f
-            ox.fill(0f);oy.fill(0f)
-            return@LaunchedEffect
-        }
+        if(lastProject!=projectId||lastFraction!=targetFraction||lastPulseRequest!=pulseRequest)ripple=1f
+        lastProject=projectId
+        lastFraction=targetFraction
+        lastPulseRequest=pulseRequest
+        val displacement=offsets
+        var springMoving=displacement.any{it!=0f}
         var lastNs=withFrameNanos{it}
         while(true){
             val nowNs=withFrameNanos{it}
@@ -408,8 +480,9 @@ import kotlin.math.*
             if(ripple>0f)ripple=(ripple-dt*1.15f).coerceAtLeast(0f)
             val sizePx=canvasPx
             val ptr=pointerPos
-            var maxOffset=0f
-            if(sizePx>0f){
+            if(sizePx>0f&&(ptr!=null||springMoving)){
+                var maxOffset=0f
+                val springStep=minOf(1f,dt*14f)
                 val cx=sizePx/2f;val cy=sizePx/2f
                 val innerR=sizePx*0.15f;val ringStep=sizePx*0.064f
                 val influence=sizePx*0.24f
@@ -417,10 +490,9 @@ import kotlin.math.*
                 var idx=0
                 for(r in 0 until rings){
                     val rad=innerR+r*ringStep
-                    for(i in 0 until perRing){
-                        val a=-PI/2.0+2.0*PI*i/perRing
-                        val bx=cx+(rad*cos(a)).toFloat()
-                        val by=cy+(rad*sin(a)).toFloat()
+                    for(direction in radialDirections){
+                        val bx=cx+rad*direction.x
+                        val by=cy+rad*direction.y
                         var tx=0f;var ty=0f
                         if(ptr!=null){
                             val dx=bx-ptr.x;val dy=by-ptr.y
@@ -431,27 +503,32 @@ import kotlin.math.*
                                 ty=(dy/dist)*f*pushMax
                             }
                         }
-                        val nextX=ox[idx]+(tx-ox[idx])*minOf(1f,dt*14f)
-                        val nextY=oy[idx]+(ty-oy[idx])*minOf(1f,dt*14f)
-                        ox[idx]=nextX;oy[idx]=nextY
+                        val nextX=displacement[idx]+(tx-displacement[idx])*springStep
+                        val nextY=displacement[idx+1]+(ty-displacement[idx+1])*springStep
+                        displacement[idx]=nextX;displacement[idx+1]=nextY
                         val mag=abs(nextX)+abs(nextY)
                         if(mag>maxOffset)maxOffset=mag
-                        idx++
+                        idx+=2
                     }
                 }
+                springMoving=ptr!=null||maxOffset>=0.08f
+                if(!springMoving)displacement.fill(0f)
+                offsets=displacement
             }
-            frameTick=nowNs
             val settling=abs(targetFraction-displayProgress)>0.002f
-            val entering=entrance<0.999f
-            val needsBreathing=displayProgress>0f&&displayProgress<1f
-            if(ptr==null&&ripple<=0f&&!settling&&!entering&&maxOffset<0.08f&&!needsBreathing)break
+            if(ptr==null&&ripple<=0f&&!settling&&entrance>=0.999f&&!springMoving){
+                displayProgress=targetFraction
+                entrance=1f
+                break
+            }
         }
     }
 
-    Box(Modifier.size(124.dp),contentAlignment=Alignment.Center){
+    Box(Modifier.size(diameter),contentAlignment=Alignment.Center){
         Canvas(
             Modifier
                 .fillMaxSize()
+                .onSizeChanged{canvasPx=minOf(it.width,it.height).toFloat()}
                 .pointerInput(ui.reduceMotion){
                     awaitEachGesture{
                         val down=awaitFirstDown(requireUnconsumed=false)
@@ -461,7 +538,7 @@ import kotlin.math.*
                         down.consume()
                         pointerPos=down.position
                         if(!ui.reduceMotion){
-                            ripple=1f
+                            pulseRequest++
                             onTapRipple()
                         }
                         try{
@@ -478,10 +555,8 @@ import kotlin.math.*
                     }
                 },
         ){
-            // Read frameTick so Canvas invalidates at 60fps during entrance / spring / ripple / breathing motion.
-            val nowMs=(frameTick/1_000_000L)
+            val displacement=offsets
             val sPx=minOf(size.width,size.height)
-            if(canvasPx!=sPx)canvasPx=sPx
             val cx=size.width/2f;val cy=size.height/2f
             val innerR=sPx*0.16f;val ringStep=sPx*0.062f
             val influence=sPx*0.26f
@@ -501,10 +576,9 @@ import kotlin.math.*
                 val ringRaw=((entrance-ringWindowStart)/(1f-ringWindowStart).coerceAtLeast(0.1f)).coerceIn(0f,1f)
                 val ringEase=1f-(1f-ringRaw)*(1f-ringRaw)*(1f-ringRaw)
                 val rad=(innerR+r*ringStep)*(0.28f+0.72f*ringEase)
-                for(i in 0 until perRing){
-                    val a=-PI/2.0+2.0*PI*i/perRing
-                    val bx=cx+(rad*cos(a)).toFloat()
-                    val by=cy+(rad*sin(a)).toFloat()
+                for(direction in radialDirections){
+                    val bx=cx+rad*direction.x
+                    val by=cy+rad*direction.y
                     val lit=idx<activeCount
                     val lead=idx==activeCount-1&&activeCount>0
                     val hb=if(ptr!=null){
@@ -514,8 +588,7 @@ import kotlin.math.*
                     val pb=if(ripple>0f){
                         (1f-abs(rad-waveR)/waveBand).coerceIn(0f,1f)*ripple
                     }else 0f
-                    val breathe=if(lead&&!ui.reduceMotion)(0.5f+0.5f*sin(nowMs*0.005f))*0.85.dp.toPx() else 0f
-                    val dotR=((if(lit)baseLit else baseDim)+hb*1.05.dp.toPx()+pb*1.15.dp.toPx()+breathe)*(0.35f+0.65f*ringEase)
+                    val dotR=((if(lit)baseLit else baseDim)+hb*1.05.dp.toPx()+pb*1.15.dp.toPx())*(0.35f+0.65f*ringEase)
                     val usePine=lead||pb>0.32f||(lit&&r==activeRing)
                     val dotColor=if(usePine)colors.primary else colors.onBackground
                     val dotAlpha=(if(lit)0.92f else (dimAlphaBase+hb*0.42f+pb*0.46f).coerceIn(0f,1f))*ringEase
@@ -523,7 +596,7 @@ import kotlin.math.*
                         drawCircle(
                             color=dotColor.copy(alpha=dotAlpha),
                             radius=dotR,
-                            center=Offset(bx+ox[idx],by+oy[idx]),
+                            center=Offset(bx+displacement[idx*2],by+displacement[idx*2+1]),
                         )
                     }
                     idx++
@@ -544,7 +617,18 @@ import kotlin.math.*
 @Composable fun NativePageScroll(modifier:Modifier=Modifier,content:@Composable ColumnScope.()->Unit){
     val shared=LocalNativePageScroll.current
     val scroll=shared?:rememberScrollState()
-    Column(modifier.fillMaxSize().verticalScroll(scroll).padding(start=24.dp,end=24.dp,top=18.dp,bottom=40.dp),verticalArrangement=Arrangement.spacedBy(20.dp),content=content)
+    val layout=LocalNativeWindowLayout.current
+    val maxW=layout.maxSingleColumnWidth
+    Box(modifier.fillMaxSize().verticalScroll(scroll),contentAlignment=Alignment.TopCenter){
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .then(if(maxW!=Dp.Unspecified)Modifier.widthIn(max=maxW)else Modifier)
+                .padding(start=layout.pageHorizontalPadding,end=layout.pageHorizontalPadding,top=6.dp,bottom=40.dp),
+            verticalArrangement=Arrangement.spacedBy(20.dp),
+            content=content,
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

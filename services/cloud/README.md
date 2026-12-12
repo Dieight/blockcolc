@@ -4,6 +4,8 @@ Node 24 LTS，使用内置 HTTPS、密码派生和 SQLite。领域验证直接�
 
 ## 本地验证
 
+在本目录运行 `python -m unittest discover -s test -p test_deploy_artifacts.py` 可离线检查部署文件权限（需要 Python 和 `cryptography`）。测试只使用临时目录，不连接服务器。部署脚本会在写入前收紧专用目录及已有密钥、归档和日志的访问权限：POSIX 使用目录 `0700` 和文件 `0600`，Windows 使用仅当前账户可访问的 ACL。此操作不会撤销已复制到其他位置的数据。
+
 在本目录执行 `npm test`。测试使用临时目录、合成账号和模拟公开来源，退出后清理。HTTP 工厂仅供回环测试；生产入口要求明确的数据目录、TLS 证书和密钥。
 
 `node tools/build.mjs` 生成可重建的 `build/domain.mjs`。`python tools/deploy.py --reuse-tls` 更新现有独立 systemd 服务，沿用带 IP SAN 的 HTTPS 证书。续签服务端证书时需要原账户服务 CA 与私钥。Android 使用仓库中的公开 CA 证书 `blockcolc-cloud-ca.pem`，出包时核对其已正确封装。私钥和部署包保存在忽略目录中。
@@ -14,6 +16,7 @@ Node 24 LTS，使用内置 HTTPS、密码派生和 SQLite。领域验证直接�
 
 - `/var/lib/blockcolc-cloud`：按账号隔离的 SQLite 与蓝图内容块。服务身份独占写入；登录令牌只存哈希。
 - 建筑包和专注包各自有版本及 SHA-256。前台客户端每 10 秒读取 `GET /v1/sync/head`，包头变化时按版本拉增量。索引保留 512 个包版本的变更，过旧的客户端拉取对应包的快照。
+- 仅改偏好时，若领域记录和计划与已验证内容完全一致，服务检查每个引用文件仍然存在、可读且文件标记未变，不再读取整库蓝图正文。偏好格式、条目和展开后的字节上限照常校验。校验记录只含摘要与文件元数据，限量保存在内存中，最多复用一小时。冷启动、内容或文件标记改变、备份、恢复和下载仍读取并核对实际蓝图内容。
 - 专注状态、历史、日累计和相关奖励在同一事务提交。执行设备空缺时先提交成功的设备取得执行权，观看设备仍需主动接管。并发冲突采用已提交的状态，本机回滚点保留未合入的修改。
 - 服务端持久保存专注状态。开始、续轮、休息和结束改变记录时立即提交，未确认的设备变化通过系统后台任务重试。实时展示在当前阶段结束 90 秒后转为等待同步，已保存的专注记录和执行权仍按实际提交更新。第三方报告沿用其公开接口的时限。
 - 每日根和实时工作区分开。每日根先校验再事务换入，内容块去重，稳定时只留一份；主动恢复更换工作区代次，不恢复本机提醒或自动继续许可。
@@ -25,6 +28,8 @@ Android 的上传队列与本地保存分开。包头读取有 8 秒期限，失
 升级前用 SQLite 在线备份接口制作独立快照。新服务首次启动在事务内把旧 `entries` 导入 `sync_entries`。仍使用 `/v1/workspace` 的客户端和分包客户端共用同一份记录。无法识别第三方专注记录的版本仍需升级才能同步包含这些记录的账户。Android 升级后的首次同步从原有基线补发本地变化，校验分包摘要，增量对不上时重新获取快照。
 
 旧表只用作迁移来源。切换后如需回退服务，先保存当前数据库和内容块，由当前数据库导出最新记录再移回旧格式。切换前的快照用于灾难恢复，恢复到该快照会丢失切换后的写入。
+
+部署的自动回退会读取 SQLite 中已提交的迁移版本，对照目标制品的 `src/workspace-formats.json`。初检不支持时保持当前版本不动；支持时停止服务、再检一次，确认后才切换。如果停写后二检失败，会尝试重新启动当前版本。未附声明的旧制品只按未迁移（版本 0）处理，即使某个早期 Beta 实际能读新表。不要手工改库、补声明或只切换服务软链接来绕过检查。如果当前版本不能启动，先保全当前数据库及内容块，在副本上验证兼容的修复版或上述旧格式导出，并核对最新记录，再恢复服务。
 
 账户服务以独立系统账号运行。数据库、WAL 和 SHM 使用 0600，并设置 `UMask=0077` 与 `LimitCORE=0`。数据库快照应由 SQLite 在线备份接口生成，校验完整性后再与按摘要核对过的蓝图内容块一起归档。数据库恢复及 CA 私钥管理是独立操作。
 
@@ -47,3 +52,19 @@ Android 的上传队列与本地保存分开。包头读取有 8 秒期限，失
 每个来源分配一个不能登录的只读账号，账号和好友码持久化。用户启用好友后主动添加其好友码即可查看，不需要模拟对方确认，也不会向对方披露本机内容。普通用户之间仍需邀请确认及独立的分享授权。移除来源配置后停止展示，保留已有好友关系；不自动给所有用户添加这个好友。
 
 用 `node tools/probe-external.mjs <配置文件>` 在隔离数据库中核对真实接口，只输出状态和数量。配置格式见 `external-focus.example.json`。通过后执行 `python tools/configure-external.py --configuration <私有配置路径> --apply`：先校验，备份数据库和旧配置，再更新独立配置并重启本服务。生产服务从 `/etc/blockcolc-cloud/external-focus.json` 读取，访客 Cookie 不写入配置或日志。
+
+
+## Optional QWeather short-lived credential issuer
+
+Weather has no server proxy. A signed-in Android user can obtain a five-minute EdDSA JWT from `POST /v1/weather/token` (no location, request body or parameters). A device must opt in separately. It sends the grid coordinate and provider JWT directly to its specific HTTPS API host, not to this service. The service stores only issuance budget counters, not tokens or weather traffic.
+
+To enable, provision a **dedicated QWeather JWT credential** in your service secret store: follow the [QWeather Ed25519 registration and authentication guide](https://dev.qweather.com/docs/configuration/authentication/) and upload only the public key to QWeather. Configure:
+- `BLOCKCOLC_QWEATHER_HOST`: lower-case developer API host under `.qweatherapi.com`, no scheme, port or path.
+- `BLOCKCOLC_QWEATHER_KID`, `BLOCKCOLC_QWEATHER_DEVELOPER_ID`, `BLOCKCOLC_QWEATHER_PROJECT_ID`: credential, developer and project IDs.
+- `BLOCKCOLC_QWEATHER_PRIVATE_KEY_FILE`: an **absolute pathname** to a protected Ed25519 PKCS#8 private PEM, readable by the service only (e.g. Unix 0400). Never place it in Actions, build output, the app, a repo checkout, logs or ordinary backups.
+- `BLOCKCOLC_QWEATHER_TOKEN_DAILY_LIMIT`: total persisted UTC-day token issuance allowance (1–10000).
+- `BLOCKCOLC_QWEATHER_ACCOUNT_DAILY_LIMIT`: per-account UTC-day issuance allowance (1–200, default 96).
+
+Keep provider credentials restricted to the two weather APIs and the intended Android release identity where possible ([QWeather security guide](https://dev.qweather.com/docs/best-practices/security-guidelines/)). Set provider-side request quotas, cost caps and alerts: the authenticated signer limits **issuance**, not the number of times an unexpired bearer can be used at QWeather; sign-out only clears the app's cache and does not revoke a token already issued. Separate release and test credentials. Never reuse the old APK-embedded credential; revocation would affect existing APKs, independently of this upgrade. Keep backend clocks synchronized. Do not log request headers or token responses.
+
+Unset all new configuration to keep the issuer disabled; partially/incorrectly configured services still start with the signer disabled. Operator-driven staging verification is required for live provider entitlement. See [reproducible simulated tests](../../docs/assets/weather-jwt-verification.md); running those tests or building the app neither configures nor deploys a service.

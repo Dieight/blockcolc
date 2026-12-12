@@ -22,15 +22,24 @@ import kotlin.math.tan
     // Mirroring the complete animated layer also reverses both hands.
     val reflected=if(countdown)modifier.graphicsLayer{rotationZ=90f;scaleY=-1f} else modifier
     val icon=ui.resources.iconMotion[glyph]
-    val time=remember{Animatable(900f)}
-    LaunchedEffect(serial,active){if(serial==0||!active)time.snapTo(900f)else{time.snapTo(0f);time.animateTo(900f,tween(900,easing=LinearEasing))}}
     if(icon==null){PixelGlyph(glyph,reflected,color);return}
+    val duration=remember(icon){icon.motions.values.maxOfOrNull{it.delay+it.duration}?:0}
+    val time=remember(icon){Animatable(duration.toFloat())}
+    var played by remember(icon){mutableIntStateOf(0)}
+    LaunchedEffect(serial,active,icon){
+        val play=active&&serial!=played&&duration>0
+        played=serial
+        if(play){
+            time.snapTo(0f)
+            time.animateTo(duration.toFloat(),tween(duration,easing=LinearEasing))
+        }else time.snapTo(duration.toFloat())
+    }
     val paths=remember(icon){icon.layers.map{PathParser().parsePathString(it.path).toPath()}}
     val paper=androidx.compose.material3.MaterialTheme.colorScheme.background
     Box(reflected.size(24.dp)){
         icon.layers.forEachIndexed{index,layer->val spec=icon.motions[layer.part]
             Canvas(Modifier.fillMaxSize().graphicsLayer{
-                val state=if(time.value>=900f||spec==null)PixelTransform()else spec.at(time.value)
+                val state=if(time.value>=duration||spec==null)PixelTransform()else spec.at(time.value)
                 val unit=nativePixelCell(minOf(size.width/icon.width,size.height/icon.height))
                 val pivotX=(spec?.originX?:icon.minX+icon.width/2)-icon.minX
                 val pivotY=(spec?.originY?:icon.minY+icon.height/2)-icon.minY
@@ -46,7 +55,7 @@ import kotlin.math.tan
                 drawContext.canvas.translate(nativePixelOrigin(size.width,unit*icon.width),nativePixelOrigin(size.height,unit*icon.height))
                 drawContext.canvas.scale(unit,unit)
                 drawContext.canvas.translate(-icon.minX,-icon.minY)
-                val state=if(time.value>=900f||spec==null)PixelTransform()else spec.at(time.value)
+                val state=if(time.value>=duration||spec==null)PixelTransform()else spec.at(time.value)
                 if(state.skewX!=0f){val x=spec?.originX?:0f;val y=spec?.originY?:0f;drawContext.canvas.translate(x,y);drawContext.canvas.skew(tan(state.skewX*Math.PI/180).toFloat(),0f);drawContext.canvas.translate(-x,-y)}
                 drawPath(paths[index],if(layer.background)paper else color)
                 drawContext.canvas.restore()

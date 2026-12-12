@@ -4,16 +4,17 @@ import { readFileSync } from 'node:fs';
 import { ApiError,fail,hashPattern } from './wire.mjs';
 import { isIntegrationApi } from './integrations.mjs';
 
-export function createCloudHandler(store,{onError=()=>{}}={}){
+export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
   const rate=new Map();let largeReads=0;
-  const limit=(key,maximum,window)=>{const now=Date.now();let entry=rate.get(key);if(!entry||entry.until<now){entry={count:0,until:now+window};rate.set(key,entry);}fail(++entry.count<=maximum,'RATE_LIMIT',429);
-    if(rate.size>10000)for(const [id,value]of rate)if(value.until<now)rate.delete(id);};
+  const limit=(key,maximum,window)=>{const now=Date.now();let entry=rate.get(key);if(!entry||entry.until<now){
+    if(rate.size>=10000){for(const [id,value]of rate)if(value.until<now)rate.delete(id);fail(rate.size<10000||rate.has(key),'RATE_LIMIT',429);}
+    entry={count:0,until:now+window};rate.set(key,entry);}fail(++entry.count<=maximum,'RATE_LIMIT',429);};
   const read=async(req,max=256*1024)=>{
     fail(!req.headers['content-encoding'],'UNSUPPORTED_ENCODING',415);
     const length=Number(req.headers['content-length']);if(Number.isFinite(length))fail(length>=0&&length<=max,'REQUEST_TOO_LARGE',413);
     const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>max)throw new ApiError(413,'REQUEST_TOO_LARGE');chunks.push(chunk);}return Buffer.concat(chunks,size);
   };
-  const json=async(req,max)=>{const bytes=await read(req,max);try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw new ApiError(400,'INVALID_JSON');}};
+  const json=async(req,max)=>{const bytes=await read(req,max);let parsed;try{parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw new ApiError(400,'INVALID_JSON');}fail(parsed&&typeof parsed==='object'&&!Array.isArray(parsed));return parsed;};
   const handler=async(req,res,clientAddress)=>{
     res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'");
@@ -41,7 +42,7 @@ export function createCloudHandler(store,{onError=()=>{}}={}){
         }
         throw new ApiError(405,'METHOD_NOT_ALLOWED');
       }
-      const session=store.authenticate(header.slice(7),{touch:path!=='/v1/sync/head'});limit('user:'+session.user,240,60000);
+      const session=store.authenticate(header.slice(7),{touch:path!=='/v1/sync/head'&&path!=='/v1/weather/token'});limit('user:'+session.user,240,60000);
       if((path==='/v1/workspace'||path.startsWith('/v1/workspace/')||path==='/v1/backup/restore') &&
           req.headers['x-blockcolc-focus-credits']!=='1' && store.integrations.hasSettledFocus(session.user)){
         throw new ApiError(409,'CLIENT_UPDATE_REQUIRED');
@@ -49,9 +50,16 @@ export function createCloudHandler(store,{onError=()=>{}}={}){
       const authorizedJson=async(max)=>{const input=await json(req,max);store.assertSession(session);return input;};
       const authorizedRead=async(max)=>{const input=await read(req,max);store.assertSession(session);return input;};
       let result;
-      if(req.method==='GET'&&path==='/v1/account')result=store.account(session.user);
+      if(req.method==='POST'&&path==='/v1/weather/token'){
+        // The client should not send any data for a weather credential; in particular, never read a body.
+        fail(req.url===path&&(!req.headers['content-length']||req.headers['content-length']==='0')
+          &&!req.headers['transfer-encoding']&&!req.headers['content-encoding'],'WEATHER_TOKEN_NO_INPUT');
+        fail(weather!=null,'WEATHER_TOKEN_DISABLED',503);
+        limit('weather-peer:'+peer,12,60000);limit('weather-user:'+session.user,4,60000);limit('weather-global',120,60000);
+        result=weather.issue(session.user);
+      }else if(req.method==='GET'&&path==='/v1/account')result=store.account(session.user);
       else if(req.method==='PATCH'&&path==='/v1/account')result=store.updateAccount(session,await authorizedJson());
-      else if(req.method==='POST'&&path==='/v1/password'){await store.changePassword(session,await authorizedJson());result={ok:true};}
+      else if(req.method==='POST'&&path==='/v1/password'){limit('password:'+session.user,12,600000);await store.changePassword(session,await authorizedJson());result={ok:true};}
       else if(req.method==='POST'&&path==='/v1/logout'){store.logout(session);result={ok:true};}
       else if(req.method==='GET'&&path==='/v1/devices')result={devices:store.devices(session)};
       else if(req.method==='POST'&&path==='/v1/devices/revoke'){store.revokeDevice(session,(await authorizedJson()).id);result={ok:true};}

@@ -180,6 +180,9 @@ class ResourcePackLibrary(private val folder:File,private val index:ResourceLibr
                 ResourcePackAssets.prepare(archive,cancelled)}
             val stack=if(assets.isEmpty())null else assets.drop(1).fold(ResourcePackStack.of(assets.first(),cancelled)){lower,upper->ResourcePackStack.layer(lower,upper,cancelled)}
             checkpoint(cancelled);return ResourceLibraryLease(state,stack,opened.toList())
-        }catch(error:Exception){opened.reversed().forEach{it.close()};throw error}
+        }catch(error:Throwable){
+            opened.reversed().forEach{archive->try{archive.close()}catch(cleanup:Throwable){error.addSuppressed(cleanup)}}
+            throw error
+        }
     }
 }

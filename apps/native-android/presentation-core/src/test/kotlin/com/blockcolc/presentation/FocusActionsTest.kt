@@ -119,6 +119,79 @@ class FocusActionsTest {
             assertFalse(c.load().recovery.plan!!.hasStarted)
         }
     }
+    @Test fun confirmedAmendedAndStartedUiRequestsReplayTheirOriginalMeaningAfterRestart(){
+        val path=temporary.newFolder().toPath().resolve("replay.db")
+        val pref=PreferencesController(Memory())
+        pref.update{it.copy(focusMinutes=1,breakMinutes=0)}
+        val original=FocusDraft("p","t",PlanMode.ROUNDS,DraftSchedule.Rounds(2))
+        val amended=original.copy(schedule=DraftSchedule.Rounds(1))
+        val base:String
+        val quick:FocusDraft
+        JdbcStateDatabase(path).use{db->
+            val store=NativeStateStore(db);store.initialize(initial())
+            val a=FocusActions(FocusCoordinator(store,"device"),pref)
+            base=checkNotNull(a.confirm("save",original,now).state.recovery.plan).id
+            val changed=checkNotNull(a.amend("edit",base,amended,now).state.recovery.plan)
+            quick=FocusDraft("p",null,PlanMode.MINIMAL,DraftSchedule.EndAt(now+2*60000),changed.id)
+            assertNull(a.replayBegin("go",quick))
+            a.begin("go",quick,now)
+        }
+        pref.update{it.copy(focusMinutes=60,autoContinueFocus=true)}
+        JdbcStateDatabase(path,create=false).use{db->
+            val c=FocusCoordinator(NativeStateStore(db),"device");val a=FocusActions(c,pref)
+            val before=c.load()
+            val late=now+3*60000
+            assertTrue(a.confirm("save",original,late).replayed)
+            assertTrue(a.amend("edit",base,amended,late).replayed)
+            assertTrue(a.begin("go",quick,late,"app-switch").replayed)
+            assertTrue(a.replayBegin("go",quick)!!.replayed)
+            fun conflict(block:()->Unit)=assertEquals("REQUEST_ID_REUSED",assertThrows(StorageConflict::class.java){block()}.reason)
+            conflict{a.confirm("save",amended,late)}
+            conflict{a.amend("edit","different",amended,late)}
+            conflict{a.begin("go",quick.copy(schedule=DraftSchedule.EndAt(late+60000)),late)}
+            conflict{a.begin("go",quick.copy(replacingUnstartedPlanId=null),late)}
+            conflict{a.replayBegin("go",quick.copy(replacingUnstartedPlanId=null))}
+            assertEquals(before,c.load())
+        }
+    }
+
+    @Test fun reportAndPartialHabitReplayAfterBothPoolsHaveClosedWithoutNewIdsOrNewSettlements(){
+        val path=temporary.newFolder().toPath().resolve("report.db")
+        val pref=PreferencesController(Memory());pref.update{it.copy(focusMinutes=1,breakMinutes=0,autoContinueFocus=true)}
+        val final:ReportDraft
+        JdbcStateDatabase(path).use{db->
+            val store=NativeStateStore(db);store.initialize(initial())
+            val c=FocusCoordinator(store,"device");val a=FocusActions(c,pref)
+            c.command("habit",DomainEngine.command("CreateHabitProject","projectId" to "h","title" to "habit","blueprintId" to "cottage","targetRounds" to 10),now)
+            val draft=FocusDraft("p",null,PlanMode.MINIMAL,DraftSchedule.Rounds(12))
+            val ready=a.confirm("confirm",draft,now)
+            val plan=checkNotNull(ready.state.recovery.plan).id
+            a.start("start",now)
+            c.reconcile("complete",now+720_000)
+            val partial=a.reportPartialHabit("partial",plan,"h",10,now+721_000)
+            assertEquals(2,ReportPool.from(partial.state.domain,partial.state.recovery)!!.totalRounds)
+            assertTrue(a.reportPartialHabit("partial",plan,"h",10,now+722_000).replayed)
+            final=ReportDraft(plan,listOf(TaskAllocation("p","t",5000,2)))
+            assertNull(a.report("submit",final,now+723_000).state.recovery.plan)
+        }
+        pref.update{it.copy(autoContinueFocus=false)}
+        JdbcStateDatabase(path,create=false).use{db->
+            val c=FocusCoordinator(NativeStateStore(db),"device");val a=FocusActions(c,pref)
+            val before=c.load();val late=now+1_000_000
+            assertTrue(a.start("start",late).replayed)
+            assertTrue(a.reportPartialHabit("partial",final.planId,"h",10,late).replayed)
+            assertTrue(a.report("submit",final,late){error("A committed report must not ask for fresh IDs")}.replayed)
+            assertEquals("REQUEST_ID_REUSED",assertThrows(StorageConflict::class.java){
+                a.report("submit",final.copy(tasks=listOf(TaskAllocation("p","t",7500,2))),late)
+            }.reason)
+            assertEquals("REQUEST_ID_REUSED",assertThrows(StorageConflict::class.java){a.reportPartialHabit("partial",final.planId,"h",2,late)}.reason)
+            assertThrows(FocusFailure::class.java){a.report("new-submit",final,late)}
+            assertEquals(before,c.load())
+            assertEquals(1,before.domain.projectionJson().getJSONArray("habitBuildings").length())
+            assertEquals(1,before.domain.projectionJson().getJSONArray("progressReports").length())
+        }
+    }
+
     @Test fun interruptingOrdinarySingleRoundReturnsToIdleButDoesNotDestroyItsInterruptionFact(){
         val prefs=PreferencesController(Memory())
         JdbcStateDatabase(temporary.newFolder().toPath().resolve("state.db")).use{db->

@@ -164,6 +164,8 @@ internal class DirectionalShadowCache private constructor(
         return result
     }
 
+    fun invalidateMovingCasters() { dirty = true }
+
     fun draw(renderer: Renderer) {
         if (projection === DISABLED || !dirty) return
         android.os.Trace.beginSection("blockcolc-sun-map")

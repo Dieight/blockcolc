@@ -80,7 +80,7 @@ class NativeOriginalPackets(private val materials:NativeOriginalMaterials=Native
 
     fun append(target:NativePacketBuilder,structure:OriginalStructure,placement:NativeStructurePlacement,state:NativeSurfaceState,weathering:Double=0.0,
         lod:SceneryLod?=null,skippedMembers:Set<Int> = emptySet(),cancelled:()->Boolean={false},fog:Boolean=true,
-        cubeContacts:List<RenderVoxel>?=null) {
+        cubeContacts:List<RenderVoxel>?=null, memberVoxels:List<RenderVoxel>?=cubeContacts) {
         fun checkpoint(){if(cancelled()||Thread.currentThread().isInterrupted)throw CancellationException("Original packet preparation superseded")}
         checkpoint();val parent=placement.parent(structure.origin)
         // One scratch matrix per append. Scenery can contain hundreds of
@@ -132,8 +132,13 @@ class NativeOriginalPackets(private val materials:NativeOriginalMaterials=Native
             }
             val material=materials.batch(batch,weathering,state).let{if(fog)it else it.copy(fog=false)}
             val flower=batch.route==OriginalDrawRoute.FLOWER;val contained=(batch.material as? OriginalDrawMaterial.Fluid)?.waterlogged==true
-            target.add(if (masks == null) batch.geometry else indexedCube,material,transformed,colors,aux,
-                castShadow=!flower&&batch.route!=OriginalDrawRoute.FLUID&&!material.transparent,receiveShadow=!contained,priority=if(material.transparent)5 else 4,lod=lod)
+            val wave = target.constructionWaveForMember
+            val joined = if (wave != null && batch.route == OriginalDrawRoute.JOINED_GLASS)
+                ConnectedOriginalGlass.waveGeometry(batch.geometry,checkNotNull(memberVoxels),batch.members(),structure.origin,wave,cancelled) else null
+            val waveMembers = if (wave == null || joined != null) null else members ?: batch.instanceMembers()
+            target.add(joined?.first ?: if (masks == null) batch.geometry else indexedCube,material,transformed,colors,aux,
+                castShadow=!flower&&batch.route!=OriginalDrawRoute.FLUID&&!material.transparent,receiveShadow=!contained,priority=if(material.transparent)5 else 4,lod=lod,
+                vertexWaveMask=joined?.second?:0,sourceMember=waveMembers?.let{indices->{row->indices.get(selected?.get(row)?:row)}})
         }
         checkpoint()
     }

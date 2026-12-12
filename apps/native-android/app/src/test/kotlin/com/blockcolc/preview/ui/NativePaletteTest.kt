@@ -39,5 +39,14 @@ class NativePaletteTest {
             assertEquals("Bands must darken (or brighten) in order",steps.sorted(),steps)
         }
     }
+    @Test fun gildedGoalTokensKeepReadableContrastInBothThemesAndGlass(){
+        for((colors,dark) in listOf(NativePalette.light to false,NativePalette.dark to true)){
+            assertTrue("Goal button ink must remain crisp",contrast(NativePalette.onGoalGold,NativePalette.goalGold(dark))>=4.5f)
+            assertTrue("Goal text must remain readable on background",contrast(NativePalette.goalText(dark),colors.background)>=4.5f)
+            assertTrue("Goal clock must remain readable on background",contrast(NativePalette.goalClock(dark),colors.background)>=4.5f)
+        }
+        assertTrue("Light-ink glass gold must pop over dark glass",contrast(NativePalette.goalGlassInk(true),Color(0xff141816))>=10f)
+        assertTrue("Dark-ink glass gold must stay sharp over bright glass",contrast(NativePalette.goalGlassInk(false),Color(0xfff6f5f1))>=6.5f)
+    }
     private fun contrast(a:Color,b:Color):Float {val x=a.luminance();val y=b.luminance();return (maxOf(x,y)+.05f)/(minOf(x,y)+.05f)}
 }

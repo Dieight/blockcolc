@@ -47,24 +47,71 @@ object BackupCodec {
 
     fun write(domain: DomainDocument, exportedAt: String, compact: Boolean = false, preferences: String? = null): String {
         DomainTime.instant(exportedAt)
-        val root = JSONObject().put("format", FORMAT).put("schemaVersion", 1).put("exportedAt", exportedAt).put("payload", domain.json())
-        val legacySize = StrictJson.measure(root) + 78 + (preferences?.let { StrictJson.utf8Size(it) + 56 } ?: 0)
+        val exportedWire = StrictJson.render(exportedAt)
+        val formatWire = StrictJson.render(FORMAT)
+        val domainWire = domain.canonical
+        val shellBytes = StrictJson.utf8Size("{\"exportedAt\":$exportedWire,\"format\":$formatWire,\"payload\":,\"schemaVersion\":1}")
+        val legacySize = shellBytes + StrictJson.utf8Size(domainWire) + 78 + (preferences?.let { StrictJson.utf8Size(it) + 56 } ?: 0)
+        var schemaVersion = 1
+        var payloadWire = domainWire
         if (compact || legacySize > StrictJson.FILE_LIMIT) {
             check(legacySize <= StrictJson.EXPANDED_LIMIT, "Backup exceeds expanded budget")
-            val packed = pack(root.getJSONObject("payload"))
-            unpack(StrictJson.copy(packed)) // Apply the same amplification gate to exported archives.
-            root.put("schemaVersion", 2).put("payload", packed)
+            val packed = pack(domain.json())
+            verifyPackedBudget(packed) // Apply the same amplification gate without copying or expanding voxels.
+            schemaVersion = 2
+            payloadWire = StrictJson.render(packed)
         }
         if (preferences != null) {
             val settings = StrictJson.parse(preferences, 65536)
-            preferenceWire(settings)
-            val payload = JSONObject().put("domainVersion", root.getInt("schemaVersion"))
-                .put("domain", root.get("payload")).put("preferences", settings)
-            root.put("schemaVersion", 3).put("payload", payload)
+            val prefWire = preferenceWire(settings)
+            payloadWire = "{\"domain\":$payloadWire,\"domainVersion\":$schemaVersion,\"preferences\":$prefWire}"
+            schemaVersion = 3
         }
-        root.put("checksum", StrictJson.sha(StrictJson.render(root)))
-        check(StrictJson.measure(root) <= StrictJson.FILE_LIMIT, "Backup exceeds file budget")
-        return StrictJson.render(root)
+        val unsigned = "{\"exportedAt\":$exportedWire,\"format\":$formatWire,\"payload\":$payloadWire,\"schemaVersion\":$schemaVersion}"
+        val checksum = StrictJson.sha(unsigned)
+        val signed = "{\"checksum\":\"$checksum\"," + unsigned.substring(1)
+        check(StrictJson.utf8Size(signed) <= StrictJson.FILE_LIMIT, "Backup exceeds file budget")
+        return signed
+    }
+    private fun verifyPackedBudget(packed: JSONObject) {
+        val state = packed.getJSONObject("state")
+        val blueprints = packed.getJSONArray("blueprints")
+        var expandedBytes = StrictJson.measure(state)
+        val sizes = HashMap<Int, Long>()
+        val used = HashSet<Int>()
+        for ((collection, slot) in slots) {
+            val rows = state.getJSONArray(collection)
+            for (i in 0 until rows.length()) {
+                val ref = rows.getJSONObject(i).get(slot)
+                if (ref == JSONObject.NULL) continue
+                val id = integer(exact(ref, "\$blueprint").get("\$blueprint")).toInt()
+                check(id in 0 until blueprints.length(), "Invalid blueprint reference")
+                used.add(id)
+                val size = sizes.getOrPut(id) {
+                    val p = blueprints.getJSONObject(id)
+                    val palette = p.getJSONArray("palette")
+                    val coordinates = p.getJSONArray("voxels")
+                    check(palette.length() in 1..300000 && coordinates.length() in 1..300000, "Invalid packed blueprint")
+                    val styleBytes = LongArray(palette.length()) { n -> StrictJson.measure(palette.getJSONObject(n)) }
+                    val header = JSONObject()
+                    for (key in listOf("schemaVersion", "id", "title", "bounds")) header.put(key, p.get(key))
+                    var estimate = StrictJson.measure(header) + 16
+                    for (n in 0 until coordinates.length()) {
+                        val row = coordinates.getJSONArray(n)
+                        val x = integer(row.get(0)); val y = integer(row.get(1)); val z = integer(row.get(2))
+                        val styleIndex = integer(row.get(3)).toInt()
+                        check(styleIndex in styleBytes.indices, "Invalid palette index")
+                        val coordBytes = 16L + x.toString().length + y.toString().length + z.toString().length
+                        estimate += styleBytes[styleIndex] + coordBytes + 1
+                        check(expandedBytes + estimate <= StrictJson.EXPANDED_LIMIT, "Backup reference expansion exceeds budget")
+                    }
+                    estimate
+                }
+                expandedBytes += size
+                check(expandedBytes <= StrictJson.EXPANDED_LIMIT, "Backup repeated references exceed budget")
+            }
+        }
+        check(used.size == blueprints.length(), "Unreferenced blueprint content")
     }
     internal fun preferenceWire(settings: Any): String {
         check(settings is JSONObject, "Invalid backup preferences")

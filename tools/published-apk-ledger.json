@@ -396,6 +396,18 @@
       "sha256": "c7f307a25204c6d1a41500f38154ea88ee274ace0ac6e883fa214ef5aabe5e42",
       "package": "com.blockcolc.app",
       "versionCode": 144
+    },
+    {
+      "tag": "v3.2.0-beta.18",
+      "sha256": "35595f767b059250165019d001b4032e5317ada1e447fd24fecb35fc5cb2f074",
+      "package": "com.blockcolc.app",
+      "versionCode": 145
+    },
+    {
+      "tag": "v3.2.0-beta.19",
+      "sha256": "8da13030588553be09ed44efb8e7c5bee533c26c0a7ceb93a12b67f6eb1f173d",
+      "package": "com.blockcolc.app",
+      "versionCode": 146
     }
   ]
 }

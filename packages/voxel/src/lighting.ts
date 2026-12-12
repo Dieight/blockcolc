@@ -101,7 +101,7 @@ export function sourceLanternEmissionForVoxel(
   if (voxel.emissiveLevel === 0) return undefined;
   if (voxel.emissiveKind !== undefined || (voxel.emissiveLevel ?? 0) > 0) {
     const kind = voxel.emissiveKind ?? "light";
-    return { kind, level: voxel.emissiveLevel ?? 15, color: /soul/i.test(kind) ? 0x65cfe3 : /redstone/i.test(kind) ? 0xe94b35 : 0xffb45f };
+    return { kind, level: voxel.emissiveLevel ?? 15, color: kind === "ice_crystal" ? 0xb0dad3 : /soul/i.test(kind) ? 0x65cfe3 : /redstone/i.test(kind) ? 0xe94b35 : 0xffb45f };
   }
   const rawId = voxel.sourceBlockId?.trim().toLowerCase();
   if (rawId !== "minecraft:lantern" && rawId !== "minecraft:soul_lantern") return undefined;

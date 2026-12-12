@@ -21,8 +21,9 @@ import kotlin.math.*
 
 /** Formal L14 hundred-field geometry, including largest-remainder allocation,
  * golden-angle points, every-fifth spokes and center links. */
-@Composable internal fun NativeAllocationField(rows:List<Pair<TimeTarget,Long>>){
+@Composable internal fun NativeAllocationField(rows:List<Pair<TimeTarget,Long>>,goalReached:Boolean=false){
     val ui=LocalNativeUi.current;val colors=MaterialTheme.colorScheme
+    val dark=colors.background.luminance()<.5f
     val total=rows.sumOf{it.second}.coerceAtLeast(1)
     val units=remember(rows){
         val exact=rows.map{it.second.toDouble()/total*100};val counts=exact.map{floor(it).toInt()}.toMutableList()
@@ -32,8 +33,13 @@ import kotlin.math.*
     val progress=remember(rows){Animatable(if(ui.reduceMotion)1f else 0f)}
     val active=LocalNativePageActive.current
     LaunchedEffect(active,rows,ui.reduceMotion){if(active)progress.animateTo(1f,tween(if(ui.reduceMotion)0 else 1600+rows.size*140,easing=LinearEasing))}
-    val palette=if(colors.background.luminance()<.5f)listOf(Color(0xff8aca9e),Color(0xff6eae96),Color(0xffb4d5bf),Color(0xff84a69c),Color(0xffabcab0))
+    val palette=if(goalReached){
+        if(dark)listOf(Color(0xffdfd0a8),Color(0xffbfa978),Color(0xffede1c2),Color(0xffa99567),Color(0xffcfc097))
+        else listOf(Color(0xffab945b),Color(0xff8e7743),Color(0xffc2ad74),Color(0xff9c854e),Color(0xff7b6639))
+    }else if(dark)listOf(Color(0xff8aca9e),Color(0xff6eae96),Color(0xffb4d5bf),Color(0xff84a69c),Color(0xffabcab0))
         else listOf(Color(0xff327459),Color(0xff5b8e78),Color(0xff8daf9d),Color(0xff748b80),Color(0xff9ec1ad))
+    val linkColor=if(goalReached)NativePalette.goalBorder(dark).copy(alpha=0.38f)else colors.onSurface.copy(alpha=.14f)
+    val centerStar=if(goalReached)NativePalette.goalGold(dark)else null
     fun rnd(i:Int,k:Int)=abs(((i*73856093)xor(k*19349663))%1000)/1000f
     val centers=remember(rows){mutableStateMapOf<Int,Offset>()};var field by remember{mutableStateOf<LayoutCoordinates?>(null)}
     val density=LocalDensity.current
@@ -48,7 +54,7 @@ import kotlin.math.*
             Canvas(Modifier.matchParentSize()){
                 for(i in 1 until rows.size){
                     val from=centers[i-1];val to=centers[i]
-                    if(from!=null&&to!=null)drawLine(colors.onSurface.copy(alpha=.14f),from,to,1.dp.toPx())
+                    if(from!=null&&to!=null)drawLine(linkColor,from,to,1.dp.toPx())
                 }
             }
             Column(Modifier.fillMaxWidth().padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
@@ -65,11 +71,12 @@ import kotlin.math.*
                                     val p=c+Offset((radius*cos(angle)).toFloat(),(radius*sin(angle)).toFloat())*scale
                                     val delay=index*.14+k*.012;val elapsed=progress.value*(1.6+rows.size*.14)
                                     val alpha=((elapsed-delay)/.35).toFloat().coerceIn(0f,1f)
-                                    if(k%5==0)drawLine(ink.copy(alpha=.2f*alpha),c,p,.6f*scale)
+                                    if(k%5==0)drawLine((if(goalReached&&!row.first.unknown)NativePalette.goalGold(dark)else ink).copy(alpha=.24f*alpha),c,p,.6f*scale)
                                     val r=(1.5+rnd(k+2,index+3)*1.7).toFloat()*scale
                                     drawRect(ink.copy(alpha=ink.alpha*alpha),p-Offset(r,r),Size(2*r,2*r))
                                 }
-                                drawRect(ink,c-Offset(2.4f,2.4f)*scale,Size(4.8f*scale,4.8f*scale))
+                                val coreInk=if(centerStar!=null&&!row.first.unknown)centerStar else ink
+                                drawRect(coreInk,c-Offset(2.4f,2.4f)*scale,Size(4.8f*scale,4.8f*scale))
                             }
                             androidx.compose.material3.Text("${formatDuration(row.second)} · ${units[index]}%",style=MaterialTheme.typography.bodySmall,textAlign=TextAlign.Center)
                         }

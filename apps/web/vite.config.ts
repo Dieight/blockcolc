@@ -1,7 +1,10 @@
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
 
+import { precacheAppShell } from './pwa-build';
+
 export default defineConfig({
+  plugins: [precacheAppShell()],
   resolve: {
     alias: process.env.VITE_BLOCKCOLC_PERFORMANCE_DIAGNOSTICS === 'true' ? [] : [{
       find: /^\.\/performance-probe$/,

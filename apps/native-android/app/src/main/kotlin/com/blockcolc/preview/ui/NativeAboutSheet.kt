@@ -35,10 +35,10 @@ import kotlinx.coroutines.withContext
     NativeSheet(
         if(open)true else null,
         {legal?.let{ui.text(it.title)}?:ui.text("关于")},
-        ::dismissSheet,
+        { dismissSheet() },
         heading=if(legal!=null){{
             Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                NativeIconAction(ui.text("返回关于"),"back",::backToAbout)
+                NativeIconAction(ui.text("返回关于"),"back",{ backToAbout() })
                 Text(legal?.let{ui.text(it.title)}?:ui.text("关于"),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,color=colors.onBackground)
             }
         }}else null,
@@ -56,7 +56,7 @@ import kotlinx.coroutines.withContext
                 else SelectionContainer{Text(legalText!!,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)}
             }
             Spacer(Modifier.height(14.dp))
-            NativeAction(ui.text("返回关于"),::backToAbout,Modifier.fillMaxWidth(),primary=false,icon="back")
+            NativeAction(ui.text("返回关于"),{ backToAbout() },Modifier.fillMaxWidth(),primary=false,icon="back")
         }else{
             // Editorial Monograph Brand Header
             Row(
@@ -110,7 +110,7 @@ import kotlinx.coroutines.withContext
                 moving->ui.text(if(status?.phase==UpdatePhase.PAUSED)"等待网络后继续下载 {0}" else "正在下载 {0}",version)
                 release!=null&&release.asset==null->ui.text("新版暂未提供可验证的安装包。")
                 release!=null->ui.text("发现新版本 {0}。",release.version)
-                view.checked&&view.feed==UpdateFeed.BETA->ui.text("测试通道没有较新的版本。")
+                view.checked&&view.feed!=UpdateFeed.STABLE->ui.text("测试通道没有较新的版本。")
                 view.checked->ui.text("当前已是最新公开版本 {0}。",BuildConfig.PUBLIC_RELEASE_VERSION)
                 else->ui.text("等待手动检查更新")
             }
@@ -126,7 +126,9 @@ import kotlinx.coroutines.withContext
                 NativeText("${mib(status.received)} / ${mib(jobAsset.size)} MiB",NativeTextRole.CAPTION,Modifier.padding(bottom=10.dp),color=colors.onSurfaceVariant,accent=true)
                 NativeAction(ui.text("取消下载"),updates::cancel,Modifier.fillMaxWidth().padding(bottom=10.dp),pending=view.operating,primary=false,icon="close")
             }
-            if(status?.channel==UpdateChannel.STANDARD&&!moving){
+            if(status?.problem==UpdateProblem.RECORD_INVALID){
+                NativeAction(ui.text("重置下载记录"),updates::cancel,Modifier.fillMaxWidth().padding(bottom=10.dp),pending=view.operating,icon="reset")
+            }else if(status?.channel==UpdateChannel.STANDARD&&!moving){
                 if(status.phase==UpdatePhase.READY){
                     NativeAction(ui.text(if(status.canInstall)"安装更新"else"允许安装此来源"),if(status.canInstall)updates::install else updates::authorize,
                         Modifier.fillMaxWidth().padding(bottom=10.dp),pending=view.operating,icon="check")
@@ -159,6 +161,7 @@ private fun problemKey(problem:UpdateProblem)=when(problem){
     UpdateProblem.CHANNEL->"此通道只提示公开更新。"
     UpdateProblem.NOT_NEWER->"此更新版本不高于当前版本。"
     UpdateProblem.STORAGE->"无法保存或读取下载记录，请重试。"
+    UpdateProblem.RECORD_INVALID->"下载记录已损坏。重置记录后可重新下载，不影响任务数据。"
     UpdateProblem.TRANSFER->"下载未完成，请检查网络和存储后重试。"
     UpdateProblem.INTEGRITY->"更新文件不完整或校验失败，请重新下载。"
     UpdateProblem.IDENTITY->"更新包的应用、版本或通道不匹配。"

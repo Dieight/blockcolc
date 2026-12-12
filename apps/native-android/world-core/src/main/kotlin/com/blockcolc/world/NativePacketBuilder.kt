@@ -93,7 +93,9 @@ data class NativeRenderMaterial(val color:LinearRgb=LinearRgb.WHITE,val texture:
  * owners remain explicit so a zero-progress building can later be updated. */
 class NativePacketSource internal constructor(val owner:String,val world:WorldPackets?,textures:List<NativePixelTexture>,surfaces:List<SurfaceCoverage>,
     bindings:List<NativeMaterialBinding?> = List(surfaces.size){null},val layer:NativePacketLayer=NativePacketLayer.STATIC,val cloudKey:NativeCloudKey?=null,
-    val precipitation:NativePrecipitationRuntime?=null,val precipitationKey:NativePrecipitationKey?=null,val skyKey:NativeSkyKey?=null,atlasSchedules:List<NativeAtlasSchedule> = emptyList()) {
+    val precipitation:NativePrecipitationRuntime?=null,val precipitationKey:NativePrecipitationKey?=null,val skyKey:NativeSkyKey?=null,atlasSchedules:List<NativeAtlasSchedule> = emptyList(),
+    constructionSlices:Map<Int,NativeConstructionSlice> = emptyMap()) {
+    val constructionSlices:Map<Int,NativeConstructionSlice> = Collections.unmodifiableMap(constructionSlices.toMap())
     companion object {private val identities=java.util.concurrent.atomic.AtomicLong()}
     /** Process-local immutable input identity; no CPU payload need be retained
      * by the GPU host merely to recognize an unchanged owner. */
@@ -192,7 +194,8 @@ class NativePacketSource internal constructor(val owner:String,val world:WorldPa
  * Inputs must retain their immutable backing until build returns. */
 class NativePacketBuilder(val owner:String,val layer:NativePacketLayer=NativePacketLayer.STATIC,private val cloudKey:NativeCloudKey?=null,
     private val precipitation:NativePrecipitationRuntime?=null,private val precipitationKey:NativePrecipitationKey?=null,private val skyKey:NativeSkyKey?=null,
-    private val retainManifest: Boolean = false) {
+    private val retainManifest: Boolean = false, val constructionWaveForMember: ((Int) -> Int)? = null) {
+    private val constructionSlices=LinkedHashMap<Int,NativeConstructionSlice>()
     private data class Draw(val geometry:Int,val material:Int,val matrices:FloatBuffer,val colors:FloatBuffer?,val aux:FloatBuffer?,val count:Int,
         val cast:Boolean,val receive:Boolean,val priority:Int,val lod:SceneryLod?,val boundsOverride:BlockBox?)
     private val geometries=ArrayList<BlockGeometry>();private val geometryIds=IdentityHashMap<BlockGeometry,Int>()
@@ -206,7 +209,8 @@ class NativePacketBuilder(val owner:String,val layer:NativePacketLayer=NativePac
         NativePacketLayer.ANIMALS->owner==PacketOwners.ANIMALS&&skyKey==null&&cloudKey==null&&precipitationKey==null&&precipitation==null
         else->owner !in setOf(PacketOwners.CLOUDS,PacketOwners.PRECIPITATION,PacketOwners.SKY,PacketOwners.LIGHTNING,PacketOwners.ANIMALS)&&cloudKey==null&&precipitationKey==null&&precipitation==null&&skyKey==null})}
     fun add(geometry:BlockGeometry,material:NativeRenderMaterial,matrices:FloatBuffer,colors:FloatBuffer?=null,aux:FloatBuffer?=null,
-        castShadow:Boolean=true,receiveShadow:Boolean=true,priority:Int=4,lod:SceneryLod?=null,boundsOverride:BlockBox?=null) {
+        castShadow:Boolean=true,receiveShadow:Boolean=true,priority:Int=4,lod:SceneryLod?=null,boundsOverride:BlockBox?=null,
+        vertexWaveMask:Int=0, sourceMember:((Int)->Int)?=null) {
         require(geometry.vertexCount in 1..4_000_000&&geometry.bounds!=null&&matrices.remaining()%16==0)
         require(matrices.remaining()>0&&priority in 0..7)
         require((geometry.vertexPreparation=="atlas-static-v1")== (material.atlas!=null))
@@ -228,7 +232,16 @@ class NativePacketBuilder(val owner:String,val layer:NativePacketLayer=NativePac
         val m=materialIds[material]?:materials.size.also{require(it<8192);materialIds[material]=it;materials+=material
             material.texture?.let{t->if(t.samplingIdentity !in textureIds){require(textures.size<4096);textureIds[t.samplingIdentity]=textures.size;textures+=t}}}
         fun section(input:FloatBuffer,start:Int,size:Int)=input.duplicate().apply{position(input.position()+start);limit(position()+size)}.slice().asReadOnlyBuffer()
-        var first=0;while(first<count){val n=minOf(1024,count-first);draws+=Draw(g,m,section(matrices,first*16,n*16),colors?.let{section(it,first*4,n*4)},aux?.let{section(it,first*4,n*4)},n,castShadow,receiveShadow,priority,lod,boundsOverride);first+=n}
+        var first=0;while(first<count){val n=minOf(1024,count-first)
+            val grouped=constructionWaveForMember
+            if(vertexWaveMask!=0){
+                require(grouped!=null && n==1 && (geometry is PaperFaceGeometry && !material.transparent ||
+                    geometry !is PaperFaceGeometry && !material.vertexColors && material.transparent))
+                constructionSlices[draws.size]=NativeConstructionSlice.vertices(vertexWaveMask)
+            } else if(grouped!=null && sourceMember!=null) {
+                NativeConstructionSlice.instances(n){i->grouped(sourceMember(first+i))}?.let{constructionSlices[draws.size]=it}
+            }
+            draws+=Draw(g,m,section(matrices,first*16,n*16),colors?.let{section(it,first*4,n*4)},aux?.let{section(it,first*4,n*4)},n,castShadow,receiveShadow,priority,lod,boundsOverride);first+=n}
         totalInstances+=count
     }
     fun build(cancelled:()->Boolean={false}):NativePacketSource {
@@ -302,6 +315,6 @@ class NativePacketBuilder(val owner:String,val layer:NativePacketLayer=NativePac
             m.surface.copy(optics=m.surface.optics.copy(atlas=a.source(colorId,a.frames?.let{textureId(it)},a.blends?.let{textureId(it)})))}?:m.surface}
         val manifest=JSONObject().put("version",5).put("geometries",geometryRows).put("materials",materialRows).put("packets",packetRows)
         checkpoint();val world=WorldPackets.read(manifest.toString(),bytes,retainManifest,cancelled)
-        checkpoint();return NativePacketSource(owner,world,textures,surfaces,materials.map{it.environment},layer,cloudKey,precipitation,precipitationKey,skyKey,schedules)
+        checkpoint();return NativePacketSource(owner,world,textures,surfaces,materials.map{it.environment},layer,cloudKey,precipitation,precipitationKey,skyKey,schedules,constructionSlices)
     }
 }

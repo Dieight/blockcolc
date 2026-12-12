@@ -15,7 +15,7 @@ object WorkspaceCommands {
             is WorkspaceMutation.CreateProject->Encoded(command("CreateProject","projectId" to value.id,"title" to value.title,"blueprintId" to value.blueprint,
                 "subtasks" to JSONArray(value.subtasks.map{JSONObject().put("id",it.id).put("title",it.title)})))
             is WorkspaceMutation.CreateHabit->Encoded(command("CreateHabitProject","projectId" to value.id,"title" to value.title,"blueprintId" to value.blueprint,"targetRounds" to value.targetRounds))
-            is WorkspaceMutation.NextHabitBuilding->Encoded(command("SelectNextHabitBuilding","blueprintId" to value.blueprint,"targetRounds" to value.targetRounds),value.projectId)
+            is WorkspaceMutation.NextHabitBuilding->Encoded(command("SelectNextHabitBuilding","projectId" to value.projectId,"blueprintId" to value.blueprint,"targetRounds" to value.targetRounds))
             is WorkspaceMutation.SwitchProject->Encoded(command("SwitchActiveProject","projectId" to value.projectId))
             is WorkspaceMutation.DeleteProject->Encoded(command("DeleteActiveProject","projectId" to value.projectId),value.projectId)
             is WorkspaceMutation.RenameProject->Encoded(command("RenameProject","title" to value.title),value.projectId)

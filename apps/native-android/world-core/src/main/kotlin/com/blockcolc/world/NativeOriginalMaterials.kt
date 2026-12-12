@@ -5,7 +5,7 @@ import com.blockcolc.world.generation.*
 /** Environment values are supplied by the native lighting owner. They are not
  * derived from UI theme or read from an exported P1 environment manifest. */
 data class NativeSurfaceState(val effects:SurfaceEffects=SurfaceEffects.NONE,val night:NightField=NightField.NONE,val nightFactor:Float=0f,
-    val ambientOcclusion:Float=.44f,val nearDetail:Float=1f,val clearSky:Float=1f) {
+    val ambientOcclusion:Float=.44f,val nearDetail:Float=1f,val clearSky:Float=1f,val weather:NativeSurfaceWeather=NativeSurfaceWeather.DRY) {
     init {require(listOf(nightFactor,ambientOcclusion,nearDetail,clearSky).all{it.isFinite()&&it in 0f..1f})}
     fun coverage(edge:Float,gain:Float=.44f,fluid:Boolean=false,weatherWater:Boolean=false,distanceOpacity:Boolean=false)=SurfaceCoverage(
         effects.copy(edgeStrength=edge*(.35f+nearDetail*.65f)),listOf("night-sky-reflection-v6","face-and-edge-v1")+

@@ -1,20 +1,30 @@
 package com.blockcolc.preview.ui
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.blockcolc.presentation.*
 import com.blockcolc.preview.*
 import com.blockcolc.preview.world.automaticQuality
+
+private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras", "account", "advanced")
 
 @Composable fun NativeSettingsPage(
     s:WorkspaceUiState,
@@ -36,17 +46,22 @@ import com.blockcolc.preview.world.automaticQuality
     val domain=rememberNativeRequest(s)
     val settlement=rememberNativeRequest(s)
     val backdrop=LocalNativeBackdrop.current
+    val worldMode=backdrop?.takeUnless{it.worldSettingFailed}?.requestedNarrative?:prefs.worldDisplayMode
+    val singleMode=worldMode=="single"
     fun command(value:WorkspaceMutation){domain.submit{runtime.dispatch(value,it)}}
     fun update(change:(ClientPreferences)->ClientPreferences)=runtime.updatePreferences(change)
     val jump=remember{SettingsJump()}
-    CompositionLocalProvider(LocalSettingsJump provides jump,LocalNativeSettingsActions provides true){
-    NativePageScroll{
-        NativePageTitle(ui.text("设置"))
-        NativeSettingsNavigation(jump)
-        if(s.preferencesReadFailed)Text(ui.text("本地设置读取失败，原文件已保留。"),color=MaterialTheme.colorScheme.error)
+    val layout=LocalNativeWindowLayout.current
+    val masterDetail=layout.useMasterDetailSettings
+    var selectedGroup by rememberNativePageState("settings/selectedGroup"){SETTINGS_GROUP_IDS.first()}
+    LaunchedEffect(jump.serial){
+        val targetGroup=jump.target?.group
+        if(targetGroup!=null&&targetGroup in SETTINGS_GROUP_IDS)selectedGroup=targetGroup
+    }
 
-        // Group 1: Presentation & Reading
-        NativeSection(ui.text(SettingsCatalog.group("appearance").title)){
+    @Composable fun renderGroup(groupId:String){
+        when(groupId){
+            "appearance" -> NativeSection(ui.text(SettingsCatalog.group("appearance").title)){
             NativeSettingSlider("液态玻璃",prefs.focusGlassTransparency,0,100,!s.preferencesReadFailed,saving=s.preferencesSaving,error=s.message){n->update{it.copy(focusGlassTransparency=n)}}
             NativeSeparator()
             NativeSettingAnchor("主题"){
@@ -89,18 +104,22 @@ import com.blockcolc.preview.world.automaticQuality
             NativeSeparator()
             NativeSettingAnchor("极简模式"){NativeToggle(ui.text("极简模式"),value=prefs.minimalMode,enabled=!s.preferencesReadFailed){v->update{it.copy(minimalMode=v)}}}
         }
-
-        // Group 2: World & Buildings (includes Single-Building Narrative & Maquette/Sky backdrop)
-        NativeSection(ui.text(SettingsCatalog.group("world").title)){
+            "world" -> NativeSection(ui.text(SettingsCatalog.group("world").title)){
+            LaunchedEffect(s.preferencesSaving,s.message,worldMode,prefs.singleBuildingBackdrop){
+                if(!s.preferencesSaving&&s.message!=null){
+                    if(backdrop?.requestedNarrative!=null&&backdrop.requestedNarrative!=worldMode)backdrop.requestedNarrative=null
+                    if(backdrop?.requestedBackdrop!=null&&backdrop.requestedBackdrop!=prefs.singleBuildingBackdrop)backdrop.requestedBackdrop=null
+                }
+            }
             NativeSettingAnchor("世界叙事模式"){
                 NativeSettingsOptionTitle(ui.text("世界叙事模式")){
                     if(backdrop?.requestedNarrative!=null&&!backdrop.worldSettingFailed)WorldSettingProgress()
                 }
                 NativeSegments(
                     listOf("settlement" to ui.text("大世界"),"single" to ui.text("单体")),
-                    prefs.worldDisplayMode,
+                    worldMode,
                     {v->
-                        if(v!=prefs.worldDisplayMode){
+                        if(v!=worldMode){
                             backdrop?.requestedNarrative=v
                             update{it.copy(worldDisplayMode=v)}
                         }
@@ -111,28 +130,30 @@ import com.blockcolc.preview.world.automaticQuality
             }
             NativeSeparator()
             NativeSettingAnchor("单体画面背景"){
-                NativeSettingsOptionTitle(ui.text("单体画面背景")){
+                val enabled=singleMode&&!s.preferencesReadFailed
+                NativeSettingsOptionTitle(ui.text("单体画面背景"),enabled){
                     if(backdrop?.requestedBackdrop!=null&&!backdrop.worldSettingFailed)WorldSettingProgress()
-                    NativeInfoAction(ui.text("单体画面背景"),ui.text("建筑展台或真实天光，可随时切换。"))
+                    NativeInfoAction(ui.text("单体画面背景"),ui.text("建筑展台或真实天光，可随时切换。"),enabled=enabled)
                 }
                 NativeSegments(
                     listOf("maquette" to ui.text("展台"),"sky" to ui.text("天光")),
                     prefs.singleBuildingBackdrop,
                     {v->
                         if(v!=prefs.singleBuildingBackdrop){
-                            if(prefs.worldDisplayMode=="single")backdrop?.requestedBackdrop=v
+                            backdrop?.requestedBackdrop=v
                             update{it.copy(singleBuildingBackdrop=v)}
                         }
                     },
-                    !s.preferencesReadFailed,
+                    enabled,
                 )
             }
             NativeSeparator()
             NativeSettingAnchor("聚落环境"){
+                val enabled=!singleMode&&!s.preferencesReadFailed
                 val pending=settlement.busy||backdrop?.preparingSettlement==true||
                     backdrop?.let{it.requestedSettlement!=null&&!it.worldSettingFailed}==true
                 LaunchedEffect(settlement.error){if(settlement.error!=null)backdrop?.requestedSettlement=null}
-                NativeSettingsOptionTitle(ui.text("聚落环境")){
+                NativeSettingsOptionTitle(ui.text("聚落环境"),enabled){
                     if(pending)WorldSettingProgress()
                 }
                 NativeSegments(listOf("classic-island" to ui.text("空岛"),"natural-valley" to ui.text("山谷"),"ocean-island" to ui.text("海岛"),"mosaic-coast" to ui.text("海岸")),workspace.settings.environment,{v->
@@ -140,7 +161,7 @@ import com.blockcolc.preview.world.automaticQuality
                         backdrop?.requestedSettlement=v
                         runtime.dispatch(WorkspaceMutation.Environment(v),it)
                     }
-                },!settlement.busy&&!s.busy)
+                },enabled&&!settlement.busy&&!s.busy)
                 NativeRequestError(settlement)
             }
             NativeSeparator()
@@ -214,9 +235,7 @@ import com.blockcolc.preview.world.automaticQuality
             NativeSeparator()
             resourceSettings()
         }
-
-        // Group 3: Focus Rhythm & Protection
-        NativeSection(ui.text(SettingsCatalog.group("timing").title)){
+            "timing" -> NativeSection(ui.text(SettingsCatalog.group("timing").title)){
             NativeSettingGroup("普通任务",ui.text("{0} 分钟",prefs.focusMinutes)){
                 NativeNumber(ui.text("专注时长（分钟）"),prefs.focusMinutes,1..180,!s.preferencesReadFailed){n->update{it.copy(focusMinutes=n)}}
             }
@@ -262,9 +281,7 @@ import com.blockcolc.preview.world.automaticQuality
             NativeSettingGroup("通知与后台"){notificationSettings()}
             NativeRequestError(domain)
         }
-
-        // Group 4: Audio & Daily Touches
-        NativeSection(ui.text(SettingsCatalog.group("extras").title)){
+            "extras" -> NativeSection(ui.text(SettingsCatalog.group("extras").title)){
             NativeSettingAnchor("简易便签"){NativeToggle(ui.text("简易便签"),value=prefs.quickNotesEnabled,enabled=!s.preferencesReadFailed){v->update{it.copy(quickNotesEnabled=v)}}}
             NativeSeparator()
             LocalDateCountdownPreference.current?.let{
@@ -298,14 +315,10 @@ import com.blockcolc.preview.world.automaticQuality
                 }
             }
         }
-
-        // Group 5: Account & Connections
-        NativeSection(ui.text(SettingsCatalog.group("account").title)){
+            "account" -> NativeSection(ui.text(SettingsCatalog.group("account").title)){
             NativeSettingAnchor("账户与云同步"){cloudSettings()}
         }
-
-        // Group 6: Data, Debug & Version
-        NativeSection(ui.text(SettingsCatalog.group("advanced").title)){
+            else -> NativeSection(ui.text(SettingsCatalog.group("advanced").title)){
             NativeBackups(s,runtime,onImport,onExport)
             NativeSeparator()
             NativeSettingAnchor("画面调试"){debugSettings()}
@@ -314,18 +327,110 @@ import com.blockcolc.preview.world.automaticQuality
             NativeSeparator()
             NativeSettingAnchor("自动检查并下载更新"){NativeToggle(ui.text("自动检查并下载更新"),value=prefs.autoCheckUpdates,enabled=!s.preferencesReadFailed){v->update{it.copy(autoCheckUpdates=v)}}}
             NativeSeparator()
-            NativeSettingAnchor("加入 Beta 测试"){updateSettings()}
+            NativeSettingAnchor("更新渠道"){updateSettings()}
             NativeSeparator()
             NativeSettingAnchor("关于"){NativeSettingLink(ui.text("关于"),onAbout)}
+        }
+        }
+    }
+
+    CompositionLocalProvider(LocalSettingsJump provides jump,LocalNativeSettingsActions provides true){
+    if(masterDetail){
+        val compactLandscape=layout.windowClass==NativeWindowClass.PHONE_LANDSCAPE
+        val colors=MaterialTheme.colorScheme
+        val masterScroll=rememberScrollState()
+        val detailScroll=rememberScrollState()
+        val context=LocalContext.current
+        LaunchedEffect(selectedGroup){
+            if(jump.target?.group!=selectedGroup)detailScroll.scrollTo(0)
+        }
+        Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
+            Row(
+                Modifier.fillMaxSize().widthIn(max=layout.maxTwoPaneWidth)
+                    .padding(horizontal=layout.pageHorizontalPadding),
+                horizontalArrangement=Arrangement.spacedBy(if(compactLandscape)16.dp else 24.dp),
+            ){
+                Column(
+                    Modifier
+                        .width(if(compactLandscape)212.dp else 248.dp)
+                        .fillMaxHeight()
+                        .verticalScroll(masterScroll)
+                        .padding(top=6.dp,bottom=28.dp),
+                    verticalArrangement=Arrangement.spacedBy(10.dp),
+                ){
+                    NativePageTitle(ui.text("设置"))
+                    NativeSettingsNavigation(jump)
+                    Column(Modifier.fillMaxWidth().padding(top=4.dp)){
+                        for((idx,groupId) in SETTINGS_GROUP_IDS.withIndex()){
+                            if(idx>0)NativeSeparator()
+                            val active=selectedGroup==groupId
+                            val interaction=remember{MutableInteractionSource()}
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min=48.dp)
+                                    .testTag("settings-group-tab-$groupId")
+                                    .clickable(role=Role.Tab,interactionSource=interaction,indication=null){
+                                        if(!active){
+                                            NativeTactileAudio.tick(context,1160f)
+                                            selectedGroup=groupId
+                                        }
+                                    }
+                                    .nativePressMotion(interaction)
+                                    .semantics{selected=active}
+                                    .drawBehind{
+                                        if(active){
+                                            drawRect(colors.surfaceVariant.copy(alpha=0.58f))
+                                            drawRect(colors.primary,Offset.Zero,Size(3.dp.toPx(),size.height))
+                                        }
+                                    }
+                                    .padding(horizontal=12.dp,vertical=10.dp),
+                                verticalAlignment=Alignment.CenterVertically,
+                            ){
+                                Text(
+                                    ui.text(SettingsCatalog.group(groupId).title),
+                                    modifier=Modifier.weight(1f),
+                                    style=MaterialTheme.typography.bodyLarge,
+                                    color=if(active)colors.primary else colors.onSurface,
+                                    maxLines=1,
+                                    overflow=TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxHeight().width(1.dp).background(colors.outlineVariant))
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(detailScroll)
+                        .padding(top=6.dp,bottom=36.dp),
+                    horizontalAlignment=Alignment.Start,
+                ){
+                    Column(Modifier.widthIn(max=640.dp).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                        if(s.preferencesReadFailed)Text(ui.text("本地设置读取失败，原文件已保留。"),color=MaterialTheme.colorScheme.error)
+                        renderGroup(selectedGroup)
+                    }
+                }
+            }
+        }
+    }else{
+        NativePageScroll{
+            NativePageTitle(ui.text("设置"))
+            NativeSettingsNavigation(jump)
+            if(s.preferencesReadFailed)Text(ui.text("本地设置读取失败，原文件已保留。"),color=MaterialTheme.colorScheme.error)
+            for(groupId in SETTINGS_GROUP_IDS)renderGroup(groupId)
         }
     }
     }
 }
 
-@Composable internal fun NativeSettingsOptionTitle(title:String,actions:@Composable RowScope.()->Unit={}){
+@Composable internal fun NativeSettingsOptionTitle(title:String,enabled:Boolean=true,actions:@Composable RowScope.()->Unit={}){
     Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(bottom=4.dp),verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.spacedBy(NativeSettingActionGap)){
-        Text(title,Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge)
+        val ink=if(enabled)LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.50f)
+        Text(title,Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge,color=ink)
         actions()
     }
 }

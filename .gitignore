@@ -1,3 +1,76 @@
+# Dependencies and generated JS/Web outputs
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+coverage/
+**/coverage/
+*.tsbuildinfo
+
+# Local credentials, environment files and signing material
 /weather_api.txt
-# This is the public trust anchor used by the Android account client.
+.env
+.env.*
+!.env.example
+local.properties
+**/local.properties
+google-services.json
+**/google-services.json
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.clixml
+keystore.properties
+**/keystore.properties
+*signing-recovery*
+# Public trust anchor used by the Android account client.
 !/apps/native-android/platform-cloud/src/main/assets/blockcolc-cloud-ca.pem
+
+# Android, Gradle, Kotlin and IDE outputs
+.gradle/
+**/.gradle/
+.kotlin/
+**/.kotlin/
+build/
+**/build/
+*.apk
+*.aab
+*.aar
+*.ap_
+*.dex
+*.class
+*.hprof
+.cxx/
+.externalNativeBuild/
+.idea/
+.vscode/
+.run/
+*.iml
+apps/android/android/capacitor-cordova-android-plugins/
+apps/android/android/app/src/main/assets/public/
+apps/android/android/app/src/main/assets/capacitor.config.json
+apps/android/android/app/src/main/assets/capacitor.plugins.json
+apps/android/android/app/src/main/res/xml/config.xml
+
+# Logs, caches, test reports and local workspace fixtures
+*.log
+.cache/
+playwright-report/
+test-results/
+artifacts/
+**/artifacts/
+/spikes/
+/litematic/
+
+# Keep the root npm lockfile authoritative
+apps/*/package-lock.json
+packages/*/package-lock.json
+pnpm-lock.yaml
+
+# Python and OS artifacts
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db

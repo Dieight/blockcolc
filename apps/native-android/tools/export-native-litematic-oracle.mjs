@@ -30,6 +30,7 @@ async function add(name,bytes,limits){let result=null,error=null;try{result=awai
  const blueprint=result?{...result.blueprint,voxels:stages}:null;
  cases.push({name,input:Buffer.from(bytes).toString('base64'),limits:limits??{},error,sha:blueprint?sha(canonical(blueprint)):null,preview:result?.preview??null});}
 const region=(size,palette,values,tiles=[])=>makeRegion({position:{x:0,y:0,z:0},size,palette,values,tileEntities:tiles});
+await add('java-utf-metadata',makeLitematic({name:'Lantern 🏮',author:'𠮷田',regions:{'一层 🧱':region({x:1,y:1,z:1},['minecraft:stone'],[0])}}));
 const palette=['minecraft:stone','minecraft:oak_planks','minecraft:red_wool','minecraft:glass',{name:'minecraft:oak_stairs',properties:{facing:'north',half:'bottom',shape:'inner_left'}},{name:'minecraft:lantern',properties:{hanging:'false'}},{name:'minecraft:oak_log',properties:{axis:'z'}},'example:unknown'];
 for(let mask=0;mask<8;mask++)await add('direction-'+mask,makeLitematic({regions:{selection:makeRegion({position:{x:10+(mask&1?1:0),y:20+(mask&2?1:0),z:30+(mask&4?1:0)},size:{x:mask&1?-2:2,y:mask&2?-2:2,z:mask&4?-2:2},palette,values:[0,1,2,3,4,5,6,7]})}}));
 await add('overlap-air',makeLitematic({regions:{'a-base':region({x:4,y:1,z:1},['minecraft:stone'],[0,0,0,0]),'b-overlay':makeRegion({position:{x:1,y:0,z:0},size:{x:-2,y:1,z:1},palette:['minecraft:air','minecraft:glass'],values:[0,1]})}}));
@@ -56,6 +57,10 @@ for(const count of ['Count','count'])await add('campfire-'+count,makeLitematic({
 await add('reject-item-model',makeLitematic({regions:{r:region({x:1,y:1,z:1},['minecraft:campfire'],[0],[blockTileEntity('minecraft:campfire',0,0,0,{Items:nbt.list(10,[nbt.compound({Slot:nbt.byte(0),id:nbt.string('minecraft:potato'),count:nbt.byte(1),components:nbt.compound({'minecraft:custom_model_data':nbt.int(1)})})])})])}}));
 const dense=makeLitematic({regions:{r:region({x:60,y:60,z:60},['minecraft:stone'],Array(60**3).fill(0))}});
 await add('dense-60-cubed',dense);
+const sparsePalette=['minecraft:air','minecraft:cave_air','minecraft:void_air','minecraft:stone',
+ {name:'minecraft:oxidized_copper_bulb',properties:{lit:'true'}},{name:'minecraft:oxidized_copper_bulb',properties:{lit:'false'}},'example:shelf'];
+await add('sparse-state-palette',makeLitematic({regions:{r:region({x:48,y:24,z:48},sparsePalette,
+ Array.from({length:48*24*48},(_,i)=>i%257===0?3+(i/257)%4:i%3))}}));
 await add('reject-output-limit',dense,{maxOutputVoxels:100});
 await add('reject-axis-limit',dense,{maxHorizontalAxisLength:59});
 await add('reject-inflate-limit',dense,{maxUncompressedBytes:100});

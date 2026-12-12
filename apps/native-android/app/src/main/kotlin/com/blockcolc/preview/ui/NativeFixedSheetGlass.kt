@@ -11,8 +11,11 @@ import android.view.WindowManager
 import android.view.Window
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.waterfall
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -30,7 +33,12 @@ private const val DEFAULT_SHEET_DIM=.28f
 
 /** Android's window compositor blurs the current Activity behind this sheet.
  * It has no retained minimal-world bitmap, readback loop or second renderer. */
-@Composable internal fun NativeFixedSheetGlass(modifier:Modifier=Modifier,blurBackground:Boolean=true,content:@Composable ()->Unit){
+@Composable internal fun NativeFixedSheetGlass(
+    modifier:Modifier=Modifier,
+    blurBackground:Boolean=true,
+    onStatusBarCoverageChanged:(Boolean)->Unit={},
+    content:@Composable ()->Unit,
+){
     val context=LocalContext.current;val view=LocalView.current;val density=LocalDensity.current
     val window=(view as? DialogWindowProvider)?.window
         ?:generateSequence(view.parent){it.parent}.filterIsInstance<DialogWindowProvider>().firstOrNull()?.window
@@ -38,10 +46,13 @@ private const val DEFAULT_SHEET_DIM=.28f
     var laidOut by remember(window){mutableStateOf(false)}
     val background=remember(window){SheetWindowBackground()}
     val blurAllowed=blurBackground&&!LocalNativeUi.current.reduceTransparency
-    val bottomInset=WindowInsets.safeDrawing.getBottom(density)
+    val topInset=WindowInsets.statusBars.union(WindowInsets.displayCutout).union(WindowInsets.waterfall).getTop(density)
+    val latestCoverage by rememberUpdatedState(onStatusBarCoverageChanged)
+    val lastCoversTop=remember(window){booleanArrayOf(false)}
     val normalRadius=(22*density.density).roundToInt()
     DisposableEffect(window){
         if(window!=null){
+            prepareNativeDialogWindow(window)
             // The modal owns this window. Leaving its system dim enabled
             // would keep the Activity dark after the drawable reaches zero.
             val dimFlag=WindowManager.LayoutParams.FLAG_DIM_BEHIND
@@ -53,6 +64,7 @@ private const val DEFAULT_SHEET_DIM=.28f
             onDispose{
                 background.place(window.decorView.height,0f)
                 background.applyBlur(window,0)
+                if(lastCoversTop[0]){lastCoversTop[0]=false;latestCoverage(false)}
             }
         }else onDispose{}
     }
@@ -71,8 +83,10 @@ private const val DEFAULT_SHEET_DIM=.28f
             val windowHeight=window?.decorView?.height?:return@onGloballyPositioned
             if(windowHeight<=0)return@onGloballyPositioned
             val top=coordinates.localToWindow(Offset.Zero).y.roundToInt().coerceIn(0,windowHeight)
-            val revealed=(windowHeight-top).toFloat()/(coordinates.size.height+bottomInset).coerceAtLeast(1)
-            if(background.place(top,revealed.coerceIn(0f,1f)))window.decorView.invalidateOutline()
+            val revealed=((windowHeight-top).toFloat()/coordinates.size.height.coerceAtLeast(1)).coerceIn(0f,1f)
+            if(background.place(top,revealed))window.decorView.invalidateOutline()
+            val coversTop=topInset>0&&top<=topInset/2&&revealed>0.5f
+            if(lastCoversTop[0]!=coversTop){lastCoversTop[0]=coversTop;latestCoverage(coversTop)}
             laidOut=true
             background.applyBlur(window,if(supported&&blurAllowed)(normalRadius*background.reveal).roundToInt()else 0)
         }){NativeGlass(55,Modifier.fillMaxWidth(),weatherEnabled=false,content=content)}

@@ -36,7 +36,7 @@ describe('resource-pack picker import',()=>{
 
   it('keeps setup guidance concise while retaining local, backup, and fallback boundaries',()=>{
     const html=renderToStaticMarkup(createElement(ResourcePackPanel,{active:true,repository:mockRepository()}));
-    expect(html).toContain('导入 ZIP 或 Java 26.3 JAR');
+    expect(html).toContain('导入 ZIP 或 Java 26.3、26.4 JAR');
     expect(html).toContain('外观优先、基础包补缺');
     expect(html).toContain('资源需自备并有权使用，不上传、不含在备份中');
     expect(html).toContain('缺失部分用原创材质');

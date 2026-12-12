@@ -17,7 +17,12 @@ import kotlin.math.roundToInt
 
 /** Transient controls share the application's controls and clock gesture.
  * No native selection dialog and no persistence/business command. */
-@Composable fun NativeWorldDebugSettings(value:NativeWorldDebug,onChange:(NativeWorldDebug)->Unit,onPreviewCelebration:(Boolean)->Unit={}){
+@Composable fun NativeWorldDebugSettings(
+    value:NativeWorldDebug,
+    onChange:(NativeWorldDebug)->Unit,
+    onPreviewCelebration:(Boolean)->Unit={},
+    onPreviewAchievement:()->Unit={},
+){
     val ui=LocalNativeUi.current
     NativeToggle(ui.text("画面调试"),value=value.enabled){onChange(value.copy(enabled=it))}
     NativeExpandedOptions(value.enabled){
@@ -45,6 +50,7 @@ import kotlin.math.roundToInt
             NativeSeparator()
             NativeAction(ui.text("播放落成彩纸"),{onPreviewCelebration(false)},primary=false)
             NativeAction(ui.text("播放目标彩纸"),{onPreviewCelebration(true)},primary=false)
+            NativeAction(ui.text("播放成就礼花"),onPreviewAchievement,primary=false)
         }
     }
 }

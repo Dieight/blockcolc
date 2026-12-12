@@ -2,6 +2,7 @@ import type {
   BlockElementRotation,
   BlockElementVector,
   BlockFace,
+  BlockStateRotation,
   BlockTextureFallback,
   ResolvedBlockFace,
   ResolvedBlockGeometry,
@@ -169,7 +170,7 @@ export interface AtlasGeometryElement {
   shadeDirectionOverride?: BlockFace;
   faces: Partial<Record<BlockFace, AtlasGeometryFaceReference>>;
   rotation?: BlockElementRotation;
-  blockRotation?: { x: 0 | 90 | 180 | 270; y: 0 | 90 | 180 | 270 };
+  blockRotation?: BlockStateRotation;
 }
 
 export interface AtlasBlockGeometry {
@@ -518,8 +519,8 @@ function validGeometryElements(elements: readonly unknown[]): elements is Resolv
     if (!validElementVector(candidate.from) || !validElementVector(candidate.to) || typeof candidate.shade !== "boolean") return false;
     if (candidate.shadeDirectionOverride !== undefined && !isBlockFace(candidate.shadeDirectionOverride)) return false;
     if (candidate.rotation !== undefined && !validElementRotation(candidate.rotation)) return false;
-    if (candidate.blockRotation !== undefined
-      && (![0, 90, 180, 270].includes(candidate.blockRotation.x) || ![0, 90, 180, 270].includes(candidate.blockRotation.y))) return false;
+    const turn = candidate.blockRotation;
+    if (turn !== undefined && ![turn.x, turn.y, turn.z ?? 0].every((value) => [0, 90, 180, 270].includes(value))) return false;
     if (!candidate.faces || typeof candidate.faces !== "object" || Array.isArray(candidate.faces)) return false;
     const faceKeys = Object.keys(candidate.faces);
     if (faceKeys.length === 0 || faceKeys.length > 6 || faceKeys.some((face) => !isBlockFace(face))) return false;

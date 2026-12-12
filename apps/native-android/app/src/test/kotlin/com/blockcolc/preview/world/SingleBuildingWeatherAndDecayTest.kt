@@ -12,7 +12,7 @@ import org.junit.Test
 /** Verifies Point #8: both Single-Building backdrops (Maquette & Sky) respect
  * real/local/debug weather (including under ocean-island settlement!), debug
  * decay condition, and full restoration when debug overrides are turned off. */
-class SingleBuildingWeatherAndDecayTest {
+class SingleBuildingWeatherAndDecayTest : HostWorldTraceTest() {
     private val now = DomainTime.millis("2026-11-28T04:00:00.000Z")
 
     private fun oceanWorldWithBuiltProject(): WorldFacts {

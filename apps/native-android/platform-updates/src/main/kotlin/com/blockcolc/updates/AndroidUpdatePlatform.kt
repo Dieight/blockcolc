@@ -22,8 +22,9 @@ import javax.net.ssl.HttpsURLConnection
 class PublicReleaseSource(private val feed:UpdateFeed=UpdateFeed.STABLE):ReleaseSource {
     override fun latest(cancel:UpdateCancellation):AppRelease? {
         cancel.check()
-        val maximumBytes=if(feed==UpdateFeed.BETA)4*1024*1024 else 1024*1024
-        val connection=URL(if(feed==UpdateFeed.BETA)UpdatePolicy.BETA_API else UpdatePolicy.API).openConnection() as HttpsURLConnection
+        val stable=feed==UpdateFeed.STABLE
+        val maximumBytes=if(stable)1024*1024 else 4*1024*1024
+        val connection=URL(if(stable)UpdatePolicy.API else UpdatePolicy.TEST_API).openConnection() as HttpsURLConnection
         cancel.connection(connection::disconnect)
         // Read timeout is per socket read. A total deadline also covers a
         // slow trickle of bytes and time spent waiting for response headers.
@@ -38,7 +39,7 @@ class PublicReleaseSource(private val feed:UpdateFeed=UpdateFeed.STABLE):Release
                 while(true){cancel.check();val n=input.read(buffer);if(n<0)break;if(out.size()+n>maximumBytes)throw UpdateFailure(UpdateProblem.CHECK);out.write(buffer,0,n)};out.toByteArray()}
             cancel.check()
             val body=Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
-            return if(feed==UpdateFeed.BETA)UpdatePolicy.betaFeed(body) else UpdatePolicy.release(body)
+            return if(stable)UpdatePolicy.release(body) else UpdatePolicy.testFeed(body,feed)
         }finally{timeout.cancel(false);cancel.connection(null);connection.disconnect()}
     }
     companion object {
@@ -51,14 +52,16 @@ class AndroidUpdateJobStore(private val file:File):UpdateJobStore {
     override fun read():DownloadRecord? {
         val atomic=AtomicFile(file)
         if(!atomic.baseFile.exists()&&!File(file.path+".bak").exists())return null
+        val bytes=try{
+            atomic.openRead().use{input->val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(1024)
+                while(true){val n=input.read(buffer);if(n<0)break;if(out.size()+n>8192)throw UpdateFailure(UpdateProblem.RECORD_INVALID);out.write(buffer,0,n)};out.toByteArray()}
+        }catch(e:UpdateFailure){throw e}catch(e:Exception){throw UpdateFailure(UpdateProblem.STORAGE)}
         try{
-            val bytes=atomic.openRead().use{input->val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(1024)
-                while(true){val n=input.read(buffer);if(n<0)break;if(out.size()+n>8192)throw UpdateFailure(UpdateProblem.STORAGE);out.write(buffer,0,n)};out.toByteArray()}
-            val root=JSONObject(String(bytes,Charsets.UTF_8));check(root.getInt("schema")==1)
+            val root=JSONObject(String(bytes,Charsets.UTF_8));check(root.getInt("schema")==1 && root.has("job"))
             if(root.isNull("job"))return null
             val job=root.getJSONObject("job")
             return DownloadRecord(job.getLong("id"),job.getString("token"),asset(job.getJSONObject("asset")),if(job.isNull("failure"))null else UpdateProblem.valueOf(job.getString("failure")))
-        }catch(e:Exception){throw UpdateFailure(UpdateProblem.STORAGE)}
+        }catch(e:Exception){throw UpdateFailure(UpdateProblem.RECORD_INVALID)}
     }
     override fun write(record:DownloadRecord?){
         val root=JSONObject().put("schema",1).put("job",record?.let{r->

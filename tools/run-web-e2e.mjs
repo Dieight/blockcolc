@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { collectReportEvidence, summarizePlaywrightReport } from './web-release-report.mjs';
+import { assertFullReleaseArguments, collectReportEvidence, releaseCoverageError, summarizePlaywrightReport } from './web-release-report.mjs';
 import { fullRunExitCode, shouldStopFullRun } from './full-run-policy.mjs';
 
 const toolsDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -20,10 +20,8 @@ const collectAllFailures = commandArguments.includes('--collect-all-failures');
 if (collectAllFailures && !releaseSuiteMode) throw new Error('Failure collection is only for an explicitly requested first full release run.');
 if (diagnosticMode && releaseSuiteMode) throw new Error('Diagnostic and release-suite modes are mutually exclusive.');
 const playwrightArguments = commandArguments.filter((argument) => !['--diagnostics', '--production', '--release-suites', '--release-suites-check', '--collect-all-failures'].includes(argument));
+if (releaseSuiteMode) assertFullReleaseArguments(playwrightArguments);
 if (collectAllFailures) playwrightArguments.push('--max-failures=0');
-if (releaseSuiteMode && playwrightArguments.some((argument) => argument === '--workers' || argument.startsWith('--workers='))) {
-  throw new Error('Release-suite worker ownership comes from playwright.release-suites.json and cannot be overridden.');
-}
 const playwrightConfig = path.join(webRoot, diagnosticMode ? 'playwright.diagnostics.config.ts' : 'playwright.config.ts');
 const serverUrl = 'http://127.0.0.1:41988';
 const lastRunPath = path.join(webRoot, 'test-results', '.last-run.json');
@@ -236,9 +234,12 @@ async function runReleaseSuites() {
     const startedAt = Date.now();
     const suiteReportPath = path.join(webRoot, `.release-${suite.name}-report.json`);
     process.stdout.write(`\n==> Web release suite ${suite.name}: ${suite.testCount} tests, ${suite.workers} worker(s)\n`);
-    const { exitCode, report } = await runPlaywright([...suite.specArguments, `--workers=${suite.workers}`, ...playwrightArguments], suiteReportPath);
+    const { exitCode: playwrightExitCode, report } = await runPlaywright([...suite.specArguments, `--workers=${suite.workers}`, ...playwrightArguments], suiteReportPath);
     if (!report) throw new Error(`Playwright did not produce a JSON report for suite ${suite.name}.`);
     const reportSummary = summarizePlaywrightReport(report, suite.name);
+    const coverageError = releaseCoverageError(suite.testCount, reportSummary.testCount);
+    const exitCode = playwrightExitCode || (coverageError ? 1 : 0);
+    if (coverageError) process.stderr.write(`${suite.name}: ${coverageError}\n`);
     const suiteEvidenceName = `${summary.startedAt.replaceAll(':', '-').replaceAll('.', '-')}-${suite.name}.playwright.json`;
     const suiteEvidencePath = path.join(releaseSummaryArchiveDirectory, 'playwright', suiteEvidenceName);
     await fs.mkdir(path.dirname(suiteEvidencePath), { recursive: true });
@@ -262,6 +263,7 @@ async function runReleaseSuites() {
       attemptCount: 1,
       specCount: suite.specs.length,
       testCount: suite.testCount,
+      ...(coverageError ? { coverageError } : {}),
       durationSeconds: Math.round((Date.now() - startedAt) / 100) / 10,
       exitCode,
       status: exitCode === 0 ? 'passed' : 'failed',
@@ -289,7 +291,8 @@ async function runReleaseSuites() {
   summary.finishedAt = new Date().toISOString();
   summary.durationSeconds = summary.suites.reduce((total, suite) => total + suite.durationSeconds, 0);
   await writeReleaseSummary(summary, true);
-  process.stdout.write(`\nAll ${fullTestCount} classified Web release tests completed across ${planned.length} suites.\n`);
+  const reported = summary.suites.reduce((total, suite) => total + suite.reportSummary.testCount, 0);
+  process.stdout.write(`\nWeb release ${summary.status}: Playwright reported ${reported}/${fullTestCount} planned tests across ${planned.length} suites.\n`);
   return summary.exitCode;
 }
 

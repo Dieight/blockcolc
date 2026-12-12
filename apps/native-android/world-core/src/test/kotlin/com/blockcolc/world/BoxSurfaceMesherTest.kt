@@ -26,7 +26,7 @@ class BoxSurfaceMesherTest {
         val root=generateSequence(File(System.getProperty("user.dir"))){it.parentFile}.first{File(it,"packages/voxel/src/original-static-shapes.ts").isFile}
         val sources=oracle.getJSONObject("sourceHashes")
         for(name in sources.keys())assertEquals("Stale box geometry oracle: $name",sources.getString(name),sha(File(root,name).readBytes()))
-        assertEquals(23,oracle.getJSONObject("registry").length())
+        assertEquals(25,oracle.getJSONObject("registry").length())
         assertTrue(oracle.getJSONArray("plans").length()>600)
     }
     @Test fun everyOriginalComponentAndArbitraryUnionMatchesAllSourceFloat32AttributesAndWinding() {

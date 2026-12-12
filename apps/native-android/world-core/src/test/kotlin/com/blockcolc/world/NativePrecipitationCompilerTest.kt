@@ -22,6 +22,23 @@ class NativePrecipitationCompilerTest {
     private fun context(preview:Boolean=false)=NativePrecipitationContext(listOf(-16.0,16.0,-16.0,16.0),listOf(20.0,20.0),ground(),preview)
     private fun weather(snow:Boolean)=NativeEnvironment.externalWeather("2026-10-26",NativeWeatherOverride(if(snow)NativeWeatherKind.SNOW else NativeWeatherKind.RAIN,
         precipitationIntensity=.3,visualPrecipitationIntensity=.65))
+
+    @Test fun precipitationStopsAtTheBuildingRoofWithoutChangingTheTerrainSample() {
+        val base=ground()
+        val at=NativeStructurePlacement(BlockPoint(6.0,2.0,-4.0),kotlin.math.PI/2)
+        val roof=NativePrecipitationShelter("roof",listOf(
+            RenderVoxel(0.0,4.0,0.0,"wood",0,"minecraft:oak_planks"),
+            RenderVoxel(0.0,5.0,0.0,"accent",0,"minecraft:light"),
+        ),at)
+        val context=NativePrecipitationContext(listOf(-16.0,16.0,-16.0,16.0),listOf(20.0,20.0),base,preview=true,shelters=listOf(roof))
+        val compiler=NativePrecipitationCompiler()
+        val snow=checkNotNull(compiler.prepare(context,weather(true),.72,1).source.precipitation).input.ground
+        val rain=checkNotNull(compiler.prepare(context,weather(false),.72,1).source.precipitation).input.ground
+        assertSame(snow,rain)
+        assertEquals(6.5f,snow.at(6.0,-4.0),0f)
+        assertEquals(base.at(-6.0,4.0),snow.at(-6.0,4.0),0f)
+        assertEquals(-.25f,base.at(6.0,-4.0),0f)
+    }
     private fun hashRows(source:NativePacketSource):String {
         val digest=MessageDigest.getInstance("SHA-256");val row=ByteBuffer.allocate(80).order(ByteOrder.LITTLE_ENDIAN);val world=checkNotNull(source.world)
         for(packet in world.packets){val rows=world.instanceRows(packet);repeat(packet.count){i->row.clear()

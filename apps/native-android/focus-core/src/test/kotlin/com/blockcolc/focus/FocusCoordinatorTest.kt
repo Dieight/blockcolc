@@ -294,6 +294,34 @@ class FocusCoordinatorTest {
         assertEquals(cancelled,c.resume(at+10000){error("The cancelled plan cannot restart")}.state)
     }
 
+    @Test fun interruptingASingleRoundEndsThePlanInEveryMode() {
+        for(mode in PlanMode.entries)run { _, store, coordinator ->
+            coordinator.begin("begin",spec(mode,count=1),true,at)
+            val reason=if(mode==PlanMode.MINIMAL)null else "fatigue"
+            val interrupted=coordinator.manual("interrupt",false,false,reason,null,at+350).state
+            assertNull(interrupted.recovery.plan)
+            assertNull(interrupted.recovery.automatic)
+            assertNull(interrupted.domain.activeFocusSession())
+            val history=interrupted.domain.projectionJson().getJSONArray("focusHistory").getJSONObject(0)
+            assertEquals("interrupted",history.getString("status"))
+            assertEquals(350L,history.getLong("actualDurationMs"))
+            if(reason!=null)assertEquals(reason,history.getString("interruptionCategory"))
+            val reopened=FocusCoordinator(store,"test-db")
+            assertEquals(interrupted,reopened.resume(at+10000){error("An interrupted single-round plan cannot restart")}.state)
+        }
+    }
+
+    @Test fun interruptingTheLastRoundOfAMultiRoundPlanKeepsTheCompletedRound()=run{_,_,coordinator->
+        coordinator.begin("begin",spec(rest=0,count=2),true,at)
+        val second=coordinator.reconcile("first-due",at+1000).state
+        assertEquals(PlanPhase.FOCUS,second.recovery.plan?.phase)
+        val interrupted=coordinator.manual("interrupt",false,false,"fatigue",null,at+1350).state
+        assertEquals(PlanPhase.READY,interrupted.recovery.plan?.phase)
+        assertEquals(second.recovery.plan?.completedSessionIds,interrupted.recovery.plan?.completedSessionIds)
+        assertNull(interrupted.recovery.automatic)
+        assertEquals(PlanPhase.FOCUS,coordinator.start("resume",false,at+1500).state.recovery.plan?.phase)
+    }
+
     @Test fun cancellationKeepsEarnedWorkAndReasonUntilItsSingleReportCommits() = run { _, _, c ->
         c.confirm("confirm",spec(PlanMode.MARATHON),at);c.start("start",false,at);c.reconcile("due",at+1000)
         c.manual("cancel-plan",false,true,"fatigue","",at+1100)

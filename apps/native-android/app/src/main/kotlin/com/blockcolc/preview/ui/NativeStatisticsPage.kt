@@ -14,9 +14,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.drawText
@@ -24,113 +26,178 @@ import com.blockcolc.presentation.*
 import com.blockcolc.preview.WorkspaceUiState
 import java.time.LocalDate
 
-@Composable fun NativeStatisticsPage(s:WorkspaceUiState,runtime:WorkspaceActions){
+@OptIn(ExperimentalFoundationApi::class)
+@Composable fun NativeStatisticsPage(s:WorkspaceUiState,runtime:WorkspaceActions,onViewMonument:(String)->Unit={}){
     val ui=LocalNativeUi.current;val workspace=s.workspace?:return
     val colors=MaterialTheme.colorScheme
     var first by rememberNativePageState("statistics/first"){workspace.today};var last by rememberNativePageState("statistics/last"){workspace.today}
+    var seenToday by rememberNativePageState("statistics/seenToday"){workspace.today}
+    LaunchedEffect(workspace.today){
+        if(workspace.today!=seenToday){
+            if(first==seenToday&&last==seenToday){first=workspace.today;last=workspace.today}
+            seenToday=workspace.today
+        }
+    }
     val summary=remember(workspace,first,last){workspace.range(first,last)}
     val label=if(summary.start==summary.end)if(summary.end==workspace.today)ui.text("今天")else summary.end.replace('-','.')else "${summary.start.replace('-','.')} — ${summary.end.replace('-','.')}"
+    val dark=colors.background.luminance()<.5f
+    val selectionGoalReached=remember(workspace,summary){
+        if(summary.start==summary.end){
+            val target=workspace.dailyTargets.find{it.date==summary.end}
+            if(target!=null)target.isComplete else summary.goal>0L&&summary.completed>=summary.goal
+        }else summary.goal>0L&&summary.completed>=summary.goal
+    }
+    val goalAccent=NativePalette.goalText(dark)
+    val gildedPhase=rememberGildedPhase(selectionGoalReached)
     var achievementsOpen by rememberSaveable{mutableStateOf(false)}
     var monumentsOpen by rememberSaveable{mutableStateOf(false)}
+    val layout=LocalNativeWindowLayout.current
+    val twoPane=layout.useTwoPaneContent
+    val compactLandscape=layout.windowClass==NativeWindowClass.PHONE_LANDSCAPE
 
-    NativePageScroll{
-        // Pure clean title, zero duplicate header actions
-        NativePageTitle(ui.text("统计"))
-
-        // Naked hero stats + frameless 26-week heatmap directly on canvas
-        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)){
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                PixelGlyph("clock",Modifier.size(15.dp),colors.primary)
-                NativeText(ui.text("{0}的投入",label),NativeTextRole.CAPTION,Modifier.weight(1f),colors.onSurfaceVariant)
+    val heroAndHeatmap:@Composable ColumnScope.()->Unit={
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(compactLandscape)8.dp else 12.dp)){
+            Row(Modifier.fillMaxWidth().heightIn(min=28.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                var winding by remember{mutableIntStateOf(0)}
+                val clockInteraction=remember{MutableInteractionSource()}
+                NativePixelSecretMark(NativePixelSecret.STATISTICS_CLOCK,winding,
+                    Modifier.size(15.dp).clickable(role=Role.Button,interactionSource=clockInteraction,indication=null){winding++}
+                        .semantics{contentDescription=ui.text("统计时钟")},if(selectionGoalReached)goalAccent else colors.primary)
+                NativeText(ui.text("{0}的投入",label),NativeTextRole.CAPTION,Modifier.weight(1f),if(selectionGoalReached)goalAccent else colors.onSurfaceVariant,maxLines=1)
+                if(selectionGoalReached){
+                    GildedGoalSeal(
+                        label=ui.text(if(summary.start==summary.end)"已达每日目标"else"区间目标已达成"),
+                        dark=dark,
+                        phaseProvider={gildedPhase.value},
+                        animated=!ui.reduceMotion,
+                        modifier=Modifier.testTag("statistics-goal-seal"),
+                    )
+                }
                 NativeOccasionEmblems(workspace.today,2,workspace.settings.birthday)
             }
-            FormalStatisticDuration(summary.durationMs)
-            Row(Modifier.fillMaxWidth().padding(bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(20.dp)){
+            FormalStatisticDuration(summary.durationMs,gilded=selectionGoalReached)
+            Row(Modifier.fillMaxWidth().padding(bottom=4.dp),horizontalArrangement=Arrangement.spacedBy(20.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    PixelGlyph("flag",Modifier.size(14.dp),colors.primary)
-                    NativeText("${summary.completed} / ${summary.goal}",NativeTextRole.BODY,accent=true)
-                    NativeText(ui.text("轮"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+                    if(selectionGoalReached)PixelSparkleGlyph(Modifier.size(14.dp),goalAccent,{gildedPhase.value},!ui.reduceMotion)
+                    else PixelGlyph("flag",Modifier.size(14.dp),colors.primary)
+                    NativeText(if(summary.goal>0L)"${summary.completed} / ${summary.goal}"else "${summary.completed}",NativeTextRole.BODY,color=if(selectionGoalReached)goalAccent else colors.onBackground,accent=true)
+                    NativeText(ui.text("轮"),NativeTextRole.CAPTION,color=if(selectionGoalReached)goalAccent.copy(alpha=0.82f)else colors.onSurfaceVariant)
                 }
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    NativeText("${summary.activeDays}",NativeTextRole.BODY,accent=true)
+                    NativeText("${summary.activeDays}",NativeTextRole.BODY,color=if(selectionGoalReached)goalAccent else colors.onBackground,accent=true)
                     NativeText(ui.text("活跃日"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
                 }
             }
-            NativeHeatmap(workspace,first,last){a,b->first=a;last=b}
+            NativeHeatmap(workspace,first,last,selectionGoalReached){a,b->first=a;last=b}
         }
+    }
 
+    val detailBreakdown:@Composable ColumnScope.()->Unit={
         if(workspace.details!=WorkspaceDetails.READY){
             FormalCard{NativeHistoryDetailsStatus(s,runtime)}
-            return@NativePageScroll
-        }
-
-        // Frameless L14 Golden-Angle Constellation
-        FormalCard(padding=16.dp){
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                NativeText(ui.text("时间花在了哪里"),NativeTextRole.CAPTION,Modifier.weight(1f),color=colors.onSurfaceVariant)
-                NativeInfoAction(ui.text("时间花在了哪里"),ui.text("每个像素约占 1%；文字为实际投入。"))
-            }
-            val groups=summary.targets.groupBy{it.projectId}.values.map{items->items.first() to items.sumOf{it.durationMs}}.sortedWith(compareBy<Pair<TimeTarget,Long>>{it.first.unknown}.thenByDescending{it.second})
-            if(groups.isEmpty())NativeText(ui.text("开始一次专注，投入会在这里留下记录。"),NativeTextRole.CAPTION,Modifier.padding(vertical=12.dp),colors.onSurfaceVariant)
-            else {
-                val visible=if(groups.size<=6)groups else {
-                    val unknown=groups.filter{it.first.unknown};val known=groups.filterNot{it.first.unknown};val limit=if(unknown.isEmpty())5 else 4
-                    val rest=known.drop(limit)
-                    known.take(limit)+if(rest.isEmpty())emptyList()else listOf(rest.first().first.copy(key="other",projectId="other",projectTitle=ui.text("其他 {0} 项任务",rest.size)) to rest.sumOf{it.second})+unknown
+        }else{
+            // Frameless L14 Golden-Angle Constellation
+            FormalCard(padding=if(compactLandscape)12.dp else 16.dp){
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    NativeText(ui.text("时间花在了哪里"),NativeTextRole.CAPTION,Modifier.weight(1f),color=if(selectionGoalReached)goalAccent else colors.onSurfaceVariant)
+                    NativeInfoAction(ui.text("时间花在了哪里"),ui.text("每个像素约占 1%；文字为实际投入。"))
                 }
-                NativeAllocationField(visible)
-            }
-        }
-
-        // Two Frameless Bottom Exhibition Plates (Achievements & Monuments)
-        FormalCard(padding=16.dp){
-            val unlockedCount=workspace.achievements.count{it.unlocked}
-            val totalCount=workspace.achievements.size
-            val achInteraction=remember{MutableInteractionSource()}
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(role=Role.Button,interactionSource=achInteraction,indication=null){achievementsOpen=true}
-                    .nativePressMotion(achInteraction)
-                    .padding(vertical=6.dp),
-                verticalArrangement=Arrangement.spacedBy(10.dp),
-            ){
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                    PixelGlyph("trophy",Modifier.size(20.dp),colors.primary)
-                    NativeText(ui.text("成就与书房陈设"),NativeTextRole.SECTION,Modifier.weight(1f))
-                    NativeText("$unlockedCount / $totalCount",NativeTextRole.BODY,color=colors.primary,accent=true)
-                    PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)
+                val groups=summary.targets.groupBy{it.projectId}.values.map{items->items.first() to items.sumOf{it.durationMs}}.sortedWith(compareBy<Pair<TimeTarget,Long>>{it.first.unknown}.thenByDescending{it.second})
+                if(groups.isEmpty())NativeText(ui.text("开始一次专注，投入会在这里留下记录。"),NativeTextRole.CAPTION,Modifier.padding(vertical=12.dp),colors.onSurfaceVariant)
+                else {
+                    val visible=if(groups.size<=6)groups else {
+                        val unknown=groups.filter{it.first.unknown};val known=groups.filterNot{it.first.unknown};val limit=if(unknown.isEmpty())5 else 4
+                        val rest=known.drop(limit)
+                        known.take(limit)+if(rest.isEmpty())emptyList()else listOf(rest.first().first.copy(key="other",projectId="other",projectTitle=ui.text("其他 {0} 项任务",rest.size)) to rest.sumOf{it.second})+unknown
+                    }
+                    NativeAllocationField(visible,goalReached=selectionGoalReached)
                 }
-                // 20-cell micro architectural pixel seal strip
-                if(totalCount>0){
-                    Canvas(Modifier.fillMaxWidth().height(5.dp).clearAndSetSemantics{}){
-                        val gap=3.dp.toPx()
-                        val cell=((size.width-gap*(totalCount-1))/totalCount).coerceAtLeast(1f)
-                        workspace.achievements.forEachIndexed{i,entry->
-                            drawRect(if(entry.unlocked)colors.primary else colors.outlineVariant,Offset(i*(cell+gap),0f),Size(cell,size.height))
+            }
+
+            // Two Frameless Bottom Exhibition Plates (Achievements & Monuments)
+            FormalCard(padding=if(compactLandscape)12.dp else 16.dp){
+                val unlockedCount=workspace.achievements.count{it.unlocked}
+                val totalCount=workspace.achievements.size
+                val achInteraction=remember{MutableInteractionSource()}
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role=Role.Button,interactionSource=achInteraction,indication=null){achievementsOpen=true}
+                        .nativePressMotion(achInteraction)
+                        .padding(vertical=6.dp),
+                    verticalArrangement=Arrangement.spacedBy(10.dp),
+                ){
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                        PixelGlyph("trophy",Modifier.size(20.dp),colors.primary)
+                        NativeText(ui.text("成就与书房陈设"),NativeTextRole.SECTION,Modifier.weight(1f))
+                        NativeText("$unlockedCount / $totalCount",NativeTextRole.BODY,color=colors.primary,accent=true)
+                        PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)
+                    }
+                    if(totalCount>0){
+                        Canvas(Modifier.fillMaxWidth().height(5.dp).clearAndSetSemantics{}){
+                            val gap=3.dp.toPx()
+                            val cell=((size.width-gap*(totalCount-1))/totalCount).coerceAtLeast(1f)
+                            workspace.achievements.forEachIndexed{i,entry->
+                                drawRect(if(entry.unlocked)colors.primary else colors.outlineVariant,Offset(i*(cell+gap),0f),Size(cell,size.height))
+                            }
                         }
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                NativeSeparator()
+                Spacer(Modifier.height(10.dp))
+                val monInteraction=remember{MutableInteractionSource()}
+                var knock by remember{mutableIntStateOf(0)}
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min=48.dp)
+                        .combinedClickable(role=Role.Button,interactionSource=monInteraction,indication=null,
+                            onLongClickLabel=if(ui.language=="en")"Knock on the chest"else"敲敲箱盖",
+                            onLongClick={knock++},onClick={monumentsOpen=true})
+                        .nativePressMotion(monInteraction)
+                        .padding(vertical=6.dp),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(10.dp),
+                ){
+                    NativeMonumentChest(knock,Modifier.size(20.dp),colors.primary)
+                    NativeText(ui.text("纪念建筑"),NativeTextRole.SECTION,Modifier.weight(1f))
+                    NativeText(ui.text("{0} 座已完成",workspace.memories.archives.size),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+                    PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)
+                }
             }
-            Spacer(Modifier.height(10.dp))
-            NativeSeparator()
-            Spacer(Modifier.height(10.dp))
-            val monInteraction=remember{MutableInteractionSource()}
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min=48.dp)
-                    .clickable(role=Role.Button,interactionSource=monInteraction,indication=null){monumentsOpen=true}
-                    .nativePressMotion(monInteraction)
-                    .padding(vertical=6.dp),
-                verticalAlignment=Alignment.CenterVertically,
-                horizontalArrangement=Arrangement.spacedBy(10.dp),
+        }
+    }
+
+    if(twoPane){
+        val leftScroll=LocalNativePageScroll.current?:rememberScrollState()
+        val rightScroll=rememberScrollState()
+        Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
+            Column(
+                Modifier.fillMaxSize().widthIn(max=layout.maxTwoPaneWidth)
+                    .padding(start=layout.pageHorizontalPadding,end=layout.pageHorizontalPadding,top=6.dp),
+                verticalArrangement=Arrangement.spacedBy(if(compactLandscape)10.dp else 16.dp),
             ){
-                PixelGlyph("chest",Modifier.size(20.dp),colors.primary)
-                NativeText(ui.text("纪念建筑"),NativeTextRole.SECTION,Modifier.weight(1f))
-                NativeText(ui.text("{0} 座已完成",workspace.memories.archives.size),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
-                PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)
+                NativePageTitle(ui.text("统计"))
+                Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(if(compactLandscape)20.dp else 28.dp)){
+                    Column(
+                        Modifier.weight(1.18f).fillMaxHeight().verticalScroll(leftScroll).padding(bottom=28.dp),
+                        verticalArrangement=Arrangement.spacedBy(if(compactLandscape)12.dp else 18.dp),
+                        content=heroAndHeatmap,
+                    )
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().verticalScroll(rightScroll).padding(bottom=28.dp),
+                        verticalArrangement=Arrangement.spacedBy(if(compactLandscape)12.dp else 18.dp),
+                        content=detailBreakdown,
+                    )
+                }
             }
+        }
+    }else{
+        NativePageScroll{
+            NativePageTitle(ui.text("统计"))
+            heroAndHeatmap()
+            detailBreakdown()
         }
     }
 
@@ -178,51 +245,14 @@ import java.time.LocalDate
         }
     }
 
-    // Redesigned Gallery Monuments Sheet
-    NativeSheet(Unit.takeIf{monumentsOpen},{ui.text("纪念建筑")},{monumentsOpen=false},initiallyExpanded=true,contentSpacing=0.dp){
-        if(workspace.memories.archives.isEmpty()){
-            NativeText(ui.text("完成一项大型任务或习惯建筑后，这里会保留它的投入记忆。"),NativeTextRole.CAPTION,Modifier.padding(vertical=16.dp),color=colors.onSurfaceVariant)
-        }
-        for((idx,archive) in workspace.memories.archives.withIndex())key(archive.id){
-            if(idx>0)NativeSeparator()
-            var expanded by rememberNativePageState("statistics/archive/${archive.id}"){false}
-            val title=if(archive.cycleNumber==null)archive.title else ui.text("{0} · 第 {1} 座",archive.title,archive.cycleNumber)
-            val caption=ui.text(if(archive.cycleNumber==null)"已完成大型任务"else"已完成习惯建筑")+" · "+(if(archive.expectedRounds!=null)ui.text("{0} / {1} 轮可追溯",archive.rounds,archive.expectedRounds)else ui.text("{0} 轮可追溯",archive.rounds))
-            NativeDisclosure(title,caption,expanded,{expanded=it},valueLabel=formatDuration(archive.durationMs),titleStyle=MaterialTheme.typography.bodyLarge,valueStyle=MaterialTheme.typography.bodyLarge){
-                Column(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-                    FormalStatisticDuration(archive.durationMs)
-                    NativeSeparator()
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-                        Column{NativeText(ui.text("完成轮次"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant);NativeText(ui.rounds(archive.rounds),NativeTextRole.BODY)}
-                        Column{NativeText(ui.text("中断投入"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant);NativeText(if(archive.interrupted>0)ui.text("{0} 条 · {1}",archive.interrupted,formatDuration(archive.interruptedMs))else ui.text("无"),NativeTextRole.CAPTION)}
-                    }
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){NativeText(ui.text("完成时间"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant);NativeText(archive.completedAt?.let{sourceDisplayDate(it,workspace.settings.timeZone,ui.language)}?:ui.text("未知"),NativeTextRole.CAPTION)}
-                    NativeSeparator()
-                    if(archive.unknownRounds>0)NativeText(ui.text("另有 {0} 条无法追溯，未分摊。",archive.unknownRounds),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
-                    NativeText(ui.text("旗下小任务投入"),NativeTextRole.CAPTION,Modifier.padding(top=6.dp),color=colors.onSurfaceVariant)
-                    val maximum=archive.tasks.maxOfOrNull{it.durationMs}?:0
-                    if(maximum<=0)NativeText(ui.text("暂时没有可追溯的小任务投入。"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
-                    for(task in archive.tasks){
-                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){NativeText(task.title,NativeTextRole.CAPTION,Modifier.weight(1f));NativeText(formatDuration(task.durationMs)+(task.share?.let{" · $it%"}?:""),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)}
-                        FormalProgress(if(maximum>0)(task.durationMs.toDouble()/maximum*10000).toInt()else 0,segments=20,height=3.dp)
-                    }
-                }
-            }
-        }
-        val unknown=workspace.memories.unallocated
-        if(unknown.rounds>0){
-            NativeSeparator()
-            Row(Modifier.fillMaxWidth().padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                PixelGlyph("clock",Modifier.size(20.dp),colors.onSurfaceVariant)
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                    NativeText(ui.text("未分配的投入"),NativeTextRole.BODY)
-                    NativeText(listOfNotNull(if(unknown.completed>0)ui.text("{0} 个完成轮次",unknown.completed)else null,if(unknown.interrupted>0)ui.text("{0} 条中断记录",unknown.interrupted)else null).joinToString(" · "),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
-                    NativeText(formatDuration(unknown.durationMs),NativeTextRole.BODY)
-                }
-                NativeInfoAction(ui.text("未分配的投入"),ui.text("展示可追溯投入；旧记录单列，不估算分配。"))
-            }
-        }
-    }
+    // Timeline Stele Forest Monuments Sheet with interactive 3D preview & settlement jump
+    NativeMonumentsSheet(
+        open=monumentsOpen,
+        s=s,
+        workspace=workspace,
+        onClose={monumentsOpen=false},
+        onViewMonument=onViewMonument,
+    )
 }
 
 @Composable internal fun NativeHistoryDetailsStatus(s:WorkspaceUiState,runtime:WorkspaceActions){
@@ -241,22 +271,37 @@ import java.time.LocalDate
 
 /** Same 26-week calendar as the formal page, rendered framelessly on canvas. */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun NativeHeatmap(workspace:WorkspaceProjection,first:String,last:String,onSelection:(String,String)->Unit){
+@Composable private fun NativeHeatmap(workspace:WorkspaceProjection,first:String,last:String,selectionGoalReached:Boolean=false,onSelection:(String,String)->Unit){
     val ui=LocalNativeUi.current;val today=LocalDate.parse(workspace.today)
     val start=remember(today){today.minusDays((today.dayOfWeek.value-1).toLong()+25*7)}
     val dates=remember(start){List(26*7){start.plusDays(it.toLong()).toString()}}
     val days=remember(workspace){workspace.days.associateBy{it.date}}
+    val goalReachedDates=remember(workspace,dates){
+        val byDate=workspace.dailyTargets.associateBy{it.date}
+        dates.filterTo(HashSet()){d->
+            if(d>workspace.today)false
+            else{
+                val explicit=byDate[d]
+                if(explicit!=null)explicit.isComplete
+                else days[d]?.let{it.goal>0&&it.completed>=it.goal}==true
+            }
+        }
+    }
     var band by rememberNativePageState<Int?>("statistics/band"){null};var cursor by rememberNativePageState("statistics/cursor"){workspace.today};var keyboardAnchor by rememberNativePageState<String?>("statistics/keyboard-anchor"){null}
     var width by remember{mutableFloatStateOf(1f)}
     val progress=remember{Animatable(if(ui.reduceMotion)26f else 0f)};val active=LocalNativePageActive.current
     LaunchedEffect(active,ui.reduceMotion){if(active)progress.animateTo(26f,tween(if(ui.reduceMotion)0 else ((26f-progress.value).coerceAtLeast(0f)/26f*900).toInt(),easing=LinearEasing))}
     val palette=nativeFocusHeatmapColors()
+    val dark=MaterialTheme.colorScheme.background.luminance()<.5f
+    val goalJewel=NativePalette.goalHeatmapJewel(dark)
     val longest=days.values.filter{it.date<=workspace.today}.maxByOrNull{it.durationMs}?.date
     fun move(offset:Int,extend:Boolean):Boolean{
         val next=LocalDate.parse(cursor).plusDays(offset.toLong()).coerceIn(start,today).toString()
         if(extend){if(keyboardAnchor==null)keyboardAnchor=cursor;onSelection(keyboardAnchor!!,next)}else{keyboardAnchor=null;onSelection(next,next)};cursor=next;return true
     }
-    val ink=MaterialTheme.colorScheme.onSurface;val muted=MaterialTheme.colorScheme.onSurfaceVariant;val todayMark=MaterialTheme.colorScheme.primary
+    val ink=MaterialTheme.colorScheme.onSurface;val muted=MaterialTheme.colorScheme.onSurfaceVariant
+    val todayMark=if(workspace.todayGoal.isComplete)goalJewel else MaterialTheme.colorScheme.primary
+    val selectionInk=if(selectionGoalReached)NativePalette.goalGoldDeep(dark)else ink
     val selectedFrom=minOf(first,last);val selectedTo=maxOf(first,last)
     val text=androidx.compose.ui.text.rememberTextMeasurer();val textStyle=MaterialTheme.typography.bodySmall
     val density=androidx.compose.ui.platform.LocalDensity.current
@@ -304,7 +349,7 @@ import java.time.LocalDate
             if(layout.size.width<=span&&x>=previousEnd&&x+layout.size.width<=size.width){drawText(layout,topLeft=Offset(x,0f));previousEnd=x+layout.size.width+4.dp.toPx()}
         }
         labels.forEachIndexed{index,layout->drawText(layout,color=muted,topLeft=Offset(left-8.dp.toPx()-layout.size.width,top+rowHeight*index+(rowHeight-layout.size.height)/2))}
-        val side=minOf(8.dp.toPx(),step*.68f,rowHeight*.68f)
+        val side=minOf(11.dp.toPx(),step*.72f,rowHeight*.72f)
         val clearance=minOf(step,rowHeight)-side
         val selectionStroke=minOf(1.5.dp.toPx(),clearance/2)
         val selectionInset=minOf(2.dp.toPx(),(clearance-selectionStroke)/2)
@@ -315,10 +360,18 @@ import java.time.LocalDate
             val column=index/7;val row=index%7;val actual=heatmapBand(days[date]?.durationMs?:0)
             val origin=Offset(left+column*step+(step-side)/2,top+row*rowHeight+(rowHeight-side)/2)
             val opacity=if(band==null||band==actual)1f else .18f
-            if(column<progress.value)drawFocusHeatmapCell(palette,actual,origin,side,opacity)
+            if(column<progress.value){
+                drawFocusHeatmapCell(palette,actual,origin,side,opacity)
+                if(date in goalReachedDates&&actual>0){
+                    val cap=maxOf(1.5f,side*0.24f)
+                    val jewel=maxOf(2.2f,side*0.36f)
+                    drawRect(goalJewel.copy(alpha=0.95f*opacity),origin,Size(side,cap))
+                    drawRect(NativePalette.goalGoldBright(dark).copy(alpha=0.92f*opacity),Offset(origin.x+side-jewel,origin.y),Size(jewel,jewel))
+                }
+            }
             if(date in selectedFrom..selectedTo){
                 val edge=side+2*selectionInset
-                drawRect(ink,origin-Offset(selectionInset,selectionInset),Size(edge,edge),
+                drawRect(selectionInk,origin-Offset(selectionInset,selectionInset),Size(edge,edge),
                     style=androidx.compose.ui.graphics.drawscope.Stroke(selectionStroke))
             }
             if(date==workspace.today)drawRect(todayMark,Offset(origin.x+(side-tickWidth)/2,top+(row+1)*rowHeight-tickHeight),Size(tickWidth,tickHeight))
@@ -326,7 +379,7 @@ import java.time.LocalDate
         }
     }
     NativeFocusHeatmapLegend(palette,band,{value->band=if(band==value)null else value}){
-        NativeInfoAction(ui.text("专注日历"),ui.text("按住拖动，可选多天"))
+        NativeInfoAction(ui.text("专注日历"),ui.text("按住拖动，可选多天；金标表示当日达成目标"))
     }
     if(band==4&&longest!=null)NativeText(ui.text("最长一天 ·")+longest,NativeTextRole.CAPTION)
 }

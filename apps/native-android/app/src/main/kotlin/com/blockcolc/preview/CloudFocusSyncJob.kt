@@ -15,25 +15,35 @@ class CloudFocusSyncJob : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         running = params
+        active.set(true)
+        reenqueueRequested.set(false)
         val controller = NativeCloudController.get(this, PreviewRuntime.get(this))
         controller.flushPendingFocus { retry ->
             if (running === params) {
                 running = null
-                jobFinished(params, retry)
+                active.set(false)
+                val needsRetry = retry || reenqueueRequested.getAndSet(false)
+                jobFinished(params, needsRetry)
             }
         }
         return true
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
-        if (running?.jobId == params.jobId) running = null
+        if (running?.jobId == params.jobId) {
+            running = null
+            active.set(false)
+        }
         return true
     }
 
     companion object {
         private const val ID = 2807
+        private val active = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val reenqueueRequested = java.util.concurrent.atomic.AtomicBoolean(false)
 
         internal fun enqueue(context: Context) {
+            if (active.get()) reenqueueRequested.set(true)
             val scheduler = context.getSystemService(JobScheduler::class.java)
             try {
                 if (scheduler.allPendingJobs.any { it.id == ID }) return
@@ -52,6 +62,7 @@ class CloudFocusSyncJob : JobService() {
         }
 
         internal fun cancel(context: Context) {
+            reenqueueRequested.set(false)
             runCatching { context.getSystemService(JobScheduler::class.java).cancel(ID) }
                 .onFailure { Log.w("BlockcolcCloud", "Could not clear acknowledged focus retry", it) }
         }

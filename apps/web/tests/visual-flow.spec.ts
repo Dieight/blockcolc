@@ -164,13 +164,30 @@ test('@smoke creates a project, renders the world and persists focus state', asy
   await page.screenshot({ path: testInfo.outputPath('world-screen.png'), fullPage: true });
 });
 
+test('builds the selectable question mark and retains it after reload', async ({ page }) => {
+  test.setTimeout(90_000); // Two cold world preparations, including a full browser reload.
+  await page.goto('/');
+  await page.getByRole('radio', { name: /问号雕塑/ }).check();
+  const preview = page.getByRole('img', { name: /问号雕塑/ });
+  await expect(preview).toHaveAttribute('data-preview-blueprint-id', 'builtin-question-mark');
+  await expect.poll(async () => Number(await preview.getAttribute('data-render-calls'))).toBeGreaterThan(0);
+  await page.getByLabel('大型任务').fill('建造问号');
+  await submitProject(page);
+  await expect(page.locator('#world-summary')).toContainText('问号雕塑');
+  await page.reload();
+  await waitForPreparedWorld(page);
+  const { state } = await readPersistedDomainState(page);
+  expect(state.projects.find(project => project.id === state.activeProjectId)?.blueprintId).toBe('builtin-question-mark');
+  await expect(page.locator('#world-summary')).toContainText('问号雕塑');
+});
+
 test('previews three blueprints and persists the selected building', async ({ page }, testInfo) => {
   await page.clock.setFixedTime(new Date('2026-09-25T08:00:00Z'));
   await page.goto('/');
   const radios = page.getByRole('radio');
   await expect(page.getByRole('radio', { name: /林边工坊/ })).toBeChecked();
   const localBuiltinCount = await page.locator('label.blueprint-option input[value^="builtin-local-"]').count();
-  await expect(radios).toHaveCount(3 + localBuiltinCount);
+  await expect(radios).toHaveCount(4 + localBuiltinCount);
 
   const preview = page.getByRole('img', { name: /完整建筑预览/ });
   await expect(preview).toHaveAttribute('aria-label', /林边工坊/);

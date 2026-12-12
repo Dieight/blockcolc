@@ -1,3 +1,19 @@
+// Full release evidence always uses the manifest, projects and reporter selected
+// by the runner. Filtered or otherwise customized Playwright runs are still
+// available in ordinary or --production mode; they do not write release receipts.
+export function assertFullReleaseArguments(playwrightArguments) {
+  if (playwrightArguments.length) {
+    throw new Error('Full release runs do not accept extra Playwright arguments. Use --production for a targeted run.');
+  }
+}
+
+export function releaseCoverageError(planned, reported) {
+  if (!Number.isSafeInteger(planned) || planned < 1 || reported !== planned) {
+    return `Incomplete release evidence: planned ${planned} tests but Playwright reported ${reported}.`;
+  }
+  return null;
+}
+
 function* iterateTests(suites) {
   for (const suite of suites ?? []) {
     for (const spec of suite.specs ?? []) {

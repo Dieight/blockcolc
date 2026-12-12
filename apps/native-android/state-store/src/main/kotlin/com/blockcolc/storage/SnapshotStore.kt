@@ -14,7 +14,7 @@ data class DailyCapture(val root: BackupRoot?, val changed: Boolean, val overBud
 internal data class PreparedSnapshot(val manifest: String, val manifestSha: String, val domainSha: String, val blocks: Map<String, String>) {
     val bytes: Long by lazy { StrictJson.utf8Size(manifest) + blocks.values.sumOf(StrictJson::utf8Size) }
 }
-internal data class SnapshotBlockRow(val body:String,val bytes:String)
+private data class SnapshotBlockRow(val body:String,val bytes:String)
 internal data class SnapshotContents(val domain: DomainDocument, val preferences: String?)
 
 /** Independent content-addressed roots; no daily patch chains and no local automatic grant. */
@@ -59,10 +59,36 @@ internal object SnapshotStore {
             root.copy(bytes = size + metadataBytes(id, root.kind, root.createdAt, root.date, root.sourceRevision, root.reason, root.source, root.domainSha, row[9] as String))
         }
     }
-    fun read(sql: SqlSession, id: String,known:ValidatedRecordContent?=null,transactionBlocks:Map<String,SnapshotBlockRow>?=null): DomainDocument =
-        contents(sql,id,known,transactionBlocks).domain
+    // Bound each Android cursor result to at most 64 x 32 KiB of small bodies.
+    // Bound against actual SQLite length, never the size claimed by a row.
+    private const val BLOCK_BATCH=64
+    private fun smallBlocks(sql:SqlSession,ids:List<String>):MutableMap<String,SnapshotBlockRow>{
+        val placeholders=ids.joinToString(","){"?"}
+        val small=HashMap<String,SnapshotBlockRow>()
+        val rows=sql.largeTextRows("SELECT sha,canonical,CAST(bytes AS TEXT) AS bytes FROM backup_blocks WHERE sha IN ($placeholders) AND length(CAST(canonical AS BLOB))<=32768",ids)
+        for(row in rows)check(row[0] in ids && small.put(row[0],SnapshotBlockRow(row[1],row[2]))==null)
+        return small
+    }
+    private fun singleBlock(sql:SqlSession,id:String)=
+        sql.largeTextRows("SELECT canonical,CAST(bytes AS TEXT) AS bytes FROM backup_blocks WHERE sha=?",listOf(id))
+            .singleOrNull()?.let{SnapshotBlockRow(it[0],it[1])}
 
-    fun contents(sql: SqlSession, id: String,known:ValidatedRecordContent?=null,transactionBlocks:Map<String,SnapshotBlockRow>?=null): SnapshotContents {
+    /** Feed the same exact ordered table proof without retaining every daily and rollback archive. */
+    fun digestBlocks(sql:SqlSession,digest:ExactReadDigest){
+        val ids=sql.query("SELECT sha FROM backup_blocks ORDER BY sha").map{it.single() as String}
+        digest.text(ids.size.toString())
+        for(batch in ids.chunked(BLOCK_BATCH)){
+            val small=smallBlocks(sql,batch)
+            for(id in batch){
+                val row=small.remove(id)?:singleBlock(sql,id)?:throw StorageCorruption("Missing backup content")
+                digest.row(listOf(id,row.body,row.bytes))
+            }
+        }
+    }
+    fun read(sql: SqlSession, id: String,known:ValidatedRecordContent?=null): DomainDocument =
+        contents(sql,id,known).domain
+
+    fun contents(sql: SqlSession, id: String,known:ValidatedRecordContent?=null): SnapshotContents {
         try {
             val root = sql.query("SELECT manifest,manifest_sha,domain_sha FROM backup_roots WHERE id=?", listOf(id)).singleOrNull() ?: throw BackupRejected("Recovery root not found")
             val manifest = root[0] as String
@@ -80,35 +106,27 @@ internal object SnapshotStore {
             // keep the existing scalar path; every consumed row is still
             // checked below before it can contribute to the domain.
             val accessOrder=linkedSetOf<String>()
-            if(transactionBlocks==null){
+            run {
                 val values=m.getJSONObject("values");values.keys().forEach{accessOrder.add(values.get(it) as String)}
                 val records=m.getJSONArray("records");for(i in 0 until records.length())accessOrder.add(records.getJSONObject(i).get("sha") as String)
                 val assets=m.getJSONArray("assets");for(i in 0 until assets.length())accessOrder.add(assets.get(i) as String)
                 if (preferenceKey != null) accessOrder.add(preferenceKey)
             }
-            val batches=accessOrder.toList().chunked(64)
+            val batches=accessOrder.toList().chunked(BLOCK_BATCH)
             val batchById=HashMap<String,Int>()
             batches.forEachIndexed{index,ids->ids.forEach{batchById[it]=index}}
-            var currentBatch=-1;val pending=HashMap<String,SnapshotBlockRow>()
+            var currentBatch=-1;var pending=mutableMapOf<String,SnapshotBlockRow>()
             fun storedBlock(sha:String):SnapshotBlockRow? {
-                if(transactionBlocks!=null)return transactionBlocks[sha]
                 val batch=checkNotNull(batchById[sha])
                 if(currentBatch!=batch){
                     currentBatch=batch;pending.clear()
-                    val ids=batches[batch]
-                    val placeholders=ids.joinToString(","){"?"}
-                    val rows=sql.largeTextRows("SELECT sha,canonical,CAST(bytes AS TEXT) AS bytes FROM backup_blocks WHERE sha IN ($placeholders) AND length(CAST(canonical AS BLOB))<=32768",ids)
-                    for(row in rows){check(row[0] in ids&&pending.put(row[0],SnapshotBlockRow(row[1],row[2]))==null)}
+                    pending=smallBlocks(sql,batches[batch])
                 }
-                return pending.remove(sha)?:sql.largeTextRows("SELECT canonical,CAST(bytes AS TEXT) AS bytes FROM backup_blocks WHERE sha=?",listOf(sha))
-                    .singleOrNull()?.let{SnapshotBlockRow(it[0],it[1])}
+                return pending.remove(sha)?:singleBlock(sql,sha)
             }
             fun block(sha: String): String {
                 check(digestPattern.matches(sha) && sha in links); used.add(sha)
                 return cache.getOrPut(sha) {
-                    // A caller that already read this entire table in the
-                    // enclosing transaction supplies those same immutable
-                    // strings, not a cache from another snapshot or process.
                     val row=storedBlock(sha)
                     if(row==null)throw StorageCorruption("Missing backup content")
                     val body = row.body; val size = StrictJson.utf8Size(body)

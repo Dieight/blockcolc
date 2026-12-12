@@ -51,4 +51,13 @@ class DailyBackupCoordinatorTest {
         var calls=0;val c=DailyBackupCoordinator({0},{0},{_,_->calls++})
         assertNull(c.check());c.foreground(true);assertNull(c.check());assertEquals(0,calls)
     }
+    @Test fun lowercaseAliasAndWideOffsetTimeZonesComputeNextMidnight(){
+        val c=Clock(DomainTime.millis("2026-10-27T12:00:00.000Z"))
+        for(zone in listOf("utc","CST","+23:30")){
+            c.coordinator.context("db:$zone",zone)
+            val delay=c.coordinator.check()
+            assertNotNull("Expected delay for zone $zone",delay)
+            assertTrue("Expected positive delay for zone $zone, got $delay",delay!!>0L&&delay<=86400000L)
+        }
+    }
 }
