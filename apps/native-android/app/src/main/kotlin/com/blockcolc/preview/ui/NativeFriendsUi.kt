@@ -345,6 +345,17 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     var tab by rememberSaveable(accountId) { mutableStateOf(FriendsTab.ALL) }
     val accepted = remember(view.friends, view.friendOrder) { view.orderedFriends() }
     val online = view.friendsError == null && view.error != "UNAUTHORIZED"
+    // Retain at most 16 small bitmaps while switching tabs in this sheet.
+    // A new account, a failed summary or a revoked grant drops the old image.
+    val previews = remember(accountId) { android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(16) }
+    val readers = remember(accepted, online) {
+        if (!online) emptySet() else accepted.mapNotNull { row ->
+            row.optString("id").takeIf {
+                !row.optBoolean("readOnly") && row.optJSONObject("village")?.opt("canVisit") == true
+            }
+        }.toSet()
+    }
+    SideEffect { for (peer in previews.snapshot().keys) if (peer !in readers) previews.remove(peer) }
     val focusing = remember(accepted, now, online) {
         if (!online) emptyList() else accepted.filter { friendLiveStatus(it, now).focusing }
     }
@@ -363,7 +374,7 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
             remove={onRemove(peer)},
             modifier=modifier, dragging=dragging, initiallyExpanded=expanded, online=online,
             thumbnail = if (online && permit?.canVisit == true) {
-                { NativeVillageThumbnail(accountId,peer) { loadThumbnail(peer) } }
+                { NativeVillageThumbnail(accountId,peer,previews) { loadThumbnail(peer) } }
             } else null,
             villageActions = { if (permit != null) NativeVillageAccess(accountId,peer,permit,online,grantThumbnail) },
         )
@@ -390,7 +401,7 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     when(tab) {
         FriendsTab.SETTINGS -> {
             NativeToggle(cloudText("显示好友小屋","Show friend houses"),
-                description=cloudText("仅影响本机的聚落画面。","Only affects the settlement on this device."),
+                description=cloudText("仅在本机显示，关闭后仍可看到专注灯牌。","On this device only. Focus signs stay visible."),
                 value=view.showFriendHouses, onChange=onHouses)
             NativeSeparator()
             NativeSection(cloudText("默认分享","Default sharing")) { privacy() }
@@ -684,10 +695,10 @@ private fun parseFriendToday(data: JSONObject): Long? {
             titleStyle=MaterialTheme.typography.titleMedium,
             descriptionStyle=MaterialTheme.typography.bodySmall.copy(color=if(active)colors.primary else colors.onSurfaceVariant),
             rowHeight=80.dp,rowPadding=16.dp,indicatorSize=16.dp,
+            trailing=thumbnail,
             leading={
                 val peer=friend.villagePeer()
-                if(thumbnail!=null) thumbnail()
-                else if(peer!=null) FriendHouse(peer,active)
+                if(peer!=null) FriendHouse(peer,active)
                 else PixelGlyph("friends",Modifier.size(20.dp),colors.onSurfaceVariant)
             }){
             Column(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){

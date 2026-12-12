@@ -259,7 +259,9 @@ class P3CloudUiTest {
             unsubscribe=controller.subscribe{view=it};controller.start()
             val resources=UiResources.load()
             compose.setContent{NativeTheme(ClientPreferences(language=language,themeMode=if(language=="en")"light"else"dark",fontStyle="mixed"),resources,reduceMotion=true){
-                NativeCloudPanels(controller,view,accountOpen,friendsOpen,{accountOpen=false},{friendsOpen=false})
+                CompositionLocalProvider(LocalOpenFriendCenter provides {accountOpen=false;friendsOpen=true}) {
+                    NativeCloudPanels(controller,view,accountOpen,friendsOpen,{accountOpen=false},{friendsOpen=false})
+                }
             }}
             compose.waitUntil(30000){controller.snapshot().ready}
             compose.onNodeWithText("Register").performClick()
@@ -280,26 +282,30 @@ class P3CloudUiTest {
             compose.onNodeWithText("This device").performScrollTo().assertIsDisplayed()
             assertTrue(controller.snapshot().owned)
             compose.onNodeWithText("Friends").performScrollTo().performClick()
-            compose.onNodeWithText("Focus status").performScrollTo().assertIsDisplayed()
-            assertFalse("An open form must not send its draft",controller.snapshot().account!!.getBoolean("friendsEnabled"))
+            compose.onNodeWithText("Enable friends").performScrollTo().assertIsDisplayed()
             val login=checkNotNull(CloudSessionStorage(context,directory).read())
-            val serverAccount=CloudTransport(context,proxy=proxy).request("/v1/account",token=login.token)
-            assertFalse("Server preferences changed before leaving the form",serverAccount.getBoolean("friendsEnabled"))
-            screenshot("p3-cloud-ui-account-en.png")
-            compose.runOnIdle{language="zh-CN"}
-            compose.onNodeWithText("好友功能").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("执行设备").performScrollTo().assertIsDisplayed()
-            screenshot("p3-cloud-ui-account-zh.png")
-            compose.onNodeWithContentDescription("返回").performClick()
+            fun account()=CloudTransport(context,proxy=proxy).request("/v1/account",token=login.token)
+            assertFalse(account().getBoolean("friendsEnabled"))
+            compose.onNodeWithText("Enable friends").performClick()
             compose.waitUntil(30000){controller.snapshot().let{it.error!=null||!it.accountPending&&it.account?.optBoolean("friendsEnabled")==true&&!it.busy}}
             assertNull(controller.snapshot().error)
-            assertTrue(CloudTransport(context,proxy=proxy).request("/v1/account",token=login.token).getBoolean("friendsEnabled"))
-            compose.runOnIdle{language="en";accountOpen=true}
-            compose.onNodeWithText("Focus status").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithContentDescription("Back").performClick()
-            compose.runOnIdle{friendsOpen=true}
+            assertTrue(account().getBoolean("friendsEnabled"))
+            assertFalse(account().getJSONObject("sharing").getBoolean("status"))
             compose.onNodeWithText("No friends yet").assertIsDisplayed()
-            compose.onNodeWithContentDescription("Add friend code").assertIsDisplayed()
+            compose.onNodeWithText("Settings").performScrollTo().performClick()
+            compose.onNodeWithText("Focus status").performScrollTo().assertIsOff()
+            compose.onNodeWithText("Show friend houses").performScrollTo().performClick()
+            compose.waitUntil(5000){ !controller.snapshot().showFriendHouses }
+            assertTrue(account().getBoolean("friendsEnabled"))
+            assertFalse(account().getJSONObject("sharing").getBoolean("status"))
+            screenshot("p3-cloud-ui-account-en.png")
+            compose.runOnIdle{language="zh-CN"}
+            compose.onNodeWithText("显示好友小屋").performScrollTo().assertIsOff()
+            compose.onNodeWithText("专注状态").performScrollTo().assertIsOff()
+            screenshot("p3-cloud-ui-account-zh.png")
+            compose.runOnIdle{language="en"}
+            compose.onNodeWithText("Invites").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("Add friend code").performScrollTo().assertIsDisplayed()
             screenshot("p3-cloud-ui-friends-en.png")
             // Optional deployed public-source check. It uses this synthetic
             // reader account; it never signs in as the imported identity or
@@ -313,6 +319,7 @@ class P3CloudUiTest {
                 assertTrue(friend.optBoolean("readOnly"));assertEquals("accepted",friend.getString("status"))
                 assertTrue(friend.has("historyRevision"))
                 assertFalse(friend.has("days"))
+                compose.onNodeWithText("All 1").performScrollTo().performClick()
                 compose.onNodeWithText("Mutsumi Focus").performScrollTo().performClick()
                 compose.onNodeWithText("Mutsumi Focus · public, read-only").performScrollTo().assertIsDisplayed()
                 compose.onAllNodesWithText("Use defaults").assertCountEquals(0)

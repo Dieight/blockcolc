@@ -44,13 +44,14 @@ private val thumbnailPainter = kotlinx.coroutines.sync.Semaphore(1)
 @Composable internal fun NativeVillageThumbnail(
     account: String,
     peer: String,
+    cache: android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>,
     load: suspend () -> SettlementHistory,
 ) = key(account, peer) {
     val library = LocalVisitLibrary.current
     val request by rememberUpdatedState(load)
     var visible by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    var image by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var image by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(cache.get(peer)) }
     var failed by remember { mutableStateOf(false) }
     var empty by remember { mutableStateOf(false) }
     LaunchedEffect(visible, attempt) {
@@ -63,7 +64,7 @@ private val thumbnailPainter = kotlinx.coroutines.sync.Semaphore(1)
                 empty = true
                 return@LaunchedEffect
             }
-            image = thumbnailPainter.withPermit {
+            val rendered = thumbnailPainter.withPermit {
                 withContext(Dispatchers.Default) {
                     val catalog = NativeBlueprintLibrary(library.items.filter { it.original })
                     val board = SettlementBoard.build(snapshot, catalog, cancelled = { !isActive })
@@ -72,6 +73,9 @@ private val thumbnailPainter = kotlinx.coroutines.sync.Semaphore(1)
                     album.frame(AlbumView(snapshot.today), 224, 224).pixels.asImageBitmap()
                 }
             }
+            ensureActive()
+            cache.put(peer,rendered)
+            image=rendered
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

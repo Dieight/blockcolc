@@ -21,6 +21,7 @@ import java.io.File
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -53,10 +54,11 @@ class CommunityRoundTripTest {
         transport.request("/v1/account","PATCH",session.token,JSONObject().put("friendsEnabled",true).toString())
         return session
     }
-    private fun client(session:CloudSession):CloudSocialClient {
+    private fun client(session:CloudSession, current:AtomicReference<CloudView>):CloudSocialClient {
         val account=api(session,"account")
+        current.set(CloudView(account=account))
         return CloudSocialClient(transport,{context.getSharedPreferences("round-trip",0)},
-            {session},{CloudView(account=account)},{true},{"test"},{})
+            {session},current::get,{true},{"test"},{update -> current.updateAndGet { update(it) }})
     }
 
     private fun photo(label:String) {
@@ -71,8 +73,9 @@ class CommunityRoundTripTest {
         check(transport.request("/v1/test/presence").getBoolean("localOnly"))
         val owner=register()
         val viewer=register()
-        val first=client(owner)
-        val second=client(viewer)
+        val frame=AtomicReference(CloudView())
+        val first=client(owner,AtomicReference(CloudView()))
+        val second=client(viewer,frame)
         try {
             val code=api(viewer,"account").getString("friendCode")
             api(owner,"friends/invite",JSONObject().put("code",code))
@@ -100,18 +103,16 @@ class CommunityRoundTripTest {
             assertFalse(upload.contains("private-note"))
             assertFalse(upload.contains("private-file"))
             val library=source.copy(items=source.items+imported)
-            val grants=runBlocking {
-                first.configureVillage(owner.account,viewer.account,true,true)
-                val result=second.configureVillage(viewer.account,owner.account,false,true)
-                assertEquals(0,result.progress)
-                assertTrue(result.canVisit)
+            runBlocking { first.configureVillage(owner.account,viewer.account,true) }
+            second.refreshChangedFriends()
+            compose.waitUntil(15000){ frame.get().friends.singleOrNull()?.optJSONObject("village")?.optBoolean("canVisit")==true }
+            runBlocking {
                 val copy=second.visit(viewer.account,owner.account,library,"?")
                 assertEquals(1,copy.plots.size)
                 assertEquals("builtin-small-workshop",copy.plots.single().blueprintId)
                 assertFalse(copy.toString().contains("not for guests"))
-                result
             }
-            val sharing=mutableStateOf(grants)
+            val sharing=mutableStateOf(frame.get())
             val resources=UiResources.load()
             val screen=mutableStateOf("visit")
             compose.setContent {
@@ -121,26 +122,33 @@ class CommunityRoundTripTest {
                         LocalDesignAccount provides DesignAccount(second,viewer.account){}
                     ) {
                         Column {
-                            if(screen.value=="visit") NativeVillageActions(second,viewer.account,owner.account,
-                                "小岛邻居",sharing.value,true)
+                            if(screen.value=="visit") NativeFriendDirectory(
+                                view=sharing.value,now=System.currentTimeMillis(),
+                                loadThumbnail={ second.visit(viewer.account,it,library,"?") },
+                                loadHistory={ second.friendHistory(viewer.account,it) },
+                                grantThumbnail={ peer, grant -> second.configureVillage(viewer.account,peer,grant).visit },
+                                onOrder={},onHouses={},onSharing={_,_->},onRemove={},refresh={},
+                                invitations={},privacy={},
+                            )
                             else NativeDesignDesk(library,true)
                         }
                     }
                 }
             }
-            compose.onNodeWithText("拜访聚落").performClick()
-            compose.waitUntilAtLeastOneExists(hasTestTag("village-album"),15000)
-            compose.onNodeWithText("导出短片").assertDoesNotExist()
-            compose.onNodeWithText("保存明信片").assertExists()
+            compose.waitUntil(15000){ compose.onAllNodesWithTag("friend-thumbnail",useUnmergedTree=true).fetchSemanticsNodes().size==1 }
+            compose.onNodeWithTag("village-album").assertDoesNotExist()
+            compose.onNodeWithText("拜访聚落").assertDoesNotExist()
+            compose.onNodeWithText("保存明信片").assertDoesNotExist()
             photo("visit")
             runBlocking {
-                first.configureVillage(owner.account,viewer.account,false,false)
-                val denied=runCatching { second.visit(viewer.account,owner.account,library,"?") }.exceptionOrNull()
+                first.configureVillage(owner.account,viewer.account,false)
+                val denied=runCatching { api(viewer,"friends/village/"+owner.account) }.exceptionOrNull()
                 assertEquals("VILLAGE_PRIVATE",(denied as CloudFailure).code)
-                val data=api(viewer,"friends/summary").getJSONArray("friends").getJSONObject(0)
-                sharing.value=VillagePermit.read(data.getJSONObject("village"))
             }
-            compose.waitUntilDoesNotExist(hasTestTag("village-album"),10000)
+            second.refreshChangedFriends()
+            compose.waitUntil(15000){ frame.get().friends.singleOrNull()?.optJSONObject("village")?.optBoolean("canVisit")==false }
+            sharing.value=frame.get()
+            compose.waitUntil(10000){ compose.onAllNodesWithTag("friend-thumbnail",useUnmergedTree=true).fetchSemanticsNodes().isEmpty() }
             screen.value="upload"
             compose.onNodeWithTag("blueprint-submissions").performClick()
             compose.waitUntilAtLeastOneExists(hasText("还没有投稿"),15000)
