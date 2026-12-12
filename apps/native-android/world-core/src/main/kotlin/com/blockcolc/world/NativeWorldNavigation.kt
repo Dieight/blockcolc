@@ -37,12 +37,13 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val fromDistance:Double,val toDistance:Double,
         val fromPitch:Double,val toPitch:Double,
         val fromAzimuth:Double,val toAzimuth:Double,
-        val durationNs:Long,val arcLift:Double=0.0,val isOpening:Boolean=false,
+        val durationNs:Long,val arcLift:Double=0.0,val isOpening:Boolean=false,val awaitingPresentation:Boolean=false,
         var previous:Long?=null,var elapsed:Long=0,
     )
     private var opening:CameraTransition?=null
     val openingActive:Boolean get()=opening?.isOpening==true
-    val transitionActive:Boolean get()=opening!=null
+    val openingPrepared:Boolean get()=opening?.awaitingPresentation==true
+    val transitionActive:Boolean get()=opening!=null&&!openingPrepared
     val indoors:Boolean get()=interior!=null
     val orthographic:Boolean get()=camera.paper&&!indoors
     val orthographicEyeOffset:Double get()=if(orthographic)paperEyeOffset(target,distance)else 0.0
@@ -78,7 +79,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         if(running!=null&&running.isOpening&&interior==null){
             // Window insets can change while the opening is already visible.
             // Refit both endpoints, retaining the visible animation time.
-            prepareOpening(selected)
+            prepareOpening(selected,awaitPresentation=running.awaitingPresentation)
             opening?.let{it.previous=running.previous;it.elapsed=running.elapsed;applyOpening(it)}
         }else fit(false)
     }
@@ -117,17 +118,20 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         target=fromTarget;distance=fromDist;pitch=fromPitch;azimuth=fromAzimuth
     }
     /** Prepare behind the world loader; the first visible frame starts the clock. */
-    fun prepareOpening(id:String?,reduceMotion:Boolean=false){
+    fun prepareOpening(id:String?,reduceMotion:Boolean=false,awaitPresentation:Boolean=false){
         if(camera.preview||interior!=null)return
         selected=null;fit(true);val from=target;val fromDistance=maximum
         selected=id?.takeIf{value->targets.any{it.id==value}};fit(true)
         val destination=target;val toDistance=if(selected==null)(fitted*.45).coerceIn(minimum,maximum)else distance
         if(reduceMotion){opening=null;distance=toDistance;return}
-        opening=CameraTransition(from,destination,fromDistance,toDistance,pitch,pitch,azimuth,azimuth,1_500_000_000L,arcLift=0.0,isOpening=true);target=from;distance=fromDistance
+        opening=CameraTransition(from,destination,fromDistance,toDistance,pitch,pitch,azimuth,azimuth,1_500_000_000L,arcLift=0.0,isOpening=true,awaitingPresentation=awaitPresentation);target=from;distance=fromDistance
     }
     fun advanceOpening(timestamp:Long):Boolean {
         require(timestamp>=0)
         val value=opening?:return false
+        // Surface allocation, shader compilation and a slow first GPU fence
+        // can take longer than the entire arrival. Never spend that time twice.
+        if(value.awaitingPresentation)return false
         value.previous?.let{value.elapsed=(value.elapsed+(timestamp-it).coerceIn(0,value.durationNs)).coerceAtMost(value.durationNs)}
         value.previous=timestamp;applyOpening(value)
         return true

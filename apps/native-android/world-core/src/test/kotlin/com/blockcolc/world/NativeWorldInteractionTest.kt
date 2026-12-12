@@ -54,6 +54,45 @@ class NativeWorldInteractionTest {
             }
         }
     }
+    @Test fun coldOpeningDoesNotAdvanceBehindCoverOrRewindAfterAnExpensiveFirstFrame(){
+        val input=oracle.getJSONArray("cameras").getJSONObject(0).getJSONObject("input")
+        val aspect=input.getDouble("aspect");val objects=targets(input)
+        for(id in listOf(objects.first().id,null)){
+            val nav=NativeWorldNavigation(camera(input),objects,aspect)
+            nav.prepareOpening(id,awaitPresentation=true)
+            val preparing=nav.frame
+            assertTrue(nav.openingPrepared);assertFalse(nav.transitionActive)
+            for(t in listOf(0L,2_500_000_000L,3_000_000_000L)){
+                assertFalse(nav.advanceOpening(t));assertEquals(preparing,nav.frame)
+            }
+            nav.resize(aspect*1.3)
+            val wide=nav.frame
+            assertTrue(nav.openingPrepared);assertFalse(nav.advanceOpening(4_000_000_000))
+            nav.prepareOpening(id)
+            assertFalse(nav.openingPrepared);assertTrue(nav.transitionActive)
+            assertEquals(wide,nav.frame)
+            nav.advanceOpening(5_000_000_000);assertEquals(wide,nav.frame)
+            nav.advanceOpening(5_750_000_000);assertTrue(nav.openingActive)
+            val mid=nav.frame.distance
+            nav.advanceOpening(6_500_000_000);assertFalse(nav.openingActive)
+            assertEquals(kotlin.math.sqrt(wide.distance*nav.frame.distance),mid,1e-8)
+        }
+    }
+    @Test fun reducedMotionAndAnUpdatedTargetDoNotInheritTheColdPreparationGate(){
+        val input=oracle.getJSONArray("cameras").getJSONObject(0).getJSONObject("input")
+        val objects=targets(input);val id=objects.first().id
+        val nav=NativeWorldNavigation(camera(input),objects,input.getDouble("aspect"))
+        nav.prepareOpening(id,reduceMotion=true,awaitPresentation=true)
+        val focused=nav.frame
+        assertFalse(nav.openingPrepared);assertFalse(nav.transitionActive)
+        nav.prepareOpening(null,awaitPresentation=true)
+        nav.prepareOpening(id)
+        nav.advanceOpening(9_000_000_000);nav.advanceOpening(10_500_000_000)
+        assertEquals(focused,nav.frame)
+        assertTrue(nav.flyTo(null));assertTrue(nav.transitionActive)
+        nav.advanceOpening(12_000_000_000);nav.advanceOpening(12_720_000_000)
+        assertFalse(nav.transitionActive);assertNull(nav.frame.selected)
+    }
     @Test fun openingZoomUsesAVisibleFrameClockAndCommitsTheNormalFocusedLimits(){
         val input=oracle.getJSONArray("cameras").getJSONObject(0).getJSONObject("input")
         val aspect=input.getDouble("aspect");val objects=targets(input);val id=objects.first().id

@@ -37,6 +37,26 @@ class NativeSceneEnvironmentTest {
         val cloudy=NativeSurfaceState(clearSky=0f);val optics=water.environment!!.surface!!.resolve(cloudy).optics
         assertEquals(1f,optics.roughness(water.roughness),0f);assertEquals(0f,optics.metallic(water.metalness),0f)
     }
+    @Test fun onlyAnIdenticalFirstClockReceiptCanReuseInstalledUniforms(){
+        val previous=sample(12).uniforms()
+        val repeated=sample(12).uniforms()
+        assertNotSame(previous,repeated);assertTrue(previous.sameUniforms(repeated))
+        assertFalse(previous.sameUniforms(sample(0).uniforms()))
+        with(previous){
+            fun changed(
+                light:SourceLighting=lighting,surface:NativeSurfaceState?=surfaceState,
+                cloud:LinearRgb?=cloudColor,skyState:NativeSkyState?=sky,
+                fog:NativeFogProjection?=fogProjection,direct:Boolean=directColor,stormState:NativeStormWeather?=storm
+            )=NativeSceneEnvironment(light,surface,cloud,skyState,fog,direct,stormState)
+            assertFalse(sameUniforms(changed(light=lighting.copy(exposure=lighting.exposure*.9f))))
+            assertFalse(sameUniforms(changed(surface=null)))
+            assertFalse(sameUniforms(changed(cloud=null)))
+            assertFalse(sameUniforms(changed(skyState=null)))
+            assertFalse(sameUniforms(changed(fog=null)))
+            assertFalse(sameUniforms(changed(direct=!directColor)))
+            assertFalse(sameUniforms(changed(stormState=null)))
+        }
+    }
     @Test fun environmentSnapshotFreezesProducerListsAndRejectsInvalidRuntimeValues(){
         val sample=sample(0);val direction=sample.surface.effects.direction.toMutableList();val tint=sample.lighting.clearColor.toMutableList()
         val frozen=NativeSceneEnvironment(sample.lighting.copy(clearColor=tint),sample.surface.copy(effects=sample.surface.effects.copy(direction=direction)))

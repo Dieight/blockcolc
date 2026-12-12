@@ -84,7 +84,7 @@ class WorldGenerationWorker(
                             resourcePreparation?.let{prepare->renderOptions.copy(resources=prepare(options.resourceSelection,::cancelled))}?:renderOptions
                         com.blockcolc.preview.NativeStartupTrace.measure("world-packets",benchmark=true){compiler.prepare(identity,terrain,actual,::cancelled)}
                     }
-                    reportProgress(0.90f)
+                    reportProgress(0.80f) // CPU packets ready; renderer and GPU work still follow.
                     PreparedWorldRequest(identity,document.sha256,plan,terrain,frame)
                 }} catch(_:CancellationException) { return@schedule }
                 catch(error:OutOfMemoryError) {

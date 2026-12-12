@@ -221,6 +221,7 @@ class NativeWorldView(
     private var frame = CameraFrame(.1, 10000.0, 360.0)
     private var presentationHeight = 0
     private var presentationTop = 0
+    private val openingWarmup = OpeningWarmup()
     private var openingPlaying = false
     private var openingFinished: (() -> Unit)? = null
     private var orthographicEyeOffset = 0.0
@@ -269,7 +270,7 @@ class NativeWorldView(
     fun prepareOpening(id: String?) {
         render.post {
             if (!closed && !failed) {
-                navigation?.prepareOpening(id, !platformMotionAllowed())
+                navigation?.prepareOpening(id, !platformMotionAllowed(), awaitPresentation = true)
                 project()
                 cameraDirty = true
             }
@@ -1017,16 +1018,13 @@ class NativeWorldView(
         val e = engine ?: return
         val c = camera ?: return; val r = renderer ?: return; val chain = swap ?: return; val v = view ?: return
         try {
-            if ((openingPlaying || navigation?.transitionActive == true) && navigation?.advanceOpening(timestamp) == true) cameraDirty = true
-            if (openingPlaying && navigation?.openingActive != true) {
-                openingPlaying = false; openingFinished?.let { main.post(it) }; openingFinished = null
-            }
+            if (frameQueue?.hasSpace() == false) { requestFrame(); return }
+            if (navigation?.transitionActive == true && navigation?.advanceOpening(timestamp) == true) cameraDirty = true
             val animated = (runtimeEnabled && stormMotionAllowed && packets?.hasAnimation == true || scenePlayback != null) && !colorProbe
             val measure = if (BuildConfig.NATIVE_DIAGNOSTICS) orbit else null
             if (measure != null && !measure.completed) { azimuth = orbitStart - measure.angle(System.nanoTime()); cameraDirty = true }
             val paper = navigation?.orthographic == true
             if (animated && !cameraDirty && timestamp - lastDrawNs < (if (paper) 41_000_000L else 32_000_000L)) { requestFrame(); return }
-            if (frameQueue?.hasSpace() == false) { requestFrame(); return }
             advanceScenePlayback(timestamp)
             val nightActive = !generatedMode || packets?.hasNightAnimation == true
             if (animated && clock.advance(timestamp, nightActive)) {
@@ -1078,6 +1076,9 @@ class NativeWorldView(
                 }
                 if (cached) frameQueue?.submitted()
                 cameraDirty = false; gestureChangedCamera = false; lastDrawNs = timestamp
+                if (openingPlaying && navigation?.openingActive != true) {
+                    openingPlaying = false; openingFinished?.let { main.post(it) }; openingFinished = null
+                }
                 if (fences.pendingInteriorFrame) {
                     fences.pendingInteriorFrame = false
                     fences.awaitInterior(
@@ -1100,6 +1101,13 @@ class NativeWorldView(
                 if (!BuildConfig.NATIVE_DIAGNOSTICS || generatedMode) {
                     generatedSubmittedFrames++
                     pendingGeneratedFrame?.let { identity ->
+                        // Prime the swap chain at the same wide pose. Authorize the
+                        // reveal only through the existing GPU fence + UI receipt.
+                        if (navigation?.openingPrepared == true && !openingWarmup.submitted(identity.third, surfaceTicket)) {
+                            cameraDirty = true
+                            requestFrame()
+                            return@let
+                        }
                         if (BuildConfig.NATIVE_DIAGNOSTICS) generatedSubmittedNs = System.nanoTime()
                         pendingGeneratedFrame = null
                         fences.awaitGenerated(
@@ -1131,7 +1139,7 @@ class NativeWorldView(
             } else {
                 requestFrame()
             }
-            if (animated || (openingPlaying || navigation?.transitionActive == true) && navigation?.transitionActive == true) requestFrame()
+            if (animated || navigation?.transitionActive == true) requestFrame()
             if (measure != null && !measure.completed) requestFrame()
         } catch (error: Throwable) {
             android.util.Log.e("BlockcolcWorld", "World frame failed", error)

@@ -35,3 +35,22 @@ internal class WorldFrameQueue(private val engine: Engine) {
         while (pending.isNotEmpty()) engine.destroyFence(pending.removeFirst())
     }
 }
+
+/** Only cold, animated settlements need priming. The first swap can still
+ * leave the next two back buffers unallocated. Count actual submissions,
+ * never wall time or rejected beginFrame attempts. A replacement surface
+ * or presentation owns its own warmup and must earn its own receipt. */
+internal class OpeningWarmup {
+    private var presentation = -1L
+    private var surface = -1L
+    private var frames = 0
+
+    fun submitted(presentationId: Long, surfaceTicket: Long): Boolean {
+        if (presentationId != presentation || surfaceTicket != surface) {
+            presentation = presentationId
+            surface = surfaceTicket
+            frames = 0
+        }
+        return ++frames >= 3
+    }
+}

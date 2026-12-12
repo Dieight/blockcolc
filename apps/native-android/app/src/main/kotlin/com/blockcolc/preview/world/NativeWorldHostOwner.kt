@@ -305,7 +305,14 @@ internal class NativeWorldHostOwner(
                 }
             },
             { status ->
-                if (!closed && key == viewKey && status == "NATIVE_PREPARED") com.blockcolc.preview.NativeStartupTrace.point("world-renderer-prepared")
+                if (!closed && key == viewKey && status == "NATIVE_PREPARED") {
+                    if (loading) loadProgress = maxOf(loadProgress, 0.86f)
+                    com.blockcolc.preview.NativeStartupTrace.point("world-renderer-prepared")
+                }
+                if (!closed && key == viewKey && status == "NATIVE_SUBMITTED") {
+                    if (loading) loadProgress = maxOf(loadProgress, 0.90f)
+                    com.blockcolc.preview.NativeStartupTrace.point("world-first-submitted")
+                }
                 if (!closed && key == viewKey && status == "NATIVE_INTERIOR_ERROR") study.onInteriorError()
                 // A callback from a retired engine must not mark its successor as
                 // broken. A fatal renderer cannot be repaired by updateGenerated.
@@ -378,7 +385,12 @@ internal class NativeWorldHostOwner(
         openingConsumed = true
         selected = openingTarget?.takeIf { it in targetIds }
         interaction.focusWithoutMemory(selected)
-        view?.playOpening(selected) { if (!closed && key == viewKey) opening = false }
+        view?.playOpening(selected) {
+            if (!closed && key == viewKey) {
+                opening = false
+                com.blockcolc.preview.NativeStartupTrace.point("world-opening-finished")
+            }
+        }
     }
 
     fun request(

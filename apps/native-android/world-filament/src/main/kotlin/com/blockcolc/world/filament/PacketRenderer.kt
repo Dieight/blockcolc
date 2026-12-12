@@ -143,6 +143,9 @@ class PacketRenderer(
     fun updateGeneratedEnvironment(uniforms: NativeSceneEnvironment, camera: NativeSceneCamera? = null): GeneratedEnvironment {
         check(!closed)
         val current = checkNotNull(nativeEnvironment)
+        // Identical clock receipts still complete the host handshake. No
+        // need to rebind every material while the arrival is in flight.
+        if (camera == null && current.uniforms.sameUniforms(uniforms)) return current
         val draws = owners?.snapshot().orEmpty().values.flatten()
         require(!uniforms.directColor || draws.none { it.lit } || uniforms.lighting.lights.any { it.type == "DirectionalLight" }) {
             "Native direct lit colour requires the generated directional-light contract"

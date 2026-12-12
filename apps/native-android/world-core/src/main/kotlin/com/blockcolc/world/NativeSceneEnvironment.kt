@@ -30,6 +30,14 @@ class NativeSceneEnvironment(lighting:SourceLighting,surfaceState:NativeSurfaceS
     val lighting:SourceLighting
     val surfaceState:NativeSurfaceState?
     val sky:NativeSkyState?
+
+    /** The first clock refresh usually repeats the exact sample already
+     * baked into this presentation. Compare the small immutable inputs,
+     * not the entire list of draw packets or just the weather kind. */
+    fun sameUniforms(other:NativeSceneEnvironment):Boolean = this===other || (
+        lighting==other.lighting && surfaceState==other.surfaceState && cloudColor==other.cloudColor &&
+            sky==other.sky && fogProjection==other.fogProjection && directColor==other.directColor && storm==other.storm
+        )
     init {
         fun vector(value:List<Float>,minimum:Float=0f,maximum:Float=1f):List<Float>{
             require(value.size==3&&value.all{it.isFinite()&&it in minimum..maximum})
