@@ -26,11 +26,11 @@ Submit only original work you can license under Apache-2.0. After review, select
 
 ## Friends and the focus report
 
-Each visit grant lets that friend see your settlement environment, built-in models, positions and progress and save a postcard. Custom designs appear as question marks. Visits exclude task names, notes, blueprint files and session details. Revocation stops access but cannot recall saved images. Turning off status sharing stops the corresponding focus lights.
+Friends is off by default. Regular friends must accept an invitation. In Friends settings, choose whether to share live status, activity names, start and end times, and daily focus totals. You can also adjust these settings on each friend’s card. Only friends with access to your status can see your focus indicator. The option to show friend houses is on by default. It only controls houses and their window lights for this account on this device. It does not affect the on-screen status panel or any sharing permissions.
 
-Joint construction needs both friends’ consent. Only focus sessions begun and completed after both opt in count toward shared progress. The server shows the pair only a combined score. Either person can reset it by leaving. Removing a friend or disabling Friends revokes the affected visit and construction grants.
+You choose separately who can see your settlement thumbnail. Existing visit permissions carry over. Friends with permission can see your settlement environment, built-in designs, building positions and progress on your card. Custom designs appear as question marks. The thumbnail excludes task names, notes, blueprint files and session details. Revoking permission stops future access but cannot recall images already saved.
 
-Friends is off by default. You can choose to share live status, the activity name, start and end times, or daily focus totals. Regular friends accept an invitation. Manage what they can see in Account or the friend’s details.
+This version removes separate visits, saving friends’ postcards and joint construction. Older clients still support authorized visits, postcards and joint construction by mutual consent. Only focus sessions begun and completed after both friends opt in count toward joint progress. The server shows only their combined progress to the pair. Either friend can reset it by leaving. Changing a friend’s thumbnail permission in this version also ends any joint construction with that friend. Removing a friend or disabling Friends revokes the affected thumbnail and joint construction permissions in both directions.
 
 You can issue a token to an external app and give it permission to report and settle your focus, or to read the data available to you from friends who have opted into external sharing. You can separately opt in to letting friends see your shares in their connected apps. The server keeps a token hash, name, permissions, and expiry. Revoking a token stops its future access.
 
