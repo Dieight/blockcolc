@@ -18,7 +18,6 @@ import com.blockcolc.preview.ui.*
 import com.blockcolc.storage.CloudWorkspace
 import com.blockcolc.world.generation.BuiltinBlueprintCatalog
 import java.io.File
-import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -30,15 +29,15 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** No request to the live service. The host fixture must positively identify
- * itself through the test-only endpoint before any synthetic accounts exist. */
+/** tools/start-mock-community.mjs supplies a temporary public test certificate
+ * to androidTest only. Never use the application CA or an external account. */
 @OptIn(ExperimentalTestApi::class)
 class CommunityRoundTripTest {
     @get:Rule val compose = createComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val transport by lazy {
-        CloudTransport(context,proxy=Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1",18888)))
+        CloudTransport(instrumentation.context, "https://127.0.0.1:17823", Proxy.NO_PROXY)
     }
     private fun api(session:CloudSession, path:String, body:JSONObject?=null) =
         transport.request("/v1/$path", if(body==null)"GET" else "POST", session.token, body?.toString())
@@ -69,8 +68,10 @@ class CommunityRoundTripTest {
     }
 
     @Test fun isolatedUsersVisitRevokeAndSendOneOriginalDesign() {
-        assumeTrue(InstrumentationRegistry.getArguments().getString("p3CloudTunnel")=="true")
-        check(transport.request("/v1/test/presence").getBoolean("localOnly"))
+        assumeTrue(InstrumentationRegistry.getArguments().getString("mockCommunity")=="true")
+        check(BuildConfig.NATIVE_DIAGNOSTICS)
+        val fixture = transport.request("/v1/test/presence")
+        check(fixture.getBoolean("localOnly") && fixture.getString("fixture") == "community-v1")
         val owner=register()
         val viewer=register()
         val frame=AtomicReference(CloudView())
