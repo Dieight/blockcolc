@@ -12,7 +12,7 @@
     "@capacitor/app": "^7.1.0",
     "@capacitor/core": "^7.4.3",
     "@capacitor/filesystem": "^7.1.8",
-    "@capacitor/local-notifications": "^7.0.3",
+    "@capacitor/local-notifications": "^9.0.0",
     "@capacitor/share": "^7.0.4",
     "@capacitor/status-bar": "^7.0.3",
     "@blockcolc/application": "file:../application"
