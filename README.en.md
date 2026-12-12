@@ -13,7 +13,7 @@ Blockcolc is a local-first Android focus timer that turns time spent into a bloc
 - Fixed rounds, end-time plans, a minimal clock and immersive focus. Optional automatic continuation, overtime, focus protection and system reminders.
 - Daily goals, a focus heatmap and time per task. Completed buildings keep a record of the work behind them, and achievements unlock study furnishings.
 - Four settlements, an indoor study, animals, day and night, and weather. The Paper Cut preset reduces rendering load.
-- A library of built-in, reward and imported blueprints with `.litematic` previews and import. Minecraft Java Edition 26.3 packs can provide models, textures, tinting and animations. Supported block entities also have static displays.
+- A library of built-in, reward and imported blueprints with `.litematic` previews and import. Minecraft Java Edition 26.3 and 26.4 packs can provide models, textures, tinting and animations. Supported block entities also have static displays.
 - JSON import and export, a merged daily backup and rollback points. Optional accounts sync records and preferences across devices, provide cloud backups and support friend activity sharing.
 - Simplified Chinese and English, pixel, system and mixed fonts, optional quick notes, date countdowns, nature recordings and rain audio that follows the weather.
 

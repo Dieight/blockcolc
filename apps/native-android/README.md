@@ -13,7 +13,7 @@
 | 核心 JVM | `:state-store` | 逐项 SQL、CAS、滚动每日合并备份与恢复控制 |
 | 核心 JVM | `:presentation-core` | 只读页面投影、表单草稿、偏好与奖励帧 |
 | 核心 JVM | `:export-core` | 专注快照与日汇总导出 |
-| 核心 JVM | `:world-core` | 引擎无关世界生成、地形、动物与 Java 26.3 资源包解析 |
+| 核心 JVM | `:world-core` | 引擎无关世界生成、地形、动物与 Java 26.3、26.4 资源包解析 |
 | Android 平台 | `:state-store-android` | Android 系统 SQLite 适配 |
 | Android 平台 | `:world-filament` | Filament 渲染线程、材质编译与 GPU 生命周期 |
 | Android 平台 | `:platform-audio` | 自然录音、雨声混合与媒体通知 |

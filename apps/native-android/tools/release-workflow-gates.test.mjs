@@ -63,3 +63,7 @@ test('both candidate kinds run the complete Gradle gate and cannot sign after an
   for (const essential of [':world-core:test', 'state-store-android', 'testReleaseUnitTest', 'lintRelease', 'checkAndroidJsonAbi'])
     assert.ok(aggregate.includes(essential));
 });
+
+test('no release channel bundles shared weather credentials', () => {
+  assert.doesNotMatch(workflow, /BLOCKCOLC_WEATHER_|WEATHER_(HOST|KEY)|nativeWeatherConfigFile/);
+});

@@ -6,8 +6,8 @@
 
 ## 正式版发布说明
 
-- **v3.2.0（开发中）**：`codex/native-beta` 持续预发布，变更说明见 [GitHub Releases](https://github.com/Dieight/blockcolc/releases)。
-- **v3.1.0（当前 `Latest`）**：[发布说明](../releases/v3.1.0.md) · [交付索引 /127](V127.md)
+- **v3.2.0（当前 `Latest`）**：[发布说明](../releases/v3.2.0.md) · [交付索引 /147](V147.md)
+- **v3.1.0**：[发布说明](../releases/v3.1.0.md) · [交付索引 /127](V127.md)
 - **v3.0.0**：[发布说明](../releases/v3.0.0.md)（原生 Android 客户端上线，含未单独发布的 v2.9.0 改动）
 - **v2.8.0**：[发布说明](../releases/v2.8.0.md)
 - **v2.7.0**：[发布说明](../releases/v2.7.0.md)

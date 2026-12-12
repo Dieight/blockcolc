@@ -7,7 +7,7 @@
 | 改动 | 常用入口 |
 | --- | --- |
 | 文档、模板 | 检查相对链接、标题锚点与 `npm run version:check`（无需全量测试或出包） |
-| 共享 TS / 工具 / 版本元数据 | `npm run test:fast`（依次运行 `version:check`、14 份工具单测、`typecheck` 与 workspaces 单测） |
+| 共享 TS / 工具 / 版本元数据 | `npm run test:fast`（依次运行 `version:check`、工具单测、`typecheck` 与 workspaces 单测） |
 | 账户与云同步服务 | `npm run test:cloud`（构建 `services/cloud/build/domain.mjs` 并运行全部 5 份服务端套件） |
 | 原生单一模块 | 对应 Gradle 单测，如 `:domain-core:test`、`:state-store:test`、`:focus-core:test`、`:presentation-core:test`、`:export-core:test`、`:world-core:test`、`:app:testReleaseUnitTest` |
 | 原生 UI / 动效 / 渲染 | 受影响的 `androidTest`（传 `-PnativeDiagnostics=true`，在模拟器或真机运行）并打开审看截图；着色器改动可补跑 `apps/native-android/tools/verify-*-shaders.mjs` |
@@ -42,7 +42,7 @@
 npm run package:local-builtins -w @blockcolc/litematic -- <输入目录>
 ```
 
-同步更新 `docs/assets/local-blueprints-manifest.json`、`docs/assets/local-blueprints.md` 与 `apps/native-android/ci-assets/local-blueprints.zip`。当前随包蓝图共 **101 份**（25 份基础资产 + 76 份目录资产，其中 61 份建筑、15 份每日奖励；精确数量以 `local-blueprints-manifest.json` 为准）。
+同步更新 `docs/assets/local-blueprints-manifest.json`、`docs/assets/local-blueprints.md` 与 `apps/native-android/ci-assets/local-blueprints.zip`。v3.2.0 随包校验 **102 份**蓝图资产，含 26 份基础资产和 76 份目录资产（61 份建筑、15 份每日奖励）。可建造的问号雕塑和提示选图的问号占位各占一份。
 
 ## GitHub 原生构建
 
@@ -61,7 +61,7 @@ npm run package:local-builtins -w @blockcolc/litematic -- <输入目录>
 
 在受保护 **`main`** 分支手动 `workflow_dispatch` 触发，按最小权限拆分为 4 段作业：
 1. **plan**：运行 `apps/native-android/tools/plan-native-release.mjs`（Node 24），按仓库变量 `BLOCKCOLC_SIGNED_SOURCE_BRANCHES` 解析白名单分支与 `source_sha`（`codex/native-beta` → `beta`、`issue-1-iris-rendering` → `iris-rendering`），读取 `source_sha` 的 `version.json`，并**按 APK 摘要和真实 AndroidManifest（不靠 release notes）对照受保护台账及 GitHub 所有已发布渠道，校验 `version_code` 严格递增**（高于历史最高已发构建号）。
-2. **compile**（`native-release-build`，关闭依赖缓存 `cache_dependencies: 'false'`）：检出 `source_sha`，新 Beta 不注入和风天气凭据，运行 `npm run test:fast` 与 `npm --prefix services/cloud test`；所有渠道在同一候选 SHA 上跑完整 `:nativeReleaseHostChecks`（包括 world-core、state-store-android、Android lint、JSON ABI），输出无签名 APK 与 `candidate.json`。
+2. **compile**（`native-release-build`，关闭依赖缓存 `cache_dependencies: 'false'`）：检出 `source_sha`，运行 `npm run test:fast` 与 `npm --prefix services/cloud test`。所有渠道在同一候选 SHA 上跑完整 `:nativeReleaseHostChecks`（包括 world-core、state-store-android、Android lint、JSON ABI），输出无签名 APK 与 `candidate.json`。现实天气使用运行时短期令牌。
 3. **sign**（`native-release-signing`）：在 `main` 检出下复核 `unsignedSha256`，执行 16 KiB `zipalign` 与正式证书签名，并由 `check-user-preview-package.mjs` 核验包名、证书指纹、版本（从 `source_sha` 读取 `version.json` 与 `local-blueprints-manifest.json`）、诊断符号已移除、16 KiB 对齐及内嵌云端根 CA（`blockcolc-cloud-ca.pem` **固定对照受保护 `main` 校验**，轮换 CA 需先合入 `main`）。
 4. **draft**（唯一持 `contents: write` 权限）：运行 `verify-native-release-draft.mjs`（Node 24），自动生成规范标题（如 `v3.2.0 Beta 14`）与含 `versionCode` 的元数据页脚，上传 APK 后立即回下载逐字节核对 SHA-256；勾选 `publish_test_release` 时公开为 Pre-release。
 
