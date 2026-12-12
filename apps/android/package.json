@@ -13,7 +13,7 @@
     "android:test": "cd android && gradlew.bat testDebugUnitTest lintDebug"
   },
   "dependencies": {
-    "@capacitor/android": "^7.4.3",
+    "@capacitor/android": "^9.1.1",
     "@capacitor/app": "^7.1.0",
     "@capacitor/core": "^7.4.3",
     "@capacitor/filesystem": "^7.1.8",
