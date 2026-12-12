@@ -153,6 +153,17 @@ vertex {
             float2 center = mod(cloud.xy + cloud.zw * elapsed + span * 0.5, span) - span * 0.5;
             // Source model matrices are already frozen in world coordinates.
             material.worldPosition.xz += center - cloud.xy;
+            // Measure the advected cell (not its seed) in camera space. A
+            // nearby rain cloud must not turn into an opaque full-screen wall.
+            // All corners shrink about one pivot, so both passes see the same
+            // silhouette. Beyond the soft band retain the original vertices.
+            highp vec4 cell = getWorldFromModelMatrix() * transform[3];
+            cell.xz += center - cloud.xy;
+            highp float radius = 0.5 * length(vec3(transform[0].x, transform[1].y, transform[2].z));
+            highp float gap = length((getViewFromWorldMatrix() * cell).xyz) - radius;
+            if (gap < 19.0) {
+                material.worldPosition.xyz = mix(cell.xyz, material.worldPosition.xyz, smoothstep(7.0, 19.0, gap));
+            }
             material.sourceNormal = float4(normalize(getWorldFromModelNormalMatrix() * transpose(inverse(mat3(transform))) * getCustom0().xyz), 0.0);
         }
         #ifndef BLOCKCOLC_CACHED_SHADOW
