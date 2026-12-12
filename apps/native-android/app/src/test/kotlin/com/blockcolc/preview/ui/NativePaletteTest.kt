@@ -24,6 +24,17 @@ class NativePaletteTest {
             }
         }
     }
+    @Test fun snappedClockUsesTheGlassInkWithoutChangingTheWorkbench() {
+        // A light-theme night scene measured behind both the clock and caption.
+        val night = Color(0xff192c47)
+        for (theme in listOf(NativePalette.light, NativePalette.dark)) {
+            assertEquals(theme.primary, theme.clockDetentInk(null))
+            val glass = theme.withGlassInk(Color.White)
+            assertEquals(NativePalette.dark.primary, glass.clockDetentInk(true))
+            assertTrue(contrast(glass.clockDetentInk(true), night) >= 4.5f)
+            assertEquals(NativePalette.light.primary, theme.withGlassInk(Color.Black).clockDetentInk(false))
+        }
+    }
     @Test fun nativeControlsDoNotInheritUnspecifiedMaterialAccentOrContainerRoles(){
         for(colors in listOf(NativePalette.light,NativePalette.dark)){
             assertEquals(colors.primary,colors.secondary);assertEquals(colors.primary,colors.tertiary)
