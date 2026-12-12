@@ -6,6 +6,18 @@ import org.junit.Test
 import java.util.TimeZone
 
 class NativeMaterialUniformsTest {
+    @Test fun twilightUsesOnlyTheUnusedSurfaceChannelAndLeavesTheSkyAndNoonIntact() {
+        val sky=checkNotNull(sample().sky)
+        fun packed(role:NativeSkyRole?,night:Float)=NativeMaterialUniforms.pack(role,sky,1.12f,true,true,nightFactor=night)
+        val noon=packed(null,0f)
+        assertArrayEquals(noon,packed(null,.22f),0f)
+        val dark=packed(null,1f)
+        assertEquals(1f,dark[2],1e-6f)
+        assertEquals(.5f,packed(null,.61f)[2],1e-6f)
+        for(i in noon.indices)if(i!=2)assertEquals(noon[i],dark[i],0f)
+        for(role in NativeSkyRole.entries)assertArrayEquals(packed(role,0f),packed(role,1f),0f)
+    }
+
     private fun sample(quality:NativeLightingQuality=NativeLightingQuality.HIGH)=NativeEnvironment.sample(1_792_886_400_000L,
         TimeZone.getTimeZone("UTC"),quality,40.0,240.0,100.0,override=NativeWeatherOverride(NativeWeatherKind.CLEAR))
     @Test fun directExposureAndMaterialPolicyUseOnlyPreviouslyUnusedSkyChannels(){

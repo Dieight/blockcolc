@@ -203,7 +203,8 @@ class PacketRenderer(
         if (draw.receivesWeather) draw.material.setParameter("weatherGround", weatherField?.texture ?: runtimeTexture(), weatherSurfaceSampler)
         draw.skyVisible = gpu.applySkyUniforms(draw.material, draw.environment?.sky, uniforms.sky, uniforms.lighting.exposure, uniforms.directColor,
             draw.toneMapped, state?.weather ?: NativeSurfaceWeather.DRY, weatherField?.bounds,
-            state?.season?.takeIf { draw.packet.owner == "world" }, draw.environment?.surface?.weatherWater == true)
+            state?.season?.takeIf { draw.packet.owner == "world" }, draw.environment?.surface?.weatherWater == true,
+            state?.nightFactor ?: 0f)
         if (draw.environment?.sky != null) attach(draw, true)
         val fog = uniforms.lighting.fog
         val color = fog?.color ?: listOf(0f, 0f, 0f)
@@ -937,7 +938,8 @@ class PacketRenderer(
             instance.setParameter("baseColor", cloudColor?.red ?: color.getDouble(0).toFloat(), cloudColor?.green ?: color.getDouble(1).toFloat(), cloudColor?.blue ?: color.getDouble(2).toFloat(), m.getDouble("opacity").toFloat())
             val skyVisible = gpu.applySkyUniforms(instance, environmentBinding?.sky, source.nativeSkyState, source.lighting.exposure, source.nativeDirect,
                 m.optBoolean("toneMapped", true), source.nativeSurfaceState?.weather ?: NativeSurfaceWeather.DRY, weatherField?.bounds,
-                source.nativeSurfaceState?.season?.takeIf { packet.owner == "world" }, environmentBinding?.surface?.weatherWater == true)
+                source.nativeSurfaceState?.season?.takeIf { packet.owner == "world" }, environmentBinding?.surface?.weatherWater == true,
+                source.nativeSurfaceState?.nightFactor ?: 0f)
             val uv = m.getJSONArray("uvTransform")
             instance.setParameter("uvRowU", if (atlas != null) 1f else uv.getDouble(0).toFloat(), if (atlas != null) 0f else uv.getDouble(3).toFloat(), if (atlas != null) 0f else uv.getDouble(6).toFloat())
             instance.setParameter("uvRowV", if (atlas != null) 0f else uv.getDouble(1).toFloat(), if (atlas != null) 1f else uv.getDouble(4).toFloat(), if (atlas != null) 0f else uv.getDouble(7).toFloat())

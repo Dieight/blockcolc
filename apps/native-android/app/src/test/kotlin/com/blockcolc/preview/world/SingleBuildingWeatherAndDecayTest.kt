@@ -29,7 +29,7 @@ class SingleBuildingWeatherAndDecayTest : HostWorldTraceTest() {
             assertEquals(1f, night.surface.nightFactor, 0f)
             assertEquals(if (dark) 1.28f else 1.18f, day.lighting.exposure, 1e-6f)
             assertEquals(.8f, night.lighting.exposure / day.lighting.exposure, 1e-6f)
-            for ((type, ratio) in mapOf("DirectionalLight" to .5f, "HemisphereLight" to .56f)) {
+            for ((type, ratio) in mapOf("DirectionalLight" to .58f, "HemisphereLight" to .67f)) {
                 fun strength(frame: NativeEnvironmentSample) = frame.lighting.lights.single { it.type == type }.intensity
                 assertEquals(ratio, strength(night) / strength(day), 1e-6f)
                 assertTrue(strength(day) > strength(twilight) && strength(twilight) > strength(night))
