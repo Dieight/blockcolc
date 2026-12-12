@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.drawText
 import com.blockcolc.presentation.*
 import com.blockcolc.preview.WorkspaceUiState
+import com.blockcolc.preview.world.WorldBuildingGallery
 import java.time.LocalDate
 
 @Composable fun NativeStatisticsPage(s:WorkspaceUiState,runtime:WorkspaceActions) {
@@ -33,6 +34,7 @@ import java.time.LocalDate
     runtime:WorkspaceActions,
     worldSelection:Pair<String,String>?,
     onOpenGallery:(()->Unit)?,
+    onOpenPeriod:((String?)->Unit)? = null,
     onRange:(String,String)->Unit={_,_->},
 ){
     val ui=LocalNativeUi.current;val workspace=s.workspace?:return
@@ -78,8 +80,23 @@ import java.time.LocalDate
             return@NativePageScroll
         }
 
-        if(onOpenGallery!=null) {
-            FormalTextAction(if(ui.language=="en")"View buildings" else "看建筑","cube",onOpenGallery)
+        val exhibits = remember(workspace,summary,onOpenPeriod != null) {
+            if (onOpenPeriod == null) emptyMap()
+            else WorldBuildingGallery(s,null,summary).buildings.associateBy { it.id }
+        }
+        if (onOpenGallery != null) {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                if (onOpenPeriod != null && exhibits.isNotEmpty()) {
+                    FormalTextAction(ui.text("本段建筑"),"cube",{ onOpenPeriod(null) },
+                        Modifier.weight(1f).heightIn(min=48.dp))
+                } else {
+                    NativeText(ui.text("这段时间没有对应的建筑"),
+                        NativeTextRole.CAPTION,Modifier.weight(1f),colors.onSurfaceVariant)
+                }
+                FormalTextAction(ui.text("全部建筑"),"",onOpenGallery,
+                    Modifier.weight(1f).heightIn(min=48.dp))
+            }
         }
 
         // Frameless L14 Golden-Angle Constellation
@@ -88,15 +105,22 @@ import java.time.LocalDate
                 NativeText(ui.text("时间花在了哪里"),NativeTextRole.CAPTION,Modifier.weight(1f),color=colors.onSurfaceVariant)
                 NativeInfoAction(ui.text("时间花在了哪里"),ui.text("每个像素约占 1%；文字为实际投入。"))
             }
-            val groups=summary.targets.groupBy{it.projectId}.values.map{items->items.first() to items.sumOf{it.durationMs}}.sortedWith(compareBy<Pair<TimeTarget,Long>>{it.first.unknown}.thenByDescending{it.second})
+            val groups = summary.targets.groupBy { if (onOpenPeriod == null) it.projectId else it.buildingId ?: it.projectId }
+                .values.map { items ->
+                    val first = items.first()
+                    val cycle = exhibits[first.buildingId]?.cycleNumber
+                    val label = if (cycle == null) first else first.copy(projectTitle = first.projectTitle +
+                        if (ui.language == "en") " · No. $cycle" else " · 第 $cycle 座")
+                    label to items.sumOf { it.durationMs }
+                }.sortedWith(compareBy<Pair<TimeTarget,Long>> { it.first.unknown }.thenByDescending { it.second })
             if(groups.isEmpty())NativeText(ui.text("开始一次专注，投入会在这里留下记录。"),NativeTextRole.CAPTION,Modifier.padding(vertical=12.dp),colors.onSurfaceVariant)
             else {
                 val visible=if(groups.size<=6)groups else {
                     val unknown=groups.filter{it.first.unknown};val known=groups.filterNot{it.first.unknown};val limit=if(unknown.isEmpty())5 else 4
                     val rest=known.drop(limit)
-                    known.take(limit)+if(rest.isEmpty())emptyList()else listOf(rest.first().first.copy(key="other",projectId="other",projectTitle=ui.text("其他 {0} 项任务",rest.size)) to rest.sumOf{it.second})+unknown
+                    known.take(limit)+if(rest.isEmpty())emptyList()else listOf(rest.first().first.copy(key="other",projectId="other",buildingId=null,projectTitle=ui.text("其他 {0} 项任务",rest.size)) to rest.sumOf{it.second})+unknown
                 }
-                NativeAllocationField(visible)
+                NativeAllocationField(visible,exhibits.keys,onOpenPeriod)
             }
         }
 

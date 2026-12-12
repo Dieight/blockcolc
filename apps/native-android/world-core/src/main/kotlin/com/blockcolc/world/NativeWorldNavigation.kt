@@ -69,7 +69,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             selected=home.selected;fitted=home.fitted;minimum=home.minimum;maximum=home.maximum
             val flight=CameraTransition(target,home.target,distance,home.distance,pitch,home.pitch,azimuth,nearestBearing(azimuth,home.azimuth),
                 920_000_000L,arcLift=(distance*.035).coerceIn(.8,3.4),cinematic=true,gallery=true)
-            opening=flight
+            startFlight(flight)
             if(reduceCameraMotion || camera.preview){flight.elapsed=flight.durationNs;applyOpening(flight)}
         }else if (!manualComposition && !touching) cue?.let { composeShot(it, false) }
     }
@@ -106,7 +106,61 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         var previous:Long?=null,var elapsed:Long=0,
         val cinematic:Boolean=false,val room:Boolean=false,val gallery:Boolean=false,
         val fromFov:Double?=null,val toFov:Double?=null,
+        var incoming: FlightSpeed? = null,
     )
+    private data class FlightSpeed(val aim: BlockPoint, val logRange: Double, val pitch: Double,
+                                   val bearing: Double, val fov: Double)
+    private data class FlightPose(val aim: BlockPoint, val range: Double, val pitch: Double,
+                                  val bearing: Double, val fov: Double?)
+
+    // A rapid return may reverse a gallery flight before it reaches a roof. Start
+    // at the displayed pose, including its velocity, rather than at either stop.
+    // Retain only five derivatives; repeated interruptions cannot form a chain.
+    private fun startFlight(next: CameraTransition) {
+        val prior = opening
+        if (prior != null && prior.cinematic && next.cinematic && !prior.room && !next.room &&
+            !reduceCameraMotion && !camera.preview && district != null) {
+            val dt = min(1_000_000L, prior.elapsed)
+            if (dt == 0L) next.incoming = prior.incoming else {
+                val a = prior.pose(prior.elapsed - dt)
+                val b = prior.pose(prior.elapsed)
+                val k = 1e9 / dt
+                next.incoming = FlightSpeed(
+                    BlockPoint((b.aim.x-a.aim.x)*k,(b.aim.y-a.aim.y)*k,(b.aim.z-a.aim.z)*k),
+                    ln(b.range/a.range)*k, (b.pitch-a.pitch)*k, (b.bearing-a.bearing)*k,
+                    if (a.fov != null && b.fov != null) (b.fov-a.fov)*k else 0.0)
+            }
+        }
+        opening = next
+    }
+
+    private fun CameraTransition.pose(at: Long): FlightPose {
+        val p = (at / durationNs.toDouble()).coerceIn(0.0,1.0)
+        val ease = if (isOpening || cinematic) p*p*(3-2*p) else 1.0-(1.0-p).pow(3)
+        // Easing the arc as well as the target removes the vertical kick at both ends.
+        val lift = if (arcLift > 0.0 && p < 1.0) sin(PI * if (cinematic) ease else p) * arcLift else 0.0
+        val dx = to.x-from.x
+        val dz = to.z-from.z
+        val bend = if (gallery) lift*.55/max(.001,hypot(dx,dz)) else 0.0
+        val speed = incoming
+        val t = at / 1e9
+        // Hermite tangent, derivative 1 at handoff, 0 after 160ms. A physical
+        // touch still cancels the shot immediately via gesture(true).
+        val tail = t * (1.0 - t / .16).coerceAtLeast(0.0).pow(2)
+        val aim = if (p>=1.0) to else BlockPoint(
+            from.x+dx*ease-dz*bend+(speed?.aim?.x ?: 0.0)*tail,
+            from.y+(to.y-from.y)*ease+lift+(speed?.aim?.y ?: 0.0)*tail,
+            from.z+dz*ease+dx*bend+(speed?.aim?.z ?: 0.0)*tail)
+        val range = when {
+            p <= 0.0 -> fromDistance
+            p >= 1.0 -> toDistance
+            else -> exp(ln(fromDistance)+(ln(toDistance)-ln(fromDistance))*ease+(speed?.logRange ?: 0.0)*tail)
+        }
+        return FlightPose(aim,range,
+            fromPitch+(toPitch-fromPitch)*ease+(speed?.pitch ?: 0.0)*tail,
+            fromAzimuth+(toAzimuth-fromAzimuth)*ease+(speed?.bearing ?: 0.0)*tail,
+            if (fromFov != null && toFov != null) fromFov+(toFov-fromFov)*ease+(speed?.fov ?: 0.0)*tail else null)
+    }
     private var opening:CameraTransition?=null
     val openingActive:Boolean get()=opening?.isOpening==true
     val transitionActive:Boolean get()=opening!=null || roomCrossing!=null
@@ -466,7 +520,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             CameraTransition(fromTarget, aim, fromDistance, toDistance, pitch, districtPitch, azimuth,
                 nearestBearing(azimuth, districtBearing), duration, arcLift = arc, cinematic = true,gallery=gallery,fromFov=outdoorFov,toFov=shotFov)
         }
-        opening = transition
+        startFlight(transition)
         val settled = transition.from == transition.to && abs(transition.fromDistance - transition.toDistance) < 1e-7 &&
             abs(transition.fromPitch - transition.toPitch) < 1e-7 && abs(transition.fromAzimuth - transition.toAzimuth) < 1e-7
         if (reduceCameraMotion || camera.preview || settled && !celebrate) {
@@ -489,14 +543,12 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             if (p >= 1.0) opening = null
             return
         }
-        if(value.fromFov!=null && value.toFov!=null)outdoorFov=value.fromFov+(value.toFov-value.fromFov)*eased
-        val lift=if(value.arcLift>0.0)sin(PI*p)*value.arcLift else 0.0
-        val dx=value.to.x-value.from.x;val dz=value.to.z-value.from.z
-        val bend=if(value.gallery)lift*.55/max(.001,hypot(dx,dz)) else 0.0
-        target=if(p>=1.0 && value.gallery)value.to else BlockPoint(value.from.x+dx*eased-dz*bend,value.from.y+(value.to.y-value.from.y)*eased+lift,value.from.z+dz*eased+dx*bend)
-        distance=when{p<=0.0->value.fromDistance;p>=1.0->value.toDistance;else->exp(ln(value.fromDistance)+(ln(value.toDistance)-ln(value.fromDistance))*eased)}
-        pitch=value.fromPitch+(value.toPitch-value.fromPitch)*eased
-        azimuth=value.fromAzimuth+(value.toAzimuth-value.fromAzimuth)*eased
+        val pose = value.pose(value.elapsed)
+        pose.fov?.let { outdoorFov = it }
+        target = pose.aim
+        distance = pose.range
+        pitch = pose.pitch
+        azimuth = pose.bearing
         if(p>=1.0)opening=null
     }
     fun resetView(){
@@ -517,7 +569,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         // The wider portrait lens brings the eye closer to the foreground controls.
         // Reduce fine yaw in proportion to that shorter arm so the ruler stays within reach.
         val closeLensScale=(camera.fov/outdoorFov).coerceAtMost(1.0)
-        val fine=(horizontalFov*.010).coerceIn(.0027,.0063)*closeLensScale
+        val fine=(horizontalFov*.0064).coerceIn(.00165,.0044)*closeLensScale
         val gain=if(near)fine+( .0095-fine)*((abs(dx)-9)/31).coerceIn(0.0,1.0) else .011
         azimuth+=dx*gain;if(district!=null)userBearing=azimuth
         pitch=(pitch+dy*(if(near).0027 else .0045)).coerceIn((if(district!=null)1 else 24)*PI/180,64*PI/180)}

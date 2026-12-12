@@ -181,6 +181,8 @@ def main():
     failures = []
     for profile, orientation in ((p, o) for p in profiles for o in orientations):
         group = f"r{args.round}-{orientation}-{profile}-{args.quality}" + ("-timber" if args.project == "archive-house" else "") + ("-" + args.case_id if args.case_id else "")
+        if len(group) > 56:
+            parser.error(f"Group name exceeds the device limit (56): {group}. Shorten --case-id.")
         run_ok = True
         video_error = False
         if not args.collect_only:

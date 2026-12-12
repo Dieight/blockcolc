@@ -193,6 +193,14 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private var interfacePackets:WorldInterfacePackets?=null
     private data class InkHit(val projection:com.blockcolc.world.WorldScreenProjection,val top:Int,
                               val packets:WorldInterfacePackets,val world:NativeWorldPickIndex,val targets:List<WorldInterfaceTarget>) {
+        fun visibleBuildingAt(x: Float, y: Float): String? {
+            val ray = projection.ray(x.toDouble(),y.toDouble()-top)
+            val hit = world.pick(ray) ?: return null
+            val word = packets.layout.pick(ray,com.blockcolc.world.WorldInkPlane(projection.frame))
+            if (word != null && word.second <= hit.distance) return null
+            if (packets.occlusion.blocked(ray,hit.distance) || world.occluded(ray,hit.distance)) return null
+            return hit.id
+        }
         fun target(x:Float,y:Float,predicate:(String)->Boolean):WorldInterfaceTarget?{
             if(targets.none{predicate(it.id) && x in it.left..it.right && y in it.top..it.bottom})return null
             val ray=projection.ray(x.toDouble(),y.toDouble()-top)
@@ -206,7 +214,8 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private data class DayDrag(val hit:InkHit,val first:String,var last:String=first)
     @Volatile private var visibleInk:InkHit?=null
     private var heldScale:ScaleDrag?=null
-    private data class GalleryDrag(val track:WorldInterfaceTarget?,val building:String?,val x:Float,val y:Float)
+    private data class GalleryDrag(val track:WorldInterfaceTarget?,val building:String?,val x:Float,val y:Float,
+                                   val touch:com.blockcolc.world.WorldGalleryTouch)
     private var heldGallery:GalleryDrag?=null
     private var heldDay:DayDrag?=null
     private var scaleStartX=0f
@@ -218,6 +227,8 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     @Volatile private var settledShot:com.blockcolc.world.WorldInterfaceShot?=null
     @Volatile var outdoorUserBearing:Double?=null
         private set
+    /** Read-only mesh query in this view's coordinates. No dispatch or camera mutation. */
+    fun visibleBuildingAt(x: Float, y: Float): String? = visibleInk?.visibleBuildingAt(x,y)
     override fun interfaceTargets():List<WorldInterfaceTarget> = projectedInterface
     override fun settledInterfaceShot()=settledShot
     var onInterfaceAction:(String)->Unit = {}
@@ -1282,12 +1293,11 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             motionTime=event.eventTime;flingX=0.0;flingY=0.0
             if(touch?.packets?.layout?.scene?.shot==com.blockcolc.world.WorldInterfaceShot.GALLERY){
                 val track=touch.target(event.x,event.y){it=="gallery/track"}
-                val ray=touch.projection.ray(event.x.toDouble(),event.y.toDouble()-touch.top)
-                val hit=if(track==null)touch.world.pick(ray) else null
-                val letter=touch.packets.layout.pick(ray,com.blockcolc.world.WorldInkPlane(touch.projection.frame))
-                if(track!=null || hit!=null && hit.id==touch.packets.layout.scene.buildingId &&
-                    (letter==null || letter.second>hit.distance) && !touch.packets.occlusion.blocked(ray,hit.distance) && !touch.world.occluded(ray,hit.distance)){
-                    heldGallery=GalleryDrag(track,hit?.id,event.x,event.y)
+                val id=if(track==null)touch.visibleBuildingAt(event.x,event.y) else null
+                if(track!=null || id!=null && id==touch.packets.layout.scene.buildingId){
+                    heldGallery=GalleryDrag(track,id,event.x,event.y,
+                        com.blockcolc.world.WorldGalleryTouch(id,track!=null && event.x<track.x,
+                            touchSlop.toFloat(),density.toFloat()))
                     parent?.requestDisallowInterceptTouchEvent(true);render.post{navigation?.gesture(true)}
                     return true
                 }
@@ -1312,6 +1322,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
             when(event.actionMasked){
                 MotionEvent.ACTION_MOVE -> {
                     val dx=event.x-drag.x;val dy=event.y-drag.y
+                    drag.touch.move(dx,dy)
                     if(drag.building!=null && abs(dy)>touchSlop && abs(dy)>abs(dx)*1.3){
                         heldGallery=null;touchMoved=true;multiTouch=false
                         downX=drag.x;downY=drag.y;lastX=event.x;lastY=event.y;onCameraMoved?.invoke()
@@ -1321,14 +1332,9 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 MotionEvent.ACTION_UP -> {
                     heldGallery=null;parent?.requestDisallowInterceptTouchEvent(false)
                     val dx=event.x-drag.x;val dy=event.y-drag.y
-                    val action=when{
-                        abs(dx)>18*density && abs(dx)>abs(dy) -> if(drag.building!=null){
-                            if(dx<0)"gesture/next" else "gesture/previous"
-                        } else if(dx<0)"gallery/next" else "gallery/previous"
-                        hypot(dx,dy)<=touchSlop -> drag.building?.let{"building/tap/"+it} ?:
-                            if(event.x<checkNotNull(drag.track).x)"gallery/previous" else "gallery/next"
-                        else -> null
-                    }
+                    val scene = visibleInk?.packets?.layout?.scene
+                    val action = if (scene?.shot == com.blockcolc.world.WorldInterfaceShot.GALLERY &&
+                        (drag.building == null || drag.building == scene.buildingId)) drag.touch.finish(dx,dy) else null
                     render.post{navigation?.releaseTap();lastPickId=drag.building?:drag.track?.id;pickCount++}
                     action?.let(onInterfaceAction)
                 }

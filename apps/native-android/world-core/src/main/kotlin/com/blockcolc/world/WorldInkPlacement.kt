@@ -70,9 +70,9 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             if(close){
                 val left=if(wide).22 else .29
                 if(o===hero)return Mark(left,.681,if(wide).31 else .52,.186,.64)
-                if(o.id=="clock/scale")return Mark(left,.681+.137*short/height,if(wide).26 else .43,.075,.61)
-                if(o.id=="clock/info")return Mark(if(wide).762 else .701,.186,if(wide).208 else .279,.132,.92)
-                if(o.id=="timer/start")return Mark(left,.681+.152*short/height,if(wide).26 else .43,.093,.62)
+                if(o.id=="clock/scale")return Mark(left,.681+.137*short/height,if(wide).26 else .43,.075,.64)
+                if(o.id=="clock/info")return Mark(if(wide).762 else .701,.186,if(wide).208 else .292,.146,.92)
+                if(o.id=="timer/start")return Mark(left,.681+.152*short/height,if(wide).26 else .43,.093,.64)
                 if(o.id=="overview/open")return Mark(.79,.756,if(wide).18 else .27,.09,.73)
                 if(o.id=="cancel/prepared")return Mark(.79,.846,if(wide).20 else .31,.087,.73)
                 if(o.action=="open/end")return Mark(if(wide).34 else .63,.755,.25,.08,.60)
@@ -80,10 +80,10 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             }
             if(shot==WorldInterfaceShot.GALLERY){
                 return when(o.id){
-                    "gallery/subject" -> Mark(if(wide).255 else .38,.738,if(wide).40 else .65,.255,.72)
+                    "gallery/subject" -> Mark(if(wide).255 else .38,.744,if(wide).40 else .65,.188,.72)
                     "gallery/previous" -> Mark(.17,.79,if(wide).16 else .28,.15,.73)
                     "gallery/next" -> Mark(.82,.79,if(wide).16 else .28,.15,.73)
-                    "gallery/track" -> Mark(.822,if(wide).154 else .122,if(wide).19 else .25,.083,.91)
+                    "gallery/track" -> Mark(.822,if(wide).154 else .122,if(wide).19 else .27,.094,.91)
                     "gallery/exit" -> Mark(.50,.915,.37,.103,.69)
                     else -> actions(ordinary.filterNot{it.id in setOf("gallery/previous","gallery/next","gallery/track","gallery/exit")},o,.65,.705)
                 }
@@ -203,15 +203,46 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             m.copy(x=if(wide)m.x+readoutOffset.first else max(.309,m.x+readoutOffset.first),y=m.y+readoutOffset.second)else m
         val back=NativeWorldNavigation.sub(projection.frame.eye,projection.frame.target)
         data class Anchor(val mark:Mark,val position:Position,val plane:WorldInkPlane)
-        val marks=layout.objects.associate{item->
+        val marks=layout.objects.associateTo(linkedMapOf()){item->
             val m=offset(mark(item.obj))
             val plane=WorldInkPlane.fromNormal(back,when{m.x<.46->-8.5;m.x>.63->10.0;else->3.1},if(m.y<.42)-2.8 else 3.0)
             item.obj.id to Anchor(m,position(m),plane)
         }
+        // The time, ruler and start command form one instrument. Each footprint first
+        // checks the world independently; the closest safe tilted plane wins. Keep the
+        // ray of each centre (and its apparent size) while bringing the others forward.
+        // Pick geometry, lettering and motion now share this physical plane.
+        if (close && hero != null) {
+            val group = listOf(hero.id, "clock/scale", "timer/start").filter { it in marks }
+            if (group.size > 1) {
+                val face = marks.getValue(hero.id).plane
+                val normal = face.normal
+                val planeOffset = group.maxOf { id -> NativeWorldNavigation.dot(normal,marks.getValue(id).position.center) }
+                for (id in group) {
+                    val anchor = marks.getValue(id)
+                    val p = anchor.position
+                    val ray = projection.ray(anchor.mark.x*width,anchor.mark.y*height)
+                    val divisor = NativeWorldNavigation.dot(normal,ray.direction)
+                    if (divisor >= -1e-8) continue
+                    val along = (planeOffset - NativeWorldNavigation.dot(normal,ray.origin)) / divisor
+                    if (along <= 0.0) continue
+                    val old = NativeWorldNavigation.dot(NativeWorldNavigation.sub(p.center,ray.origin),ray.direction)
+                    val scale = if (projection.orthographic || old <= 0.0) 1.0 else along / old
+                    val center = BlockPoint(ray.origin.x + along*ray.direction.x,ray.origin.y + along*ray.direction.y,
+                        ray.origin.z + along*ray.direction.z)
+                    marks[id] = anchor.copy(position=p.copy(center=center,width=p.width*scale,height=p.height*scale),plane=face)
+                }
+            }
+        }
         val objects=layout.objects.map{item->
             val anchor=marks.getValue(item.obj.id);val p=anchor.position
             // The title, seven-day trace and figure open the same real statistics page.
-            val touchHeight=if(item.obj.id=="overview/summary")p.height*1.24 else p.height
+            val touchHeight = when (item.obj.id) {
+                "overview/summary" -> p.height*1.24
+                // Keep the counter visually quiet while giving each half a thumb-sized hit area.
+                "gallery/track" -> p.height*1.38
+                else -> p.height
+            }
             val touchWidth=when{
                 close && item.obj===hero->p.width*.79
                 close && item.obj.id in setOf("clock/scale","timer/start")->p.width*.87
@@ -234,7 +265,11 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                     WorldInkType.SKY_NAV -> .78 to .62
                     WorldInkType.CAPTION -> .84 to .74
                     WorldInkType.DATE -> .83 to .81
-                    WorldInkType.LABEL -> .85 to .74
+                    WorldInkType.LABEL -> if (close && word.sourceId in setOf("clock/scale","timer/start")) {
+                        // The compiler pins each label to its leading edge. Reuse
+                        // the same left margin for time, ruler and start text.
+                        (.77 * (if (wide) .31 else .52) / source.mark.w) to .74
+                    } else .85 to .74
                     else -> .93 to .87
                 }
                 WorldInkDetail.CAPTION_ABOVE -> if(word.sourceId=="overview/summary").94 to .32 else .77 to .25

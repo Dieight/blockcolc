@@ -25,7 +25,8 @@ internal data class WorldWorkspaceDraft(
     val setting:String="", val confirm:String="", val pending:String?=null, val message:String="",
     val returnSection:String="", val reason:String?=null, val retryInput:WorldHostAction?=null,
     val quickMinutes:Int?=null, val previewMinutes:Int?=null, val armed:Boolean=false, val fromOverview:Boolean=false,
-    val galleryBuilding:String?=null, val countdownName:String?=null, val startingQuick:Boolean=false,
+    val galleryBuilding:String?=null, val galleryPeriod:Boolean=false, val galleryOrigin:String?=null,
+    val countdownName:String?=null, val startingQuick:Boolean=false,
     val destinationIndex:Int=0,
     val editBlueprint:String="builtin-small-workshop", val createHabit:Boolean=false, val roomItem:String?=null,
 )
@@ -103,7 +104,7 @@ internal object WorldWorkspaceProjection {
             else->WorldInterfaceSite.CLOCK
         }
         val section=draft.section
-        val gallery=if(page=="statistics" && section in setOf("gallery", "gallery-detail")) WorldBuildingGallery(s,draft.galleryBuilding) else null
+        val gallery=if(page=="statistics" && section in setOf("gallery", "gallery-detail")) WorldBuildingGallery(s,draft.galleryBuilding,if (draft.galleryPeriod) draft.statisticsRange(s) else null) else null
         when{
             section=="confirm"->{b.display(b.tr("确认操作","Confirm action"),draft.message);b.action("confirm/yes","确认","Confirm");b.action("confirm/no","取消","Cancel")}
             section=="reasons"->{b.display(b.tr("离开原因","Reason for ending"));b.entries(FocusEndReason.entries){reason,_->b.action("reason/"+reason.key,reasonZh(reason),reasonEn(reason))};b.back()}
@@ -327,7 +328,7 @@ internal object WorldWorkspaceProjection {
             val level=when{ms==0L->0;ms<10800000L->1;ms<21600000L->2;ms<32400000L->3;else->4}
             b.item("day/"+key,day.dayOfMonth.toString(),key,WorldInterfaceRole.CELL,level=level,selected=key in low..high,
                 rangeStart=key==low,rangeEnd=key==high)}
-        b.action("gallery/open", "看建筑", "Buildings")
+        b.action("gallery/open", "全部建筑", "All buildings")
         b.action("stats/directory", "浏览记录", "Explore records")
     }
     fun activate(action:String,page:String,s:WorkspaceUiState,draft:WorldWorkspaceDraft,actions:WorkspaceActions,now:Long)=

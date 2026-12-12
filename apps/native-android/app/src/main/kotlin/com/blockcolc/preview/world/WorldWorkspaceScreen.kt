@@ -310,11 +310,12 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             id == "overview/back" && scene.shot == WorldInterfaceShot.OVERVIEW ||
             id.startsWith("gallery/") && scene.shot == WorldInterfaceShot.GALLERY ||
             id.startsWith("week/") && page == "statistics" && memory.draft.section.isEmpty())
-        val buildingTap = id.startsWith("building/tap/") && (scene.shot in setOf(WorldInterfaceShot.OVERVIEW, WorldInterfaceShot.GALLERY) ||
-            page == "statistics" && memory.draft.section.isEmpty())
+        val spatialHit = scene.acceptsSpatialHit(id) { picked ->
+            s.workspace?.memories?.buildings?.any { it.id == picked } == true
+        }
         val days=if(id.startsWith("day-range/"))id.split('/').drop(1) else emptyList()
         val dateRange=days.size==2 && days.all{day->scene.objects.any{it.id=="day/"+day&&it.role==WorldInterfaceRole.CELL}}
-        if(!scrub && !dateRange && !gestureTravel && !buildingTap && scene.objects.none{it.action==id} && !(id=="back"&&memory.draft.section.isNotEmpty()))return
+        if(!scrub && !dateRange && !gestureTravel && !spatialHit && scene.objects.none{it.action==id} && !(id=="back"&&memory.draft.section.isNotEmpty()))return
         if(id=="countdown/remove"){memory.draft=countdown.submit(id,"",memory.draft);return}
         countdown.input(id,memory.draft,today)?.let{memory.start(it);return}
         if(id=="style/classic" && page !in setOf("timer","tasks","statistics","settings"))pageSelection.value="timer"
@@ -389,7 +390,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         if(!openingReleased) WorldOpeningLayer(currentOutline,preparedOutline,startupScene,
             geometryReady=geometryReady&&!openingFailed,frameReady=frameReady&&s.ready&&!openingFailed,
             foreground=foreground,reduceMotion=LocalNativeUi.current.reduceMotion,
-            english=english,onSettings=if(s.ready&&page=="timer"){{travel("settings")}}else null,
+            english=english,onSettings=if(s.ready&&page=="timer"&&pageDepth==WorldPageDepth.WORLD&&activeSheet==null){{travel("settings")}}else null,
             showReadouts=s.ready&&pageDepth==WorldPageDepth.WORLD&&activeSheet==null,
             onRetry=if(openingFailed)::retryWorld else null,
             onHandoff={openingReleased=true})
@@ -426,7 +427,11 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
                 NativePageState("world/statistics",statisticsScroll,statisticsMemory) {
                     val last=currentDraft.endDay?:today.toString()
                     val first=currentDraft.startDay?:last
-                    NativeStatisticsPage(s,runtime,first to last,onOpenGallery={action("gallery/open")}){a,b->
+                    NativeStatisticsPage(s,runtime,first to last,onOpenGallery={action("gallery/open")},
+                        onOpenPeriod={ buildingId ->
+                            val id = if (buildingId == null) "gallery/period" else "gallery/period/$buildingId"
+                            apply(WorldWorkspaceProjection.activate(id,page,s,memory.draft,runtime,runtime.focusNow()))
+                        }){a,b->
                         apply(WorldWorkspaceProjection.activate("day-range/$a/$b",page,s,memory.draft,runtime,runtime.focusNow()))
                     }
                 }

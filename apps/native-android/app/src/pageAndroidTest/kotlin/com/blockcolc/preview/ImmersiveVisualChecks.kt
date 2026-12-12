@@ -57,6 +57,18 @@ internal fun prepareImmersiveVisuals(test: ImmersivePageInstrumentation) {
             coordinator.confirm("fit-plan", fitPlan(test, project), System.currentTimeMillis())
         }
     }
+    // Install the requested sun before launching the activity. Delaying until
+    // after launch allowed the first facade survey to use the device clock.
+    val minute = test.arguments.getString("visualStartMinutes")?.toInt() ?: if (director) 1020 else null
+    if (minute != null) {
+        require(minute in 0..1439)
+        val weather = NativeDebugWeather.entries.single { it.wire == test.arguments.getString("visualWeather","clear") }
+        test.worldUi {
+            val context = test.targetContext
+            NativeEnvironmentSession.get(context,PreviewRuntime.get(context),NativeAudioController.get(context))
+                .debug(NativeWorldDebug(true,weather,minute))
+        }
+    }
 }
 
 internal fun waitForVisual(label: String, timeout: Long = 60_000, predicate: () -> Boolean) {

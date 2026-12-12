@@ -38,6 +38,9 @@ class NativeWorldSession(context:Context,deliver:(Runnable)->Unit,directory:File
         WorldPlanBuilder(sources=NativeBlueprintSources(renderCache=blueprints),terrainCache=terrain,sceneryCache=scenery,
             structures=com.blockcolc.world.generation.OriginalStructureCache(storage=structures))
     },resourcePreparation=resources::prepare,closeResourcePreparation=resources::close,packetAllocator=packetAllocator,
+        onTiming=if(com.blockcolc.preview.BuildConfig.DEBUG) { message ->
+            android.util.Log.i("BlockcolcWorldChange",message)
+        } else null,
         packetCompilerFactory={synchronized(gate){
             NativeWorldPacketCompiler(signRasterizer,packetAllocator,true,caches?.staticWorld,caches?.paperWorld,compactGeometry)
         }})

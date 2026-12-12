@@ -90,7 +90,26 @@ internal object WorldWorkspaceActions {
         }
         fun ask(command:String,zh:String,en:String)=result(d.copy(section="confirm",returnSection=d.section,confirm=command,message=localized(s,zh,en)))
         fun edit(id:String,zh:String,en:String,initial:String="")=result(host=WorldHostAction("text",id,localized(s,zh,en),initial))
-        fun nav(key:String)=result(step(d,"").copy(returnSection="",fromOverview=key!="timer"&&(d.section in setOf("overview", "overview-directory")||d.fromOverview)),WorldHostAction("page",key))
+        fun nav(key: String): WorldWorkspaceOutcome {
+            val overview = d.section == "overview" || d.section == "overview-directory"
+            var next = step(d, "").copy(returnSection = "", galleryBuilding = null,
+                galleryPeriod = false, galleryOrigin = null, fromOverview = key != "timer" && (overview || d.fromOverview))
+            // The seven-day figure is a real link to the days that produced it.
+            if (key == "statistics" && d.section == "overview") {
+                s.workspace?.today?.let { today ->
+                    next = next.copy(startDay = LocalDate.parse(today).minusDays(6).toString(),
+                        endDay = today, calendarWeek = 0, selectingRange = false)
+                }
+            }
+            return result(next, WorldHostAction("page", key))
+        }
+        fun leaveGallery(): WorldWorkspaceOutcome {
+            val origin = d.galleryOrigin
+            val next = step(d, origin.orEmpty()).copy(galleryBuilding = null,
+                galleryPeriod = false, galleryOrigin = null)
+            return if (origin == null) result(next)
+                else result(next.copy(fromOverview = false), WorldHostAction("page", "timer"))
+        }
         val value=action.substringAfter('/')
         val project=selectedProject(s,d)
         if(action=="overview/open")return result(step(d,"overview").copy(fromOverview=false),WorldHostAction("page","timer"))
@@ -114,17 +133,17 @@ internal object WorldWorkspaceActions {
         if (action.startsWith("building/tap/")) {
             val id = action.removePrefix("building/tap/")
             val building = s.workspace?.memories?.buildings?.find { it.id == id } ?: return result()
-            if (d.section in setOf("overview", "overview-directory") && building.projectId == s.activeProject) {
+            val overview = d.section == "overview" || d.section == "overview-directory"
+            if (overview && building.active && building.id == s.activeProject) {
                 return result(step(d, "").copy(fromOverview = false), WorldHostAction("page", "timer"))
             }
-            if (page == "statistics" || d.section in setOf("overview", "overview-directory")) {
-                val gallery = WorldBuildingGallery(s, building.id)
-                if (gallery.current?.id != building.id) return result()
-                if (d.section in setOf("gallery", "gallery-detail") && d.galleryBuilding == building.id) {
-                    return result(step(d, "").copy(galleryBuilding = null))
-                }
-                return result(step(d, "gallery").copy(galleryBuilding = building.id,
-                    fromOverview = d.fromOverview || d.section in setOf("overview", "overview-directory")), WorldHostAction("page", "statistics"))
+            if (d.section in setOf("gallery", "gallery-detail")) {
+                return if (id == d.galleryBuilding) leaveGallery() else result()
+            }
+            if (overview || page == "statistics" && d.section.isEmpty()) {
+                if (WorldBuildingGallery(s, id).current?.id != id) return result()
+                return result(step(d, "gallery").copy(galleryBuilding = id, galleryPeriod = false,
+                    galleryOrigin = d.section.takeIf { overview }), WorldHostAction("page", "statistics"))
             }
         }
         if(action.startsWith("time/") && page=="timer" && d.section.isEmpty() && s.timer?.surface==TimerSurface.IDLE){
@@ -138,10 +157,19 @@ internal object WorldWorkspaceActions {
             }
         }
         if(page=="statistics"&&action.startsWith("gallery/")){
-            val gallery=WorldBuildingGallery(s,d.galleryBuilding)
+            if (action == "gallery/period" || action.startsWith("gallery/period/")) {
+                if (d.section.isNotEmpty()) return result()
+                val id = action.removePrefix("gallery/period").removePrefix("/").ifEmpty { null }
+                val range = d.statisticsRange(s) ?: return result()
+                val first = WorldBuildingGallery(s, id, range).current ?: return result()
+                if (id != null && first.id != id) return result()
+                return result(step(d,"gallery").copy(galleryBuilding=first.id, galleryPeriod=true, galleryOrigin=null))
+            }
+            val gallery=WorldBuildingGallery(s,d.galleryBuilding,if (d.galleryPeriod) d.statisticsRange(s) else null)
             return when(action){
-                "gallery/open"->result(step(d,"gallery").copy(galleryBuilding=gallery.buildings.firstOrNull()?.id))
-                "gallery/exit"->result(step(d,"").copy(galleryBuilding=null))
+                "gallery/open"->result(step(d,"gallery").copy(galleryBuilding=gallery.buildings.firstOrNull()?.id,
+                    galleryOrigin=null, galleryPeriod=false))
+                "gallery/exit"->leaveGallery()
                 "gallery/details" -> result(step(d, if(d.section=="gallery-detail") "gallery" else "gallery-detail"))
                 "gallery/previous"->result(d.copy(galleryBuilding=gallery.adjacent(-1)?.id?:gallery.current?.id))
                 "gallery/next"->result(d.copy(galleryBuilding=gallery.adjacent(1)?.id?:gallery.current?.id))

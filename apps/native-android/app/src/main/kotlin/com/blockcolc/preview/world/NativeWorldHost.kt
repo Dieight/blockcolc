@@ -498,7 +498,13 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         val ticket=++districtEpoch
         districtTask?.cancel(true)
         placingDistrict=true;pendingReadout=false
-        val sun=districtSun
+        // Lighting can be sampled while terrain and the GPU upload are in flight.
+        // Survey a fresh camera against the light the user will actually see.
+        // A cached or manually chosen view remains stable throughout the shot.
+        val sun = atmosphere?.sun?.sunPosition?.let { p ->
+            val length = kotlin.math.sqrt(p.x*p.x + p.y*p.y + p.z*p.z)
+            if (length > 1e-6) com.blockcolc.world.generation.BlockPoint(p.x/length,p.y/length,p.z/length) else null
+        } ?: districtSun
         val queuedAt=System.nanoTime()
         districtTask=districtWorker.submit{
             val started=System.nanoTime()
@@ -743,8 +749,16 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         view?.navigate(id,reset,animate=animate&&!reset&&changed,reduceMotion=immersiveCue!=null&&reduceCameraMotion)
     }
     private fun connectDistrict(next:NativeWorldView) {
-        next.onInterfaceAction={action->
-            if(!closed&&active&&!error&&(action.startsWith("gesture/")||action.startsWith("day-range/")&&districtScene?.site==com.blockcolc.world.WorldInterfaceSite.STATISTICS||action.startsWith("time/")&&districtScene?.timeScale!=null||action.startsWith("furniture/")&&roomScene?.items?.any{"furniture/"+it.id==action}==true||districtScene?.objects?.any{it.action==action}==true))onInterfaceAction(action)
+        next.onInterfaceAction=onInterfaceAction@{action->
+            if (closed || !active || error || view !== next) return@onInterfaceAction
+            val scene = districtScene
+            val allowed = action.startsWith("gesture/") ||
+                action.startsWith("day-range/") && scene?.site == com.blockcolc.world.WorldInterfaceSite.STATISTICS ||
+                action.startsWith("time/") && scene?.timeScale != null ||
+                action.startsWith("furniture/") && roomScene?.items?.any { "furniture/" + it.id == action } == true ||
+                scene?.acceptsSpatialHit(action) { it in targetIds } == true ||
+                scene?.objects?.any { it.action == action } == true
+            if (allowed) onInterfaceAction(action)
         }
         next.onInterfacePresented={if(!closed&&view===next&&districtScene!=null)interfaceReady=true}
         districtPackets?.let(next::worldInterface)

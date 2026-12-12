@@ -48,6 +48,35 @@ class WorldInterfaceTest {
         assertTrue(rulerY > timeY && rulerY < height)
     }
 
+    @Test fun orbitKeepsTheTimeAndRulerTogetherWithoutPinningTheSummaryToTheGlass() {
+        for ((w,h) in listOf(1080 to 2340, 1440 to 720)) {
+            val orbit = NativeWorldNavigation(camera,listOf(house),w.toDouble()/h)
+            val layout = WorldInterfaceArchitecture.layout(scene(WorldInterfaceShot.QUICK),
+                WorldInterfaceAnchor.place(WorldInterfaceSite.CLOCK,camera,house,null))
+            val ink = WorldInkPlacement(camera,listOf(house),null,w,h,NativeWorldPickIndex.EMPTY,
+                WorldInterfaceOcclusion()).place(layout)
+            orbit.interfaceFraming(ink.framing)
+            orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER,house.id),true)
+            val time = ink.objects.single { it.obj.id == "clock/idle" }
+            val ruler = ink.objects.single { it.obj.id == "clock/scale" }
+            val note = ink.objects.single { it.obj.id == "clock/info" }
+            assertEquals(time.plane,ruler.plane)
+            assertEquals(0.0,NativeWorldNavigation.dot(requireNotNull(time.plane).normal,
+                NativeWorldNavigation.sub(time.center,ruler.center)),1e-7)
+            fun x(point:BlockPoint) = requireNotNull(orbit.projection(w,h).screen(point)).first
+            val x0=x(time.center)
+            val note0=x(note.center)
+            orbit.gesture(true)
+            orbit.drag(16.0,0.0)
+            orbit.gesture(false)
+            val projected = orbit.projection(w,h)
+            val centre = requireNotNull(projected.screen(ruler.center))
+            assertEquals("projected readout spine", x(time.center),centre.first,w*.012)
+            assertTrue("different depths must still move differently",abs((x(time.center)-x0)-(x(note.center)-note0)) > 1.0)
+            assertEquals("clock/scale",ink.pick(projected.ray(centre.first,centre.second),WorldInkPlane(orbit.frame))?.first?.id)
+        }
+    }
+
     @Test fun nearShotsPushInAlongTheUsersBearingAndEveryGlyphCanBePickedInBothProjections(){
         for(paper in listOf(true,false))for((w,h) in listOf(720 to 1440,1440 to 720)){
             val cam=camera(paper)
@@ -126,6 +155,56 @@ class WorldInterfaceTest {
         assertFalse(orbit.crossingRoom)
         assertEquals(inside.eye,orbit.frame.eye)
     }
+    @Test fun returningHalfwayThroughTheGalleryKeepsThePoseAndVelocityThenSettlesPrecisely() {
+        val second=house.copy(id="library",position=BlockPoint(-18.0,2.0,-7.0))
+        val homes=listOf(house,second)
+        val nav=NativeWorldNavigation(camera,homes,.55)
+        fun frameFor(target: NativeOrbitTarget): WorldInterfaceFraming {
+            val scene=WorldInterfaceScene(WorldInterfaceSite.STATISTICS,"Tour",
+                listOf(WorldInterfaceObject("gallery/subject",WorldInterfaceRole.DISPLAY,target.id)),
+                WorldInterfaceShot.GALLERY,buildingId=target.id)
+            return WorldInterfaceArchitecture.layout(scene,
+                WorldDistrictTour.anchor(scene.site,camera,target,homes,null,scene.shot,.84)).framing
+        }
+        val first=frameFor(house)
+        val cue=ImmersiveCameraCue(ImmersiveShot.PANORAMA,house.id)
+        nav.interfaceFraming(first)
+        nav.direct(cue,true)
+        val start=nav.frame
+        nav.direct(cue,false)
+        nav.interfaceFraming(frameFor(second))
+        nav.advanceOpening(0)
+        nav.advanceOpening(479_000_000L)
+        val before=nav.frame
+        nav.advanceOpening(480_000_000L)
+        val visible=nav.frame
+        nav.interfaceFraming(first)
+        nav.advanceOpening(480_000_000L)
+        assertEquals(visible.target,nav.frame.target)
+        assertEquals(visible.distance,nav.frame.distance,1e-9)
+        assertEquals(visible.azimuth,nav.frame.azimuth,1e-9)
+        nav.advanceOpening(481_000_000L)
+        val after=nav.frame
+        for (axis in 0..2) {
+            val incoming = visible.target[axis]-before.target[axis]
+            val outgoing = after.target[axis]-visible.target[axis]
+            assertEquals("interrupted axis $axis",incoming,outgoing,abs(incoming)*.05+.00005)
+        }
+        nav.advanceOpening(1_600_000_000L)
+        assertFalse(nav.transitionActive)
+        assertEquals(start.target,nav.frame.target)
+        assertEquals(start.distance,nav.frame.distance,1e-7)
+        nav.interfaceFraming(frameFor(second))
+        nav.advanceOpening(2_000_000_000L);nav.advanceOpening(2_350_000_000L)
+        val interrupted=nav.frame
+        nav.gesture(true)
+        assertFalse(nav.transitionActive)
+        nav.advanceOpening(2_900_000_000L)
+        assertEquals(interrupted.target,nav.frame.target)
+        nav.drag(-6.0,0.0)
+        assertTrue(nav.frame.azimuth < interrupted.azimuth)
+    }
+
     @Test fun theGalleryTravelsBetweenSavedBuildingsAndReturnsToTheActualStatisticsView(){
         val second=house.copy(id="library",position=BlockPoint(-18.0,2.0,-7.0))
         val homes=listOf(house,second)

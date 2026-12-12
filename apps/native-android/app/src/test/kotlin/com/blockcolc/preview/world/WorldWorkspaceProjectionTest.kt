@@ -127,6 +127,80 @@ class WorldWorkspaceProjectionTest {
         assertEquals(range,exited)
         assertTrue(writer.commands.isEmpty())
     }
+    @Test fun routedWorldHitsRespectTheExactIdentityAndReturnToThePlaceThatWasTapped() {
+        fun house(id: String, cycle: Long?, active: Boolean) = BuildingMemoryFact(
+            id,if (cycle == null) id else "p",id,cycle,if (active) "active" else "monument",active,
+            "builtin-timber-house",if (active) 5000 else 10000,10000,90*60_000L,2,0,0,0,0,
+            "2026-12-09",null,null,null,false)
+        val previous = "habit-building:p:1"
+        val town = WorldMemories(listOf(house("p",null,true),house(previous,1L,false),house("q",null,false)),
+            emptyList(),emptyList())
+        val settings = WorkspaceSettings("Asia/Shanghai",emptyList(),IntegritySettings(false,1,10),
+            BirthdaySettings(false,null,null),"mosaic-coast")
+        fun time(id: String?,ms: Long) = TimeTarget(id ?: "unknown",id?.let { if (it == previous) "p" else it },
+            null,id.orEmpty(),null,ms,id == null,id)
+        val days = listOf(
+            DayStatistics("2026-12-05",99*60_000L,1,0,1,listOf(time("q",99*60_000L))),
+            DayStatistics("2026-12-06",61*60_000L,1,0,1,listOf(time(previous,60*60_000L),time(null,60_000L))),
+            DayStatistics("2026-12-09",20*3600_000L,1,0,1,listOf(time("p",20*3600_000L))))
+        val s = state.copy(workspace=WorkspaceProjection("2026-12-12",settings,emptyList(),emptyList(),days,memories=town))
+        val overview = click("overview/open",s).draft
+        val view = WorldWorkspaceProjection.scene("timer",s,overview,now)
+        val owned: (String) -> Boolean = { id -> town.buildings.any { it.id == id } }
+        fun hit(id: String) = "building/tap/$id"
+        assertTrue(view.acceptsSpatialHit(hit(previous),owned))
+        assertFalse(view.acceptsSpatialHit(hit(previous)) { false })
+        assertFalse(view.acceptsSpatialHit(hit("foreign"),owned))
+        assertFalse(view.acceptsSpatialHit("gallery/next",owned))
+        assertFalse(WorldWorkspaceProjection.scene("timer",s,draft,now).acceptsSpatialHit(hit("p"),owned))
+        assertEquals("timer",click(hit("p"),s,overview).host?.id)
+        val picked = click(hit(previous),s,overview)
+        assertEquals("statistics",picked.host?.id)
+        assertEquals(previous,picked.draft.galleryBuilding)
+        val gallery = WorldWorkspaceProjection.scene("statistics",s,picked.draft,now)
+        assertEquals(previous,gallery.buildingId)
+        assertTrue(gallery.acceptsSpatialHit(hit(previous),owned))
+        assertFalse(gallery.acceptsSpatialHit(hit("p"),owned))
+        assertTrue(gallery.acceptsSpatialHit("gallery/next",owned))
+        assertTrue(gallery.acceptsSpatialHit("gallery/previous",owned))
+        assertFalse(gallery.acceptsSpatialHit("gallery/next/arbitrary",owned))
+        val second = click("gallery/next",s,picked.draft,"statistics").draft
+        assertEquals("q",second.galleryBuilding)
+        val third = click("gallery/next",s,second,"statistics").draft
+        assertEquals("p",third.galleryBuilding)
+        assertEquals(second,click("gallery/previous",s,third,"statistics").draft)
+        assertEquals(third,click("gallery/next",s,third,"statistics").draft)
+        assertEquals(third,click(hit("q"),s,third,"statistics").draft)
+        val exit = click(hit("p"),s,third,"statistics")
+        assertEquals("timer",exit.host?.id)
+        assertEquals(overview,exit.draft)
+
+        val week = click("nav/statistics",s,overview).draft
+        assertEquals("2026-12-06",week.startDay)
+        assertEquals("2026-12-12",week.endDay)
+        val first = click("gallery/period",s,week,"statistics").draft
+        assertEquals(previous,first.galleryBuilding)
+        val firstScene = WorldWorkspaceProjection.scene("statistics",s,first,now)
+        assertTrue(firstScene.objects.first().value.contains("1 h"))
+        assertEquals("1 / 2",firstScene.objects.last().text)
+        val last = click("gallery/period/p",s,week,"statistics").draft
+        val lastScene = WorldWorkspaceProjection.scene("statistics",s,last,now)
+        assertEquals("p",lastScene.buildingId)
+        assertTrue(lastScene.objects.first().value.contains("20 h"))
+        assertEquals("2 / 2",lastScene.objects.last().text)
+        assertEquals(week,click("gallery/period/q",s,week,"statistics").draft)
+        assertEquals(week,click("gallery/exit",s,last,"statistics").draft)
+        val only = click("day-range/2026-12-09/2026-12-08",s,week,"statistics").draft
+        val single = click("gallery/period",s,only,"statistics").draft
+        val noTrack = WorldWorkspaceProjection.scene("statistics",s,single,now)
+        assertEquals("p",noTrack.buildingId)
+        assertFalse(noTrack.acceptsSpatialHit("gallery/next",owned))
+        val empty = week.copy(startDay=week.endDay)
+        assertEquals(empty,click("gallery/period",s,empty,"statistics").draft)
+        assertEquals(previous,click("gallery/open",s,empty,"statistics").draft.galleryBuilding)
+        assertTrue(writer.commands.isEmpty())
+    }
+
     @Test fun signedOutFriendsAndClassicReturnRemainAccessible(){
         val quick=WorldWorkspaceProjection.scene("timer",state,draft,now)
         val info=quick.objects.single{it.id=="clock/info"}

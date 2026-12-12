@@ -472,12 +472,41 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
     val pooled=suite in setOf("flow-marathon","flow-minimal")
     fun reportReady()=runtime.latest.phase=="REPORT"&&(if(pooled)test.find("轮次如何记录")else
         test.find("这次工作推进到哪里？"))?.isVisibleToUser==true
+    val buildingGrowth = suite == "flow-regular"
+    fun progress(): Int {
+        val projects = facts(test).projectionJson().getJSONArray("projects")
+        val building = (0 until projects.length()).map(projects::getJSONObject).single { it.getString("id")=="work" }
+        return DomainEngine.progress(building)
+    }
+    fun owner() = readWorldFrame(test)?.optJSONObject("ownerIdentities")?.optString("building:work").orEmpty()
+    fun saveGrowth(label: String,expected: Int) {
+        val actual = progress()
+        check(actual == expected) { "$label progress $actual, expected $expected" }
+        val state = checkNotNull(readWorldFrame(test))
+        evidence.observation(label,JSONObject().put("id","work").put("basisPoints",actual)
+            .put("mesh",owner()).put("revision",state.getLong("revision"))
+            .put("camera",state.opt("camera")).put("frame",shotReceipt(state)))
+        evidence.database(label)
+        evidence.still(label)
+    }
     fun submitReport() {
         val pool=checkNotNull(runtime.latest.reportPool)
-        val label=if(pooled)"一次提交本次推进" else "保持 ${pool.targets.single().progress/100}%"
+        val label=when {
+            pooled -> "一次提交本次推进"
+            buildingGrowth -> when (val progress = pool.targets.single().progress) {
+                0 -> "推进至 25%"
+                2500 -> "推进至 75%"
+                else -> error("Unexpected saved work before reporting: $progress")
+            }
+            else -> "保持 ${pool.targets.single().progress/100}%"
+        }
         pressWorkspaceLabel(test,label)
     }
     val firstStart=readyStart(evidence)
+    val beforeOwner = if (buildingGrowth) {
+        saveGrowth("building-before",0)
+        owner()
+    } else ""
     evidence.transition("prepared","focus",firstStart,{evidence.tap(firstStart)},{runtime.latest.phase=="FOCUS"&&evidence.targets().any{it.id=="clock/focus"}})
     waitForFact("first round"){runtime.latest.phase=="FOCUS"}
     check(runtime.latest.timer!!.totalRounds==2)
@@ -503,6 +532,10 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
     evidence.awaitTarget("open/end")
     val restDeadline=evidence.database("rest").getJSONObject("plan").getString("endsAt")
     evidence.still("rest")
+    if (buildingGrowth) {
+        waitForFact("first increment committed",8_000) { progress()==2500 }
+        saveGrowth("building-quarter",2500)
+    }
     deadlineTransition(test,evidence,"rest","waiting",restDeadline){runtime.latest.timer?.surface==com.blockcolc.presentation.TimerSurface.WAITING}
     waitForFact("next round ready",90000){runtime.latest.timer?.surface==com.blockcolc.presentation.TimerSurface.WAITING}
     check(runtime.latest.timer!!.completedRounds==1)
@@ -573,6 +606,25 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
     val reported=(0 until reports.length()).sumOf{reports.getJSONObject(it).getJSONArray("focusSessionIds").length()}
     check(habitRounds+reported==2)
     check(habitRounds==if(habit||pooled)2 else 0)
+    if (buildingGrowth) {
+        waitForFact("committed mesh in the original settlement",90_000) {
+            val frame = readWorldFrame(test)
+            frame != null && frame.optString("interfaceShot")=="QUICK" &&
+                frame.optString("interfaceBuilding")=="work" && worldTravelSettled(frame) &&
+                frame.optJSONObject("ownerIdentities")?.optString("building:work")?.let { it.isNotBlank() && it!=beforeOwner } == true
+        }
+        saveGrowth("building-after",7500)
+        val saved = facts(test).sha256
+        test.stopActivity()
+        test.launch()
+        waitForFact("same house after reopening the activity",90_000) {
+            val frame = readWorldFrame(test)
+            frame != null && frame.optString("interfaceBuilding")=="work" && worldTravelSettled(frame) &&
+                evidence.targets().any { it.id=="clock/scale" }
+        }
+        check(facts(test).sha256 == saved)
+        saveGrowth("building-reopened",7500)
+    }
     test.screenshot(suite+"-settled")
     evidence.database("settled")
     evidence.finish()

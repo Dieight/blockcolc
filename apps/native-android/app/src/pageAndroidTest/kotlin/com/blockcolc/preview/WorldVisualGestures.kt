@@ -7,7 +7,7 @@ import android.view.MotionEvent
 import kotlin.math.abs
 
 /** Android touch packets with actual independent pointer IDs and pinch separation. */
-private fun drag(test: ImmersivePageInstrumentation, start: List<PointF>, end: List<PointF>) {
+internal fun dragWorld(test: ImmersivePageInstrumentation, start: List<PointF>, end: List<PointF>) {
     require(start.size in 1..2 && end.size == start.size)
     val down = SystemClock.uptimeMillis()
     val properties = Array(start.size) { i -> MotionEvent.PointerProperties().apply {
@@ -47,7 +47,7 @@ internal fun checkWorldGestures(test: ImmersivePageInstrumentation, evidence: Wo
     }
     fun checkGesture(from: String, to: String, action: String, start: List<PointF>, end: List<PointF>) {
         val before = evidence.targets().associateBy { it.id }
-        evidence.transition(from, to, action, { drag(test, start, end) }, { moved(before) })
+        evidence.transition(from, to, action, { dragWorld(test, start, end) }, { moved(before) })
         evidence.still(to)
     }
     val from = listOf(pt(.4f, .31f))

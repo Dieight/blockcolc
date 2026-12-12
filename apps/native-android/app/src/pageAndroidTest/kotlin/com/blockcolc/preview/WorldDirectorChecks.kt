@@ -154,7 +154,7 @@ private fun checkDirectorOverview(test: ImmersivePageInstrumentation, evidence: 
     }, ::overviewReady)
     val summary = evidence.targets().single { it.id == "overview/summary" }
     evidence.transition("overview", "statistics", "nav/statistics", { test.tap(summary.x, summary.y) }, {
-        test.find("专注热力图", "Focus heatmap") != null && test.find("看建筑", "View buildings") != null &&
+        test.find("专注热力图", "Focus heatmap") != null && test.find("全部建筑", "All buildings") != null &&
             evidence.targets().none { it.id.startsWith("day/") }
     }, physicalId = "overview/summary")
     check(evidence.database("statistics").getString("domainSha256") == saved.getString("domainSha256"))
@@ -174,17 +174,21 @@ private fun checkFrostedWorkspace(test: ImmersivePageInstrumentation, evidence: 
     waitForVisual("one native full-screen glass region") { glassRegions() == 1 }
     fun selectedDate()=test.find("专注日历","Focus calendar")?.takeIf{it.refresh()}?.stateDescription?.toString()
     val initialDate=checkNotNull(selectedDate())
+    val today=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"))
+    check(initialDate.contains(today.minusDays(6).toString()) && initialDate.contains(today.toString()))
+    evidence.observation("overview-range",JSONObject().put("selected",initialDate))
+    evidence.still("statistics-week")
     press("前一天","Previous day")
     waitForVisual("calendar changes the selected date", 8_000) { selectedDate()?.let{it!=initialDate}==true }
     val day=checkNotNull(selectedDate())
-    val galleryBounds=Rect().also(test.waitFor("看建筑","View buildings")::getBoundsInScreen)
+    val galleryBounds=Rect().also(test.waitFor("全部建筑","All buildings")::getBoundsInScreen)
     evidence.still("statistics-index")
-    evidence.transition("statistics", "gallery", "gallery/open", { press("看建筑", "View buildings") }, {
+    evidence.transition("statistics", "gallery", "gallery/open", { press("全部建筑", "All buildings") }, {
         directorReady(test, "GALLERY") && evidence.targets().any { it.id == "gallery/track" } && glassRegions() == 0
     })
     evidence.still("gallery")
     evidence.transition("gallery", "statistics-return", "system/back", ::back, {
-        val gallery=test.find("看建筑","View buildings")
+        val gallery=test.find("全部建筑","All buildings")
         glassRegions()==1 && day==selectedDate() && gallery?.refresh()==true && gallery.isVisibleToUser &&
             Rect().also(gallery::getBoundsInScreen)==galleryBounds
     })
@@ -367,9 +371,14 @@ private fun checkDirectorParallax(test: ImmersivePageInstrumentation, evidence: 
             target.right >= safe.right || target.bottom >= safe.bottom
     }
     val owner = checkNotNull(readWorldFrame(test)).optString("interfaceBuilding")
-    val valid = yawDegrees > .5 && yawDegrees <= 7.0 && unsafe.isEmpty() && owner == "archive-house"
+    val time = movedTargets["clock/idle"]
+    val ruler = movedTargets["clock/scale"]
+    val error = if (time == null || ruler == null) width.toFloat() else abs(time.x-ruler.x)
+    val valid = yawDegrees > .5 && yawDegrees <= 7.0 && unsafe.isEmpty() && owner == "archive-house" &&
+        error <= width*.012
     evidence.observation("parallax", JSONObject().put("initialAzimuth", initial).put("displacedAzimuth", displaced)
         .put("yawDegrees", yawDegrees).put("expectedYawDegrees", ">0.5 and <=7")
+        .put("timeToRulerPx",error.toDouble())
         .put("safeWindowPx", JSONArray(listOf(safe.left, safe.top, safe.right, safe.bottom)))
         .put("missingOrUnsafeTargets", JSONArray(unsafe)).put("interfaceBuilding", owner).put("admitted", valid)
         .put("touch", JSONArray(listOf(x, y, x + distance, y))).put("projectedMovement", JSONArray(objects.mapNotNull { previous ->

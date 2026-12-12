@@ -1,117 +1,150 @@
 package com.blockcolc.preview
 
-import android.os.SystemClock
-import android.view.InputDevice
-import android.view.MotionEvent
-import com.blockcolc.domain.DomainEngine
-import org.json.JSONArray
+import android.accessibilityservice.AccessibilityService
+import android.graphics.PointF
+import android.graphics.Rect
+import com.blockcolc.presentation.WorkspaceProjection
 import org.json.JSONObject
+import java.time.LocalDate
 
-/** The tours use the selected real building and previously saved contributions. */
+/** Use the same display coordinates as a finger. Never dispatch an action directly. */
 internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: WorldVisualEvidence, selectedRange: Boolean) {
-    fun has(id: String) = evidence.targets().any { it.id == id }
-    fun aligned(shot: String, project: String? = null): Boolean {
-        val f = readWorldFrame(test) ?: return false
-        return f.optString("interfaceShot") == shot && (project == null || f.optString("interfaceBuilding") == project) &&
-            worldTravelSettled(f)
-    }
-    fun route(from: String, to: String, action: String, arrive: () -> Boolean) =
-        evidence.transition(from, to, action, { evidence.tap(action) }, arrive)
-    fun expect(id: String) = evidence.targets().single { it.id == id }.text
-    fun rows(a: JSONArray) = List(a.length()) { a.getJSONObject(it) }
     val baseline = readWorldWorkspace(test)
-    val saved = baseline.domain.projectionJson()
-    val projects = rows(saved.getJSONArray("projects")).filter { it.getString("status") != "deleted" }
-        .sortedByDescending { it.getString("status") == "monument" }
-    val sessions = rows(saved.getJSONArray("focusHistory"))
-    check(projects.size == 3 && projects.first().getString("status") == "monument")
-    var firstProjectedId: String? = null
-    fun buildingState(index: Int): Boolean {
-        val p = projects[index]
-        val id = p.getString("id")
-        if (!has("gallery/subject") || !expect("gallery/subject").contains(p.getString("title"))) return false
-        if (firstProjectedId != id) {
-            firstProjectedId = id
-            evidence.observation("gallery-first-projection", JSONObject().put("projectId", id)
-                .put("worldShot", shotReceipt(readWorldFrame(test))))
-        }
-        return aligned("GALLERY", id)
+    val workspace = WorkspaceProjection.from(baseline.domain,System.currentTimeMillis())
+    val today = LocalDate.parse(workspace.today)
+    val start = today.minusDays(6).toString()
+    val week = workspace.range(start,workspace.today)
+    check(week.durationMs == 22*3_600_000L)
+    val buildings = workspace.memories.buildings.sortedByDescending { it.status == "monument" }
+    check(buildings.size == 3 && buildings.first().status == "monument")
+    fun back() = check(test.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+    fun sameDatabase(name: String) = check(evidence.database(name).getString("domainSha256") == baseline.domain.sha256)
+    fun aligned(shot: String, id: String? = null): Boolean {
+        val frame = readWorldFrame(test) ?: return false
+        return frame.optString("interfaceShot") == shot && worldTravelSettled(frame) &&
+            (id == null || frame.optString("interfaceBuilding") == id &&
+                frame.optJSONObject("ownerIdentities")?.has("building:$id") == true)
     }
-    fun buildingProof(index: Int, scene: String) {
-        val p = projects[index]
-        val id = p.getString("id")
-        val attributed = sessions.filter { it.getString("projectId") == id }
-        val minutes = attributed.sumOf { it.getLong("actualDurationMs") } / 60_000
-        val completed = attributed.count { it.getString("status").startsWith("completed") && it.getLong("actualDurationMs") > 0 }
-        val percent = DomainEngine.progress(p) / 100
-        val subjects = expect("gallery/subject")
-        val number = Regex("""\d+""")
-        check(subjects.contains(p.getString("title")) && (if (percent == 100) subjects.contains("落成") else subjects.contains("$percent%")))
-        check(number.find(expect("gallery/contribution"))?.value?.toLong() == minutes)
-        check(number.find(expect("gallery/record"))?.value?.toInt() == completed)
-        check(expect("gallery/track").replace(" ", "").contains("${index + 1}/${projects.size}"))
-        val receipt = evidence.database(scene)
-        check(receipt.getString("domainSha256") == baseline.domain.sha256)
-        val gpu = checkNotNull(readWorldFrame(test))
-        check(gpu.getJSONObject("ownerIdentities").has("building:$id"))
-        evidence.observation(scene, JSONObject().put("projectId", id).put("persistedTitle", p.getString("title"))
-            .put("progressPercent", percent).put("completed", completed).put("minutes", minutes)
-            .put("renderedBuildingId", gpu.getString("interfaceBuilding")).put("index", index + 1))
+    fun building(index: Int): Boolean {
+        val goal = buildings[index]
+        val ink = evidence.targets().associateBy { it.id }
+        return aligned("GALLERY",goal.id) && ink["gallery/subject"]?.text?.contains(goal.title) == true &&
+            ink["gallery/track"]?.text?.replace(" ","")?.contains("${index+1}/3") == true
+    }
+    fun proof(index: Int, scene: String) {
+        val goal = buildings[index]
+        val text = evidence.targets().single { it.id == "gallery/subject" }.text
+        check(text.contains(goal.title))
+        check(if (goal.progress == 10000) text.contains("已落成") else text.contains("${goal.progress/100}%"))
+        sameDatabase(scene)
+        evidence.observation(scene,JSONObject().put("buildingId",goal.id).put("progress",goal.progress)
+            .put("durationMs",goal.durationMs).put("index",index+1).put("title",goal.title))
         evidence.still(scene)
     }
-    route("quick", "overview", "overview/open") { has("nav/statistics") }
-    route("overview", "statistics", "nav/statistics") { has("gallery/open") && has("day/range") }
-    fun shownDates() = evidence.targets().map { it.id }.filter { it.matches(Regex("""day/\d{4}-\d{2}-\d{2}""")) }.sorted()
-    if (selectedRange) {
-        evidence.tap("week/prev")
-        waitForVisual("earlier calendar week") { has("week/next") }
-        val days = shownDates()
-        check(days.size >= 6)
-        val from = days[1]
-        val to = days[days.lastIndex - 1]
-        evidence.tap(from)
-        waitForVisual("first selected date") { expect("display").contains(from.takeLast(5)) }
-        evidence.tap("day/range")
-        waitForVisual("range selection enabled") { expect("day/range").contains("✓") }
-        evidence.tap(to)
-        waitForVisual("selected dates visible") { expect("display").contains(from.takeLast(5)) && expect("display").contains(to.takeLast(5)) }
-    }
-    val beforeDays = shownDates()
-    check(beforeDays.isNotEmpty())
-    val dates = expect("display")
-    val calendar = if (selectedRange) "calendar-range" else "calendar"
-    evidence.still("$calendar-before-gallery")
-    route(calendar, "gallery-first", "gallery/open") { buildingState(0) }
-    buildingProof(0, "gallery-first")
-    route("gallery-first", "gallery-second", "gallery/next") { buildingState(1) }
-    buildingProof(1, "gallery-second")
-    val track = evidence.targets().single { it.id == "gallery/track" }
-    evidence.transition("gallery-second", "gallery-third", "gallery/next", {
-        val start = SystemClock.uptimeMillis()
-        val width = test.activity.resources.displayMetrics.widthPixels
-        fun touch(kind: Int, ratio: Float) {
-            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), kind,
-                (track.x - ratio * width * .16f).coerceAtLeast(2f), track.y, 0)
-            try {
-                event.source = InputDevice.SOURCE_TOUCHSCREEN
-                check(test.uiAutomation.injectInputEvent(event, true))
-            } finally { event.recycle() }
+    fun calendar() = test.find("专注日历","Focus calendar")?.takeIf { it.refresh() }?.stateDescription?.toString()
+    fun statistics() = test.find("专注热力图","Focus heatmap") != null &&
+        test.find("全部建筑","All buildings") != null && evidence.targets().none { it.id.startsWith("day/") }
+    fun overview() = aligned("OVERVIEW") && evidence.targets().any { it.id == "overview/summary" }
+    fun body(index: Int): PointF {
+        val id = buildings[index].id
+        val point = test.worldUi {
+            val world = checkNotNull(nativeWorld(test.activity.window.decorView))
+            val origin = IntArray(2).also(world::getLocationOnScreen)
+            // Read-only ray scan locates a visible triangle, even on a rotated viewport.
+            // The subsequent Android down/up must still traverse both real dispatch gates.
+            val points = (0..16).flatMap { row -> (0..16).map { col ->
+                PointF(world.width*(.10f+.05f*col),world.height*(.22f+.041f*row))
+            } }.sortedBy { (it.x/world.width-.5f)*(it.x/world.width-.5f) + (it.y/world.height-.52f)*(it.y/world.height-.52f) }
+            val pick = checkNotNull(points.firstOrNull { world.visibleBuildingAt(it.x,it.y) == id }) { "No visible building $id" }
+            PointF(origin[0]+pick.x,origin[1]+pick.y)
         }
-        touch(MotionEvent.ACTION_DOWN, 0f)
-        try {
-            for (step in 1..8) { SystemClock.sleep(24); touch(MotionEvent.ACTION_MOVE, step / 8f) }
-            touch(MotionEvent.ACTION_UP, 1f)
-        } catch (error: Throwable) { touch(MotionEvent.ACTION_CANCEL, 1f); throw error }
-    }, { buildingState(2) }, "gallery/track")
-    buildingProof(2, "gallery-third")
-    route("gallery-third", "gallery-second-return", "gallery/previous") { buildingState(1) }
-    buildingProof(1, "gallery-second-return")
-    route("gallery-second-return", "$calendar-restored", "gallery/exit") {
-        aligned("STANDARD") && has("gallery/open") && has("display") && (!selectedRange || has("week/next")) &&
-            shownDates() == beforeDays && expect("display") == dates
+        evidence.observation("visible-mesh",JSONObject().put("id",id).put("x",point.x.toDouble()).put("y",point.y.toDouble()))
+        return point
     }
-    evidence.still("$calendar-restored")
-    check(evidence.database("$calendar-restored").getString("domainSha256") == baseline.domain.sha256)
-    evidence.observation("$calendar-restored", JSONObject().put("changedRange", selectedRange)
-        .put("firstVisibleDate", beforeDays.first()).put("lastVisibleDate", beforeDays.last()).put("display", dates))
+    fun swipe(point: PointF, forward: Boolean) {
+        val delta = test.activity.resources.displayMetrics.widthPixels * (if (forward) -.16f else .16f)
+        dragWorld(test,listOf(point),listOf(PointF(point.x+delta,point.y)))
+    }
+    fun trackTap(forward: Boolean) {
+        val mark = evidence.targets().single { it.id == "gallery/track" }
+        val x = mark.x + (if (forward) mark.right-mark.x else mark.left-mark.x)*.48f
+        evidence.observation("half-track",JSONObject().put("x",x.toDouble()).put("y",mark.y.toDouble())
+            .put("centerX",mark.x.toDouble()).put("forward",forward))
+        test.tap(x,mark.y)
+    }
+
+    evidence.transition("quick","overview","overview/open",{ evidence.tap("overview/open") },::overview)
+    evidence.still("overview")
+    if (!selectedRange) {
+        val roof = body(0)
+        evidence.transition("overview","direct-monument","building/tap/"+buildings[0].id,
+            { test.tap(roof.x,roof.y) },{ building(0) })
+        proof(0,"direct-monument")
+        val facade = body(0)
+        evidence.transition("direct-monument","overview-return","building/tap/"+buildings[0].id,
+            { test.tap(facade.x,facade.y) },::overview)
+        evidence.still("overview-return")
+        sameDatabase("overview-return")
+    }
+    evidence.transition("overview","statistics","nav/statistics",{ evidence.tap("nav/statistics") },{
+        statistics() && calendar()?.let { it.contains(start) && it.contains(workspace.today) } == true
+    })
+    val selected = checkNotNull(calendar())
+    check(test.find("本段建筑","Selected dates") != null)
+    evidence.observation("seven-days",JSONObject().put("selection",selected).put("durationMs",week.durationMs))
+    evidence.still("seven-days")
+    if (selectedRange) {
+        val id = week.targets.filter { !it.unknown }.groupBy { it.buildingId }.maxBy { (_, entries) -> entries.sumOf { it.durationMs } }.key
+        val index = buildings.indexOfFirst { it.id == id }
+        check(index == 2 && week.targets.filter { it.buildingId == id }.sumOf { it.durationMs } == 20*3_600_000L)
+        val row = buildings[index].title + "  ›"
+        val before = Rect().also(test.waitFor(row)::getBoundsInScreen)
+        check(!before.isEmpty)
+        evidence.still("contribution-before")
+        evidence.transition("contribution","contribution-building","gallery/period/$id",{
+            test.tap(before.exactCenterX(),before.exactCenterY())
+        },{ building(index) && evidence.targets().any { it.id=="gallery/subject" && it.text.contains("20 h") } })
+        evidence.still("contribution-building")
+        sameDatabase("period-ownership")
+        evidence.transition("contribution-building","contribution-return","system/back",::back,{
+            val restored = test.find(row)
+            restored != null && restored.refresh() && restored.isVisibleToUser &&
+                Rect().also(restored::getBoundsInScreen) == before && selected == calendar()
+        })
+        evidence.observation("restored-row",JSONObject().put("before",before.flattenToString()).put("selection",calendar())
+            .put("after",Rect().also(checkNotNull(test.find(row))::getBoundsInScreen).flattenToString()))
+        evidence.still("contribution-return")
+    }
+    val all = Rect().also(test.waitFor("全部建筑","All buildings")::getBoundsInScreen)
+    evidence.transition("statistics","gallery-first","gallery/open",
+        { test.tap(all.exactCenterX(),all.exactCenterY()) },{ building(0) })
+    proof(0,"gallery-first")
+    evidence.transition("gallery-first","gallery-second","gallery/next",{ trackTap(true) },{ building(1) },"gallery/track")
+    proof(1,"gallery-second")
+    val counter = evidence.targets().single { it.id=="gallery/track" }
+    evidence.transition("gallery-second","gallery-third","gallery/next",
+        { swipe(PointF(counter.x,counter.y),true) },{ building(2) },"gallery/track")
+    proof(2,"gallery-third")
+    evidence.transition("gallery-third","gallery-details","gallery/details",{ evidence.tap("gallery/details") },{
+        building(2) && evidence.targets().any { it.id=="gallery/subject" && it.text.contains("1200 min") }
+    },"gallery/subject")
+    evidence.still("gallery-details")
+    evidence.transition("gallery-details","gallery-third","gallery/details",::back,{
+        building(2) && evidence.targets().any { it.id=="gallery/subject" && it.text.contains("59%") }
+    })
+    evidence.transition("gallery-third","gallery-second-return","gallery/previous",
+        { trackTap(false) },{ building(1) },"gallery/track")
+    proof(1,"gallery-second-return")
+    val middle = body(1)
+    evidence.transition("gallery-second-return","gallery-first-return","gesture/previous",
+        { swipe(middle,false) },{ building(0) })
+    proof(0,"gallery-first-return")
+    val church = body(0)
+    evidence.transition("gallery-first-return","statistics-restored","building/tap/"+buildings[0].id,
+        { test.tap(church.x,church.y) },{
+            val restored = test.find("全部建筑","All buildings")
+            restored != null && selected == calendar() && Rect().also(restored::getBoundsInScreen)==all
+        })
+    evidence.still("statistics-restored")
+    sameDatabase("statistics-restored")
 }
