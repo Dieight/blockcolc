@@ -37,6 +37,45 @@ class NativeCloudCompilerTest {
             };compiler.clear()
         }
     }
+    @Test fun eachCloudSharesOneEnclosingPivotEvenAcrossDrawsAndPaperLayers() {
+        val cases = oracle.getJSONArray("placements")
+        var split = false
+        for (paper in listOf(false, true)) {
+            for (caseIndex in 0 until cases.length()) {
+                val fixture = cases.getJSONObject(caseIndex)
+                val prepared = NativeCloudCompiler().prepare(context(fixture), weather(fixture), paper=paper)
+                val world = prepared.source.world ?: continue
+                var row = 0
+                var group = 0
+                val pivot = FloatArray(4)
+                for (packet in world.packets) {
+                    if (row > 0 && prepared.groupEnds[group] != row) split = true
+                    val data = world.instanceRows(packet).asFloatBuffer()
+                    repeat(packet.count) { local ->
+                        val offset = local * 24
+                        if (row == prepared.groupEnds[group]) group++
+                        val first = row == 0 || (group > 0 && row == prepared.groupEnds[group - 1])
+                        for (i in 0..3) {
+                            val value = data[offset + 16 + i]
+                            if (first) pivot[i] = value else assertEquals(pivot[i], value, 0f)
+                        }
+                        assertTrue(pivot[3] < 0f)
+                        var squared = 0.0
+                        for (axis in 0..2) {
+                            val delta = kotlin.math.abs(data[offset + 12 + axis] - pivot[axis])
+                            val farEdge = delta + data[offset + 5 * axis] * .5
+                            squared += farEdge * farEdge
+                        }
+                        assertTrue(kotlin.math.sqrt(squared) <= -pivot[3] + .001)
+                        row++
+                    }
+                }
+                assertEquals(prepared.visibleInstances, row)
+            }
+        }
+        assertTrue("Fixture must exercise a cloud spanning two draws", split)
+    }
+
     @Test fun cloudColorMatchesTheFormalDayNightAndWeatherBlend(){
         val cases=oracle.getJSONArray("placements")
         repeat(cases.length()){i->val c=cases.getJSONObject(i);val w=weather(c);val tints=c.getJSONArray("tints")

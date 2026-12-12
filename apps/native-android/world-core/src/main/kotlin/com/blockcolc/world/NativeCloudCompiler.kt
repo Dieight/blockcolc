@@ -26,7 +26,7 @@ class NativeCloudCompiler {
     companion object {
         fun key(context:NativeCloudContext,weather:NativeWeather,density:Double,paper:Boolean=false):NativeCloudKey {
             require(density.isFinite()&&density in 0.0..1.0)
-            val text="native-cloud-v2:$context:$weather:$density:$paper"
+            val text="native-cloud-v3:$context:$weather:$density:$paper"
             return NativeCloudKey(MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 255)})
         }
     }
@@ -45,8 +45,10 @@ class NativeCloudCompiler {
         require(total<=128*3588)
         val visible=if(paper)total else NativeCloudLayout.drawCount(ends,density)
         val matrices=FloatArray(visible*16);val auxiliary=FloatArray(visible*4);var at=0
+        val clusters = FloatArray(visible * 4)
         for((index,group)in groups.withIndex()){
             checkpoint()
+            val first = at
             val altitude=if(context.view.preview)when(group.kind){NativeCloudKind.CIRRUS->1.5+random()*2;NativeCloudKind.STRATUS-> -.5+random()*.5;else->0.0}
                 else when(group.kind){NativeCloudKind.CIRRUS->5+random()*6;NativeCloudKind.STRATUS,NativeCloudKind.BANK-> -2+random()*2;else->0.0}
             val x=context.centerX+group.x;val y=context.baseY+altitude+random()*1.5;val z=context.centerZ+group.z
@@ -69,6 +71,7 @@ class NativeCloudCompiler {
                     append(voxel.x.toDouble(),voxel.y.toDouble(),voxel.z.toDouble(),1.0,1.0,1.0)
                 }
             }
+            if (at > first) packCluster(matrices, clusters, first, at)
         }
         check(at==visible)
         val builder=NativePacketBuilder(PacketOwners.CLOUDS,NativePacketLayer.CLOUDS,key)
@@ -76,11 +79,36 @@ class NativeCloudCompiler {
             val cloud=SourceCloud(0f,listOf(budget.spanX.toFloat(),budget.spanZ.toFloat()))
             val material=NativeRenderMaterial(unlit=true,environment=NativeMaterialBinding(cloud=true),fog=weather.kind==NativeWeatherKind.MIST,
                 surface=SurfaceCoverage(SurfaceEffects.NONE,listOf("cloud-advection-v1","source-lambert-v1"),emptyList(),SurfaceOptics(cloud=cloud)))
-            builder.add(cube,material,FloatBuffer.wrap(matrices),aux=FloatBuffer.wrap(auxiliary),castShadow=false,receiveShadow=false)
+            builder.add(cube,material,FloatBuffer.wrap(matrices),colors=FloatBuffer.wrap(clusters),
+                aux=FloatBuffer.wrap(auxiliary),castShadow=false,receiveShadow=false)
         }
         val result=NativeCloudPrepared(key,builder.build(cancelled),budget,groups,ends,visible,generator.state)
         checkpoint();cached=result;return result
     }
+    // Cloud instances use uniform environment tint. Reuse their otherwise
+    // white RGBA32F texel for (world pivot, -radius), not a new GPU buffer.
+    // Compute the bounds before the 1024-row draw split: even across packet
+    // boundaries, every voxel and paper layer must get the exact same pivot.
+    private fun packCluster(matrices: FloatArray, clusters: FloatArray, first: Int, end: Int) {
+        var squared = 0.0
+        for (axis in 0..2) {
+            var low = Float.POSITIVE_INFINITY
+            var high = Float.NEGATIVE_INFINITY
+            for (i in first until end) {
+                val center = matrices[16 * i + 12 + axis]
+                val half = matrices[16 * i + 5 * axis] * .5f
+                low = min(low, center - half)
+                high = max(high, center + half)
+            }
+            val pivot = (low + high) * .5f
+            val halfSpan = max(high - pivot, pivot - low).toDouble()
+            squared += halfSpan * halfSpan
+            for (i in first until end) clusters[4 * i + axis] = pivot
+        }
+        val marker = -sqrt(squared).toFloat()
+        for (i in first until end) clusters[4 * i + 3] = marker
+    }
+
     private data class CloudSlice(val x:Double,val y:Double,val z:Double,val width:Double,val height:Double,val depth:Double)
     private fun paperSlices(kind:NativeCloudKind,random:()->Double):List<CloudSlice>{
         val width=when(kind){NativeCloudKind.BANK->28.0;NativeCloudKind.CIRRUS->17.0;else->12.0}*(.8+random()*.4)

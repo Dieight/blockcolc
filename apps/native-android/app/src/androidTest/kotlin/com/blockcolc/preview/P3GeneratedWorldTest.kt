@@ -481,7 +481,12 @@ class P3GeneratedWorldTest {
     }
 
 
-    @Test fun nearCloudCellsRevealTheSceneWithoutRemovingDistantClouds() {
+    @Test fun nearCloudCellsRevealTheSceneWithoutRemovingDistantClouds() = checkCloudClearance(false)
+
+    @Test fun adjacentCloudCellsStayJoinedWhileClearingTheCamera() = checkCloudClearance(true)
+
+    private fun checkCloudClearance(grouped: Boolean) {
+        val artifact = if (grouped) "cloud-cluster" else "cloud-clearance"
         // Same apparent cube size at every distance. The background is a real
         // opaque building face; it must reappear through the near cloud.
         val environment = NativeEnvironment.sample(now, java.util.TimeZone.getTimeZone("UTC"), NativeLightingQuality.LOW,
@@ -507,8 +512,27 @@ class P3GeneratedWorldTest {
             val key = NativeCloudCompiler.key(NativeCloudContext(NativeCloudView(32.0,32.0,256.0,256.0,64.0,64.0),
                 0.0,z.toDouble(),0.0),environment.weather,1.0)
             val cloud=NativePacketBuilder(PacketOwners.CLOUDS,NativePacketLayer.CLOUDS,key).also {
-                it.add(CuboidGeometry.create(),material,pose(distance*.1f,z),
-                    aux=java.nio.FloatBuffer.wrap(floatArrayOf(0f,z,0f,0f)),castShadow=false,receiveShadow=false)
+                val size = distance * .1f
+                // Two adjacent halves must still describe one solid cube after
+                // wrapping by a full advection span, including mid-transition.
+                val seed = if (grouped) z + 256f else z
+                val count = if (grouped) 2 else 1
+                val transforms = java.nio.FloatBuffer.allocate(count * 16)
+                val metadata = if (grouped) java.nio.FloatBuffer.allocate(count * 4) else null
+                val aux = java.nio.FloatBuffer.allocate(count * 4)
+                repeat(count) { index ->
+                    val part = pose(size, seed)
+                    if (grouped) {
+                        part.put(0, size * .5f)
+                        part.put(12, if (index == 0) -size * .25f else size * .25f)
+                        metadata!!.put(floatArrayOf(0f, 0f, seed, -size * .8660254f))
+                    }
+                    transforms.put(part)
+                    aux.put(floatArrayOf(0f, seed, 0f, 0f))
+                }
+                it.add(CuboidGeometry.create(), material, transforms.apply { rewind() },
+                    colors=metadata?.apply { rewind() }, aux=aux.apply { rewind() },
+                    castShadow=false, receiveShadow=false)
             }.build()
             present(NativeGeneratedScene(listOf(wall,cloud),light,SourcePost.NONE,camera,0,gap.toLong(),
                 environment.surface,LinearRgb(0f,1f,0f)),fixedCamera=true)
@@ -523,23 +547,34 @@ class P3GeneratedWorldTest {
             val image=checkNotNull(result.get())
             try {
                 val w=image.width;val h=image.height;val row=IntArray(w)
-                var green=0;var red=0
+                var green=0;var red=0;var holes=0
                 for(y in h/4 until h*3/4){
                     image.getPixels(row,0,w,0,y,w,1)
+                    var inside = false
+                    var pending = 0
                     for(x in w/4 until w*3/4){
                         val delta=android.graphics.Color.green(row[x])-android.graphics.Color.red(row[x])
-                        if(delta>24)green++ else if(delta< -24)red++
+                        if (delta > 24) {
+                            green++
+                            holes += pending
+                            pending = 0
+                            inside = true
+                        } else if (delta < -24) {
+                            red++
+                            if (inside) pending++
+                        }
                     }
                 }
-                samples.put(JSONObject().put("gap",gap).put("cloud",green).put("building",red))
+                samples.put(JSONObject().put("gap",gap).put("cloud",green).put("building",red).put("holes",holes))
                 coverages+=green
-                if(gap in listOf(2,13,19,25))File(context.filesDir,"p3-world-$caseLabel-cloud-clearance-$gap.png").outputStream().use {
+                if(gap in listOf(2,13,19,25))File(context.filesDir,"p3-world-$caseLabel-$artifact-$gap.png").outputStream().use {
                     assertTrue(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
                 }
                 assertTrue("Missing scene: $samples",red>w*h/8)
+                assertEquals("Background inside cloud: $samples", 0, holes)
             }finally{image.recycle()}
         }
-        record("cloud-clearance",JSONObject().put("samples",samples))
+        record(artifact,JSONObject().put("samples",samples))
         val far=coverages.last()
         assertTrue("Missing distant cloud: $samples",far>100)
         assertTrue("Near cloud still obscures scene: $samples",coverages.take(2).all{it==0})

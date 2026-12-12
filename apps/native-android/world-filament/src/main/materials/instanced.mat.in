@@ -146,6 +146,7 @@ vertex {
             material.sourcePosition.w = auxiliary.z;
             if (auxiliary.z < 0.5) material.worldPosition = getWorldFromModelMatrix() * vec4(0.0,0.0,0.0,1.0);
         }
+        highp vec4 instanceTint = texelFetch(materialParams_instanceData, ivec2(4, row), 0);
         if (materialParams.motionKind == 1) {
             float4 cloud = auxiliary;
             float elapsed = materialParams.motionData[0].x + texelFetch(materialParams_runtimeData, ivec2(0), 0).b;
@@ -153,16 +154,19 @@ vertex {
             float2 center = mod(cloud.xy + cloud.zw * elapsed + span * 0.5, span) - span * 0.5;
             // Source model matrices are already frozen in world coordinates.
             material.worldPosition.xz += center - cloud.xy;
-            // Measure the advected cell (not its seed) in camera space. A
-            // nearby rain cloud must not turn into an opaque full-screen wall.
-            // All corners shrink about one pivot, so both passes see the same
-            // silhouette. Beyond the soft band retain the original vertices.
-            highp vec4 cell = getWorldFromModelMatrix() * transform[3];
-            cell.xz += center - cloud.xy;
-            highp float radius = 0.5 * length(vec3(transform[0].x, transform[1].y, transform[2].z));
-            highp float gap = length((getViewFromWorldMatrix() * cell).xyz) - radius;
+            // NativeCloudCompiler stores the whole cloud's pivot and negative
+            // radius in its unused tint. Apply one scale to the advected group:
+            // shrinking each cube separately pulls shared corners apart.
+            // Legacy single-cell rows keep their original tint and bounds.
+            bool grouped = instanceTint.w < 0.0;
+            highp vec4 anchor = grouped ? vec4(instanceTint.xyz, 1.0) : transform[3];
+            highp float radius = grouped ? -instanceTint.w : 0.5 * length(vec3(transform[0].x, transform[1].y, transform[2].z));
+            if (grouped) instanceTint = vec4(1.0);
+            highp vec4 pivot = getWorldFromModelMatrix() * anchor;
+            pivot.xz += center - cloud.xy;
+            highp float gap = length((getViewFromWorldMatrix() * pivot).xyz) - radius;
             if (gap < 19.0) {
-                material.worldPosition.xyz = mix(cell.xyz, material.worldPosition.xyz, smoothstep(7.0, 19.0, gap));
+                material.worldPosition.xyz = mix(pivot.xyz, material.worldPosition.xyz, smoothstep(7.0, 19.0, gap));
             }
             material.sourceNormal = float4(normalize(getWorldFromModelNormalMatrix() * transpose(inverse(mat3(transform))) * getCustom0().xyz), 0.0);
         }
@@ -216,7 +220,7 @@ vertex {
             vertexTint = float4(material.color.rgb * (1.0 - level * 0.28), 1.0);
             material.sourceAtlas.w = materialParams.fluidSurface && auxiliary.x >= 1000000.0 ? 4.0 : auxiliary.y;
         }
-        material.color = vertexTint * texelFetch(materialParams_instanceData, ivec2(4, row), 0);
+        material.color = vertexTint * instanceTint;
         float3 uv = float3(material.uv0, 1.0);
         material.uv0 = float2(dot(materialParams.uvRowU, uv), dot(materialParams.uvRowV, uv));
         if (materialParams.fluidSurface && materialParams.motionKind != 6 && fluid.x - 1000000.0 >= 0.0
