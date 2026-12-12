@@ -126,7 +126,7 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
         { swipe(PointF(counter.x,counter.y),true) },{ building(2) },"gallery/track")
     proof(2,"gallery-third")
     evidence.transition("gallery-third","gallery-details","gallery/details",{ evidence.tap("gallery/details") },{
-        building(2) && evidence.targets().any { it.id=="gallery/subject" && it.text.contains("1200 min") }
+        building(2) && evidence.targets().any { it.id=="gallery/subject" && it.text.contains("累计 20 h") && it.text.contains("20 轮") }
     },"gallery/subject")
     evidence.still("gallery-details")
     evidence.transition("gallery-details","gallery-third","gallery/details",::back,{

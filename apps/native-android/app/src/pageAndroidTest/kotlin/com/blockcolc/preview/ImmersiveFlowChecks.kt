@@ -74,10 +74,11 @@ internal fun prepareImmersiveWorkspace(test: ImmersivePageInstrumentation) {
         document = result.state
     }
     val style = if (suite in setOf("flow-draft","flow-control")) "classic" else "immersive"
+    val cinematic = suite == "flow-friends" || suite == "flow-regular"
     val preferences = ClientPreferences(interfaceStyle=style, reduceMotion=false, quickNotesEnabled=true,
         focusMinutes=if(minimal)2 else 25, breakMinutes=if(minimal)1 else 5,
-        minimalMode=minimal, lightingQuality=if(suite=="flow-friends")"cinematic"else"paper",
-        fontStyle=if(suite=="flow-friends")"mixed"else ClientPreferences().fontStyle, themeMode="light")
+        minimalMode=minimal, lightingQuality=if(cinematic)"cinematic"else"paper",
+        fontStyle=if(cinematic)"mixed"else ClientPreferences().fontStyle, themeMode="light")
     initializePageWorkspace(test, document, preferences) { coordinator ->
         if (suite !in setOf("flow-control","flow-draft","flow-input","flow-backup","flow-rotation","flow-friends")) {
             val mode = when (suite) {

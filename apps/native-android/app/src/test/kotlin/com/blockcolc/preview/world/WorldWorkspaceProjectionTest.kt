@@ -118,7 +118,12 @@ class WorldWorkspaceProjectionTest {
         assertEquals(setOf("gallery/subject", "gallery/track"), scene.objects.map { it.id }.toSet())
         assertEquals("1 / 2",scene.objects.single{it.id=="gallery/track"}.text)
         val detailed = click("gallery/details",s,first,"statistics").draft
-        assertTrue(WorldWorkspaceProjection.scene("statistics",s,detailed,now).objects.first().value.contains("60 min"))
+        val caption = WorldWorkspaceProjection.scene("statistics",s,detailed,now)
+        assertEquals("chapel", caption.buildingId)
+        assertTrue(caption.objects.first().value.contains("1 h"))
+        assertEquals(WorldPageDepth.WORLD, WorldPageDepth.from(caption, detailed.section, false, false))
+        assertEquals(WorldPageDepth.EDITOR, WorldPageDepth.from(caption, detailed.section, true, false))
+        assertEquals(WorldPageDepth.DETAIL, WorldPageDepth.from(caption, detailed.section, false, true))
         val chosen = click("building/tap/workshop",s,range,"statistics").draft
         assertEquals("workshop",WorldWorkspaceProjection.scene("statistics",s,chosen,now).buildingId)
         val next=click("gallery/next",s,first,"statistics").draft

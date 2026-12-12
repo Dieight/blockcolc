@@ -26,7 +26,7 @@ internal fun checkImmersiveFriends(test:ImmersivePageInstrumentation){
         press(label)
         test.setText(label,value)
         press("保存")
-        waitForFact("returned from $label editor"){visible("创建账户")}
+        waitForFact("returned from $label editor"){visible("返回驿站") && visible("密码") && !visible("保存")}
     }
     fun WorldVisualEvidence.waitForAction(action:String){
         waitForFact("settled world action $action",45_000){
@@ -35,6 +35,7 @@ internal fun checkImmersiveFriends(test:ImmersivePageInstrumentation){
     }
     runtime.testCloud(true).get(15,SECONDS)
     NativeCloudController.installPageTestController(context,controller)
+    var original: Throwable? = null
     try {
         test.launch()
         val evidence=WorldVisualEvidence(test,"flow-friends")
@@ -98,10 +99,22 @@ internal fun checkImmersiveFriends(test:ImmersivePageInstrumentation){
         }
         evidence.still("history-withdrawn")
         evidence.finish()
-    }finally{
-        test.stopActivity()
-        NativeCloudController.installPageTestController(context,null)
-        controller.testClose()
-        runtime.testCloud(false).get(15,SECONDS)
+    } catch (failure: Throwable) {
+        original = failure
+        throw failure
+    } finally {
+        val cleanup = listOf<() -> Unit>(
+            { test.stopActivity() },
+            { NativeCloudController.installPageTestController(context,null) },
+            { controller.testClose() },
+            { runtime.testCloud(false).get(15,SECONDS) }
+        )
+        var first = original
+        for (close in cleanup) try {
+            close()
+        } catch (failure: Throwable) {
+            first?.addSuppressed(failure) ?: run { first = failure }
+        }
+        if (original == null) first?.let { throw it }
     }
 }

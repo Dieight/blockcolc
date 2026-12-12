@@ -31,6 +31,17 @@ internal class WorldBuildingGallery(
     private val index=buildings.indexOfFirst{it.id==selectedId}.coerceAtLeast(0)
     val current=buildings.getOrNull(index)
     fun adjacent(offset:Int)=buildings.getOrNull(index+offset)
+
+    private fun durationLabel(ms: Long): String {
+        val m = (ms + 30_000) / 60_000
+        return when {
+            ms <= 0 -> "0 min"
+            m == 0L -> "<1 min"
+            m < 60 -> "$m min"
+            m % 60 == 0L -> "${m/60} h"
+            else -> "${m/60} h ${m%60} min"
+        }
+    }
     fun objects(details: Boolean = false): List<WorldInterfaceObject> = buildList {
         val building=current
         if(building==null){
@@ -48,25 +59,19 @@ internal class WorldBuildingGallery(
                 if (ms > 0L) day.date to ms else null
             } else emptyList()
             val duration = if (activeCycle == null) building.durationMs else ownDays.sumOf { it.second }
-            val minutes = duration/60_000L
+            val total = durationLabel(duration)
             val rounds = activeCycle?.habitApplied ?: building.completed
             val finished = state.workspace?.memories?.archives?.find { it.id == building.id }?.completedAt?.take(10)
             val lastDate = if (activeCycle == null) finished ?: building.lastFocusDate else ownDays.maxOfOrNull { it.first }
             val recorded=listOfNotNull(tr("$rounds 轮","$rounds rounds"),lastDate).joinToString(" · ")
             val selected = contributions[building.id]?.let { duration ->
-                val m = (duration + 30_000) / 60_000
-                val amount = when {
-                    m == 0L -> "<1 min"
-                    m < 60 -> "$m min"
-                    m % 60 == 0L -> "${m/60} h"
-                    else -> "${m/60} h ${m%60} min"
-                }
+                val amount = durationLabel(duration)
                 val dates = checkNotNull(period)
                 val label = if (dates.start == dates.end) dates.start
                     else "${dates.start.takeLast(5)} → ${dates.end.takeLast(5)}"
                 "$label · $amount"
             }
-            val value = if (details) tr("累计 $minutes min · $recorded", "Total $minutes min · $recorded")
+            val value = if (details) tr("累计 $total · $recorded", "Total $total · $recorded")
                 else selected ?: status
             add(WorldInterfaceObject("gallery/subject", WorldInterfaceRole.DISPLAY, name, value, action = "gallery/details"))
             if(buildings.size>1){

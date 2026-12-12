@@ -430,10 +430,14 @@ internal class NativeWorldHostOwner(context:Context,private val interaction:Nati
         val gallery=com.blockcolc.world.WorldInterfaceShot.GALLERY
         val exhibitChanged=value?.shot==gallery && old?.buildingId!=value.buildingId
         if(value!=null && old!=null && (value.site!=old.site || value.shot!=old.shot || exhibitChanged)){
-            if(value.shot==gallery && old.shot!=gallery)statisticsBearing=arrivalBearing
+            val incoming = view?.outdoorUserBearing ?: districtPackets?.layout?.framing?.anchor?.bearing ?: arrivalBearing
+            if (value.shot == gallery && old.shot != gallery) statisticsBearing = incoming
             arrivalBearing=when{
                 old.shot==gallery && value.shot!=gallery -> statisticsBearing
-                value.shot==gallery -> view?.outdoorUserBearing?:districtPackets?.layout?.framing?.anchor?.bearing?:Math.toRadians(52.0)
+                value.shot==gallery -> incoming ?: Math.toRadians(52.0)
+                // An index above the overview must not turn the valley behind the reader.
+                old.shot == com.blockcolc.world.WorldInterfaceShot.OVERVIEW && value.site == WorldInterfaceSite.STATISTICS -> incoming
+                old.site == WorldInterfaceSite.STATISTICS && value.shot == com.blockcolc.world.WorldInterfaceShot.OVERVIEW -> incoming
                 else -> view?.outdoorUserBearing
             }
             cancelDistrictPlacement();view?.beginInterfaceTravel(value.shot)

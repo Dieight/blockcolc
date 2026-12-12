@@ -52,7 +52,8 @@ internal enum class WorldPageDepth(val frost: Float) {
     companion object {
         fun from(scene: WorldInterfaceScene, section: String, editing: Boolean, cloudDetail: Boolean): WorldPageDepth = when {
             editing || section == "confirm" || scene.shot == WorldInterfaceShot.REPORT -> EDITOR
-            cloudDetail || section == "gallery-detail" -> DETAIL
+            cloudDetail -> DETAIL
+            // Gallery readouts replace the caption in place, not the building behind it.
             scene.shot == WorldInterfaceShot.OVERVIEW || scene.shot == WorldInterfaceShot.GALLERY -> WORLD
             section.isNotEmpty() -> DETAIL
             scene.site in setOf(WorldInterfaceSite.TASKS, WorldInterfaceSite.STATISTICS, WorldInterfaceSite.SETTINGS, WorldInterfaceSite.FRIENDS) -> INDEX

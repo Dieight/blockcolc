@@ -267,10 +267,13 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     private fun openDatabase(immersiveOpening:Boolean = false):FocusCoordinator{
         val name=databaseName()
         db?.close();val database = AndroidStateDatabase(context, name); db = database
-        recordingTest=BuildConfig.NATIVE_DIAGNOSTICS&&prefs.getString("beforeTest",null)!=null
+        // Opening the DB must not disarm an already-installed isolated page transport.
+        // Only diagnostic database swaps own an alternate presentation/preferences layer.
+        val diagnosticDatabase = BuildConfig.NATIVE_DIAGNOSTICS && prefs.getString("beforeTest",null) != null
+        recordingTest = diagnosticDatabase || (BuildConfig.NATIVE_PAGES_TEST && cloudTesting)
         val measured=P2MeasuredDatabase(database)
         val store = (if(recordingTest)NativeStateStore(measured)else NativeStateStore(measured,domainReadCache)).also{this.store=it}
-        if(recordingTest)isolatePresentation(name)
+        if(diagnosticDatabase)isolatePresentation(name)
         store.bindBackupPreferences(::backupPreferenceWire)
         openingIdentity.value = if (immersiveOpening) runCatching {
             store.openingStamp()?.let { (generation, digest) -> com.blockcolc.preview.world.WorldOpeningStamp(name, generation, digest) }
