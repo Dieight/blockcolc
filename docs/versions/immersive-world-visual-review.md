@@ -33,6 +33,18 @@ python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --ou
 python apps/native-android/tools/review-immersive-world.py round-2 --out round-2-review --require-tour --require-flows
 ```
 
+### 统计入口与直接触摸复测
+
+使用专用模拟器和新的输出目录。以下两条路径独立初始化测试存档，不能在个人数据包上运行。先用 `-PnativePageInstrumentation=true :app:assemblePagesDebugPair` 构建配对包，执行 `node apps/native-android/tools/preview-apk-pair.mjs --pages` 核对同源后安装，记录应用和测试包哈希。不要把测试包和 `:app:recordUserPreview` 输出混装。
+
+```sh
+python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output direct-landscape --round 1 --profile world-gallery-entry --project archive-house --orientation landscape --quality cinematic --motion reduced --start-minutes 1020
+python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output selected-portrait --round 2 --profile world-gallery --project archive-house --orientation portrait --quality cinematic --motion normal --start-minutes 1020
+python apps/native-android/tools/capture-immersive-pages.py --serial SERIAL --output selected-landscape --round 3 --profile world-gallery --project archive-house --orientation landscape --quality cinematic --motion reduced --start-minutes 1020
+```
+
+`world-gallery-entry` 从总览直接点楼；`world-gallery` 先从投入行进楼。两者之后都通过「全部建筑」实点与滑动，验证日期、楼号、楼名、进度、详情和存档未变。回程必须先读原行坐标再滚动。检查清单的 `complete`、每次 `arrived` 及实际照片；`visibleMesh.targetHits` 是可触摸网格上的稀疏射线计数，不是图像占比。仅 `probeNs` 记录后台采样耗时，不含 Android 输入和转场。单测 `NativeSpatialHotPathTest` 还覆盖无穷搜索距离下的空点、楼间空隙、贴边和有限截止距离。
+
 `world-smoke` 依次启动三份独立存档，分别采集拖动时长进入专注、正午总览往返、总览到五个主场景的真实操作。可用 `world-focus`、`world-overview`、`world-pages` 单独重跑。默认以 59.4% 进度的工坊为主角，`--project archive-house` 通过领域命令切换到同一存档里完成 82.5% 的木屋。截图前会检查用户选定工程、SQLite 当前工程和渲染者取景的建筑三者一致。每份总览同时核对已经落成的村口纪念堂。
 
 针对天气与可访问性，可先用 `capture-world-weather.py --list` 查看八组参数。每组从真实时间和天气进入正午、退出并检查天光，再轮流触摸入口进入五个页面。四种环境包括晴天正午、正午降雪、下午雷雨和凌晨晴空；八组安排覆盖这些环境与屏幕方向、主题、画质和减少动态开关的每一种两两搭配。全组合共有 64 组。以输出 JSON 内实际完成并核验的行数报告实测范围。
