@@ -307,8 +307,9 @@ internal class PacketGpuFactory(
         weatherBounds: List<Double>? = null,
         season: SeasonalPalette? = null,
         terrainWater: Boolean = false,
+        nightFactor: Float = 0f,
     ): Boolean {
-        val data = NativeMaterialUniforms.pack(role, sky, exposure, direct, toneMapped, weather, weatherBounds, season, terrainWater)
+        val data = NativeMaterialUniforms.pack(role, sky, exposure, direct, toneMapped, weather, weatherBounds, season, terrainWater, nightFactor)
         material.setParameter("nativeSkyData", MaterialInstance.FloatElement.MAT4, data, 0, 1)
         if (role != null) {
             val color = when (role) {
@@ -347,7 +348,9 @@ internal class PacketGpuFactory(
         val cover = if (storm) .70f else if (state?.clearSky == 1f) 1f else .90f
         val moon = (directional?.intensity ?: 0f).coerceIn(0f, .55f)
         val day = 1f - night
-        val floor = night * (1f + moon * .26f)
+        // Paper bypasses the normal lighting/exposure path. Dim its pigment
+        // independently, retaining the cool edge fill on the darkest cutouts.
+        val floor = night * (1f + moon * .26f) * (1f - .30f * NativeMaterialUniforms.nightPhase(night))
         material.setParameter(
             "tint",
             cover * (day * (.98f + .09f * sun[0]) + floor * .34f),

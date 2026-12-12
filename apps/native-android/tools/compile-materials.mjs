@@ -23,6 +23,18 @@ for(const program of ['lit','unlit','lit-cached-shadow'])for(const blending of [
   const shading = cachedShadow ? 'lit' : program;
   if(shading==='lit'&&blending==='additive')continue; // No source lit-additive material has been reviewed.
   const name=program+'-'+blending;
+  // Preserve texture in dark bricks without turning true black gray. This
+  // bounded pigment curve precedes lighting/shadows, not the whole display.
+  // It is absent from sky, glass, additives and unlit material variants.
+  const nightDetail=shading==='lit' && blending!=='transparent' ? `
+        if (materialParams.nativeSkyData[0].w == 0.0 && materialParams.nativeSkyData[0].z > 0.0
+                && !materialParams.fluidSurface && all(equal(materialParams.emissive, float3(0.0)))) {
+            highp float3 pigment = material.baseColor.rgb;
+            highp float peak = max(pigment.r, max(pigment.g, pigment.b));
+            highp float luma = dot(pigment, float3(0.2126, 0.7152, 0.0722));
+            highp float toe = max(0.0, 1.0 - max(peak, 8.0 * luma));
+            material.baseColor.rgb *= 1.0 + 1.6 * materialParams.nativeSkyData[0].z * toe * toe;
+        }` : '';
   // Three NormalBlending attenuates diffuse, specular and emissive by alpha.
   // Filament transparent leaves specular unattenuated; fade matches that source.
   const code=template.replaceAll('@NAME@',name).replaceAll('@SHADING@',shading).replaceAll('@BLENDING@',blending==='transparent'?'fade':blending==='additive'?'add':blending)
@@ -54,7 +66,8 @@ for(const program of ['lit','unlit','lit-cached-shadow'])for(const blending of [
             material.reflectance = 0.0; material.metallic = 0.0;
             material.emissive = float4(fogged / max(alpha, 0.000001), 0.0);`:`
             material.baseColor.rgb = sourceFinish(material.baseColor.rgb * multiplier, ${['transparent','additive'].includes(blending)?'base.a':'1.0'}, fogFactor);`)
-    .replaceAll('@LIGHTING@',shading==='lit'?`material.roughness = materialParams.roughness; material.metallic = materialParams.metallic;
+    .replaceAll('@LIGHTING@',shading==='lit'?`${nightDetail}
+        material.roughness = materialParams.roughness; material.metallic = materialParams.metallic;
         if (materialParams.motionKind == 6) {
             float r = variable_sourceAtlas.w;
             material.roughness = mix(1.0, r < 0.5 ? 0.9 : r < 1.5 ? 0.96 : r < 2.5 ? 0.82 : r < 3.5 ? 0.5 : 0.16, materialParams.motionData[1].z);

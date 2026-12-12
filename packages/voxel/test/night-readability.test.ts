@@ -20,10 +20,10 @@ describe("shared night readability profile", () => {
     expect(Math.max((readable.hemisphereSkyColor >> 16) & 0xff,
       (readable.hemisphereSkyColor >> 8) & 0xff, readable.hemisphereSkyColor & 0xff)).toBeLessThan(220);
     expect(readable.nightFactor).toBe(1);
-    expect(readable.hemisphereIntensity).toBe(1.28);
+    expect(readable.hemisphereIntensity).toBe(1.40);
     expect(readable.exposure).toBe(1.12);
-    expect(readable.hemisphereSkyColor).toBe(0x8197b8);
-    expect(readable.hemisphereGroundColor).toBe(0x4f6178);
+    expect(readable.hemisphereSkyColor).toBe(0x98aec8);
+    expect(readable.hemisphereGroundColor).toBe(0x566882);
   });
 
   it("leaves full daylight unchanged and blends smoothly through twilight", () => {

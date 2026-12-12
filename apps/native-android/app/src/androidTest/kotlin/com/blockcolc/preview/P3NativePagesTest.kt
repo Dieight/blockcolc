@@ -3016,6 +3016,8 @@ class P3NativePagesTest {
         assertTrue(changed.error,changed.ok)
         run(initialDocument=changed.state,configure={it.copy()}){
             val group=InstrumentationRegistry.getArguments().getString("p3Group")?:"local"
+            val readyWorld=hasContentDescription("聚落世界") and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"世界已就绪")
             var host:NativeWorldView?=null;var last=JSONObject()
             fun frame(environment:String,after:Long=-1,previousIdentity:Long=-1):JSONObject{
                 var requested:Pair<NativeWorldView,AtomicReference<JSONObject?>>?=null
@@ -3031,9 +3033,14 @@ class P3NativePagesTest {
                     last=requested!!.second.getAndSet(null)?:return@waitUntil false
                     requested=null
                     check(!last.getBoolean("failed")){"World rendering failed: $environment"}
+                    // A submitted scene can still be behind the embedded loading
+                    // artwork. Wait for its actual removal, not a translated label.
                     last.getBoolean("active")&&last.getBoolean("surfaceShown")&&last.getBoolean("swapReady")&&
-                        last.getLong("gpuReadyFrames")>after&&last.getLong("presentationIdentity")!=previousIdentity&&last.isNull("pendingPresentation")&&runtime.latest.workspace?.settings?.environment==environment&&
-                        compose.onAllNodesWithText("正在建造世界").fetchSemanticsNodes().isEmpty()
+                        last.getLong("gpuReadyFrames")>maxOf(0L,after)&&last.getLong("presentationIdentity")!=previousIdentity&&
+                        last.isNull("pendingPresentation")&&runtime.latest.workspace?.settings?.environment==environment&&
+                        !last.getBoolean("cameraInMotion")&&last.optJSONObject("navigation")?.optBoolean("opening")==false&&
+                        compose.onAllNodes(readyWorld).fetchSemanticsNodes().size==1&&
+                        compose.onAllNodesWithTag("formal-loading-art",useUnmergedTree=true).fetchSemanticsNodes().isEmpty()
                 }}catch(error:Throwable){
                     val threads=Thread.getAllStackTraces().entries.filter{it.key.name.startsWith("blockcolc-world")||it.key.name=="main"}.take(8)
                     File(context.filesDir,"p3-world-large-workspace-failure.json").writeText(JSONObject().put("schema",1).put("caseLabel",group)
@@ -3041,6 +3048,7 @@ class P3NativePagesTest {
                         .put("threads",JSONArray(threads.map{(thread,frames)->JSONObject().put("name",thread.name).put("state",thread.state.name).put("frames",JSONArray(frames.take(60).map{it.toString()}))})).toString())
                     throw error
                 }
+                compose.onNode(readyWorld).assertIsDisplayed()
                 assertEquals(25,runtime.latest.projects.size)
                 return last
             }

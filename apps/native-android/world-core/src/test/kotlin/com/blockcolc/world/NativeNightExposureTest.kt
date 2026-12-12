@@ -31,7 +31,7 @@ class NativeNightExposureTest {
                 assertEquals(1.22f, day.lighting.exposure, 1e-6f)
                 assertTrue(night.lighting.exposure in 1.12f..1.14f)
                 val ratio = wall(night) / wall(day)
-                assertTrue("$quality $kind $location wall ratio $ratio", ratio in 0.35..0.55)
+                assertTrue("$quality $kind $location wall ratio $ratio", ratio in 0.52..0.73)
                 assertEquals(1.55f, NativeMaterialBinding(nightEmissionMaximum = 1.55f).emission(night.surface, 0f), 0f)
                 assertEquals(0f, NativeMaterialBinding(nightEmissionMaximum = 1.55f).emission(day.surface, 0f), 0f)
             }

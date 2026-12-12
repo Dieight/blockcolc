@@ -7,9 +7,9 @@ export interface NightReadabilityState {
   exposure: number;
 }
 
-const NIGHT_SKY_FILL = 0x8197b8;
-const NIGHT_GROUND_FILL = 0x4f6178;
-const NIGHT_HEMISPHERE_INTENSITY = 1.28;
+const NIGHT_SKY_FILL = 0x98aec8;
+const NIGHT_GROUND_FILL = 0x566882;
+const NIGHT_HEMISPHERE_INTENSITY = 1.40;
 const NIGHT_EXPOSURE = 1.12;
 
 /**
