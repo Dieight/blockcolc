@@ -71,6 +71,15 @@ npm run package:local-builtins -w @blockcolc/litematic -- <输入目录>
 
 > **跳过重复等待**：推送 `codex/native-beta` 会自动触发 `Native Android CI`。直接发 Beta 时，`Native Android signed candidate` 的 `compile` 会在干净无缓存环境独立重跑 `test:fast`、云端单测与全部原生宿主发布门禁，以签名候选工作流结果为准即可，无需先等推送 CI 跑完。
 
+## 新功能速递
+
+分发前复核 [NativeUpdateBrief.kt](../apps/native-android/app/src/main/kotlin/com/blockcolc/preview/updates/NativeUpdateBrief.kt) 的单份 `releaseBrief`。写入**本次实际安装**的版本名、构建号，二者必须同时吻合；没有合格变化就留空（`null`）。这是离线卡片，不能复制发布日志，也不从更新源读取正文。
+
+- 页头固定「新功能速递」和当前版本号。按影响排序 **1–3 条**，每条为「新增／改进／修复」之一、短标题和一句可执行的操作或用户收益。修复项只收影响正常使用的明显问题。
+- 中文标题 2–14 字、正文 6–48 字，以句号结束；英文标题 3–44 字符、正文 8–120 字符，以英文句点结束。字数含标点、空格。两种语言共用分类与顺序；标题不可重复，不含换行、链接或格式标记。
+- 只写随此包交付且已验收的变化；排除预告、占位、营销、内部账户与个人数据、依赖、构建、提交、测试等工程细节。编辑须逐条确认中英同义、用户可见和验收事实；`:platform-updates:testReleaseUnitTest` 与 `:app:testReleaseUnitTest` 校验结构、常见禁词、二进制匹配与展示回执。
+- 首次接入前的旧包没有安装版本回执，只有系统记录过覆盖安装且已有工作区才按升级处理。此后回执绑定本机首装时间，记录版本名和构建号的历史最高值、是否待展示；预览与私人包跳过。验收应覆盖首次安装、跨版升级、同版覆盖、回退、重启，以及首次引导和已有弹窗的避让。
+
 ## Beta 发布
 
 面向用户的 v3 预发布统一通过 [GitHub Releases](https://github.com/Dieight/blockcolc/releases) 交付；标签按 `vX.Y.Z-beta.1`、`vX.Y.Z-beta.2` 递增，`versionCode` 跨正式版与全部 Beta 通道严格递增。**GitHub Releases 正文是 Beta 说明的唯一来源**，`docs/releases/` 保持只放正式版 `.md`。

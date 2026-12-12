@@ -117,6 +117,14 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         }
         return
     }
+    // Take the installation baseline before first use or cloud restore can
+    // turn an empty workspace into a populated one. This is not a display.
+    val appContext = LocalContext.current.applicationContext
+    if (snapshot.ready && snapshot.error == null && !snapshot.refreshRequired) {
+        LaunchedEffect(appContext) {
+            NativeUpdateController.get(appContext).brief.start(existingWorkspace = !snapshot.setupRequired)
+        }
+    }
     val pageSelection = rememberSaveable(key = "native-page-$NATIVE_UI_PROCESS") { mutableStateOf("timer") }
     val minimalSelection = rememberSaveable(key = "native-minimal-$NATIVE_UI_PROCESS") { mutableStateOf<Boolean?>(null) }
     val backdrop = remember(runtime) { NativeBackdrop().apply { corePresented = false } }
@@ -535,6 +543,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     var manual by rememberSaveable { mutableStateOf(false) }
     var tutorial by rememberSaveable { mutableStateOf(false) }
     var about by rememberSaveable { mutableStateOf(false) }
+    val briefOpen = rememberSaveable(key = "native-brief-$NATIVE_UI_PROCESS") { mutableStateOf(false) }
     var tutorialReturnPage by rememberSaveable { mutableStateOf<String?>(null) }
     var tutorialReturnMinimal by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val context = LocalContext.current
@@ -604,7 +613,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             NativeStartupTrace.point("workspace-interactive")
         }
     }
-    val canPresentUpdate = s.ready && s.error == null && !s.refreshRequired && !s.busy && !s.setupRequired &&
+    val canPresentUpdate = !briefOpen.value && s.ready && s.error == null && !s.refreshRequired && !s.busy && !s.setupRequired &&
         !s.tutorialPending && !ongoing && !celebratingReport && projectEditor == null && minimalHabitPickerProjectId == null && editor == null &&
         s.importSummary == null && s.backupImportIssue == null
     val automaticUpdates = s.ready && !s.preferencesReadFailed && s.preferences.autoCheckUpdates
@@ -784,7 +793,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                         awaitPointerEventScope {
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (pagesPrepared.size < 4) {
+                                if (pagesPrepared.size < 4 || updates.brief.issue != null) {
                                     pageTouchActive = event.changes.any { it.pressed }
                                     lastPageInteraction = SystemClock.uptimeMillis()
                                 }
@@ -1145,7 +1154,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     NativeTitleEditor(titleEditor, s, runtime) { titleEditor = null }
     NativeGoalEditor(goal, s, runtime) { goal = false }
     NativeManualEditor(manual, s, runtime) { manual = false }
-    val achievementSafe = foreground && startupOpen && !s.busy && !s.refreshRequired && s.error == null && !s.setupRequired &&
+    val achievementSafe = !briefOpen.value && foreground && startupOpen && !s.busy && !s.refreshRequired && s.error == null && !s.setupRequired &&
         !s.tutorialPending && !ongoing && !modeMotion && !manual && !goal && !tutorial && !about &&
         editor == null && projectEditor == null && minimalHabitPickerProjectId == null && titleEditor == null && s.importSummary == null && s.backupImportIssue == null
     val celebrationRoute = (immersive || page == "timer") && s.timer?.surface != TimerSurface.FOCUS
@@ -1154,7 +1163,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         NativeCelebrationOverlay(
             runtime.celebrations,
             foreground,
-            worldReady && celebrationRoute,
+            worldReady && celebrationRoute && !briefOpen.value,
             allowMilestone = celebrationRoute && achievementSafe && !accountOpen && !friendsOpen && worldInteraction.memory == null &&
                 (displayedCommittedWorld || backdrop?.failed == true),
             minimal = minimal,
@@ -1174,7 +1183,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             glassTransparency = s.preferences.focusGlassTransparency,
         )
     }
-    val tutorialVisible = (tutorial || s.tutorialPending) && startupOpen && !ongoing && !s.setupRequired &&
+    val tutorialVisible = !briefOpen.value && (tutorial || s.tutorialPending) && startupOpen && !ongoing && !s.setupRequired &&
         editor == null && projectEditor == null && minimalHabitPickerProjectId == null && s.importSummary == null && s.backupImportIssue == null && !accountOpen
     NativeTutorial(
         tutorialVisible,
@@ -1200,7 +1209,15 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         if (s.tutorialPending) runtime.finishTutorial()
     }
     NativeBackupConfirmation(s, onConfirmImport, onImport)
-    NativeAboutSheet(about, updateView, updates) { about = false }
+    NativeAboutSheet(about && !briefOpen.value, updateView, updates) { about = false }
+    updates.brief.issue?.let { issue ->
+        val eligible = achievementSafe && canPresentUpdate && corePresented && worldReady && !worldOpening &&
+            page == "timer" && !pageMoving && !pageTouchActive && worldInteraction.memory == null &&
+            !accountOpen && !friendsOpen && !cloudView.choiceRequired && !cloudView.busy &&
+            s.backupOperation == null && requestedWidgetPage == null && !s.preferencesReadFailed &&
+            runtime.celebrations.presenting == null && !runtime.celebrations.hasMilestone()
+        NativeBriefSheet(issue, eligible, briefOpen, updates.brief::claim, updates.brief::visible, updates.brief::closed)
+    }
     }
     }
 }

@@ -17,6 +17,7 @@ class NativeUpdateController private constructor(context:Context) {
     private val preferences=app.getSharedPreferences("app-update",Context.MODE_PRIVATE)
     private val main=Handler(Looper.getMainLooper())
     private val worker=ScheduledThreadPoolExecutor(1){r->Thread(r,"blockcolc-updates")}.apply{removeOnCancelPolicy=true}
+    internal val brief = NativeUpdateBrief(app, preferences, worker, main)
     private val listeners=CopyOnWriteArraySet<(UpdateView)->Unit>()
     @Volatile private var session:UpdateSession?=null
     @Volatile private var visible=false
