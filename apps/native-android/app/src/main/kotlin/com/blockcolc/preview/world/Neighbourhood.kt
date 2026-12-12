@@ -94,7 +94,10 @@ private class HouseSites(world: WorldTerrainPlan) {
         val start = if (shoreline > 0) shoreline * .76 else max(12.0, radius * .42)
         val end = if (shoreline > 0) shoreline * 1.58 + 32 else (radius + 100) * 1.5
         for (i in 0 until 32) {
-            val a = angle(i)
+            // A far-shore plot dead-centre often sits behind the settlement
+            // skyline. Start one sector to its right, away from the lamp HUD,
+            // without changing the camera fit or sacrificing any berths.
+            val a = angle(when (i) { 0 -> 8; 8 -> 0; else -> i })
             val step = max(3.0, (end - start) / 44)
             var r = start
             while (r <= end) {

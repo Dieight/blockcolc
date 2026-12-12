@@ -107,7 +107,7 @@ internal val LocalFriendLanterns = compositionLocalOf<FriendLanterns?> { null }
         }
     }
     return remember(enabled, account, view.friends, view.friendOrder, view.friendsError, view.error, showHouses, focusing, tick) {
-        if (!enabled || account == null) null
+        if (!enabled) null
         else FriendLanterns(account, view.friendWindows(tick), showHouses, focusing) { detail(it) }
     }
 }
@@ -139,7 +139,7 @@ internal val LocalFriendLanterns = compositionLocalOf<FriendLanterns?> { null }
     // Leave the task title / camera controls and the timer panel untouched.
     Box(placement.align(Alignment.TopStart)
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-        .padding(start = 20.dp, end = if (immersive) 64.dp else 20.dp, top = if (immersive) 8.dp else 56.dp)) {
+        .padding(start = 20.dp, end = if (immersive && !wide) 146.dp else 20.dp, top = if (immersive) 8.dp else 56.dp)) {
         Box(Modifier.widthIn(max = 264.dp).heightIn(min = 44.dp)
             .testTag("friend-lantern")
             .clickable(role = Role.Button) {
