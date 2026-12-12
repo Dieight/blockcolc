@@ -46,22 +46,48 @@ class TerrainMesh internal constructor(private val coordinates:DoubleBuffer,priv
     }
 }
 
+/** A single growing DoubleArray can transiently require another 32 MiB
+ * while the previous world is still displayed. Stage fixed-size pages in
+ * the worker's packet storage, then publish one exact, read-only buffer. */
 internal class TerrainDoubles {
-    private var values=DoubleArray(4096);var size=0;private set
-    operator fun get(index:Int):Double {require(index in 0 until size);return values[index]}
-    fun add(vararg next:Double)=addAll(next)
-    fun addAll(next:DoubleArray) {
-        require(size<=Int.MAX_VALUE-next.size)
-        if(size+next.size>values.size)values=values.copyOf(max(size+next.size,values.size*2))
-        next.copyInto(values,size);size+=next.size
+    private companion object {
+        const val SHIFT = 16
+        const val PAGE = 1 shl SHIFT
     }
-    fun freeze():DoubleBuffer {
-        if(!NativePacketBuffers.hasPlatformAllocator)return DoubleBuffer.wrap(values.copyOf(size)).asReadOnlyBuffer()
-        // Publish straight to the Android backing store. An exact-size heap
-        // copy of the growable array would coexist with it at peak usage.
-        val out=NativePacketBuffers.doubles(size)
-        out.put(values,0,size)
-        (out as java.nio.Buffer).rewind()
+    private val chunks = ArrayList<DoubleBuffer>()
+    var size = 0
+        private set
+
+    operator fun get(index: Int): Double {
+        require(index in 0 until size)
+        return chunks[index ushr SHIFT][index and (PAGE - 1)]
+    }
+
+    private fun allocate(count: Int): DoubleBuffer =
+        if (NativePacketBuffers.hasPlatformAllocator) NativePacketBuffers.doubles(count)
+        else DoubleBuffer.allocate(count)
+
+    fun add(vararg next: Double) = addAll(next)
+    fun addAll(next: DoubleArray) {
+        require(size <= Int.MAX_VALUE - next.size)
+        var offset = 0
+        while (offset < next.size) {
+            if (size and (PAGE - 1) == 0) chunks.add(allocate(PAGE))
+            val chunk = chunks.last()
+            val writing = min(next.size - offset, chunk.remaining())
+            chunk.put(next, offset, writing)
+            offset += writing
+            size += writing
+        }
+    }
+    fun freeze(): DoubleBuffer {
+        val out = allocate(size)
+        for (chunk in chunks) {
+            val used = chunk.duplicate()
+            (used as java.nio.Buffer).flip()
+            out.put(used)
+        }
+        (out as java.nio.Buffer).flip()
         return out.asReadOnlyBuffer()
     }
 }
