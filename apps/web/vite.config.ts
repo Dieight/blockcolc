@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
 
-import { precacheAppShell } from './pwa-build';
+import { precacheAppShell } from './pwa-build.ts';
 
 export default defineConfig({
   plugins: [precacheAppShell()],
