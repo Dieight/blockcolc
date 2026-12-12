@@ -14,8 +14,6 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.blockcolc.preview.CloudView
-import org.json.JSONObject
 
 /**
  * An in-panel navigation stack, not an ordinary account sheet on top of the
@@ -53,33 +51,7 @@ import org.json.JSONObject
     }
 }
 
-internal class GlassFriends(
-    val state: GlassFriendState,
-    val view: CloudView,
-    val fetchHistory: suspend (String, String) -> JSONObject,
-)
-
 internal val LocalGlassFriends = compositionLocalOf<GlassFriends?> { null }
-
-/** Per-field grants are independent. An older payload can arrive alongside
- * a new policy; never infer a time/task grant from an illuminated window.
- * Legacy and external summaries without a policy are projected server-side. */
-internal fun JSONObject.forMinimalFriend(): JSONObject {
-    val grants = optJSONObject("visible") ?: return this
-    val summary = JSONObject()
-    fun take(vararg fields: String) {
-        for (field in fields) if (has(field)) summary.put(field, get(field))
-    }
-    take("id", "name", "status", "readOnly", "visible")
-    if (grants.optBoolean("status")) take("focusing", "state", "focusState", "source")
-    if (grants.optBoolean("name")) take("currentName")
-    if (grants.optBoolean("time")) take("startedAt", "endsAt", "waitingForEnd", "estimated", "updatedAt")
-    if (grants.optBoolean("daily")) take("historyRevision", "todayActualFocusMs")
-    if (grants.optBoolean("status") || grants.optBoolean("name") || grants.optBoolean("time")) {
-        take("stale", "statusExpiresAt")
-    }
-    return summary
-}
 
 @Composable internal fun GlassFriendPage(
     page: GlassFriends,
@@ -88,14 +60,12 @@ internal fun JSONObject.forMinimalFriend(): JSONObject {
 ) {
     val board = LocalFriendLanterns.current
     val state = page.state
-    val account = page.view.account?.optString("id")
+    val account = page.account
     val id = state.peer
-    val peer = if (id != null) page.view.friends.firstOrNull {
-        it.optString("id") == id && it.optString("status") == "accepted"
-    } else null
+    val detail = id?.let(page::detail)
     val available = board != null && board.account == account && when {
         id == null -> board.friends.isNotEmpty()
-        peer == null -> false
+        detail == null -> false
         state.fromDirectory -> true
         else -> board.friends.any { it.id == id }
     }
@@ -121,7 +91,7 @@ internal fun JSONObject.forMinimalFriend(): JSONObject {
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             NativeIconAction(cloudText("关闭好友信息", "Close friends"), "close", state::dismiss)
         }
-        if (peer == null) {
+        if (detail == null) {
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(listScroll)) {
                 FriendLanternRows(checkNotNull(board), glass = true, enabled = true) {
                     state.showPeer(it, fromList = true)
@@ -132,7 +102,7 @@ internal fun JSONObject.forMinimalFriend(): JSONObject {
                 Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.Center,
             ) {
-                NativeMinimalFriendRow(peer, account, true, page.fetchHistory, detail = true)
+                detail()
             }
         }
     }

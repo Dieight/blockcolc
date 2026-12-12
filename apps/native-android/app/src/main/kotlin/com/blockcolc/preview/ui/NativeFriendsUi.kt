@@ -511,7 +511,48 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     }
 }
 
-@Composable internal fun NativeMinimalFriendRow(
+/** Account-wire boundary. The glass page only gets an authorized, renderable
+ * row for this snapshot, never a cloud record or a history request. */
+internal class GlassFriends(
+    val state: GlassFriendState,
+    private val view: CloudView,
+    private val fetchHistory: suspend (String, String) -> JSONObject,
+) {
+    val account = view.account?.takeIf { it.optBoolean("friendsEnabled") }?.optString("id")
+
+    fun detail(id: String): (@Composable () -> Unit)? {
+        if (account.isNullOrBlank() || id.isBlank() || view.friendsError != null || view.error == "UNAUTHORIZED") return null
+        val peer = view.friends.firstOrNull {
+            it.optString("id") == id && it.optString("status") == "accepted"
+        } ?: return null
+        val content: @Composable () -> Unit = {
+            NativeMinimalFriendRow(peer, account, true, fetchHistory, detail = true)
+        }
+        return content
+    }
+}
+
+/** Per-field grants are independent. An older payload can arrive alongside
+ * a new policy; never infer a time/task grant from an illuminated window.
+ * Legacy and external summaries without a policy are projected server-side. */
+internal fun JSONObject.forMinimalFriend(): JSONObject {
+    val grants = optJSONObject("visible") ?: return this
+    val summary = JSONObject()
+    fun take(vararg fields: String) {
+        for (field in fields) if (has(field)) summary.put(field, get(field))
+    }
+    take("id", "name", "status", "readOnly", "visible")
+    if (grants.optBoolean("status")) take("focusing", "state", "focusState", "source")
+    if (grants.optBoolean("name")) take("currentName")
+    if (grants.optBoolean("time")) take("startedAt", "endsAt", "waitingForEnd", "estimated", "updatedAt")
+    if (grants.optBoolean("daily")) take("historyRevision", "todayActualFocusMs")
+    if (grants.optBoolean("status") || grants.optBoolean("name") || grants.optBoolean("time")) {
+        take("stale", "statusExpiresAt")
+    }
+    return summary
+}
+
+@Composable private fun NativeMinimalFriendRow(
     source: JSONObject,
     account: String?,
     visible: Boolean,
