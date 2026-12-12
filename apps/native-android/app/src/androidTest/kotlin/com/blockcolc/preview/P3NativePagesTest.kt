@@ -677,6 +677,61 @@ class P3NativePagesTest {
         apply("ObserveBirthday")
         return state
     }
+    /** Same live workspace through dusk and dawn. Only the session-local
+     * debug clock/weather changes. Screens are for visual review. */
+    @Test fun inspectNightfallAndDaylight() {
+        val args=InstrumentationRegistry.getArguments()
+        val group=args.getString("p3Group")?:"night-test"
+        val quality=args.getString("p3NightQuality")?:"cinematic"
+        val display=args.getString("p3NightDisplay")?:"settlement"
+        val land=args.getString("p3NightTerrain")?:"classic-island"
+        val state=DomainEngine.execute(memoryWorld(),DomainEngine.command("ConfigureWorldEnvironment","environmentStyle" to land),System.currentTimeMillis()+6000)
+        check(state.ok){state.error!!}
+        run(state.state,configure={it.copy(lightingQuality=quality,worldDisplayMode=display,themeMode="dark")}) {
+            compose.waitUntilAtLeastOneExists(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"世界已就绪"),90000)
+            val world=checkNotNull(renderedWorld())
+            compose.waitUntil(60000){
+                val frame=worldDiagnostic(world,false)
+                frame.getLong("gpuReadyFrames")>0 && frame.isNull("pendingPresentation") &&
+                    frame.optJSONObject("navigation")?.optBoolean("opening")!=true
+            }
+            val inst=InstrumentationRegistry.getInstrumentation()
+            val session=AtomicReference<com.blockcolc.preview.environment.NativeEnvironmentSession>()
+            inst.runOnMainSync{
+                session.set(com.blockcolc.preview.environment.NativeEnvironmentSession.get(context,runtime,
+                    com.blockcolc.audio.NativeAudioController.get(context)))
+            }
+            val anchor=checkNotNull(runtime.committedWorld).document.sha256
+            val rows=JSONArray()
+            val ordinary=quality=="cinematic" && display=="settlement"
+            val stages=if(ordinary)listOf(720,1050,1070,1080,1090,1140,0,365,390,720,0) else listOf(720,0)
+            for((i,time)in stages.withIndex()){
+                val weather=if(ordinary && i==stages.lastIndex)com.blockcolc.world.NativeDebugWeather.RAIN else com.blockcolc.world.NativeDebugWeather.CLEAR
+                val next=com.blockcolc.world.NativeWorldDebug(true,weather,time)
+                val prev=worldDiagnostic(world,false).getLong("environmentUpdates")
+                inst.runOnMainSync{session.get().debug(next)}
+                compose.waitUntil(30000){
+                    val frame=worldDiagnostic(world,false)
+                    frame.getLong("environmentUpdates")>prev && frame.isNull("pendingPresentation") && frame.getBoolean("active")
+                }
+                screen("step-$i")
+                val frame=worldDiagnostic(world)
+                val uniforms=frame.getJSONObject("resources").getJSONObject("nativeUniforms")
+                assertFalse(frame.getBoolean("failed"))
+                assertEquals(0L,frame.getLong("environmentFailures"))
+                if(time==720)assertEquals(if(display=="single").22 else 0.0,uniforms.getDouble("nightFactor"),.001)
+                if(time==0)assertEquals(1.0,uniforms.getDouble("nightFactor"),.001)
+                if(display=="settlement" && (time==720 || time==0))
+                    assertEquals(if(time==720)1.22 else 1.12,uniforms.getDouble("exposure"),.001)
+                assertEquals(anchor,checkNotNull(runtime.committedWorld).document.sha256)
+                rows.put(JSONObject().put("time",time).put("weather",weather.name).put("frame",frame.getLong("frames"))
+                    .put("camera",frame.getJSONObject("camera")).put("parameters",uniforms).put("scene",frame.getLong("presentationIdentity"))
+                    .put("top",frame.getInt("presentationTop")).put("height",frame.getInt("presentationHeight")))
+            }
+            File(context.filesDir,"p3-world-night-$group.json").writeText(rows.toString())
+        }
+    }
+
     @Test fun worldHitMemoryArchivesRewardsAndBothResetsShareTheResidentCamera()=run(memoryWorld()){
         val group=InstrumentationRegistry.getArguments().getString("p3Group")?:"local"
         compose.waitUntil(60000){renderedWorld()!=null};val world=checkNotNull(renderedWorld())
