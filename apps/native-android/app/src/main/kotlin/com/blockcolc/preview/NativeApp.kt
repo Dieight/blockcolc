@@ -455,14 +455,23 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     var cloudView by remember(cloud) { mutableStateOf(cloud.snapshot()) }
     var accountOpen by rememberSaveable { mutableStateOf(false) }
     var friendsOpen by rememberSaveable { mutableStateOf(false) }
+    val friendAccount = cloudView.account?.optString("id")
+    var requestedFriend by rememberSaveable(friendAccount) { mutableStateOf<String?>(null) }
+    val showFriendHouses = cloudView.account?.optBoolean("friendsEnabled") == true
+    val openFriendDetails: (String) -> Unit = { peer ->
+        requestedFriend = peer
+        friendsOpen = true
+    }
+    val openFriendCenter: () -> Unit = {
+        requestedFriend = null
+        accountOpen = false
+        friendsOpen = true
+    }
     DisposableEffect(cloud) {
         val remove = cloud.subscribe { cloudView = it }
         onDispose { remove() }
     }
     LaunchedEffect(s.ready) { if (s.ready) cloud.start() }
-    CompositionLocalProvider(LocalVisitLibrary provides s.blueprints) {
-        NativeCloudPanels(cloud, cloudView, accountOpen, friendsOpen, { accountOpen = false }, { friendsOpen = false })
-    }
     val backdrop = LocalNativeBackdrop.current
     var everReady by remember { mutableStateOf(false) }
     var workspaceShown by remember { mutableStateOf(false) }
@@ -702,6 +711,18 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         contentWidth = effectiveContentWidthDp,
         contentHeight = effectiveContentHeightDp,
     )
+
+    CompositionLocalProvider(
+        LocalNativeWindowLayout provides windowLayout,
+        LocalVisitLibrary provides s.blueprints,
+        LocalFriendTarget provides requestedFriend,
+        LocalOpenFriendCenter provides openFriendCenter,
+    ) {
+        NativeCloudPanels(cloud, cloudView, accountOpen, friendsOpen, { accountOpen = false }, {
+            friendsOpen = false
+            requestedFriend = null
+        })
+    }
 
     val timerOverSky = page == "timer" && !displayedImmersive && !pageMoving &&
         !(s.preferences.worldDisplayMode == "single" && s.preferences.singleBuildingBackdrop == "maquette")
@@ -1051,7 +1072,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                                                         { projectEditor = ProjectEditor(nextHabit = true) },
                                                         onNextHabitFor = { projectEditor = ProjectEditor(nextHabit = true, nextHabitProject = it) },
                                                         onView = { worldInteraction.pick(it); page = "timer" },
-                                                        onFriends = { friendsOpen = true },
+                                                        onFriends = openFriendCenter,
                                                         friendsEnabled = cloudView.account?.optBoolean("friendsEnabled") == true,
                                                         friendsFocusing = friendsFocusing,
                                                     )

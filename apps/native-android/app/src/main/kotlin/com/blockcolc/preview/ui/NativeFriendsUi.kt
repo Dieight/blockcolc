@@ -73,7 +73,11 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-private fun CloudView.orderedFriends(preferred:List<String> = friendOrder):List<JSONObject>{
+/** Optional outside the signed-in workspace (for instance during first use). */
+internal val LocalOpenFriendCenter = staticCompositionLocalOf<(() -> Unit)?> { null }
+internal val LocalFriendTarget = compositionLocalOf<String?> { null }
+
+internal fun CloudView.orderedFriends(preferred:List<String> = friendOrder):List<JSONObject>{
     val ranks=preferred.withIndex().associate{(index,id)->id to index}
     return friends.filter{it.optString("status")=="accepted" && !it.isNull("id") && it.optString("id").isNotBlank()}.sortedWith(
         compareBy<JSONObject>{ranks[it.getString("id")]?:Int.MAX_VALUE}.thenBy{it.optString("name")}.thenBy{it.getString("id")},
@@ -88,7 +92,7 @@ private fun JSONObject.villagePeer():String? {
 
 /** The roof belongs to the same palette as the small house in the world.
  * Window status is also written out in the accessible row description. */
-@Composable private fun FriendHouse(peer:String,lit:Boolean) {
+@Composable internal fun FriendHouse(peer:String,lit:Boolean) {
     val roof=androidx.compose.ui.graphics.Color(
         com.blockcolc.preview.world.VisitorLight.colour(peer) or 0xff000000.toInt())
     val frame=MaterialTheme.colorScheme.onSurface
