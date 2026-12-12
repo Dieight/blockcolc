@@ -3,9 +3,8 @@ package com.blockcolc.world
 import com.blockcolc.world.generation.BlockPoint
 import kotlin.math.*
 
-/** Choose physical ink positions for the arrival shot. This runs on world preparation, once
- * per scene/viewport. Afterwards the anchors stay in the town; orbiting introduces real
- * parallax and intervening meshes can occlude them. */
+/** Android uses cameraFrame only: it submits no world lettering. The physical
+ * placement routine below remains available to the offline geometry fixtures. */
 class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:List<NativeOrbitTarget>,
                         private val room:NativeInteriorPose?,private val width:Int,private val height:Int,
                         private val world:NativeWorldPickIndex,private val occlusion:WorldInterfaceOcclusion,private val meshes:List<NativePacketSource> = emptyList(),
@@ -20,7 +19,8 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
         }
     }
     /** Camera-only path. The Android workspace owns all readable ink and hit areas. */
-    fun cameraFrame(scene: WorldInterfaceScene, anchor: WorldInterfaceAnchor): WorldInterfaceLayout {
+    fun cameraFrame(scene: WorldInterfaceScene, anchor: WorldInterfaceAnchor,
+                    area: WorldSafeArea = WorldSafeArea(width, height, 1f)): WorldInterfaceLayout {
         val raw = WorldInterfaceArchitecture.layout(scene.copy(objects = emptyList()), anchor)
         if (width <= 0 || height <= 0) return WorldInterfaceLayout(scene, raw.framing, emptyList(), emptyList())
         fun project(framing: WorldInterfaceFraming): WorldScreenProjection {
@@ -30,7 +30,13 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER, framing.anchor.subject?.id), true)
             return orbit.projection(width, height)
         }
-        val framing = WorldDistrictTour.visibleGallery(raw.framing, meshes, ::project)
+        val gallery = scene.shot == WorldInterfaceShot.GALLERY
+        val installed = if (!gallery) emptyList() else homes.filterNot { it.id.startsWith("reward:") }
+            .map { WorldDistrictTour.constructed(it, world) }
+        val framing = WorldDistrictTour.visibleGallery(raw.framing, meshes, { projection ->
+            val roofs = installed.mapNotNull { WorldRoof.project(projection, it) }
+            WorldScreenLayout.arrange(scene, area, WorldHorizon(lightSky, roofs)).targets.any { it.id == "gallery/subject" }
+        }, ::project)
         return WorldInterfaceLayout(scene, framing, emptyList(), emptyList(), project(framing))
     }
 
@@ -133,18 +139,16 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             if(shot==WorldInterfaceShot.GALLERY){
                 return when(o.id){
                     "gallery/subject" -> galleryCaption()
-                    "gallery/previous" -> Mark(.17,.79,if(wide).16 else .28,.15,.73)
-                    "gallery/next" -> Mark(.82,.79,if(wide).16 else .28,.15,.73)
                     "gallery/track" -> galleryCounter()
                     "gallery/exit" -> Mark(.50,.915,.37,.103,.69)
-                    else -> actions(ordinary.filterNot{it.id in setOf("gallery/previous","gallery/next","gallery/track","gallery/exit")},o,.65,.705)
+                    else -> actions(ordinary.filterNot{it.id in setOf("gallery/track","gallery/exit")},o,.65,.705)
                 }
             }
             if(shot==WorldInterfaceShot.OVERVIEW){
                 val upper=(if(wide).087 else .084)+(if(wide).082 else .107)*short/height
                 if(o.id=="overview/summary")return skySlot(if(wide).208 else .302,upper,if(wide).285 else .448,
                     .147,.82,if(wide).183 else .191)
-                if(o.id=="overview/directory")return skySlot(if(wide).774 else .739,upper-.002,if(wide).218 else .292,.096,.91,.13)
+                if(o.id=="overview/back")return skySlot(if(wide).774 else .739,upper-.002,if(wide).218 else .292,.096,.91,.13)
                 if(o===hero)return Mark(.36,.17,.54,.164,.94)
                 if(o.id=="overview/goal")return Mark(.26,.31,.43,.141,.87)
                 if(o.id=="overview/buildings")return Mark(.73,.31,.43,.141,.89)
@@ -307,7 +311,7 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
             // The title, seven-day trace and figure open the same real statistics page.
             val touchHeight = when (item.obj.id) {
                 "overview/summary" -> p.height*1.52
-                "overview/directory" -> p.height*1.5
+                "overview/back" -> p.height*1.5
                 // Keep the counter visually quiet while giving each half a thumb-sized hit area.
                 "gallery/track" -> p.height*1.38
                 else -> p.height
@@ -340,7 +344,6 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 }
                 WorldInkDetail.CAPTION_ABOVE -> if(word.sourceId=="overview/summary").93 to .40 else .77 to .25
                 WorldInkDetail.CAPTION_BELOW -> .93 to .33
-                WorldInkDetail.PREVIOUS, WorldInkDetail.NEXT -> .13 to .32
                 WorldInkDetail.WEEK -> .40 to .43
                 WorldInkDetail.ANCHOR -> .16 to .16
                 WorldInkDetail.AIR -> when{
@@ -354,14 +357,12 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                 WorldInkDetail.CAPTION_BELOW -> -.29
                 WorldInkDetail.MAIN -> if (word.sourceId=="gallery/subject") .125 else 0.0
                 WorldInkDetail.WEEK -> -.04
-                WorldInkDetail.ANCHOR -> when(word.sourceId){"clock/info"->.13;"overview/directory"->0.0;else->.43}
+                WorldInkDetail.ANCHOR -> when(word.sourceId){"clock/info"->.13;"overview/back"->0.0;else->.43}
                 WorldInkDetail.AIR -> when{calendarField->-1.45;word.sourceId==hero?.id && close -> -.23;else->0.0}
                 else -> 0.0
             }
             val dx=when(word.detail){
-                WorldInkDetail.ANCHOR->(when(word.sourceId){"clock/info"->-.47;"overview/directory"->-.35;else->-.40})*p.width
-                WorldInkDetail.PREVIOUS -> -.40*p.width
-                WorldInkDetail.NEXT -> .40*p.width
+                WorldInkDetail.ANCHOR->(when(word.sourceId){"clock/info"->-.47;"overview/back"->-.35;else->-.40})*p.width
                 WorldInkDetail.WEEK->.267*p.width
                 else->if(word.type==WorldInkType.SKY_METRIC && word.sourceId!="gallery/track")-.215*p.width else 0.0
             }

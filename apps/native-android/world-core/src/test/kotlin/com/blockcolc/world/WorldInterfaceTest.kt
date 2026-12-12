@@ -248,6 +248,79 @@ class WorldInterfaceTest {
         }
     }
 
+    @Test fun returningFromAGalleryRestoresTheUsersNoonCameraRegardlessOfCueOrder() {
+        val homes = listOf(house)
+        val subject = listOf(WorldInterfaceObject("gallery/subject", WorldInterfaceRole.DISPLAY, house.id))
+        fun frame(site: WorldInterfaceSite, shot: WorldInterfaceShot): WorldInterfaceFraming {
+            val scene = WorldInterfaceScene(site, "", subject, shot, buildingId = house.id)
+            val anchor = WorldDistrictTour.anchor(site, camera, house, homes, null, shot, .84)
+            return WorldInterfaceArchitecture.layout(scene, anchor).framing
+        }
+        val overview = frame(WorldInterfaceSite.CLOCK, WorldInterfaceShot.OVERVIEW)
+        val gallery = frame(WorldInterfaceSite.STATISTICS, WorldInterfaceShot.GALLERY)
+        val noon = ImmersiveCameraCue(ImmersiveShot.TIMER, house.id)
+        val exhibit = ImmersiveCameraCue(ImmersiveShot.PANORAMA, house.id)
+        for (cueFirst in listOf(true, false)) {
+            val nav = NativeWorldNavigation(camera, homes, .55)
+            nav.interfaceFraming(overview)
+            nav.direct(noon, true)
+            nav.gesture(true)
+            nav.drag(27.0, 6.0)
+            nav.pinch(80.0, 95.0)
+            nav.gesture(false)
+            val original = nav.frame
+            nav.interfaceFraming(gallery)
+            nav.direct(exhibit, true)
+            if (cueFirst) nav.direct(noon, true)
+            nav.interfaceFraming(overview)
+            if (!cueFirst) nav.direct(noon, true)
+            assertEquals(original.target, nav.frame.target)
+            assertEquals(original.pitch, nav.frame.pitch, 1e-8)
+            assertEquals(original.azimuth, nav.frame.azimuth, 1e-8)
+            assertEquals(original.distance, nav.frame.distance, 1e-8)
+        }
+    }
+
+    @Test fun narrowGalleryCanFindAClearCaptionWithoutCoveringOtherRoofs() {
+        val home = NativeOrbitTarget("A", BlockPoint(0.0, 0.0, 0.0), 6.0, 5.1, 3.0)
+        val homes = listOf(home,
+            NativeOrbitTarget("B", BlockPoint(11.0, 0.0, 1.0), 10.0, 10.0, 12.0),
+            NativeOrbitTarget("C", BlockPoint(-11.0, 0.0, 1.0), 10.0, 10.0, 12.0))
+        val walls = homes.map { building ->
+            val at = building.position
+            val transform = floatArrayOf(
+                building.width.toFloat(), 0f, 0f, 0f, 0f, building.height.toFloat(), 0f, 0f,
+                0f, 0f, building.depth.toFloat(), 0f, at.x.toFloat(),
+                (at.y + building.height * .5).toFloat(), at.z.toFloat(), 1f)
+            NativePacketBuilder("building:" + building.id).also {
+                it.add(CuboidGeometry.create(), NativeRenderMaterial(), FloatBuffer.wrap(transform))
+            }.build()
+        }
+        val objects = listOf(WorldInterfaceObject("gallery/subject", WorldInterfaceRole.DISPLAY, "A", action = "gallery/details"),
+            WorldInterfaceObject("gallery/exit", WorldInterfaceRole.ACTION, "Back", action = "gallery/exit"),
+            WorldInterfaceObject("gallery/track", WorldInterfaceRole.ACTION, "1 / 3", action = "gallery/track"))
+        val scene = WorldInterfaceScene(WorldInterfaceSite.STATISTICS, "Gallery", objects,
+            WorldInterfaceShot.GALLERY, buildingId = "A")
+        for (area in listOf(WorldSafeArea(640,320,1f,18,6,18,24,1.35f), WorldSafeArea(1080,2340,2.75f,0,84,0,72))) {
+            val orbit = NativeWorldNavigation(camera, homes, area.width.toDouble() / area.height)
+            for (angle in 0 until 24 step 3) {
+                val anchor = WorldDistrictTour.anchor(scene.site, camera, home, homes, null, scene.shot, PI * angle / 12)
+                val prepared = WorldInkPlacement(camera, homes, null, area.width, area.height, NativeWorldPickIndex.EMPTY,
+                    WorldInterfaceOcclusion(), walls).cameraFrame(scene, anchor, area)
+                assertTrue(prepared.objects.isEmpty())
+                orbit.interfaceFraming(prepared.framing)
+                orbit.direct(ImmersiveCameraCue(ImmersiveShot.PANORAMA, home.id), true)
+                val projection = orbit.projection(area.width, area.height)
+                val roofs = homes.mapNotNull { WorldRoof.project(projection, it) }
+                val layout = WorldScreenLayout.arrange(scene, area, WorldHorizon(true, roofs))
+                val tag = layout.targets.single { it.id == "gallery/subject" }
+                assertTrue(tag.left >= area.left && tag.top >= area.top &&
+                    tag.right <= area.width - area.right && tag.bottom <= area.height - area.bottom)
+                assertFalse(roofs.any { tag.left < it.right && tag.right > it.left && tag.top < it.bottom && tag.bottom > it.top })
+            }
+        }
+    }
+
     @Test fun theGalleryTravelsBetweenSavedBuildingsAndReturnsToTheActualStatisticsView(){
         val second=house.copy(id="library",position=BlockPoint(-18.0,2.0,-7.0))
         val homes=listOf(house,second)

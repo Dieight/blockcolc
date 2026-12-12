@@ -1,6 +1,8 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android'; id 'org.jetbrains.kotlin.plugin.compose' }
 def diagnostics=providers.gradleProperty('nativeDiagnostics').getOrElse('false')=='true'
 def pageTests=providers.gradleProperty('nativePageInstrumentation').getOrElse('false')=='true'
+def offlineReview=providers.gradleProperty('nativeOfflineReview').getOrElse('false')=='true'
+if(offlineReview && !pageTests) throw new GradleException('Offline review is limited to the isolated page-test package')
 def upgradeCandidate=providers.gradleProperty('nativeUpgradeCandidate').getOrElse('false')=='true'
 def externalSigning=providers.gradleProperty('nativeExternalSigning').getOrElse('false')=='true'
 if(pageTests&&(diagnostics||upgradeCandidate))throw new GradleException('Page instrumentation uses a dedicated debug target')
@@ -81,7 +83,7 @@ android {
             debuggable false
         }
     }
-    sourceSets.debug.manifest.srcFile 'src/window/AndroidManifest.xml'
+    sourceSets.debug.manifest.srcFile(offlineReview ? 'src/reviewOffline/AndroidManifest.xml' : 'src/window/AndroidManifest.xml')
     sourceSets.release.manifest.srcFile 'src/window/AndroidManifest.xml'
     sourceSets.main.java.srcDir upgradeCandidate?'src/upgradeCandidate/kotlin':diagnostics?'src/diagnostic/kotlin':'src/userPreview/kotlin'
     if(!diagnostics) sourceSets.main.java.srcDir 'src/optimized/kotlin'

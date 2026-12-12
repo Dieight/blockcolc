@@ -204,13 +204,21 @@ object WorldDistrictTour {
         return best
     }
     /**
-     * Keep the incoming azimuth. Raise the lens only when a nearer roof actually covers
-     * the exhibit, using the installed mesh rather than its finished blueprint. This runs
+     * Prefer the incoming azimuth. Raise the lens or move around a nearer roof only
+     * when it obscures the exhibit or inscription. Inspect the installed mesh rather
+     * than the completed blueprint. This runs
      * on the placement worker, not on a render frame or while the user drags.
      */
     internal fun visibleGallery(
         preferred: WorldInterfaceFraming,
         meshes: List<NativePacketSource>,
+        project: (WorldInterfaceFraming) -> WorldScreenProjection
+    ): WorldInterfaceFraming = visibleGallery(preferred, meshes, { true }, project)
+
+    internal fun visibleGallery(
+        preferred: WorldInterfaceFraming,
+        meshes: List<NativePacketSource>,
+        captionFits: (WorldScreenProjection) -> Boolean,
         project: (WorldInterfaceFraming) -> WorldScreenProjection
     ): WorldInterfaceFraming {
         if (preferred.shot != WorldInterfaceShot.GALLERY) return preferred
@@ -219,25 +227,38 @@ object WorldDistrictTour {
             ?: return preferred
         val neighbors = meshes.filter { it !== exhibit && it.world != null &&
             (it.owner.startsWith("building:") || it.owner.startsWith("reward:")) }
-        if (neighbors.isEmpty()) return preferred
         var best = preferred
         var leastHidden = Double.POSITIVE_INFINITY
-        for (pitch in listOf(preferred.galleryPitchDegrees, 41.0, 48.0, 55.0, 62.0)) {
-            val candidate = if (pitch == preferred.galleryPitchDegrees) preferred
-                else preferred.copy(galleryPitchDegrees = pitch)
-            val view = project(candidate)
-            val limit = view.frame.distance + maxOf(subject.height,subject.width,subject.depth)
-            val walls = WorldMeshDepth(view, 64, maxDepth = limit).apply { add(exhibit, false) }
-            val foreground = WorldMeshDepth(view, 64, maxDepth = limit).apply {
-                for (neighbor in neighbors) add(neighbor)
+        // Prefer the incoming bearing. Only sidestep a crowded roofline if no pitch or
+        // framing distance at that bearing leaves room for the screen-facing caption.
+        val pitches = listOf(preferred.galleryPitchDegrees, 41.0, 48.0, 55.0, 62.0)
+        val distances = listOf(1.0, 1.16, 1.36)
+        for (turn in listOf(0.0, 10.0, -10.0, 22.0, -22.0, 35.0, -35.0, 49.0, -49.0, 65.0, -65.0)) {
+            val bearing = preferred.anchor.bearing + Math.toRadians(turn)
+            val anchor = if (turn == 0.0) preferred.anchor else preferred.anchor.copy(bearing = bearing)
+            for (fit in distances) for (pitch in pitches) {
+                val candidate = if (pitch == preferred.galleryPitchDegrees && fit == 1.0 && turn == 0.0) preferred
+                    else preferred.copy(anchor = anchor, galleryPitchDegrees = pitch, galleryFit = fit)
+                val view = project(candidate)
+                val caption = captionFits(view)
+                if (!caption && (fit != 1.0 || turn != 0.0)) continue
+                if (neighbors.isEmpty()) {
+                    if (caption) return candidate
+                    continue
+                }
+                val limit = view.frame.distance + maxOf(subject.height, subject.width, subject.depth)
+                val walls = WorldMeshDepth(view, 64, maxDepth = limit).apply { add(exhibit, false) }
+                val foreground = WorldMeshDepth(view, 64, maxDepth = limit).apply {
+                    for (neighbor in neighbors) add(neighbor)
+                }
+                val hidden = walls.coveredFraction(foreground) ?: continue
+                val score = hidden + if (caption) 0.0 else .075
+                if (score < leastHidden) {
+                    leastHidden = score
+                    best = candidate
+                }
+                if (caption && hidden <= .005) return candidate
             }
-            val hidden = walls.coveredFraction(foreground) ?: continue
-            if (hidden < leastHidden) {
-                leastHidden = hidden
-                best = candidate
-            }
-            // Tolerate sub-pixel edges. A clear view always wins over a steeper one.
-            if (hidden <= .005) break
         }
         return best
     }

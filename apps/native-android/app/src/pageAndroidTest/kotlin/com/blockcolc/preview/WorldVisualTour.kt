@@ -1,5 +1,6 @@
 package com.blockcolc.preview
 
+import android.accessibilityservice.AccessibilityService
 import android.app.UiAutomation
 import android.os.SystemClock
 import com.blockcolc.audio.NativeAudioController
@@ -8,24 +9,28 @@ import com.blockcolc.world.NativeDebugWeather
 import com.blockcolc.world.NativeWorldDebug
 import org.json.JSONObject
 
-private val stations = linkedMapOf(
-    "tasks" to "open/projects", "statistics" to "day/range",
-    "study" to "open/achievements", "settings" to "settings/appearance", "friends" to "account/open",
-)
+private val stations = listOf("tasks", "statistics", "study", "friends", "settings")
 
 private fun arrived(objects: List<PhysicalObject>, site: String): Boolean {
     val ids = objects.map { it.id }
     if (site == "quick") return "clock/scale" in ids && objects.any { it.action == "overview/open" }
     if (site == "overview") return "overview/summary" in ids && objects.any { it.action == "overview/back" }
     if (site == "study") return "open/achievements" in ids && "day/range" !in ids && ids.none { it.startsWith("day/") }
-    return stations.getValue(site) in ids
+    return false
 }
 
 internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, profile: String) {
     val evidence = WorldVisualEvidence(test, group)
     fun live(): List<PhysicalObject> = runCatching { evidence.targets() }.getOrDefault(emptyList())
-    fun has(id: String) = live().any { it.id == id }
-    fun hasPrefix(prefix: String) = live().any { it.id.startsWith(prefix) }
+    fun visible(vararg labels: String) = test.find(*labels)?.isVisibleToUser == true
+    fun back() = check(test.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+    fun at(site: String): Boolean = when (site) {
+        "tasks" -> visible("施工清单", "Construction list")
+        "statistics" -> visible("专注热力图", "Focus heatmap")
+        "friends" -> visible("登录账户", "Sign in")
+        "settings" -> visible("界面风格", "Interface style")
+        else -> arrived(live(),site)
+    }
     val director = isDirectorProfile(profile)
     val startMinutes = test.arguments.getString("visualStartMinutes")?.toInt() ?: if (director) 1020 else null
     val sky = NativeDebugWeather.entries.single { it.wire == test.arguments.getString("visualWeather", "clear") }
@@ -87,7 +92,7 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
             val adopted = test.worldUi { environment.latest }
             check(adopted != null && adopted.inputs.timeMinutes == startMinutes && adopted.inputs.weather == sky.override)
         }
-        val sites = stations.keys.toList()
+        val sites = stations
         evidence.still("quick")
         if (profile in setOf("world-gallery", "world-gallery-entry")) {
             checkWorldGallery(test, evidence, selectedRange = profile == "world-gallery")
@@ -115,7 +120,7 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
             if (live().none { it.action == action }) {
                 evidence.still("$from-missing-exit")
                 val controls = live().map { it.action }.filter { it.isNotBlank() }.distinct()
-                error("No ray-visible exit $action from $from; remaining physical targets: $controls")
+                error("Missing screen action $action from $from; remaining targets: $controls")
             }
         }
         fun roomArrived(frame: JSONObject): Boolean {
@@ -124,19 +129,24 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
             return room.optBoolean("active") && sequence > 0 && room.optLong("presentedSequence") == sequence &&
                 !room.isNull("ownerIdentity") && (room.optJSONArray("items")?.length() ?: 0) > 0 && worldTravelSettled(frame)
         }
-        fun go(from: String, to: String, hold: Boolean = false) {
-            val action = when (to) { "overview" -> "overview/open"; "quick" -> "nav/timer"; else -> "nav/$to" }
-            if (from in sites && to in sites && from != to) {
+        fun go(from: String, to: String) {
+            if (from in sites && to != "overview") {
                 go(from, "overview")
                 go("overview", to)
                 return
             }
-            visibleAction(from, action)
+            val action = when {
+                from in sites -> "system/back"
+                to == "overview" -> "overview/open"
+                to == "quick" -> "overview/back"
+                else -> "nav/$to"
+            }
+            if (action != "system/back") visibleAction(from, action)
             var firstStudyProjection = false
             evidence.transition(from, to, action, {
-                if (hold) evidence.holdLabel(action) else evidence.tap(action)
+                if (action == "system/back") back() else evidence.tap(action)
             }, {
-                if (!arrived(live(), to)) false else if (to != "study") true else {
+                if (!at(to)) false else if (to != "study") true else {
                     val frame = readWorldFrame(test)
                     if (!firstStudyProjection) {
                         firstStudyProjection = true
@@ -147,10 +157,13 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
             })
         }
         go("quick", "overview")
-        for (action in sites.map { "nav/$it" } + listOf("overview/back", "open/plan")) {
+        for (action in sites.map { "nav/$it" } + "overview/back") {
             visibleAction("overview", action)
             check(live().any { it.id == action && it.action == action }) { "Named overview menu entry $action not ray-visible" }
         }
+        val row = live().filter { it.id.startsWith("nav/") }.sortedBy { it.x }
+        check(row.map { it.id } == listOf("nav/tasks","nav/statistics","nav/study","nav/friends","nav/settings"))
+        check(row.map { it.y }.distinct().size == 1)
         evidence.still("overview")
         var position = "overview"
         for (to in sites) {
@@ -173,39 +186,47 @@ internal fun checkWorldTour(test: ImmersivePageInstrumentation, group: String, p
             }
             position = to
         }
-        go(position, "quick", hold = position == "friends")
-        fun inspect(from: String, to: String, action: String, verify: () -> Boolean) {
-            evidence.transition(from, to, action, { evidence.tap(action) }, verify)
+        go(position, "quick")
+        fun inspect(from: String, to: String, label: String, verify: () -> Boolean) {
+            val button = stableStatisticsBounds(test, label)
+            evidence.transition(from, to, label, { test.tap(button.exactCenterX(),button.exactCenterY()) }, verify)
             evidence.still(to)
-            evidence.transition(to, from, "back", { evidence.tap("back") }, { arrived(live(), from) })
+            evidence.transition(to, from, "system/back", ::back, {
+                !verify() && (from == "statistics" || at(from))
+            })
         }
         if (profile == "world-tour") {
             go("quick", "overview")
             go("overview", "tasks")
-            inspect("tasks", "projects", "open/projects") { hasPrefix("select-project/") || hasPrefix("project/") }
-            inspect("tasks", "goal", "open/goal") { has("goal/up") }
-            inspect("tasks", "notes", "open/notes") { has("text/note-add") }
+            inspect("tasks", "projects", "施工清单") { visible("任务总览","Projects") }
+            inspect("tasks", "goal", "今日目标") { visible("增加","Increase") && visible("减少","Decrease") }
+            inspect("tasks", "notes", "便签") { visible("写一条便签","Write a note") }
             go("tasks", "statistics")
-            inspect("statistics", "achievements", "open/achievements") { hasPrefix("achievement/") && has("back") }
+            inspect("statistics", "achievements", "成就与书房陈设") { visible("未解锁","Locked") && visible("已解锁","Unlocked") }
             go("statistics", "friends")
-            evidence.transition("friends", "account", "account/open", { evidence.tap("account/open") }, { has("cloud/back") })
+            evidence.transition("friends","account","account/open",{ pressWorkspaceLabel(test,"登录账户") },{
+                visible("用户名") && visible("返回驿站")
+            })
             evidence.still("account")
-            evidence.transition("account", "account-input", "cloud/name", { evidence.tap("cloud/name") }, { has("input/cancel") })
+            evidence.transition("account","account-input","cloud/name",{ pressWorkspaceLabel(test,"用户名") },{
+                visible("保存") && visible("取消")
+            })
             evidence.still("account-input")
-            evidence.transition("account-input", "account", "input/cancel", { evidence.tap("input/cancel") }, { has("cloud/back") })
-            evidence.transition("account", "friends", "cloud/back", { evidence.tap("cloud/back") }, { arrived(live(), "friends") })
+            evidence.transition("account-input","account","input/cancel",{ pressWorkspaceLabel(test,"取消") },{
+                visible("用户名") && !visible("保存")
+            })
+            evidence.transition("account","friends","cloud/back",::back,{ at("friends") })
             go("friends", "settings")
-            inspect("settings", "appearance", "settings/appearance") { has("setting/theme") }
-            inspect("settings", "backups", "open/backups") { has("file/import") }
-            go("settings", "quick")
+            inspect("settings", "appearance", "界面风格说明") { test.labelsOnScreen().any { it.startsWith("点时间调整计划") } }
+            test.waitFor("导入备份","Import backup")
+            check(visible("导出 JSON","Export JSON"))
+            evidence.still("backups")
+            go("settings","quick")
             for (site in sites) {
-                go("quick", "overview")
-                go("overview", site)
-                go(site, "overview")
-                evidence.transition("overview", "quick", "overview/back", { evidence.tap("overview/back") }, { arrived(live(), "quick") })
-                go("quick", "overview")
-                go("overview", site)
-                go(site, "quick")
+                go("quick","overview")
+                go("overview",site)
+                go(site,"overview")
+                go("overview","quick")
             }
             checkWorldGestures(test, evidence)
         }

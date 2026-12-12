@@ -9,6 +9,8 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
@@ -37,6 +39,12 @@ import kotlin.math.roundToInt
         controls?.observeHorizon { horizon = it }
         onDispose { controls?.observeHorizon(null); controls?.presentScreen(null) }
     }
+    val showStart = scene.objects.any { it.id == "timer/start" }
+    val reduced = com.blockcolc.preview.ui.LocalNativeUi.current.reduceMotion
+    val reveal = remember(showStart, reduced) { Animatable(if (!showStart || reduced) 1f else 0f) }
+    LaunchedEffect(reveal) {
+        if (reveal.value < 1f) reveal.animateTo(1f, tween(190))
+    }
     val context = LocalContext.current
     val font = remember(context, style) {
         if (style == "pixel") ResourcesCompat.getFont(context, R.font.fusion_pixel_12px_zh_hans) else null
@@ -52,7 +60,7 @@ import kotlin.math.roundToInt
         val layout = remember(scene, viewport, horizon) { WorldScreenLayout.arrange(scene, viewport, horizon) }
         SideEffect { controls?.presentScreen(if (enabled) layout else null) }
         Canvas(Modifier.fillMaxSize()) {
-            drawIntoCanvas { lettering.paint(it.nativeCanvas, layout, opening) }
+            drawIntoCanvas { lettering.paint(it.nativeCanvas, layout, opening, reveal.value) }
         }
     }
 }
@@ -134,7 +142,7 @@ private class ScreenLettering(private val pixel: Typeface?, private val d: Float
         fill.strokeCap = Paint.Cap.BUTT
     }
 
-    fun paint(canvas: Canvas, layout: WorldScreenLayout, opening: Boolean) = with(canvas) {
+    fun paint(canvas: Canvas, layout: WorldScreenLayout, opening: Boolean, startOpacity: Float) = with(canvas) {
         val scene = layout.scene
         val bright = layout.light && !opening
         val ink = if (bright) darkInk else snow
@@ -199,7 +207,7 @@ private class ScreenLettering(private val pixel: Typeface?, private val d: Float
                     fill.color = snow
                     drawCircle(x + length * pos, box.y + 9 * d, 2.6f * d, fill)
                 }
-                item.id == "timer/start" -> line(item.text, x, box.y, w, 20f, snow, opacity = if (item.action == null) .55f else 1f)
+                item.id == "timer/start" -> line(item.text, x, box.y, w, 20f, snow, opacity = startOpacity * if (item.action == null) .55f else 1f)
                 item.id == "message" -> line(item.text, x, box.y, w, 15f, snow)
                 else -> line(box.text, box.x, box.y, w - 12 * d, 15f, snow, Paint.Align.CENTER)
             }

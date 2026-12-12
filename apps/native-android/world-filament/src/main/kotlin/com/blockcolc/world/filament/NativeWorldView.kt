@@ -268,6 +268,7 @@ class NativeWorldView(
         return { x, y -> if (controls?.hit(x, y) == null) captured.visibleBuildingAt(x, y) else null }
     }
     override fun interfaceTargets(): List<WorldInterfaceTarget> = screen?.targets.orEmpty()
+    val interfaceArea get() = screen?.area
     override fun presentScreen(layout: WorldScreenLayout?) { screen = layout }
     override fun observeHorizon(listener: ((WorldHorizon) -> Unit)?) {
         horizonListener = listener
@@ -421,6 +422,20 @@ class NativeWorldView(
             }catch(e:Exception){android.util.Log.w("BlockcolcWorld","Facade contour unavailable",e)}
         },110,java.util.concurrent.TimeUnit.MILLISECONDS)
     }
+    private var roofOwners: NativeWorldPickIndex? = null
+    private var roofTargets: List<NativeOrbitTarget>? = null
+    private var installedRoofs = emptyList<NativeOrbitTarget>()
+    private fun presentRoofs(): List<NativeOrbitTarget> {
+        if (roofOwners !== pickIndex || roofTargets !== orbitTargets) {
+            roofOwners = pickIndex
+            roofTargets = orbitTargets
+            installedRoofs = orbitTargets.filterNot { it.id.startsWith("reward:") }.map {
+                com.blockcolc.world.WorldDistrictTour.constructed(it, pickIndex)
+            }
+        }
+        return installedRoofs
+    }
+
     private fun publishInterface(){
         val layout=interfacePackets?.layout?:return
         val orbit=navigation?:return
@@ -435,8 +450,8 @@ class NativeWorldView(
         val projection = orbit.projection(viewportWidth, window.height)
         val current = checkNotNull(interfacePackets)
         visibleWorld = WorldHit(projection, presentationTop, current, pickIndex)
-        val roofs = if (layout.scene.shot == WorldInterfaceShot.GALLERY) orbitTargets.mapNotNull { home ->
-            if (home.id.startsWith("reward:")) null else WorldRoof.project(projection, home, presentationTop)
+        val roofs = if (layout.scene.shot == WorldInterfaceShot.GALLERY) presentRoofs().mapNotNull {
+            WorldRoof.project(projection, it, presentationTop)
         } else emptyList()
         val next = WorldHorizon(current.lightSky, roofs)
         if (horizon != next) {
@@ -449,6 +464,14 @@ class NativeWorldView(
         }
     }
     private var pickIndex = NativeWorldPickIndex.EMPTY
+        set(value) {
+            if (field !== value) {
+                roofOwners = null
+                roofTargets = null
+                installedRoofs = emptyList()
+            }
+            field = value
+        }
     private var orbitTargets = emptyList<NativeOrbitTarget>()
     private var lastPickMs = 0.0
     private var pickCount = 0L
@@ -1634,7 +1657,7 @@ class NativeWorldView(
                         action = "time/preview/" + duration.minutes
                     }
                 }
-                seek && target != null -> {
+                seek -> {
                     val count = held.scene.objects.firstOrNull { it.id == target.id }?.count ?: 0
                     if (count > 1 && (!held.moved && done || abs(dx) >= abs(dy))) {
                         val slot = WorldGalleryTouch.position(event.x, target, count)
@@ -1665,7 +1688,7 @@ class NativeWorldView(
             render.post {
                 if (duration != null) contourLight.drag(null)
                 if (moved) navigation?.gesture(false) else releaseInterfaceTap()
-                if (drift && !immersiveStill && orbit != null) navigation?.coast(orbit.velocityX, orbit.velocityY, System.nanoTime())
+                if (drift && !immersiveStill) navigation?.coast(orbit.velocityX, orbit.velocityY, System.nanoTime())
                 if (id != null && !cancelled) { lastPickId = id; pickCount++ }
                 if (optimizeRendering) gestureChangedCamera = false
                 requestFrame()
@@ -1747,7 +1770,9 @@ class NativeWorldView(
             val start=System.nanoTime()
             try{
                 val animal=animals?.pick(ray,index)
-                val hit=if(indoor)null else index.pick(ray)
+                val hit = if (indoor) null else index.pick(ray)?.takeUnless {
+                    blockers?.blocked(ray, it.distance) == true || index.occluded(ray, it.distance)
+                }
                 val placed=if(room!=null)blockers?.furnitureDistance(ray)?.let{room.furnitureAt(ray,it)} else null
                 val duration=(System.nanoTime()-start)/1e6;val worker=Thread.currentThread().name
                 render.post{if(!closed&&active&&!failed&&pickGate.accepts(ticket)){

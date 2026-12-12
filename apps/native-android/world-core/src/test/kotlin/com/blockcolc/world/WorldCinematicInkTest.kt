@@ -84,7 +84,7 @@ class WorldCinematicInkTest {
         val values=listOf(0,3,1,4,2,1,4)
         val scene = WorldInterfaceScene(WorldInterfaceSite.CLOCK,"Settlement",listOf(
             WorldInterfaceObject("overview/summary",WorldInterfaceRole.DISPLAY,"This week","2 h","nav/statistics",samples=values),
-            WorldInterfaceObject("overview/directory",WorldInterfaceRole.ENTRY,"Explore",action="overview/directory")),WorldInterfaceShot.OVERVIEW)
+            WorldInterfaceObject("overview/back",WorldInterfaceRole.ACTION,"Timer",action="overview/back")),WorldInterfaceShot.OVERVIEW)
         val layout = prepare(scene).layout
         assertEquals(scene.objects,layout.objects.map{it.obj})
         assertEquals(2,layout.lettering.count{it.graphic===WorldAirField})
@@ -107,7 +107,7 @@ class WorldCinematicInkTest {
     @Test fun summaryCaptionNumberAndWeekStayInSkyAndShareTheStatisticsAffordance() {
         val scene=WorldInterfaceScene(WorldInterfaceSite.CLOCK,"Town",listOf(
             WorldInterfaceObject("overview/summary",WorldInterfaceRole.DISPLAY,"This week","22 h","nav/statistics",samples=listOf(0,1,3,4,1,1,2)),
-            WorldInterfaceObject("overview/directory",WorldInterfaceRole.ENTRY,"Explore town",action="overview/directory")),WorldInterfaceShot.OVERVIEW)
+            WorldInterfaceObject("overview/back",WorldInterfaceRole.ACTION,"Timer",action="overview/back")),WorldInterfaceShot.OVERVIEW)
         for((width,height) in listOf(720 to 1440,1440 to 720)) {
             val layout=prepare(scene,width,height).layout
             val p=requireNotNull(layout.arrival)
@@ -121,12 +121,12 @@ class WorldCinematicInkTest {
                 assertTrue(px>width*.04 && px<width*.50 && py>height*.015 && py<height*.18)
                 assertEquals("nav/statistics",layout.pick(p.ray(px,py),WorldInkPlane(p.frame))?.first?.action)
             }
-            val route=layout.objects.single{it.obj.id=="overview/directory"}
+            val route=layout.objects.single{it.obj.id=="overview/back"}
             val (px,py)=requireNotNull(p.screen(route.center))
             val top=requireNotNull(p.screen(requireNotNull(route.plane).corner(route.center,0.0,route.height*.5))).second
             val right=requireNotNull(p.screen(requireNotNull(route.plane).corner(route.center,route.width*.5,0.0))).first
             assertTrue(px>width*.61 && right<width*.92 && top>height*.074 && py<height*.18)
-            assertEquals("overview/directory",layout.pick(p.ray(px,py),WorldInkPlane(p.frame))?.first?.action)
+            assertEquals("overview/back",layout.pick(p.ray(px,py),WorldInkPlane(p.frame))?.first?.action)
         }
     }
 

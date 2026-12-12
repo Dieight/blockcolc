@@ -57,6 +57,15 @@ class WorldScreenLayoutTest {
         }
     }
 
+    @Test fun statusAndRetryNeverOverwriteTheDialOnSmallOrWideScreens() {
+        val ids = listOf("clock/idle","clock/info","timer/start","message","retry","clock/integrity","celebration/activity")
+        for (area in configurations + WorldSafeArea(380,300,1f,0,6,0,24,1.5f)) {
+            val layout = WorldScreenLayout.arrange(scene(WorldInterfaceShot.ARMED, ids), area, WorldHorizon())
+            assertEquals(ids.take(5).toSet(), layout.targets.map { it.id }.toSet())
+            inside(area, layout)
+        }
+    }
+
     @Test fun onlyCaptionFollowsTheHouseAndItFadesCompletelyBeforeCrossingTheEdge() {
         val page = scene(WorldInterfaceShot.GALLERY,listOf("gallery/subject","gallery/exit","gallery/track"))
         val area = WorldSafeArea(1080,1920,3f,30,54,30,90)

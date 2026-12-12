@@ -94,7 +94,7 @@ class WorldInkLegibilityTest {
         val scene = WorldInterfaceScene(WorldInterfaceSite.CLOCK,"Settlement",listOf(
             WorldInterfaceObject("overview/summary",WorldInterfaceRole.DISPLAY,"近七日专注","22 h","nav/statistics",
                 samples=listOf(0,1,2,3,4,0,0)),
-            WorldInterfaceObject("overview/directory",WorldInterfaceRole.ENTRY,"Explore",action="overview/directory")
+            WorldInterfaceObject("overview/back",WorldInterfaceRole.ACTION,"Timer",action="overview/back")
         ),WorldInterfaceShot.OVERVIEW)
         for ((w,h) in viewports) {
             val layout = place(scene,w,h)

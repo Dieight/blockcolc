@@ -41,22 +41,30 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private var interiorFov=55.0
     private var cue: ImmersiveCameraCue? = null
     private var district: WorldInterfaceFraming? = null
+    private var restoringShot: ImmersiveShot? = null
     private var userBearing:Double?=null
     private var roomBearing:Double?=null
     val outdoorUserBearing:Double? get()=userBearing
 
-    private data class StatisticsView(val frame:NativeOrbitFrame,val manual:Boolean,val bearing:Double?,val aspect:Double)
-    private var statisticsView:StatisticsView?=null
+    private data class ExhibitOrigin(
+        val frame: NativeOrbitFrame, val manual: Boolean, val bearing: Double?, val aspect: Double,
+        val site: WorldInterfaceSite, val shot: WorldInterfaceShot
+    )
+    private var exhibitOrigin: ExhibitOrigin? = null
     fun interfaceFraming(value: WorldInterfaceFraming?) {
         if (district == value) return
         if (touching && value != null) reframeOnTap = true
         heldFlight = null
         val old = district
+        restoringShot = null
         val entering=value?.shot==WorldInterfaceShot.GALLERY && old?.shot!=WorldInterfaceShot.GALLERY
         val leaving=old?.shot==WorldInterfaceShot.GALLERY && value?.shot!=WorldInterfaceShot.GALLERY
-        if(entering && old?.site==WorldInterfaceSite.STATISTICS)statisticsView=StatisticsView(frame,manualComposition,userBearing,aspect)
-        val returnTo=statisticsView?.takeIf{leaving && value?.site==WorldInterfaceSite.STATISTICS && abs(aspect-it.aspect)<.0001}
-        if(leaving || value==null)statisticsView=null
+        // Remember the exact user-selected view, not just the default noon bearing.
+        if (entering && old != null && (old.site == WorldInterfaceSite.STATISTICS || old.shot == WorldInterfaceShot.OVERVIEW)) {
+            exhibitOrigin = ExhibitOrigin(frame, manualComposition, userBearing, aspect, old.site, old.shot)
+        }
+        val returnTo = exhibitOrigin?.takeIf { leaving && value?.site == it.site && value.shot == it.shot && abs(aspect-it.aspect)<.0001 }
+        if (leaving || value == null) exhibitOrigin = null
         if(old?.shot!=value?.shot || old?.site!=value?.site)coastAt=0L
         district = value
         if (value == null){userBearing=null;roomBearing=null;outdoorFov=camera.fov}
@@ -66,6 +74,9 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             target=BlockPoint(target.x+value.pivot.x-old.pivot.x,target.y+value.pivot.y-old.pivot.y,target.z+value.pivot.z-old.pivot.z)
         }
         if(!touching && returnTo!=null){
+            // The new cue can arrive just after its surface, or just before it if the
+            // camera is still being measured. Neither order should reset a manual pose.
+            restoringShot = if (returnTo.shot == WorldInterfaceShot.OVERVIEW) ImmersiveShot.TIMER else ImmersiveShot.PANORAMA
             val home=returnTo.frame
             userBearing=returnTo.bearing;manualComposition=returnTo.manual
             selected=home.selected;fitted=home.fitted;minimum=home.minimum;maximum=home.maximum
@@ -411,6 +422,8 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     }
     fun direct(next: ImmersiveCameraCue?, reduceMotion: Boolean) {
         val previous = cue
+        val returning = next != null && next.shot == restoringShot && next.celebrationKey == null
+        restoringShot = null
         if (next == previous && (next == null || reduceCameraMotion == reduceMotion)) return
         heldFlight = null
         if(reduceMotion || next!=previous)coastAt=0L
@@ -418,6 +431,10 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         if(reduceMotion || next==null)roomCrossing=null
         if(next==null)roomManualEye=null
         cue = next
+        if (returning) {
+            if (reduceMotion) opening?.let { it.elapsed = it.durationNs; applyOpening(it) }
+            return
+        }
         if (next == null) {
             opening = null
             classicPose?.let {
@@ -476,7 +493,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             val toPitch = Math.toRadians(shot.pitchDegrees + if (detail) 1.4 else 0.0)
             val bearing = Math.toRadians(shot.bearingDegrees + if (detail) 2.0 else 0.0)
             val district = this.district
-            val districtBearing = district?.let{if(it.shot==WorldInterfaceShot.OVERVIEW)it.anchor.bearing else userBearing?:it.anchor.bearing} ?: bearing
+            val districtBearing = district?.let{if(it.shot==WorldInterfaceShot.OVERVIEW || it.shot==WorldInterfaceShot.GALLERY)it.anchor.bearing else userBearing?:it.anchor.bearing} ?: bearing
             val districtPitch = district?.let{Math.toRadians(when(it.shot){
                 WorldInterfaceShot.OVERVIEW->10.8
                 WorldInterfaceShot.GALLERY->it.galleryPitchDegrees
@@ -492,7 +509,10 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
                 val portrait=((1.65-aspect)/.85).coerceIn(0.0,1.0)
                 max(camera.fov,min(58.0,camera.fov*(1.10+.25*portrait)))
             } else camera.fov
-            val to = if (close && district != null && subject != null) {
+            val gallery = district?.shot == WorldInterfaceShot.GALLERY
+            val to = if (gallery && subject != null) {
+                subject.position.copy(y = subject.position.y + subject.height * .5)
+            } else if (close && district != null && subject != null) {
                 // Use the part actually constructed as the centre of the shot. The camera keeps
                 // its direction while it approaches, including a bearing chosen by touch.
                 val pivot = subject.position
@@ -504,6 +524,26 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
                 else if(district.shot==WorldInterfaceShot.OVERVIEW){
                     val halfAngle=atan(tan(camera.fov*PI/360)*min(1.0,aspect))
                     max(district.width/(2*tan(halfAngle)),district.height/(2*tan(camera.fov*PI/360)))*1.18+district.nearDepth
+                } else if (gallery && subject != null) {
+                    // Fit all eight corners in the live projection. In particular a tower cannot
+                    // consume the name's ground or the rail's sky just because its plot is small.
+                    val slope = tan(shotFov * PI / 360)
+                    val ca = cos(districtBearing); val sa = sin(districtBearing)
+                    val cp = cos(districtPitch); val sp = sin(districtPitch)
+                    val horizontal = if (aspect >= 1.0) .59 else .84
+                    val vertical = if (aspect >= 1.0) .57 else .61
+                    var fit = 0.0
+                    for (corner in 0 until 8) {
+                        val x = subject.width * (if (corner and 1 == 0) -.5 else .5)
+                        val z = subject.depth * (if (corner and 2 == 0) -.5 else .5)
+                        val y = subject.height * (if (corner and 4 == 0) -.5 else .5)
+                        val radial = x * ca + z * sa
+                        val depth = if (orthographic) 0.0 else radial * cp + y * sp
+                        val span = abs(x * sa - z * ca) / (slope * aspect * horizontal)
+                        val rise = abs(y * cp - radial * sp) / (slope * vertical)
+                        fit = max(fit, max(span, rise) + depth)
+                    }
+                    fit.coerceAtLeast(2.0) * district.galleryFit
                 }else if(close && subject != null){
                     val slope=tan(shotFov*PI/360)
                     val side=abs(sin(districtBearing))*subject.width+abs(cos(districtBearing))*subject.depth
@@ -535,7 +575,6 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             if (district != null) {
                 fitted = toDistance; minimum = toDistance * .27; maximum = max(toDistance * 4.0,fromDistance)
             }
-            val gallery=district?.shot==WorldInterfaceShot.GALLERY
             // Turn the lens up from the raised overlook while keeping the eye above the town.
             // The closest building foot limits the shift on compact or steep settlements.
             val aim=if(district?.shot==WorldInterfaceShot.OVERVIEW){
@@ -551,7 +590,11 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
                     lift=min(lift,room/(if(orthographic)cp else cp-slope*sp))
                 }
                 to.copy(y=to.y+lift.coerceAtLeast(0.0))
-            }else to
+            } else if (gallery && subject != null && aspect >= 1.0) {
+                // Reserve a left margin beside the building on short, wide windows.
+                val right = toDistance*tan(shotFov*PI/360)*aspect*.225
+                to.copy(x=to.x-sin(districtBearing)*right,z=to.z+cos(districtBearing)*right)
+            } else to
             val travel=hypot(to.x-fromTarget.x,to.z-fromTarget.z)
             val arc=if(gallery)(travel*.14).coerceIn(0.0,5.8)
                 else if(district?.shot==WorldInterfaceShot.OVERVIEW)(toDistance*.025).coerceIn(.5,3.5)

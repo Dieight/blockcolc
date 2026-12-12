@@ -47,7 +47,18 @@ internal fun checkWorldFit(test: ImmersivePageInstrumentation, group: String, bu
         "settings" to "settings/appearance", "friends" to "account/open")
     val draft = "山窗边的下一页 16:40"
 
-    fun has(marker: String) = evidence.targets().any { it.id == marker || it.action == marker }
+    fun has(marker: String) = when (marker) {
+        "open/projects" -> test.find("施工清单","Construction list") != null
+        "day/range" -> test.find("专注热力图","Focus heatmap") != null
+        "account/open" -> test.find("登录账户","Sign in") != null
+        "settings/appearance" -> test.find("界面风格","Interface style") != null
+        "open/notes" -> test.find("便签","Notes") != null
+        "text/note-add" -> test.find("写一条便签","Write a note") != null
+        "input", "input/cancel" -> test.find("取消","Cancel") != null
+        "report/face" -> test.find("这次工作推进到哪里？") != null
+        "report/save" -> runtime.latest.reportPool != null
+        else -> evidence.targets().any { it.id == marker || it.action == marker }
+    }
     fun imeTop(): Int? = test.worldUi {
         val activity = test.activity
         val insets = activity.window.decorView.rootWindowInsets ?: return@worldUi null
@@ -63,8 +74,21 @@ internal fun checkWorldFit(test: ImmersivePageInstrumentation, group: String, bu
             !room.isNull("ownerIdentity") && (room.optJSONArray("items")?.length() ?: 0) > 0
     }
     fun go(from: String, to: String, action: String, marker: String) {
-        waitForVisual("projected $action") { has(action) }
-        evidence.transition(from, to, action, { evidence.tap(action) }, { arrive(to, marker) })
+        val returning = action == "back" || to == "overview" && from in visits.keys
+        if (!returning) waitForVisual("visible $action") { has(action) }
+        evidence.transition(from, to, if (returning) "system/back" else action, {
+            when {
+                returning -> check(test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                action == "open/notes" -> pressWorkspaceLabel(test,"便签","Notes")
+                action == "text/note-add" -> pressWorkspaceLabel(test,"写一条便签","Write a note")
+                action == "input/cancel" -> pressWorkspaceLabel(test,"取消","Cancel")
+                action == "report/save" -> {
+                    val owner = checkNotNull(runtime.latest.reportPool).targets.single()
+                    pressWorkspaceLabel(test,"保持 ${owner.progress/100}%")
+                }
+                else -> evidence.tap(action)
+            }
+        }, { arrive(to, marker) })
     }
 
     fun capture(scene: String, marker: String, keyboard: Boolean = false) {
@@ -104,7 +128,7 @@ internal fun checkWorldFit(test: ImmersivePageInstrumentation, group: String, bu
             val photo = canonical ?: name
             val ime = imeTop()
             val ids = evidence.targets()
-            if (keyboard) check(ime != null && ids.any { it.id == "input" && it.text.contains(draft) })
+            if (keyboard) check(ime != null && test.find(draft)?.isVisibleToUser == true)
             if (scene == "overview") {
                 val nav = ids.filter { it.id == it.action }.map { it.action }.toSet()
                 check(visits.keys.map { "nav/$it" }.all { it in nav } && "overview/back" in nav)

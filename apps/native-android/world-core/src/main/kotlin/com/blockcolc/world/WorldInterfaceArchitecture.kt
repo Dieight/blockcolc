@@ -3,7 +3,7 @@ package com.blockcolc.world
 import com.blockcolc.world.generation.BlockPoint
 import kotlin.math.*
 
-/** The town and room own all solid scenery. Each datum lives at a point in those spaces. */
+/** The town and room own solid scenery. The live workspace requests only the framing. */
 object WorldInterfaceArchitecture {
     fun layout(scene:WorldInterfaceScene,anchor:WorldInterfaceAnchor):WorldInterfaceLayout {
         val ink=ArrayList<SiteLettering>()
@@ -98,13 +98,13 @@ object WorldInterfaceArchitecture {
                 else->WorldInkType.LABEL }
             inscribe(o,text,x,y,depth,if(close)3.45 else 8.65/columns,if(close).83 else .97,tint=tint,type=type)
 
-            if(o.id=="overview/directory")detail(o,"",WorldInkDetail.ANCHOR,WorldInkType.FIGURE,.72,.20,WorldInkAnchor)
+            if(o.id=="overview/back")detail(o,"",WorldInkDetail.ANCHOR,WorldInkType.FIGURE,.72,.20,WorldInkAnchor)
         }
         // Bind a small, finite air field to the main reading groups. Calendar
-        // dates and directory arrows share the field of their heading.
+        // dates and adjacent actions share the field of their heading.
         val airSources=when {
             close -> listOfNotNull(primary,scene.objects.find{it.id=="clock/info"})
-            overview -> listOfNotNull(primary,scene.objects.find{it.id=="overview/directory"})
+            overview -> listOfNotNull(primary,scene.objects.find{it.id=="overview/back"})
             scene.shot==WorldInterfaceShot.GALLERY -> listOfNotNull(scene.objects.find{it.id=="gallery/subject"})
             else -> listOfNotNull(primary,ordinaryAnchor(remainder))
         }

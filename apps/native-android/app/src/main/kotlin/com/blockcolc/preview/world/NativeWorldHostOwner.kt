@@ -144,6 +144,7 @@ internal class NativeWorldHostOwner(
         val camera=study.roomCamera?:return
         val building=if(value.shot==com.blockcolc.world.WorldInterfaceShot.GALLERY)
             study.roomTargets.firstOrNull{it.id==value.buildingId && !it.id.startsWith("reward:")}
+                ?.let { com.blockcolc.world.WorldDistrictTour.constructed(it, districtPick) }
             else com.blockcolc.world.WorldDistrictTour.building(value.site,districtBuilding,study.roomTargets)?.let { selected ->
                 if(value.shot in setOf(com.blockcolc.world.WorldInterfaceShot.QUICK,com.blockcolc.world.WorldInterfaceShot.ARMED,
                         com.blockcolc.world.WorldInterfaceShot.FOCUS)) com.blockcolc.world.WorldDistrictTour.constructed(selected,districtPick) else selected
@@ -168,6 +169,10 @@ internal class NativeWorldHostOwner(
         val anchor=com.blockcolc.world.WorldDistrictTour.visibleOverview(value,preferred,camera,study.roomTargets,width.toDouble()/projectionHeight.coerceAtLeast(1),ground)
         val roomSource=study.roomScene?.source
         val viewport=width to projectionHeight
+        val metrics = appContext.resources.displayMetrics
+        val area = view?.interfaceArea?.takeIf { it.width == width && it.height == projectionHeight }
+            ?: com.blockcolc.world.WorldSafeArea(width, projectionHeight, metrics.density,
+                fontScale = appContext.resources.configuration.fontScale)
         val realWorld=districtPick
         val pose=study.roomScene?.pose
         val town=study.roomTargets
@@ -220,7 +225,7 @@ internal class NativeWorldHostOwner(
                     com.blockcolc.world.WorldDistrictTour.anchor(value.site,camera,building,town,pose,value.shot,heading)
                 }else anchor
                 val surveyNs=System.nanoTime()-beforeSurvey
-                val frame = ink.cameraFrame(value, address)
+                val frame = ink.cameraFrame(value, address, area)
                 WorldInterfacePackets(frame, WorldInterfaceCompiler.emptyStructure, WorldInterfaceCompiler.emptyReadout,
                     occlusion, meshes.find { it.owner == "building:" + building?.id },
                     com.blockcolc.world.WorldInterfaceCost(placeNs = System.nanoTime() - beforeSurvey - surveyNs,

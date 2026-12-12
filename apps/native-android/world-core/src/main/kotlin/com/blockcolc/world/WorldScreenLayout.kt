@@ -1,6 +1,7 @@
 package com.blockcolc.world
 
 import com.blockcolc.world.generation.BlockPoint
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -46,7 +47,8 @@ data class WorldScreenLayout(
     val scene: WorldInterfaceScene,
     val targets: List<WorldInterfaceTarget>,
     val light: Boolean,
-    val captionOpacity: Float = 1f
+    val captionOpacity: Float = 1f,
+    val area: WorldSafeArea? = null
 ) {
     fun hit(x: Float, y: Float) = targets.firstOrNull { target ->
         target.action.isNotEmpty() && x >= target.left && x < target.right && y >= target.top && y < target.bottom
@@ -137,7 +139,47 @@ data class WorldScreenLayout(
                             slot.x < right + 2 && slot.x + slot.w > left - 2 &&
                                 slot.y < below + 2 && slot.y + h > above - 2
                         }
-                        val label = options.firstOrNull(::clear)
+                        // A neighbour can leave just enough air beside one eave without
+                        // freeing the entire ideal rectangle. Scan only the roofs' breakpoints
+                        // and keep the closest continuous line that can hold an entire title.
+                        fun openSpan(): Slot? {
+                            val bottom = lower - h
+                            if (bottom < upper) return null
+                            val ordered = world.roofs.sortedBy { it.left }
+                            val rows = mutableListOf(upper, bottom, (y - h / 2).coerceIn(upper, bottom))
+                            for (roof in ordered) {
+                                val before = (roof.top - area.top) / d - gap - h
+                                val after = (roof.bottom - area.top) / d + gap
+                                if (before in upper..bottom) rows += before
+                                if (after in upper..bottom) rows += after
+                            }
+                            var choice: Slot? = null
+                            var best = Float.MAX_VALUE
+                            for (row in rows) {
+                                var start = margin
+                                fun consider(end: Float) {
+                                    val length = min(w, end - start)
+                                    if (length < min(124f, w)) return
+                                    val left = (x - length / 2).coerceIn(start, max(start, end - length))
+                                    val score = abs(x - left - length / 2) + abs(y - row - h / 2) +
+                                        (w - length) * .38f
+                                    if (score < best) {
+                                        choice = Slot(left, row, length)
+                                        best = score
+                                    }
+                                }
+                                for (roof in ordered) {
+                                    if (row >= (roof.bottom - area.top) / d + 3 ||
+                                        row + h <= (roof.top - area.top) / d - 3) continue
+                                    consider(min(width - margin, (roof.left - area.left) / d - gap))
+                                    start = max(start, (roof.right - area.left) / d + gap)
+                                    if (start >= width - margin) break
+                                }
+                                consider(width - margin)
+                            }
+                            return choice
+                        }
+                        val label = options.firstOrNull(::clear) ?: openSpan()
                         val edge = min(min(x, width - x), min(y, height - y))
                         opacity = (edge / 52f).coerceIn(0f, 1f)
                         if (label != null && opacity > 0f) place("gallery/subject", label.x, label.y, label.w, h)
@@ -146,28 +188,33 @@ data class WorldScreenLayout(
                 WorldInterfaceShot.QUICK, WorldInterfaceShot.ARMED, WorldInterfaceShot.FOCUS, WorldInterfaceShot.REST -> {
                     val home = if ("clock/info" in items) "clock/info" else "overview/open"
                     val infoWidth = min(available * .54f, 184f)
-                    place(home, width - margin - infoWidth, top, infoWidth, 56f * textScale)
+                    val infoHeight = if (compact) 56f else 56f * textScale
+                    place(home, width - margin - infoWidth, top, infoWidth, infoHeight)
                     val clock = scene.objects.firstOrNull { it.role == WorldInterfaceRole.DISPLAY }
                     val w = min(available, if (width < 600f) 216f else 260f)
-                    val h = (if (compact) 80f else 94f) * textScale
                     val bottom = footer - 48f
+                    val side = compact && width >= 520f
+                    val note = items["message"] ?: items["clock/integrity"]
+                        ?: scene.objects.firstOrNull { it.id.startsWith("celebration/") }
+                    val retry = items["retry"]
+                    val noteHeight = if (compact) 48f else 52f * textScale
+                    val extra = if (!side && (note != null || retry != null)) noteHeight + 8f else 0f
+                    val h = min((if (compact) 80f else 94f) * textScale, max(52f, bottom - top - infoHeight - extra))
                     val dial = bottom - h
                     clock?.let { place(it.id, margin, dial, w, h) }
                     place("clock/scale", margin, bottom, w, 48f)
                     place("timer/start", margin, bottom, min(w, available * .61f), 48f)
                     val cancel = min(available * .37f, 132f)
                     place("cancel/prepared", width - margin - cancel, bottom, cancel, 48f)
-                    val notifications = scene.objects.filter { item ->
-                        item.id == "message" || item.id == "clock/integrity" || item.id.startsWith("celebration/") || item.id == "retry"
-                    }
-                    val noteHeight = 52f * textScale
-                    for ((index, item) in notifications.withIndex()) {
-                        if (compact && width >= 520f) {
-                            val start = margin + w + 12f
-                            place(item.id, start, dial + index * noteHeight, available - w - 12f, noteHeight)
-                        } else {
-                            place(item.id, margin, dial - 8f - (index + 1) * noteHeight, min(available, 420f), noteHeight)
-                        }
+                    // One status line owns its own strip. A failure takes precedence over
+                    // celebrations; the retry action stays tappable beside it, never over it.
+                    if (note != null || retry != null) {
+                        val left = if (side) margin + w + 12f else margin
+                        val band = min(420f, width - margin - left)
+                        val y = if (side) max(top + infoHeight, dial) else dial - 8f - noteHeight
+                        val button = if (retry == null) 0f else min(96f, band * .35f)
+                        if (note != null) place(note.id, left, y, band - button, noteHeight)
+                        if (retry != null) place(retry.id, left + band - button, y, button, noteHeight)
                     }
                 }
                 WorldInterfaceShot.STANDARD -> {
@@ -186,7 +233,7 @@ data class WorldScreenLayout(
                 }
                 WorldInterfaceShot.REPORT -> Unit
             }
-            return WorldScreenLayout(scene, targets, bright, opacity)
+            return WorldScreenLayout(scene, targets, bright, opacity, area)
         }
     }
 }

@@ -7,7 +7,7 @@ internal fun checkWorldFonts(test: ImmersivePageInstrumentation, evidence: World
     val runtime = PreviewRuntime.get(test.targetContext)
     val initial = evidence.database("font-initial")
     val clockLabel = evidence.targets().single { it.id == "clock/idle" }.text
-    fun has(marker: String) = evidence.targets().any { it.id == marker }
+    fun has(marker: String) = evidence.targets().any { it.id == marker || it.action == marker }
     fun tapUntil(action: String, marker: String) {
         waitForVisual("font path $action") { evidence.targetFor(action) != null }
         evidence.tap(action)
@@ -23,14 +23,14 @@ internal fun checkWorldFonts(test: ImmersivePageInstrumentation, evidence: World
     val nav = listOf("nav/tasks", "nav/statistics", "nav/settings", "nav/friends", "nav/study")
     for ((index, font) in listOf("mixed", "pixel", "system").withIndex()) {
         if (index != 0) {
-            tapUntil("nav/settings", "settings/appearance")
-            tapUntil("settings/appearance", "setting/font")
-            tapUntil("setting/font", "setting/up")
-            evidence.tap("setting/up")
+            evidence.tap("nav/settings")
+            test.waitFor("界面风格","Interface style")
+            if (font == "pixel") pressWorkspaceLabel(test, "像素字体","Pixel font")
+            else pressWorkspaceLabel(test, "系统字体","System font")
             waitForVisual("adopted $font face") { runtime.latest.preferences.fontStyle == font && !runtime.latest.preferencesSaving }
-            tapUntil("back", "setting/font")
-            tapUntil("back", "nav/timer")
-            tapUntil("nav/timer", "clock/scale")
+            check(test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+            waitForVisual("same overview after setting font") { has("overview/back") }
+            tapUntil("overview/back", "clock/scale")
         }
         stable("QUICK", listOf("clock/idle", "clock/info", "clock/scale"))
         check(runtime.latest.preferences.fontStyle == font && evidence.targets().single { it.id == "clock/idle" }.text == clockLabel)
