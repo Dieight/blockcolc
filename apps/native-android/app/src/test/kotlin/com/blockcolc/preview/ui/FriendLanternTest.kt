@@ -30,6 +30,22 @@ class FriendLanternTest {
         assertSame(previous, previous.forMinimalFriend())
     }
 
+    @Test fun glassDetailOnlyResolvesAcceptedPeersOnAnAvailableAccount() {
+        val view = CloudView(account = account, friends = listOf(
+            row("reader"), row("pending").put("status", "pending"),
+        ))
+        fun page(snapshot: CloudView) = GlassFriends(GlassFriendState(), snapshot) { _, _ ->
+            error("Resolving the card must not fetch history")
+        }
+        assertNotNull(page(view).detail("reader"))
+        assertNull(page(view).detail("pending"))
+        assertNull(page(view.copy(friends = emptyList())).detail("reader"))
+        assertNull(page(view.copy(account = null)).detail("reader"))
+        assertNull(page(view.copy(account = JSONObject().put("id", "owner").put("friendsEnabled", false))).detail("reader"))
+        assertNull(page(view.copy(friendsError = "OFFLINE")).detail("reader"))
+        assertNull(page(view.copy(error = "UNAUTHORIZED")).detail("reader"))
+    }
+
     @Test fun backRestoresOnlyTheOriginThatOpenedTheGlassCard() {
         val state = GlassFriendState()
         state.showList()
