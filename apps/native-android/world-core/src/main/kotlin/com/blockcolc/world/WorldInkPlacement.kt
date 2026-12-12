@@ -23,16 +23,16 @@ class WorldInkPlacement(private val camera:NativeSceneCamera,private val homes:L
                     area: WorldSafeArea = WorldSafeArea(width, height, 1f)): WorldInterfaceLayout {
         val raw = WorldInterfaceArchitecture.layout(scene.copy(objects = emptyList()), anchor)
         if (width <= 0 || height <= 0) return WorldInterfaceLayout(scene, raw.framing, emptyList(), emptyList())
+        val installed by lazy(LazyThreadSafetyMode.NONE) {
+            homes.filterNot { it.id.startsWith("reward:") }.map { WorldDistrictTour.constructed(it, world) }
+        }
         fun project(framing: WorldInterfaceFraming): WorldScreenProjection {
-            val orbit = NativeWorldNavigation(camera, homes, width.toDouble() / height)
+            val orbit = NativeWorldNavigation(camera, homes, width.toDouble() / height) { installed }
             orbit.interior(room)
             orbit.interfaceFraming(framing)
             orbit.direct(ImmersiveCameraCue(ImmersiveShot.TIMER, framing.anchor.subject?.id), true)
             return orbit.projection(width, height)
         }
-        val gallery = scene.shot == WorldInterfaceShot.GALLERY
-        val installed = if (!gallery) emptyList() else homes.filterNot { it.id.startsWith("reward:") }
-            .map { WorldDistrictTour.constructed(it, world) }
         val framing = WorldDistrictTour.visibleGallery(raw.framing, meshes, { projection ->
             val roofs = installed.mapNotNull { WorldRoof.project(projection, it) }
             WorldScreenLayout.arrange(scene, area, WorldHorizon(lightSky, roofs)).targets.any { it.id == "gallery/subject" }

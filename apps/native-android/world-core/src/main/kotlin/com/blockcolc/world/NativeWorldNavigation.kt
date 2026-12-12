@@ -17,7 +17,8 @@ data class NativeOrbitFrame(val target:BlockPoint,val eye:BlockPoint,val distanc
 
 /** Render-thread camera state. The source renderer's focused and settlement
  * fits are separate; closing a memory surface never calls either reset. */
-class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTarget>,aspect:Double) {
+class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTarget>,aspect:Double,
+                            private val installedRoofs: (() -> List<NativeOrbitTarget>)? = null) {
     private var camera=camera
     private var targets=owned(targets)
     private var aspect=aspect.also{require(it.isFinite()&&it>0)}
@@ -66,6 +67,11 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val returnTo = exhibitOrigin?.takeIf { leaving && value?.site == it.site && value.shot == it.shot && abs(aspect-it.aspect)<.0001 }
         if (leaving || value == null) exhibitOrigin = null
         if(old?.shot!=value?.shot || old?.site!=value?.site)coastAt=0L
+        // A flight out of a protected close-up starts at the eye the user saw.
+        // Keep the nominal pitch for shots that share the same subject and rail.
+        if (nearShot && !indoors && value != null &&
+            (value.shot !in setOf(WorldInterfaceShot.QUICK, WorldInterfaceShot.ARMED, WorldInterfaceShot.FOCUS) ||
+                value.anchor.subject?.id != old?.anchor?.subject?.id)) pitch = settledFrame().pitch
         district = value
         if (value == null){userBearing=null;roomBearing=null;outdoorFov=camera.fov}
         if(value!=null && (old?.site!=value.site || old.shot!=value.shot ||
@@ -259,9 +265,13 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         interior?.let{room->val p=interiorPitch;val a=interiorAzimuth;val e=roomManualEye?:district?.anchor?.roomEye?:room.eye
             val look=BlockPoint(e.x-cos(p)*cos(a),e.y-sin(p),e.z-cos(p)*sin(a))
             return NativeOrbitFrame(look,e,1.0,1.0,1.0,1.0,p,a,interiorFov,null)}
-        val horizontal=distance*cos(pitch)
-        return NativeOrbitFrame(target,BlockPoint(target.x+horizontal*cos(azimuth),target.y+distance*sin(pitch),target.z+horizontal*sin(azimuth)),
-            distance,fitted,minimum,maximum,pitch,azimuth,outdoorFov,selected)}
+        val subject = district?.anchor?.subject
+        val visible = if (nearShot && subject != null && installedRoofs != null)
+            WorldCloseClearance.pitch(subject, installedRoofs(), target, distance, azimuth, pitch)
+        else pitch
+        val horizontal=distance*cos(visible)
+        return NativeOrbitFrame(target,BlockPoint(target.x+horizontal*cos(azimuth),target.y+distance*sin(visible),target.z+horizontal*sin(azimuth)),
+            distance,fitted,minimum,maximum,visible,azimuth,outdoorFov,selected)}
     val targetIds:List<String> get()=Collections.unmodifiableList(targets.map{it.id})
     fun adopt(camera:NativeSceneCamera,targets:List<NativeOrbitTarget>,resetSpatial:Boolean){
         val cueTarget = cue?.buildingId

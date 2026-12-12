@@ -793,7 +793,7 @@ class NativeWorldView(
         radius = sqrt(dx * dx + dy * dy + dz * dz); fitted = input.getDouble("fittedDistance"); pitch = asin(dy / radius); azimuth = atan2(dx, dz); fov = input.getDouble("fov")
         sourceCamera = SourceCamera.read(metadata.getJSONObject("cameraVolume")); project()
         if (generated != null) {
-            if (!fixedGeneratedCamera) navigation = NativeWorldNavigation(generated.camera, generated.orbitTargets, generated.camera.aspect)
+            if (!fixedGeneratedCamera) navigation = NativeWorldNavigation(generated.camera, generated.orbitTargets, generated.camera.aspect, ::presentRoofs)
             pickIndex = generated.picking; orbitTargets = generated.orbitTargets; project()
         }
         if (BuildConfig.NATIVE_DIAGNOSTICS && skyProbe) { pitch = .08; radius = fitted * .9; azimuth = PI / 4; project() }
