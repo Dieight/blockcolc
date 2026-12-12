@@ -13,6 +13,14 @@ class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int,includeTon
     private val depth=FloatArray(nx*ny){Float.POSITIVE_INFINITY}
     private val tone=if(includeTone)ByteArray(nx*ny){255.toByte()}else null
     private var surfaceTone:Byte=0
+    private var buildings: BooleanArray? = null
+    private var building = false
+    internal fun recordBuildings() = apply { buildings = BooleanArray(nx*ny) }
+    internal fun buildingAt(x: Double, y: Double): Boolean {
+        val col = floor(x*nx/projection.width).toInt()
+        val row = floor(y*ny/projection.height).toInt()
+        return col in 0 until nx && row in 0 until ny && buildings?.get(row*nx+col) == true
+    }
     private var steepFaces:BooleanArray?=null
     private var steepTriangle=false
     /** Fraction of my projected silhouette occluded by a different owner in the same view. */
@@ -54,7 +62,7 @@ class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int,includeTon
     }
     /** Sample the actual material albedo and depth changes behind a word. The uncovered sky
      * also benefits from a fine contrast rim; it never becomes an opaque UI background. */
-    fun backdrop(x:Double,y:Double,halfWidth:Double,halfHeight:Double):Pair<Boolean,Double>{
+    fun backdrop(x:Double,y:Double,halfWidth:Double,halfHeight:Double,majority:Boolean=false):Pair<Boolean,Double>{
         var bright=0;var textureEdges=0.0;var depthEdges=0.0
         for(row in -1..1){
             var lastTone=-1;var lastDepth=0.0
@@ -68,7 +76,9 @@ class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int,includeTon
                 lastTone=light;lastDepth=surface
             }
         }
-        return (bright>=3) to (textureEdges+depthEdges)
+        // On a white inscription a few bright samples enable a stronger rim. Inverting
+        // the entire counter to dark ink, however, requires a majority of its 7 × 3 samples.
+        return (bright >= if (majority) 11 else 3) to (textureEdges+depthEdges)
     }
     private fun raster(x0:Double,y0:Double,z0:Double,x1:Double,y1:Double,z1:Double,x2:Double,y2:Double,z2:Double){
         val area=(x1-x0)*(y2-y0)-(y1-y0)*(x2-x0)
@@ -85,7 +95,7 @@ class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int,includeTon
             if(min(a,min(b,c))<-.008)continue
             val z=if(projection.orthographic)a*z0+b*z1+c*z2 else 1/(a/z0+b/z1+c/z2)
             val index=y*nx+x
-            if(z<depth[index]){depth[index]=z.toFloat();tone?.set(index,surfaceTone);steepFaces?.set(index,steepTriangle)}
+            if(z<depth[index]){depth[index]=z.toFloat();tone?.set(index,surfaceTone);steepFaces?.set(index,steepTriangle);buildings?.set(index,building)}
         }
     }
     private fun screenX(x:Double,z:Double)=nx*.5+x*xScale/(if(projection.orthographic)projection.frame.distance else z)
@@ -151,6 +161,7 @@ class WorldMeshDepth(val projection:WorldScreenProjection,columns:Int,includeTon
     }
     fun add(source:NativePacketSource,opaqueOnly:Boolean=true){
         val buffers=source.world?:return
+        building = source.owner.startsWith("building:") || source.owner.startsWith("reward:")
         val table=table(source)
         val materials=table.opaque
         val albedos=if(tone==null)emptyList() else table.albedos(source)

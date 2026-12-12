@@ -91,7 +91,7 @@ class WorldInterfaceCompiler(private val rasterizer:WorldLetterRasterizer) {
                 // Keep each inscription's leading edge on its fixed plane even as the number,
                 // project title or current building changes width.
                 val leading=word.sourceId in setOf("clock/idle","clock/focus","clock/info","clock/scale","timer/start","overview/summary","gallery/subject")
-                    && word.detail in setOf(WorldInkDetail.MAIN,WorldInkDetail.CAPTION_ABOVE,WorldInkDetail.WEEK)
+                    && word.detail in setOf(WorldInkDetail.MAIN,WorldInkDetail.CAPTION_ABOVE,WorldInkDetail.CAPTION_BELOW,WorldInkDetail.WEEK)
                 val center=if(leading)plane.corner(word.center,(w-word.width)*.5,0.0) else word.center
                 matrices.put(floatArrayOf((w*plane.right.x).toFloat(),(w*plane.right.y).toFloat(),(w*plane.right.z).toFloat(),0f,
                     (h*plane.up.x).toFloat(),(h*plane.up.y).toFloat(),(h*plane.up.z).toFloat(),0f,

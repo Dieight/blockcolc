@@ -116,7 +116,9 @@ class WorldWorkspaceProjectionTest {
         assertEquals(com.blockcolc.world.WorldInterfaceShot.GALLERY,scene.shot)
         assertEquals("chapel",scene.buildingId)
         assertEquals(setOf("gallery/subject", "gallery/track"), scene.objects.map { it.id }.toSet())
-        assertEquals("1 / 2",scene.objects.single{it.id=="gallery/track"}.text)
+        val firstIndex = scene.objects.single { it.id=="gallery/track" }
+        assertEquals("1 / 2",firstIndex.text)
+        assertTrue(firstIndex.rangeStart && !firstIndex.rangeEnd)
         val detailed = click("gallery/details",s,first,"statistics").draft
         val caption = WorldWorkspaceProjection.scene("statistics",s,detailed,now)
         assertEquals("chapel", caption.buildingId)
@@ -127,7 +129,10 @@ class WorldWorkspaceProjectionTest {
         val chosen = click("building/tap/workshop",s,range,"statistics").draft
         assertEquals("workshop",WorldWorkspaceProjection.scene("statistics",s,chosen,now).buildingId)
         val next=click("gallery/next",s,first,"statistics").draft
-        assertEquals("workshop",WorldWorkspaceProjection.scene("statistics",s,next,now).buildingId)
+        val last = WorldWorkspaceProjection.scene("statistics",s,next,now)
+        assertEquals("workshop",last.buildingId)
+        val lastIndex = last.objects.single { it.id=="gallery/track" }
+        assertTrue(!lastIndex.rangeStart && lastIndex.rangeEnd)
         val exited=click("gallery/exit",s,next,"statistics").draft
         assertEquals(range,exited)
         assertTrue(writer.commands.isEmpty())

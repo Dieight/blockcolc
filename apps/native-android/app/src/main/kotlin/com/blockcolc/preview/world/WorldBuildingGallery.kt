@@ -75,7 +75,8 @@ internal class WorldBuildingGallery(
                 else selected ?: status
             add(WorldInterfaceObject("gallery/subject", WorldInterfaceRole.DISPLAY, name, value, action = "gallery/details"))
             if(buildings.size>1){
-                add(WorldInterfaceObject("gallery/track", WorldInterfaceRole.ENTRY, "${index+1} / ${buildings.size}", action="gallery/track"))
+                add(WorldInterfaceObject("gallery/track", WorldInterfaceRole.ENTRY, "${index+1} / ${buildings.size}",
+                    action="gallery/track", rangeStart=index==0, rangeEnd=index==buildings.lastIndex))
             }
         }
     }

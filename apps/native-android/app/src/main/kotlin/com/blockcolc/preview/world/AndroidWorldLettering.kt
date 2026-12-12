@@ -28,6 +28,7 @@ internal class AndroidWorldLettering(context: Context, style: String) : WorldLet
         else Typeface.create("sans-serif-light",Typeface.NORMAL)
     private val lightFont = weightedFont(300)
     private val captionFont = weightedFont(330)
+    private val skyLabelFont = Typeface.DEFAULT
     private val cache = object : LruCache<String, NativePixelTexture>(3 * 1024 * 1024) {
         override fun sizeOf(key: String, value: NativePixelTexture) = value.width * value.height * 4
     }
@@ -53,7 +54,7 @@ internal class AndroidWorldLettering(context: Context, style: String) : WorldLet
         }
     }
 
-    private fun rows(text: String, type: WorldInkType): List<Line> {
+    private fun rows(text: String, type: WorldInkType, skyGuide: Boolean): List<Line> {
         val result = ArrayList<Line>()
         for ((index, paragraph) in text.split('\n').withIndex()) {
             val role = when {
@@ -67,7 +68,7 @@ internal class AndroidWorldLettering(context: Context, style: String) : WorldLet
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
                 typeface = originalFont ?: when (role) {
                     WorldInkType.TIMER, WorldInkType.TITLE, WorldInkType.FIGURE -> lightFont
-                    else -> captionFont
+                    else -> if (skyGuide) skyLabelFont else captionFont
                 }
                 if (!pixel && role in setOf(WorldInkType.TIMER, WorldInkType.DATE, WorldInkType.FIGURE))
                     fontFeatureSettings = "tnum"
@@ -111,7 +112,9 @@ internal class AndroidWorldLettering(context: Context, style: String) : WorldLet
         val content = text.take(512)
         val key = "${type.name}/$brightBackground/$content"
         cache.get(key)?.let { return it }
-        val rows = rows(content, type)
+        val skyGuide = brightBackground && type in setOf(WorldInkType.NOTE,WorldInkType.SKY_CAPTION,
+            WorldInkType.SKY_NAV,WorldInkType.SKY_METRIC)
+        val rows = rows(content, type, skyGuide)
         val pad = 8
         val fullWidth = max(4, ceil(rows.maxOf { it.width }).toInt() + pad * 2)
         val fullHeight = max(4, rows.sumOf { it.height.toInt() } + pad * 2)
@@ -137,21 +140,21 @@ internal class AndroidWorldLettering(context: Context, style: String) : WorldLet
             // Some Android fallback CJK families have only the regular master. A fractional
             // erosion at the supersampled coverage edge gives those strokes the intended
             // optical weight, preserving counters and the user's original pixel typeface.
-            val skyGuide=brightBackground && type in setOf(WorldInkType.NOTE,WorldInkType.SKY_CAPTION,WorldInkType.SKY_NAV,WorldInkType.SKY_METRIC)
-            val trim=if(!pixel && content.any { it in '\u3400'..'\u9fff' }) (if(skyGuide).16f else .52f) else 0f
+            // At this size the sky captions resolve through mip levels. A pale fringe in
+            // the colour channels averages into the dark strokes even at tiny alpha.
+            val trim=if(!pixel && !skyGuide && content.any { it in '\u3400'..'\u9fff' }) .52f else 0f
             val edgeOpacity=when {
-                skyGuide -> .12f
+                skyGuide -> 0f
                 brightBackground -> .69f
                 type == WorldInkType.FIGURE -> .48f
                 else -> .21f
             }
             val coreColor=when {
-                skyGuide && type==WorldInkType.SKY_METRIC->intArrayOf(29,49,59)
-                skyGuide->intArrayOf(44,58,66)
+                skyGuide->intArrayOf(29,49,59)
                 brightBackground->intArrayOf(216,219,216)
                 else->intArrayOf(209,212,209)
             }
-            val rimColor=if(skyGuide)intArrayOf(225,231,228) else intArrayOf(38,47,53)
+            val rimColor=intArrayOf(38,47,53)
             for(y in 0 until height)for(x in 0 until width){
                 val i=y*width+x
                 val alpha=Color.alpha(colors[i])

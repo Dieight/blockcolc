@@ -55,12 +55,19 @@ object WorldInterfaceArchitecture {
         val overview=scene.shot==WorldInterfaceShot.OVERVIEW
         if(!close && primary!=null){
             val weekly=overview && primary.id=="overview/summary"
-            inscribe(primary,if(weekly)primary.value else legend(primary),if(overview)-1.60 else -.85,if(overview)3.35 else facadeTop+.62,-.30,
+            val exhibit = scene.shot == WorldInterfaceShot.GALLERY && primary.id == "gallery/subject"
+            // The date and lifetime total can change width without rescaling the building name.
+            val headline = when { weekly -> primary.value; exhibit -> primary.text; else -> legend(primary) }
+            inscribe(primary,headline,if(overview)-1.60 else -.85,if(overview)3.35 else facadeTop+.62,-.30,
                 if(overview)7.2 else 7.85,if(overview)1.90 else 1.40,type=if(weekly)WorldInkType.SKY_METRIC else WorldInkType.TITLE)
             if(weekly)detail(primary,primary.text,WorldInkDetail.CAPTION_ABOVE,WorldInkType.SKY_CAPTION,4.25,.53)
             if(overview && primary.samples.size==7)detail(primary,"",WorldInkDetail.WEEK,WorldInkType.FIGURE,2.75,.42,
                 WorldWeekInk(primary.samples.map{it.coerceIn(0,4)}))
-            if(scene.shot==WorldInterfaceShot.GALLERY)detail(primary,"",WorldInkDetail.ANCHOR,WorldInkType.FIGURE,.70,.20,WorldInkAnchor)
+            if (exhibit) {
+                if (primary.value.isNotBlank())
+                    detail(primary,primary.value,WorldInkDetail.CAPTION_BELOW,WorldInkType.CAPTION,7.85,.82)
+                detail(primary,"",WorldInkDetail.ANCHOR,WorldInkType.FIGURE,.70,.20,WorldInkAnchor)
+            }
             cluster+=primary.id
         }
         val days=scene.objects.filter{it.role==WorldInterfaceRole.CELL}
@@ -90,6 +97,10 @@ object WorldInterfaceArchitecture {
                 o.role==WorldInterfaceRole.METER ->WorldInkType.FIGURE
                 else->WorldInkType.LABEL }
             inscribe(o,text,x,y,depth,if(close)3.45 else 8.65/columns,if(close).83 else .97,tint=tint,type=type)
+            if (o.id == "gallery/track") {
+                if (!o.rangeStart) detail(o,"",WorldInkDetail.PREVIOUS,WorldInkType.FIGURE,.28,.40,WorldGalleryArrow.PREVIOUS)
+                if (!o.rangeEnd) detail(o,"",WorldInkDetail.NEXT,WorldInkType.FIGURE,.28,.40,WorldGalleryArrow.NEXT)
+            }
             if(o.id=="overview/directory")detail(o,"",WorldInkDetail.ANCHOR,WorldInkType.FIGURE,.72,.20,WorldInkAnchor)
         }
         // Bind a small, finite air field to the main reading groups. Calendar
