@@ -1035,6 +1035,156 @@ class P3NativePagesTest {
         compose.onNodeWithTag("formal-normal-workbench").assertIsDisplayed()
         screen("settlement-after-quick-return")
     }
+    @Test fun friendWindowsOnFloatingIslands() = verifyFriendWindows("classic-island")
+    @Test fun friendWindowsOnSeaIslands() = verifyFriendWindows("ocean-island")
+    @Test fun friendWindowsOnHills() = verifyFriendWindows("natural-valley")
+    @Test fun friendWindowsOnCoast() = verifyFriendWindows("mosaic-coast")
+    @Test fun friendWindowsOnSingleBuilding() = verifyFriendWindows("single")
+
+    private fun verifyFriendWindows(mode: String) {
+        val single = mode == "single"
+        val document = if (single) initial() else DomainEngine.execute(initial(),
+            DomainEngine.command("ConfigureWorldEnvironment", "environmentStyle" to mode),
+            System.currentTimeMillis()).also { check(it.ok) }.state
+        run(document, configure = {
+            it.copy(worldDisplayMode = if (single) "single" else "settlement", lightingQuality = "performance")
+        }) {
+            val device = androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            compose.waitUntilAtLeastOneExists(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"世界已就绪"),90000)
+            val world = checkNotNull(renderedWorld())
+            val controller = checkNotNull(NativeCloudController.peek())
+            val original = controller.snapshot()
+            check(BuildConfig.NATIVE_DIAGNOSTICS && !runtime.cloudIoAllowed(false) && original.account == null)
+            // Inject the result of a summary, not placement, light meshes, click
+            // handlers or camera coordinates. The production controller never
+            // has a session or makes network requests in a test database.
+            val publish = NativeCloudController::class.java.getDeclaredMethod(
+                "publish", Function1::class.java,
+            ).apply { isAccessible = true }
+            fun emit(view: CloudView) {
+                val update: (CloudView) -> CloudView = { view }
+                publish.invoke(controller, update)
+            }
+            val account = JSONObject().put("id", "lamp-fixture").put("username", "lamp_fixture")
+                .put("sharing", JSONObject()).put("friendsEnabled", true)
+            val rows = (1..18).map { i ->
+                val name = "旅人" + i.toString().padStart(2, '0')
+                JSONObject().put("id", "visitor-$i").put("name", name).put("status", "accepted")
+                    .put("focusing", i == 1 || i == 18).put("visible", JSONObject().put("status", true))
+            }
+            val data = CloudView(ready = true, account = account, friends = rows)
+            val location = IntArray(2)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { world.getLocationOnScreen(location) }
+            fun frame() = worldDiagnostic(world, false)
+            fun assertStationary(before: JSONObject) {
+                val after = frame()
+                assertEquals(before.getLong("presentationIdentity"), after.getLong("presentationIdentity"))
+                assertEquals(before.getJSONObject("camera").toString(), after.getJSONObject("camera").toString())
+                assertEquals(before.getJSONObject("navigation").getJSONArray("eye").toString(),
+                    after.getJSONObject("navigation").getJSONArray("eye").toString())
+                assertEquals(before.getJSONObject("navigation").optString("selected"),
+                    after.getJSONObject("navigation").optString("selected"))
+                assertFalse(after.getBoolean("cameraInMotion"))
+                assertEquals("work", runtime.latest.activeProject)
+                compose.onNodeWithText("建筑记忆").assertDoesNotExist()
+            }
+            fun awaitDetail(name: String) {
+                compose.waitUntilAtLeastOneExists(hasText("全部好友"), 12000)
+                compose.onNodeWithText(name).assertIsDisplayed()
+            }
+            try {
+                emit(data.copy(friends = emptyList()))
+                emit(data)
+                compose.waitUntilAtLeastOneExists(hasTestTag("friend-lantern"), 45000)
+                compose.onNodeWithText("旅人01、旅人18 专注中").assertIsDisplayed()
+                compose.waitUntil(30000) { !frame().getBoolean("cameraInMotion") }
+                screen("friends-$mode-normal")
+                if (!single) {
+                    compose.waitUntil(20000) { (frame().optJSONArray("houseTargets")?.length() ?: 0) >= 2 }
+                    compose.onNodeWithContentDescription("重置地图").performClick()
+                    compose.waitUntil(10000) {
+                        val f = frame()
+                        f.getJSONObject("navigation").isNull("selected") && !f.getBoolean("cameraInMotion")
+                    }
+                    val before = frame()
+                    val houses = before.getJSONArray("houseTargets")
+                    val top = before.getInt("presentationTop")
+                    val width = before.getInt("surfaceWidth")
+                    val height = before.getInt("presentationHeight")
+                    // The far shore is visible beside the lamp; reserve its
+                    // actual hit bounds, not the whole top third of the world.
+                    val lamp = compose.onNodeWithTag("friend-lantern").fetchSemanticsNode().boundsInWindow
+                    val slot = (0 until houses.length()).filter { i ->
+                        val p = houses.getJSONObject(i)
+                        val x = p.optDouble("x")
+                        val y = p.optDouble("y")
+                        val point = Offset(x.toFloat() + location[0], y.toFloat() + location[1])
+                        x in width * .06..width * .94 && y - top < height * .88 &&
+                            point.y >= lamp.top && !lamp.inflate(12f).contains(point)
+                    }.minByOrNull { i ->
+                        val p = houses.getJSONObject(i)
+                        kotlin.math.abs(p.getDouble("x") / width - .5) + kotlin.math.abs((p.getDouble("y") - top) / height - .5)
+                    }
+                    screen("friends-$mode-map")
+                    assertNotNull("No visible houses: $houses viewport=${width}x$height", slot)
+                    val index = checkNotNull(slot)
+                    val hit = houses.getJSONObject(index)
+                    val pick = before.getJSONObject("navigation").getLong("pickCount")
+                    check(device.click(location[0] + hit.getDouble("x").toInt(), location[1] + hit.getDouble("y").toInt()))
+                    compose.waitUntil(10000) { frame().getJSONObject("navigation").getLong("pickCount") > pick }
+                    assertEquals("house:$index", frame().getJSONObject("navigation").getString("lastPickId"))
+                    awaitDetail(rows[index].getString("name"))
+                    assertStationary(before)
+                    val after = frame()
+                    File(context.filesDir, "p3-friends-$mode.json").writeText(JSONObject()
+                        .put("mode", mode).put("slot", index).put("touch", hit)
+                        .put("before", before.getJSONObject("camera")).put("after", after.getJSONObject("camera"))
+                        .put("owner", after.getJSONObject("navigation").getString("lastPickId"))
+                        .put("samePresentation", after.getLong("presentationIdentity") == before.getLong("presentationIdentity"))
+                        .put("sameActiveTask", runtime.latest.activeProject == "work").toString())
+                    screen("friends-$mode-detail")
+                    device.pressBack()
+                    compose.waitUntilDoesNotExist(isDialog(), 10000)
+                    assertStationary(before)
+                }
+                emit(data.copy(showFriendHouses = false))
+                compose.waitUntil(15000) { !frame().has("houseTargets") }
+                val before = frame()
+                screen("friends-$mode-hidden")
+                compose.onNodeWithTag("friend-lantern").assertIsDisplayed().performClick()
+                compose.waitUntilAtLeastOneExists(hasText("旅人18"), 10000)
+                screen("friends-$mode-lanterns")
+                compose.onNodeWithText("旅人18").assertIsDisplayed().performClick()
+                awaitDetail("旅人18")
+                assertStationary(before)
+                device.pressBack()
+                compose.waitUntilDoesNotExist(isDialog(), 10000)
+                emit(data.copy(friendsError = "UNAUTHORIZED"))
+                compose.waitUntilDoesNotExist(hasTestTag("friend-lantern"), 10000)
+                assertFalse(frame().has("houseTargets"))
+                if (single) {
+                    emit(data)
+                    compose.waitUntilAtLeastOneExists(hasTestTag("friend-lantern"), 10000)
+                    nav("任务")
+                    compose.waitUntilAtLeastOneExists(hasContentDescription("好友"), 10000)
+                    screen("friends-task-entry-dark")
+                    compose.onNodeWithContentDescription("好友").assertIsDisplayed().performClick()
+                    compose.waitUntilAtLeastOneExists(hasText("全部 18"), 15000)
+                    compose.onNodeWithText("旅人01").assertIsDisplayed()
+                    screen("friends-task-list-dark")
+                    compose.onNodeWithText("专注中 2").performClick()
+                    compose.onNodeWithText("旅人18").assertIsDisplayed()
+                    screen("friends-task-active-dark")
+                    device.pressBack()
+                    compose.waitUntilDoesNotExist(isDialog(), 10000)
+                }
+            } finally {
+                emit(original)
+                compose.waitForIdle()
+            }
+        }
+    }
+
     @Test fun livingHarbourReplacesOnlyFriendGeometryAndCanBeCleared()=run(configure={it.copy(lightingQuality="performance")}) {
         compose.waitUntilAtLeastOneExists(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"世界已就绪"),60000)
         compose.waitUntil(60000){renderedWorld()!=null}
