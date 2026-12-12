@@ -481,12 +481,15 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
             delay(10_000)
         }
     }
-    val friends=remember(view.friends,view.friendOrder){view.orderedFriends()}
+    val unavailable = view.friendsError != null || view.error == "UNAUTHORIZED"
+    val friends = remember(view.friends, view.friendOrder, unavailable) {
+        if (unavailable) emptyList() else view.orderedFriends()
+    }
     val divider=LocalContentColor.current.copy(alpha=.18f)
     Column(Modifier.fillMaxSize().testTag("minimal-friends")){
         Box(Modifier.fillMaxWidth()){
             NativeMinimalPanelLabel(cloudText("好友","Friends"),"friends")
-            if(view.friendsError!=null&&friends.isNotEmpty()){
+            if(unavailable){
                 Box(Modifier.matchParentSize(),contentAlignment=Alignment.CenterEnd){
                     FormalTextAction(cloudText("刷新失败，重试","Refresh failed · Retry"),"refresh",refresh)
                 }
@@ -495,7 +498,7 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
         if(friends.isEmpty())Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center){
             NativeEmptyStatePlate(
                 motif=NativeEmptyMotif.FRIENDS_BRIDGE,
-                title=if(view.friendsError!=null)cloudText("好友暂不可用","Friends are unavailable")else cloudText("还没有好友","No friends yet"),
+                title=if(unavailable)cloudText("好友暂不可用","Friends are unavailable")else cloudText("还没有好友","No friends yet"),
                 compact=true,
                 onGlass=true,
             )
@@ -508,12 +511,14 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     }
 }
 
-@Composable private fun NativeMinimalFriendRow(
-    friend: JSONObject,
+@Composable internal fun NativeMinimalFriendRow(
+    source: JSONObject,
     account: String?,
     visible: Boolean,
     fetchHistory: suspend (String, String) -> JSONObject,
+    detail: Boolean = false,
 ) {
+    val friend = remember(source) { source.forMinimalFriend() }
     val id = friend.getString("id")
     val revision = friend.opt("historyRevision") as? String
     val includesToday = revision != null && friend.has("todayActualFocusMs")
@@ -545,12 +550,42 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     val interaction = remember { MutableInteractionSource() }
     val action = if (showToday) cloudText("查看实时状态", "Show live status") else cloudText("查看今日专注", "Show today's focus")
 
+    if (detail) {
+        val type = MaterialTheme.typography
+        val active = live.focusing
+        val task = active && !(friend.opt("currentName") as? String).isNullOrBlank()
+        val summary = when {
+            task && status != null -> cloudText("专注中 · $status", "Focusing · $status")
+            status != null -> status
+            else -> cloudText("好友未共享专注状态", "Focus status isn't shared")
+        }
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (friend.villagePeer() != null) FriendHouse(id, active)
+                else PixelGlyph("friends", Modifier.size(20.dp), LocalContentColor.current)
+                Text(friend.optString("name"), style = type.titleLarge)
+            }
+            Text(summary, style = type.bodyLarge)
+            if (period != null) Text(period, style = type.bodyMedium)
+            HorizontalDivider(color = LocalContentColor.current.copy(alpha = .18f))
+            Text(minimalFriendTodayLabel(revision, readOnly, today), style = type.bodyMedium)
+            if (today?.isFailure == true && (today.exceptionOrNull() as? CloudFailure)?.code != "HISTORY_UNAVAILABLE") {
+                FormalTextAction(cloudText("重试", "Retry"), "refresh", { retry++ })
+            }
+        }
+        return
+    }
+    fun toggleTime() {
+        showToday = !showToday
+        if (showToday && !includesToday && prefetchedToday?.isFailure == true) retry++
+    }
+    val pane = LocalGlassFriends.current?.state
+    val clickLabel = if (pane != null) cloudText("查看好友资料", "View friend details") else action
     Row(
-        Modifier.fillMaxWidth().clickable(
-            interactionSource = interaction, indication = null, onClickLabel = action, role = Role.Button,
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(
+            interactionSource = interaction, indication = null, onClickLabel = clickLabel, role = Role.Button,
         ) {
-            showToday = !showToday
-            if (showToday && !includesToday && prefetchedToday?.isFailure == true) retry++
+            if (pane != null) pane.showPeer(id, directory = true) else toggleTime()
         }.nativePressMotion(interaction).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -579,6 +614,7 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
                 content = { total -> details(total) },
             )
         }
+        if (pane != null) NativeIconAction(action, if (showToday) "friends" else "clock", ::toggleTime)
     }
 }
 

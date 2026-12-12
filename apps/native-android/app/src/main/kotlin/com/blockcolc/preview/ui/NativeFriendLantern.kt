@@ -1,9 +1,9 @@
 package com.blockcolc.preview.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -14,8 +14,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.blockcolc.preview.CloudView
 import com.blockcolc.preview.world.Neighbourhood
@@ -112,81 +112,117 @@ internal val LocalFriendLanterns = compositionLocalOf<FriendLanterns?> { null }
     }
 }
 
-/** A fixed-size sign in both narratives, independently of world scale or the
- * number of safe lots. It never participates in model framing or hit rays. */
-@Composable internal fun BoxScope.NativeFriendLantern(wide: Boolean, worldWidth: Dp, immersive: Boolean) {
+/** Ink stays in the timer's own reading surface. Neither this action nor its
+ * expanded glass page changes the world viewport or intercepts map gestures. */
+@Composable internal fun NativeFriendLantern(
+    glass: Boolean = false, modifier: Modifier = Modifier, compact: Boolean = false,
+) {
     val board = LocalFriendLanterns.current ?: return
     if (board.friends.isEmpty()) return
+    val pane = LocalGlassFriends.current
+    if (glass && pane == null) return
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
-    val active = board.active
-    val lead = active.firstOrNull() ?: board.friends.first()
-    val count = active.size
+    val count = board.active.size
     val title = cloudText("好友灯牌", "Friends")
-    val quiet = board.focusing || LocalDensity.current.fontScale >= 1.6f || wide && worldWidth < 280.dp
-    val label = when {
+    val names = board.active.take(2).joinToString(cloudText("、", ", ")) { it.name }
+    val status = when {
         count == 0 -> cloudText("好友 · ${board.friends.size}", "Friends · ${board.friends.size}")
-        quiet -> cloudText("$count 人专注中", "$count focusing")
-        else -> {
-            val names = active.take(2).joinToString(cloudText("、", ", ")) { it.name }
-            if (count > 2) cloudText("$names 等 $count 人专注中", "$names +${count - 2} focusing")
-            else cloudText("$names 专注中", "$names focusing")
-        }
+        board.focusing -> cloudText("$count 人一起专注", "$count focusing with you")
+        else -> cloudText("$count 人专注中", "$count focusing")
+    }
+    val ink = when {
+        glass -> LocalContentColor.current
+        count > 0 -> colors.primary
+        else -> colors.onSurfaceVariant
     }
     var expanded by remember(board.account) { mutableStateOf(false) }
     var requested by remember(board.account) { mutableStateOf<String?>(null) }
-    val placement = if (wide) Modifier.width(worldWidth) else Modifier.fillMaxWidth()
-    // Leave the task title / camera controls and the timer panel untouched.
-    Box(placement.align(Alignment.TopStart)
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-        .padding(start = 20.dp, end = if (immersive && !wide) 146.dp else 20.dp, top = if (immersive) 8.dp else 56.dp)) {
-        Box(Modifier.widthIn(max = 264.dp).heightIn(min = 44.dp)
-            .testTag("friend-lantern")
-            .clickable(role = Role.Button) {
-                if (board.friends.size == 1) board.open(lead.id) else expanded = true
-            }.semantics { contentDescription = title },
-            contentAlignment = Alignment.CenterStart) {
-            Row(
-                Modifier.background(colors.surface.copy(alpha = .94f))
-                    .border(1.dp, colors.outlineVariant.copy(alpha = .72f))
-                    .padding(horizontal = 9.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                FriendHouse(lead.id, lead.lit)
-                Text(label, Modifier.weight(1f, fill = false), color = if (count > 0) colors.primary else colors.onSurfaceVariant,
-                    style = type.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                PixelGlyph("chevron", Modifier.size(10.dp), colors.onSurfaceVariant)
+    val press = remember { MutableInteractionSource() }
+    Row(
+        modifier.widthIn(min = 44.dp, max = when {
+            compact -> 72.dp
+            glass -> 300.dp
+            else -> 152.dp
+        }).heightIn(min = 44.dp)
+            .testTag(if (glass) "minimal-friend-lantern" else "friend-lantern")
+            .clickable(interactionSource = press, indication = null, role = Role.Button) {
+                when {
+                    board.friends.size == 1 -> board.open(board.friends.first().id)
+                    glass -> pane?.state?.showList()
+                    else -> expanded = true
+                }
+            }.semantics {
+                contentDescription = title
+                stateDescription = listOf(status, names).filter(String::isNotEmpty).joinToString(" · ")
+            }.nativePressMotion(press),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+    ) {
+        PixelGlyph("friends", Modifier.size(18.dp), ink)
+        if (compact) {
+            if (count > 0) Text(count.toString(), style = type.labelLarge, color = ink, maxLines = 1)
+        } else if (glass) {
+            if (count in 1..2 && !board.focusing && LocalDensity.current.fontScale < 1.4f) {
+                Text(names, Modifier.weight(1f, fill = false), style = type.bodySmall,
+                    color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(status, style = type.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else {
+            Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.End) {
+                Text(status, style = type.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (names.isNotBlank() && LocalDensity.current.fontScale < 1.5f) {
+                    Text(names, style = type.bodySmall, color = colors.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
+        if (!compact) PixelGlyph("chevron", Modifier.size(10.dp), ink)
     }
-    // Only IDs from the current authorized list are routable, including after
-    // a server refresh or user switch while the sheet is closing.
+    if (glass) return
+    // Resolve against the current board, including after a refresh, revocation,
+    // or account change while the sheet animates out.
     NativeSheet(Unit.takeIf { expanded }, { title }, { expanded = false }, onHidden = {
         val id = requested
         requested = null
         if (id != null && board.friends.any { it.id == id }) board.open(id)
     }, contentSpacing = 0.dp) {
-        for (friend in board.friends.sortedByDescending { it.lit }) key(friend.id) {
-            val status = when (friend.state) {
-                WindowStatus.FOCUS -> if (board.focusing) cloudText("一起专注中", "Focusing together") else cloudText("专注中", "Focusing")
-                WindowStatus.REST -> cloudText("休息中", "Resting")
-                WindowStatus.PAUSED -> cloudText("已暂停", "Paused")
-                WindowStatus.IDLE -> cloudText("暂未专注", "Not focusing")
-                WindowStatus.UNAVAILABLE -> cloudText("等待同步", "Waiting for sync")
-            }
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                .clickable(role = Role.Button, enabled = expanded) { requested = friend.id; expanded = false }
-                .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FriendHouse(friend.id, friend.lit)
-                Column(Modifier.weight(1f)) {
-                    Text(friend.name, style = type.titleMedium)
-                    Text(status, style = type.bodySmall, color = if (friend.lit) colors.primary else colors.onSurfaceVariant)
-                }
-                PixelGlyph("chevron", Modifier.size(12.dp), colors.onSurfaceVariant)
-            }
-            NativeSeparator()
+        FriendLanternRows(board, glass = false, enabled = expanded) { requested = it; expanded = false }
+    }
+}
+
+@Composable internal fun FriendLanternRows(
+    board: FriendLanterns, glass: Boolean, enabled: Boolean, onSelect: (String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    val muted = if (glass) LocalContentColor.current.copy(alpha = .8f) else colors.onSurfaceVariant
+    val ordered = remember(board.friends) { board.friends.sortedByDescending { it.lit } }
+    for (friend in ordered) key(friend.id) {
+        val status = when (friend.state) {
+            WindowStatus.FOCUS -> if (board.focusing) cloudText("一起专注中", "Focusing together") else cloudText("专注中", "Focusing")
+            WindowStatus.REST -> cloudText("休息中", "Resting")
+            WindowStatus.PAUSED -> cloudText("已暂停", "Paused")
+            WindowStatus.IDLE -> cloudText("暂未专注", "Not focusing")
+            WindowStatus.UNAVAILABLE -> cloudText("等待同步", "Waiting for sync")
         }
+        val interaction = remember { MutableInteractionSource() }
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, enabled = enabled) { onSelect(friend.id) }
+            .nativePressMotion(interaction).padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FriendHouse(friend.id, friend.lit)
+            Column(Modifier.weight(1f)) {
+                Text(friend.name, style = type.titleMedium)
+                Text(status, style = type.bodySmall, color = when {
+                    !friend.lit -> muted
+                    glass -> LocalContentColor.current
+                    else -> colors.primary
+                })
+            }
+            PixelGlyph("chevron", Modifier.size(12.dp), muted)
+        }
+        if (glass) androidx.compose.material3.HorizontalDivider(color = muted.copy(alpha = .18f))
+        else NativeSeparator()
     }
 }

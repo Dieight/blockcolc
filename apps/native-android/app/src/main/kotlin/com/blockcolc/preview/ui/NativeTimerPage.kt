@@ -387,7 +387,7 @@ import kotlin.math.roundToInt
             } else {
                 NativeGlass(
                     s.preferences.focusGlassTransparency,
-                    panel.then(if (wide) Modifier else Modifier.height(focusPanelHeight)).testTag("formal-minimal-panel").onGloballyPositioned { onPanelTop(it.positionInRoot().y.roundToInt()) }.then(reveal),
+                    panel.then(if (wide) Modifier else Modifier.height(focusPanelHeight)).testTag("formal-minimal-panel").onGloballyPositioned { onPanelTop(it.positionInRoot().y.roundToInt()) }.then(if (LocalGlassFriends.current?.state?.visible == true) Modifier else reveal),
                 ) {
                     NativeTimerImmersivePanel(
                         s = s,
@@ -486,11 +486,6 @@ import kotlin.math.roundToInt
                 projectSwitch.error != null -> nativeRequestErrorKey(checkNotNull(projectSwitch.error), "切换任务失败，请重试。")
                 minimal && !s.busy -> noteNotice
                 else -> null
-            }
-            if (notice == null && memory == null && pool == null && minimalHabitPickerId == null &&
-                !projectSheetOpen && !subtaskSheetOpen && LocalNativeBackdrop.current?.opening != true
-            ) {
-                NativeFriendLantern(wide, wideWorld, immersive)
             }
             if (notice != null) {
                 NativeTimerNotice(

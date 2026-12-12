@@ -10,6 +10,43 @@ class FriendLanternTest {
     private fun row(id: String, lit: Boolean = false) = JSONObject().put("id", id)
         .put("name", "name-$id").put("status", "accepted").put("focusing", lit)
 
+    @Test fun glassRowsHonorEachCurrentGrantEvenWithOldSummaryFields() {
+        val previous = row("reader", true).put("currentName", "Reading").put("historyRevision", "today")
+            .put("todayActualFocusMs", 1234L).put("startedAt", "2026-12-12T14:00:00Z")
+        fun withGrant(field: String) = JSONObject(previous.toString())
+            .put("visible", JSONObject().put(field, true)).forMinimalFriend()
+        val live = withGrant("status")
+        assertTrue(live.getBoolean("focusing"))
+        assertFalse(live.has("currentName") || live.has("todayActualFocusMs") || live.has("historyRevision") || live.has("startedAt"))
+        val task = withGrant("name")
+        assertEquals("Reading", task.getString("currentName"))
+        assertFalse(task.has("focusing"))
+        val time = withGrant("time")
+        assertTrue(time.has("startedAt"))
+        assertFalse(time.has("currentName") || time.has("focusing"))
+        val daily = withGrant("daily")
+        assertEquals(1234L, daily.getLong("todayActualFocusMs"))
+        assertFalse(daily.has("currentName") || daily.has("focusing") || daily.has("startedAt"))
+        assertSame(previous, previous.forMinimalFriend())
+    }
+
+    @Test fun backRestoresOnlyTheOriginThatOpenedTheGlassCard() {
+        val state = GlassFriendState()
+        state.showList()
+        state.showPeer("reader", fromList = true)
+        state.back()
+        assertTrue(state.listing && state.visible)
+        assertNull(state.peer)
+        state.back()
+        assertFalse(state.visible)
+        state.showPeer("reader", directory = true)
+        state.back()
+        assertFalse(state.visible || state.fromDirectory)
+        state.showPeer("house")
+        state.back()
+        assertFalse(state.visible)
+    }
+
     @Test fun onlySharedCurrentFocusLightsAWindow() {
         val view = CloudView(account = account, friends = listOf(
             row("real", true), row("public", true).put("readOnly", true),
