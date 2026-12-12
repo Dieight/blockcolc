@@ -10,6 +10,37 @@ import java.security.MessageDigest
 import java.util.concurrent.CancellationException
 
 class TerrainMeshCodecTest {
+    @Test fun terrainCoordinatesCrossPageBoundariesWithoutReallocatingTheLiveMesh() {
+        val sizes = mutableListOf<Int>()
+        NativePacketBuffers.using(NativePacketAllocator { bytes ->
+            sizes += bytes
+            ByteBuffer.allocateDirect(bytes)
+        }) {
+            val positions = TerrainDoubles()
+            val page = 65536
+            val input = DoubleArray(3 * page + 1) { it * .125 }
+            positions.addAll(doubleArrayOf())
+            positions.addAll(input.copyOfRange(0, page - 1))
+            positions.addAll(input.copyOfRange(page - 1, input.size))
+            assertEquals(listOf(page * 8, page * 8, page * 8, page * 8), sizes)
+            assertEquals(input.size, positions.size)
+            val first = positions.freeze()
+            assertTrue(first.isDirect && first.isReadOnly)
+            assertEquals(input.size, first.remaining())
+            positions.add(-3.5, .25)
+            val second = positions.freeze()
+            for (i in input.indices) {
+                assertEquals(input[i], positions[i], 0.0)
+                assertEquals(input[i], first[i], 0.0)
+                assertEquals(input[i], second[i], 0.0)
+            }
+            assertEquals(input.size, first.limit())
+            assertEquals(-3.5, second[input.size], 0.0)
+            assertEquals(.25, second[input.size + 1], 0.0)
+            assertThrows(IllegalArgumentException::class.java) { positions[positions.size] }
+        }
+    }
+
     private val key="12".repeat(32)
     private fun simple()=SteppedTerrain.generate(emptyList(),emptyList())
     @Test fun freshlyGeneratedTerrainPublishesDirectlyWithoutChangingItsEncodedMesh(){
