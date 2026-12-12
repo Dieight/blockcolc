@@ -25,7 +25,7 @@
     "@blockcolc/resource-pack-indexeddb": "file:../../packages/resource-pack-indexeddb",
     "@blockcolc/storage-indexeddb": "file:../../packages/storage-indexeddb",
     "@blockcolc/voxel": "file:../../packages/voxel",
-    "lucide-react": "^0.468.0",
+    "lucide-react": "^1.89.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },
