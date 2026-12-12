@@ -9,7 +9,9 @@ class WorldScreenLayoutTest {
         WorldSafeArea(640, 360, 1f, 35, 2, 20, 24, 1.3f),
         WorldSafeArea(1440, 2460, 3f, 42, 92, 42, 120),
         WorldSafeArea(2560, 1600, 2f, 0, 68, 0, 60, 1.5f),
-        WorldSafeArea(1080, 1920, 3f, 0, 94, 0, 120, 1.5f)
+        WorldSafeArea(1080, 1920, 3f, 0, 94, 0, 120, 1.5f),
+        WorldSafeArea(1080, 2340, 2.75f, 0, 84, 0, 72, 2f),
+        WorldSafeArea(2340, 1080, 2.75f, 72, 0, 72, 60, 2f)
     )
     private val links = listOf("nav/tasks","nav/statistics","nav/study","nav/friends","nav/settings")
     private fun scene(shot: WorldInterfaceShot, ids: List<String>) = WorldInterfaceScene(
@@ -53,6 +55,10 @@ class WorldScreenLayoutTest {
                 val row = spun.targets.filter { it.id.startsWith("nav/") }.sortedBy { it.x }
                 assertEquals(links,row.map { it.id })
                 assertEquals(1,row.map { it.y }.distinct().size)
+                for ((left,right) in row.zipWithNext()) {
+                    assertTrue(right.x - left.x - spun.navigationInkWidth >= 12f * area.density)
+                    assertEquals(left.right, right.left, .001f)
+                }
             }
         }
     }
@@ -87,6 +93,25 @@ class WorldScreenLayoutTest {
         }
     }
 
+    @Test fun savedClockStillOpensOnSwipeButNeverChangesTheApprovedDurationByDragging() {
+        val digit = WorldInterfaceObject("clock/prepared",WorldInterfaceRole.DISPLAY,"Saved","64:00",action="open/plan")
+        val page = WorldInterfaceScene(WorldInterfaceSite.CLOCK,"",listOf(digit),WorldInterfaceShot.ARMED)
+        for (area in configurations) {
+            val layout = WorldScreenLayout.arrange(page, area, WorldHorizon())
+            val face = layout.targets.single { it.id == digit.id }
+            fun press() = checkNotNull(layout.clockContact(layout.hit(face.x, face.y), face.x, face.y, 8f * area.density))
+            val tap = press()
+            assertFalse(tap.canScrub)
+            assertEquals("open/plan",tap.release())
+            val swipe = press()
+            swipe.move(face.x, face.y - 45f * area.density)
+            assertEquals("open/plan",swipe.release())
+            val drag = press()
+            drag.move(face.x + 60f * area.density, face.y)
+            assertNull(drag.release())
+        }
+    }
+
     @Test fun statusAndRetryNeverOverwriteTheDialOnSmallOrWideScreens() {
         val ids = listOf("clock/idle","clock/info","timer/start","message","retry","clock/integrity","celebration/activity")
         for (area in configurations + WorldSafeArea(380,300,1f,0,6,0,24,1.5f)) {
@@ -114,6 +139,30 @@ class WorldScreenLayoutTest {
         assertEquals(0f,outside.captionOpacity,0f)
         assertEquals(normal.targets.filterNot { it.id == "gallery/subject" },outside.targets)
         assertEquals(outside.targets,WorldScreenLayout.arrange(page,area,WorldHorizon()).targets)
+    }
+
+    @Test fun cameraArrivalOwnsTheCaptionAndNewClearanceCannotFlipItsSide() {
+        val page = scene(WorldInterfaceShot.GALLERY,listOf("gallery/subject","gallery/exit","gallery/track"))
+        val area = WorldSafeArea(1080,2340,2.75f,0,84,0,72)
+        val roof = WorldRoof("house",50f,820f,1030f,2100f,540f,1350f)
+        val flight = WorldHorizon(true, listOf(roof), "house", travelling = true)
+        val stale = flight.copy(galleryId = "previous", travelling = false)
+        for (frame in listOf(flight, stale)) {
+            val screen = WorldScreenLayout.arrange(page, area, frame)
+            assertNull(screen.caption)
+            assertEquals(setOf("gallery/exit","gallery/track"),screen.targets.map { it.id }.toSet())
+        }
+        val parked = flight.copy(travelling = false)
+        val first = checkNotNull(WorldScreenLayout.arrange(page,area,parked).caption)
+        assertTrue(first.bottom < roof.top)
+        val lowerGap = parked.copy(roofs = listOf(roof.copy(bottom = 1600f)))
+        val next = WorldScreenLayout.arrange(page, area, lowerGap, first)
+        assertTrue(next.continuesCaption(first))
+        assertEquals(first.y,checkNotNull(next.caption).y,.001f)
+        val onlyBelow = parked.copy(roofs = listOf(roof.copy(top = 230f,bottom = 1600f)))
+        val forced = WorldScreenLayout.arrange(page,area,onlyBelow,next.caption)
+        assertTrue(checkNotNull(forced.caption).top > 1600f)
+        assertFalse(forced.continuesCaption(next.caption))
     }
 
     @Test fun captionNeverSpansANeighbourRoof() {

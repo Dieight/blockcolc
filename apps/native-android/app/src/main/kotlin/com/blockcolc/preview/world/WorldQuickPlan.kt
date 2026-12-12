@@ -21,9 +21,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.blockcolc.presentation.ClockSelection
-import com.blockcolc.presentation.EndTimeSchedule
 import com.blockcolc.preview.WorkspaceUiState
 import com.blockcolc.preview.ui.*
 import com.blockcolc.storage.PlanMode
@@ -63,9 +65,8 @@ import kotlinx.coroutines.delay
     val minutes = if (rounds) quickDuration(state, draft) else state.preferences.focusMinutes
     val rest = state.preferences.breakMinutes
     val end = draft.endAt?.takeIf { it > now }
-    val plan = end?.let { EndTimeSchedule.forDuration(it - now, minutes, rest, 25) }
+    val issue = WorldWorkspaceActions.planIssue(state, draft, now)
     val enabled = !state.busy && initial.pending == null
-    val valid = owner?.canStart == true && (if (rounds) owner.habit || task != null else plan != null && plan.rounds <= 24)
     val entrance = remember { Animatable(if (ui.reduceMotion) 1f else 0f) }
     LaunchedEffect(ui.reduceMotion) {
         if (ui.reduceMotion) entrance.snapTo(1f) else entrance.animateTo(1f, tween(180))
@@ -136,13 +137,14 @@ import kotlinx.coroutines.delay
                                 ClockSelection.remainingGoalRounds(it.enabled, it.target, it.completed)
                             },
                             onChange = { draft = draft.copy(endAt = it) })
-                        if (plan != null && plan.rounds > 24) Text(
-                            if (en) "Max 24 rounds per plan" else "单次计划最多 24 轮", color = palette.error)
                     }
-                    if (initial.message.isNotBlank()) Text(initial.message, color = palette.error)
                 }
+                // Never hide the reason for a disabled action inside the scrollable choices.
+                val notice = issue ?: initial.message.takeIf { it.isNotBlank() && draft == initial }
+                if (notice != null) Text(notice, color = palette.error, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite })
                 NativeAction(ui.text("确认计划"), { save(draft) },
-                    Modifier.fillMaxWidth().testTag("world-quick-plan-save"), enabled = enabled && valid)
+                    Modifier.fillMaxWidth().testTag("world-quick-plan-save"), enabled = enabled && issue == null)
             }
         }
     }

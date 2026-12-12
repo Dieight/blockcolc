@@ -442,7 +442,10 @@ class NativeWorldView(
         if (awaitingInterfacePlacement || pendingInkAdoption) return
         val window=NativeViewportWindow.clamped(viewportHeight,presentationTop,if(presentationHeight>0)presentationHeight else viewportHeight)
         val size=Triple(viewportWidth,window.height,presentationTop)
-        if(!interfaceProjectionDirty && previousInterfaceFrame==orbit.frame && previousInterfaceViewport==size && (contourKey!=null || !contourDrawn))return
+        val galleryId = layout.scene.buildingId.takeIf { layout.scene.shot == WorldInterfaceShot.GALLERY }
+        val travelling = galleryId != null && (orbit.transitionActive || orbit.holdingFlight)
+        if (!interfaceProjectionDirty && previousInterfaceFrame == orbit.frame && previousInterfaceViewport == size &&
+            horizon.galleryId == galleryId && horizon.travelling == travelling && (contourKey != null || !contourDrawn)) return
         updateContour(orbit,viewportWidth,window.height)
         previousInterfaceFrame = orbit.frame
         previousInterfaceViewport = size
@@ -450,10 +453,12 @@ class NativeWorldView(
         val projection = orbit.projection(viewportWidth, window.height)
         val current = checkNotNull(interfacePackets)
         visibleWorld = WorldHit(projection, presentationTop, current, pickIndex)
-        val roofs = if (layout.scene.shot == WorldInterfaceShot.GALLERY) presentRoofs().mapNotNull {
+        // Keep picking and the rail live throughout the flight. Wait for this
+        // building's own landing frame before exposing its projected roof.
+        val roofs = if (galleryId != null && !travelling) presentRoofs().mapNotNull {
             WorldRoof.project(projection, it, presentationTop)
         } else emptyList()
-        val next = WorldHorizon(current.lightSky, roofs)
+        val next = WorldHorizon(current.lightSky, roofs, galleryId, travelling)
         if (horizon != next) {
             horizon = next
             main.post { if (!closed && horizon === next) horizonListener?.invoke(next) }
@@ -1534,7 +1539,7 @@ class NativeWorldView(
     private var cameraMovedNotified = false
     private data class Contact(
         val x: Float, val y: Float, val scene: WorldInterfaceScene,
-        val target: WorldInterfaceTarget?, val scale: WorldDurationTouch?, val gallery: WorldGalleryTouch?,
+        val target: WorldInterfaceTarget?, val timer: WorldDurationTouch?, val gallery: WorldGalleryTouch?,
         var moved: Boolean = false, var pull: Boolean = false, var multiple: Boolean = false,
         var initialSpan: Double = 0.0, var span: Double = 0.0, var center: Double = 0.0,
         var pinchedOut: Boolean = false, var seek: Int = -1
@@ -1568,13 +1573,13 @@ class NativeWorldView(
         val scene = controls.scene
         val x = event.x; val y = event.y
         val target = controls.hit(x, y)
-        val scale = controls.clockContact(target, x, y, touchSlop.toFloat())
+        val timer = controls.clockContact(target, x, y, touchSlop.toFloat())
         val gallery = if (scene.shot == WorldInterfaceShot.GALLERY && (target == null || target.id == "gallery/subject")) {
             // Use the last displayed frame. A camera flight for a newer address may already be pending.
             val id = if (target == null) visibleWorld?.visibleBuildingAt(x, y) else scene.buildingId
             WorldGalleryTouch(id, touchSlop.toFloat(), density)
         } else null
-        contact = Contact(x, y, scene, target, scale, gallery)
+        contact = Contact(x, y, scene, target, timer, gallery)
         val near = scene.shot == WorldInterfaceShot.QUICK || scene.shot == WorldInterfaceShot.ARMED ||
             scene.shot == WorldInterfaceShot.FOCUS
         orbitTouch = if (target == null && gallery == null)
@@ -1585,7 +1590,7 @@ class NativeWorldView(
         render.post {
             invalidatePicks()
             if (worldContact) navigation?.gesture(true)
-            if (scale != null) { contourLight.drag(scale.progress); requestFrame() }
+            if (timer?.canScrub == true) { contourLight.drag(timer.progress); requestFrame() }
         }
         return true
     }
@@ -1620,16 +1625,16 @@ class NativeWorldView(
         val done = event.actionMasked == MotionEvent.ACTION_UP || cancelled
         if (!cancelled && event.actionMasked == MotionEvent.ACTION_POINTER_DOWN && !held.multiple) {
             held.multiple = true
-            if (held.scale != null) onInterfaceAction("time/cancel")
+            if (held.timer?.canScrub == true) onInterfaceAction("time/cancel")
             render.post { contourLight.drag(null); navigation?.gesture(true); requestFrame() }
         }
         if (held.multiple && !cancelled) pinch(event, held, density)
         var action: String? = null
         var pick = false
         val dx = event.x - held.x; val dy = event.y - held.y
-        val duration = held.scale
+        val duration = held.timer
         if (cancelled) {
-            if (duration != null && !held.multiple) action = "time/cancel"
+            if (duration?.canScrub == true && !held.multiple) action = "time/cancel"
         } else if (held.multiple) {
             if (done && held.pinchedOut) action = "gesture/overview"
         } else {
@@ -1647,8 +1652,8 @@ class NativeWorldView(
             when {
                 duration != null -> {
                     if (done) {
-                        action = duration.release(onDigits = target?.id == "clock/idle")
-                    } else if (duration.minutes != current?.timeScale?.minutes) {
+                        action = duration.release(onDigits = target?.id != "clock/scale")
+                    } else if (duration.canScrub && duration.minutes != current?.timeScale?.minutes) {
                         val fraction = duration.progress
                         render.post { contourLight.drag(fraction); requestFrame() }
                         action = "time/preview/" + duration.minutes
@@ -1683,7 +1688,7 @@ class NativeWorldView(
             val moved = cameraMovedNotified
             val id = target?.id
             render.post {
-                if (duration != null) contourLight.drag(null)
+                if (duration?.canScrub == true) contourLight.drag(null)
                 if (moved) navigation?.gesture(false) else releaseInterfaceTap()
                 if (drift && !immersiveStill) navigation?.coast(orbit.velocityX, orbit.velocityY, System.nanoTime())
                 if (id != null && !cancelled) { lastPickId = id; pickCount++ }

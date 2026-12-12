@@ -286,6 +286,50 @@ class WorldWorkspaceProjectionTest {
         assertEquals(1, writer.commands.size)
     }
 
+    @Test fun aSwipeOnTheSavedFaceReopensTheSameTaskAndEditsItsRoundLengthNotTheTotal() {
+        val savedTask = TaskChoice("after", "Windows", 2500)
+        val selected = project.copy(tasks = project.tasks + savedTask)
+        val saved = state.copy(choices = listOf(selected), planId = "stored", plannedFocusMs = 64 * 60_000L,
+            timer = timer.copy(surface = TimerSurface.PREPARED, planId = "stored", mode = PlanMode.ROUNDS,
+                subtaskId = savedTask.id, totalRounds = 2, remainingMs = 133 * 60_000L))
+        val scene = WorldWorkspaceProjection.scene("timer", saved, draft, now)
+        val layout = com.blockcolc.world.WorldScreenLayout.arrange(scene,
+            com.blockcolc.world.WorldSafeArea(1080, 2340, 2.75f, 0, 84, 0, 72), com.blockcolc.world.WorldHorizon())
+        val face = layout.targets.single { it.id == "clock/prepared" }
+        val hit = layout.hit(face.x, face.y)
+        val contact = requireNotNull(layout.clockContact(hit, face.x, face.y, 22f))
+        contact.move(face.x + 3f, face.y - 190f)
+        val open = requireNotNull(contact.release())
+        assertTrue(scene.objects.any { it.action == open })
+        val edit = click(open, saved).draft
+        assertEquals("plan", edit.section)
+        assertEquals(64, quickDuration(saved, edit))
+        assertEquals(2, edit.rounds)
+        assertEquals(savedTask.id, edit.task)
+        click("plan/save", saved, edit.copy(rounds = 3))
+        val command = writer.commands.single() as FocusDraft
+        assertEquals("stored", command.replacingUnstartedPlanId)
+        assertEquals(64, command.focusMinutes)
+        assertEquals(DraftSchedule.Rounds(3), command.schedule)
+        assertEquals(savedTask.id, command.subtaskId)
+    }
+
+    @Test fun choosingTheCurrentMinuteExplainsWhyAndNeverSubstitutesAnotherDeadline() {
+        val plan = click("open/plan").draft.copy(mode = PlanMode.MARATHON)
+        for (expired in listOf(null, now, now - 60_000)) {
+            val selection = plan.copy(endAt = expired)
+            val reason = WorldWorkspaceActions.planIssue(state, selection, now)
+            assertTrue(reason.orEmpty().contains("晚于现在"))
+            val response = click("plan/save", d = selection)
+            assertEquals(reason, response.draft.message)
+            assertTrue(writer.commands.isEmpty())
+        }
+        val later = plan.copy(endAt = now + 300_000)
+        assertNull(WorldWorkspaceActions.planIssue(state, later, now))
+        click("plan/save", d = later)
+        assertEquals(DraftSchedule.EndAt(now + 300_000), (writer.commands.single() as FocusDraft).schedule)
+    }
+
     @Test fun editedRoundsRetainScrubbedMinutesAndTheSelectedTask() {
         val armed = click("time/commit/32").draft
         val fold = click("open/plan",d=armed).draft

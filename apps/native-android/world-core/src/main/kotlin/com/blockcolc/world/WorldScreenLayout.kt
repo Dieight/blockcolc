@@ -41,7 +41,10 @@ data class WorldRoof(
     }
 }
 
-data class WorldHorizon(val light: Boolean = true, val roofs: List<WorldRoof> = emptyList())
+data class WorldHorizon(
+    val light: Boolean = true, val roofs: List<WorldRoof> = emptyList(),
+    val galleryId: String? = null, val travelling: Boolean = false
+)
 
 data class WorldScreenLayout(
     val scene: WorldInterfaceScene,
@@ -63,14 +66,31 @@ data class WorldScreenLayout(
     }
 
     fun clockContact(target: WorldInterfaceTarget?, x: Float, y: Float, slop: Float): WorldDurationTouch? {
-        if (target == null || target.id != "clock/idle" && target.id != "clock/scale") return null
-        val scale = scene.timeScale ?: return null
+        if (target == null) return null
+        val editable = target.id.startsWith("clock/") && target.action == "open/plan"
+        if (!editable && (target.id != "clock/scale" || scene.timeScale == null)) return null
         val face = targets.firstOrNull { it.id == "clock/idle" } ?: target
-        return WorldDurationTouch(scale, x, y, face.right - face.left, slop)
+        return WorldDurationTouch(scene.timeScale, x, y, face.right - face.left, slop)
+    }
+
+    /** The ink fits inside the middle three quarters of each target. The remaining
+     * quarter separates words and the small dots, not the interactive hit boxes. */
+    val navigationInkWidth: Float
+        get() = targets.firstOrNull { it.id.startsWith("nav/") }?.let { (it.right - it.left) * .75f } ?: 0f
+
+    val caption get() = targets.firstOrNull { it.id == "gallery/subject" }
+
+    /** Short, continuous motion can retain a visible label. A forced change of side
+     * starts a new reveal instead of crossing the roof or teleporting a bright label. */
+    fun continuesCaption(previous: WorldInterfaceTarget?): Boolean {
+        val next = caption ?: return false
+        val limit = 56f * (area?.density ?: 1f)
+        return previous != null && abs(next.x - previous.x) <= limit && abs(next.y - previous.y) <= limit
     }
 
     companion object {
-        fun arrange(scene: WorldInterfaceScene, area: WorldSafeArea, world: WorldHorizon): WorldScreenLayout {
+        fun arrange(scene: WorldInterfaceScene, area: WorldSafeArea, world: WorldHorizon,
+                    previousCaption: WorldInterfaceTarget? = null): WorldScreenLayout {
             val d = area.density.coerceAtLeast(.1f)
             val width = (area.width - area.left - area.right) / d
             val height = (area.height - area.top - area.bottom) / d
@@ -115,9 +135,12 @@ data class WorldScreenLayout(
                     place("gallery/exit", margin, top, back, 48f)
                     val rail = min(available - back - 12f, 360f)
                     place("gallery/track", width - margin - rail, top, rail, 48f)
-                    val subject = world.roofs.firstOrNull { it.id == scene.buildingId }
+                    // A new selection can arrive before its frame, or a frame before
+                    // its label. Never attach the new name to the old view of the town.
+                    val arrived = !world.travelling && (world.galleryId == null || world.galleryId == scene.buildingId)
+                    val subject = if (arrived) world.roofs.firstOrNull { it.id == scene.buildingId } else null
                     if (subject == null) {
-                        if (items["gallery/subject"]?.action == "gallery/exit")
+                        if (arrived && items["gallery/subject"]?.action == "gallery/exit")
                             place("gallery/subject", margin, height * .63f, available, 72f)
                     } else {
                         val x = (subject.x - area.left) / d
@@ -194,7 +217,14 @@ data class WorldScreenLayout(
                             }
                             return choice
                         }
-                        val label = options.firstOrNull(::clear) ?: openSpan()
+                        // Once above the eaves, keep the inscription there even when the
+                        // camera has just gained enough space to also fit it underneath.
+                        val choices = options.filter(::clear)
+                        val label = if (previousCaption == null) choices.firstOrNull() ?: openSpan()
+                            else choices.minByOrNull { slot ->
+                                abs(area.left + (slot.x + slot.w / 2) * d - previousCaption.x) +
+                                    abs(area.top + (slot.y + h / 2) * d - previousCaption.y)
+                            } ?: openSpan()
                         val edge = min(min(x, width - x), min(y, height - y))
                         opacity = (edge / 52f).coerceIn(0f, 1f)
                         if (label != null && opacity > 0f) place("gallery/subject", label.x, label.y, label.w, h)

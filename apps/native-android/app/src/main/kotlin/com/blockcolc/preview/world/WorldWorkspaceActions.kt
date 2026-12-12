@@ -36,16 +36,29 @@ internal object WorldWorkspaceActions {
         val next=step(d,previous).copy(setting=if(d.section=="setting")WorldSettingsObjects.groupOf(d.setting)else d.setting)
         return if(d.section=="plan")next.copy(mode=PlanMode.ROUNDS,rounds=1,endAt=null)else next
     }
-    private fun plan(s:WorkspaceUiState,d:WorldWorkspaceDraft,now:Long):FocusDraft?{
-        val p=selectedProject(s,d)?.takeIf{it.canStart}?:return null
-        val task=selectedTask(p,d)?.id
-        if(!p.habit&&d.mode==PlanMode.ROUNDS&&task==null)return null
-        val schedule=if(d.mode==PlanMode.ROUNDS)DraftSchedule.Rounds(d.rounds.coerceIn(1,24)) else{
-            val end=d.endAt?.takeIf{it>now}?:ClockSelection.shift(null,1,now)?:return null
-            val length=EndTimeSchedule.forDuration(end-now,s.preferences.focusMinutes,s.preferences.breakMinutes,25)?:return null
-            if(length.rounds>24)return null
-            DraftSchedule.EndAt(end)
+    /** The editor and the write boundary use the same reason, including when the
+     * selected minute expires between the last frame and a press on Confirm. */
+    fun planIssue(s: WorkspaceUiState, d: WorldWorkspaceDraft, now: Long): String? {
+        if (d.mode != PlanMode.ROUNDS) {
+            val end = d.endAt?.takeIf { it > now } ?: return localized(s,
+                "结束时间须晚于现在。向上滑动时间即可延后。", "Swipe up on the time to choose a later finish.")
+            val schedule = EndTimeSchedule.forDuration(end - now, s.preferences.focusMinutes, s.preferences.breakMinutes, 25)
+            if (schedule == null || schedule.rounds > 24) return localized(s,
+                "计划最多 24 轮，请将结束时间调早。", "Set an earlier finish to stay within 24 rounds.")
         }
+        val project = selectedProject(s, d)?.takeIf { it.canStart }
+            ?: return localized(s, "请先选一项可开始的任务。", "Choose an available task first.")
+        if (d.mode == PlanMode.ROUNDS && !project.habit && selectedTask(project, d) == null)
+            return localized(s, "请先选择本轮任务。", "Choose the task for this round.")
+        return null
+    }
+
+    private fun plan(s:WorkspaceUiState,d:WorldWorkspaceDraft,now:Long):FocusDraft?{
+        if (planIssue(s, d, now) != null) return null
+        val p=selectedProject(s,d) ?: return null
+        val task=selectedTask(p,d)?.id
+        val schedule=if(d.mode==PlanMode.ROUNDS)DraftSchedule.Rounds(d.rounds.coerceIn(1,24))
+            else DraftSchedule.EndAt(d.endAt ?: return null)
         return FocusDraft(p.id,if(d.mode==PlanMode.MINIMAL||p.habit)null else task,d.mode,schedule,
             s.planId?.takeIf{s.timer?.surface==TimerSurface.PREPARED})
     }
@@ -189,9 +202,15 @@ internal object WorldWorkspaceActions {
         if(action.startsWith("open/")){
             if(value=="backups"&&!s.backupListingReady&&!s.busy)a.refreshBackups(requestId())
             if(value=="plan"){
-                val t=s.timer
-                return result(step(d,"plan").copy(returnSection=d.section,rounds=t?.totalRounds?.takeIf{t.planId!=null}?:d.rounds,
-                    mode=t?.mode?:PlanMode.ROUNDS,endAt=if(t?.surface==TimerSurface.PREPARED)t.deadline?.let(DomainTime::millis) else null))
+                val saved = s.timer?.takeIf { it.surface == TimerSurface.PREPARED && it.planId != null && it.planId == s.planId }
+                // The face shows total time, including breaks. Restore the saved round
+                // duration and task, not that total or a stale preference after relaunch.
+                val minutes = if (saved?.mode == PlanMode.ROUNDS)
+                    s.plannedFocusMs?.div(60_000L)?.takeIf { it in 1L..180L }?.toInt() else null
+                return result(step(d,"plan").copy(returnSection=d.section,
+                    rounds=saved?.totalRounds ?: d.rounds, mode=saved?.mode ?: PlanMode.ROUNDS,
+                    project=saved?.projectId ?: d.project, task=saved?.subtaskId ?: d.task,
+                    endAt=saved?.deadline?.let(DomainTime::millis), quickMinutes=minutes ?: d.quickMinutes))
             }
             return result(step(d,value).copy(returnSection=d.section))
         }
@@ -264,7 +283,7 @@ internal object WorldWorkspaceActions {
                     s.planId==null->write(step(d,"")){a.confirmPlan(p,it)}
                     else->result()
                 }
-            }?:result(d.copy(message=localized(s,"请选择有效计划","Choose a valid plan")))
+            }?:result(d.copy(message=planIssue(s,d,now) ?: localized(s,"请选择有效计划","Choose a valid plan")))
             "project/switch"->if(project!=null&&s.planId==null)write{a.dispatch(WorkspaceMutation.SwitchProject(project.id),it)}else result()
             "view/building"->if(project==null)result()else result(step(d,"").copy(fromOverview=false),WorldHostAction("building",project.id))
             "text/note-add"->edit(action,"写一条便签","Write a note")

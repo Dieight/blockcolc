@@ -41,6 +41,11 @@ import com.blockcolc.world.*
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+private class DrawnCaption {
+    var target: WorldInterfaceTarget? = null
+    var reveal: Int = 0
+}
+
 /** The last measured frame is shared by drawing, physical touch and the accessibility tree.
  * Only the exhibit caption reads the camera. The opening and the live clock use the same face. */
 @Composable internal fun WorldScreenInk(
@@ -70,10 +75,35 @@ import kotlin.math.roundToInt
         val viewport = WorldSafeArea(constraints.maxWidth, constraints.maxHeight, density.density,
             insets.getLeft(density, direction), insets.getTop(density),
             insets.getRight(density, direction), insets.getBottom(density), density.fontScale)
-        val layout = remember(scene, viewport, horizon) { WorldScreenLayout.arrange(scene, viewport, horizon) }
-        SideEffect { controls?.presentScreen(if (enabled) layout else null) }
+        val prior = remember(viewport, scene.shot, scene.buildingId) { DrawnCaption() }
+        val layout = remember(scene, viewport, horizon) {
+            WorldScreenLayout.arrange(scene, viewport, horizon, prior.target)
+        }
+        val label = layout.caption
+        val episode = remember(prior, layout) {
+            if (label != null && !layout.continuesCaption(prior.target)) prior.reveal + 1 else prior.reveal
+        }
+        val fade = remember(prior, episode, reduced) { Animatable(if (label == null || reduced) 1f else 0f) }
+        LaunchedEffect(fade) {
+            if (fade.value < 1f) fade.animateTo(1f, tween(180))
+        }
+        // Observe the threshold in composition. Reading only inside SideEffect would
+        // leave the settled caption untappable until the next, unrelated camera frame.
+        val readable = remember(fade) { derivedStateOf { fade.value >= .3f } }.value
+        SideEffect {
+            prior.target = label
+            prior.reveal = episode
+            controls?.presentScreen(when {
+                !enabled -> null
+                label != null && (!readable || layout.captionOpacity < .3f) ->
+                    layout.copy(targets = layout.targets - label)
+                else -> layout
+            })
+        }
         Canvas(Modifier.fillMaxSize()) {
-            drawIntoCanvas { lettering.paint(it.nativeCanvas, layout, opening, reveal.value) }
+            val visible = if (label == null || fade.value == 1f) layout
+                else layout.copy(captionOpacity = layout.captionOpacity * fade.value)
+            drawIntoCanvas { lettering.paint(it.nativeCanvas, visible, opening, reveal.value) }
         }
         OpeningClockTargets(layout, earlyClock, clockAction)
     }
@@ -89,8 +119,8 @@ import kotlin.math.roundToInt
     val opening by rememberUpdatedState(enabled)
     if (!enabled && held == null) return
     val density = LocalDensity.current
-    for (target in layout.openingClockTargets()) key(target.id) {
-        if (!enabled && held != target.id) return@key
+    val targets = layout.openingClockTargets().filter { enabled || held == it.id }
+    for (target in targets) key(target.id) {
         val latest by rememberUpdatedState(target)
         Box(Modifier.absoluteOffset { IntOffset(target.left.roundToInt(), target.top.roundToInt()) }
             .size(with(density) { (target.right - target.left).toDp() }, with(density) { (target.bottom - target.top).toDp() })
@@ -119,16 +149,16 @@ import kotlin.math.roundToInt
                             point.consume()
                             if (!point.pressed) {
                                 released = true
-                                if (selector != null) dispatch(selector.release(onDigits = target.id == "clock/idle"))
+                                if (selector != null) selector.release(onDigits = target.id != "clock/scale")?.let(dispatch)
                                 else if (!moved) dispatch(latest.action)
                                 break
                             }
-                            if (selector != null && selector.minutes != current.scene.timeScale?.minutes) {
+                            if (selector?.canScrub == true && selector.minutes != current.scene.timeScale?.minutes) {
                                 dispatch("time/preview/" + selector.minutes)
                             }
                         }
                     } finally {
-                        if (!released && selector != null) dispatch("time/cancel")
+                        if (!released && selector?.canScrub == true) dispatch("time/cancel")
                         held = null
                     }
                 }
@@ -164,6 +194,43 @@ private class ScreenLettering(private val pixel: Typeface?, private val d: Float
             else TextUtils.ellipsize(value, text, width, TextUtils.TruncateAt.END).toString()
         text.setShadowLayer(1.8f * d, 0f, d * .55f, alpha(if (ink == snow) shade else snow, .38f * opacity))
         drawText(display, x, y - (text.ascent() + text.descent()) * .5f, text)
+    }
+
+    /** Scale the entire row to its longest measured word. Each divider owns a real
+     * gutter even at font scale 2, without stealing width from the adjacent tap zones. */
+    private fun navigationSize(layout: WorldScreenLayout): Float {
+        val width = layout.navigationInkWidth
+        if (width <= 0f) return 16f
+        text.typeface = pixel ?: medium
+        text.textSize = 16f * d * scale
+        var longest = 1f
+        for (item in layout.scene.objects) {
+            if (item.id.startsWith("nav/")) longest = maxOf(longest, text.measureText(item.text))
+        }
+        return 16f * min(1f, (width - 1f).coerceAtLeast(1f) / longest)
+    }
+
+    /** Break long instructions across the reserved strip, never over the clock. */
+    private fun Canvas.notice(value: String, box: WorldInterfaceTarget) {
+        val w = box.right - box.left
+        val h = box.bottom - box.top
+        text.typeface = pixel ?: medium
+        text.textSize = min(15f * d * scale, h * .8f)
+        if (value.length < 2 || text.measureText(value) <= w) {
+            line(value, box.left, box.y, w, 15f, snow, maximumHeight = h)
+            return
+        }
+        val words = ' ' in value
+        val split = (1 until value.length).filter {
+            !value[it].isLowSurrogate() && (!words || value[it] == ' ')
+        }.minByOrNull { maxOf(text.measureText(value, 0, it), text.measureText(value, it, value.length)) }
+            ?: return line(value, box.left, box.y, w, 15f, snow, maximumHeight = h)
+        val first = value.take(split).trimEnd()
+        val second = value.drop(split).trimStart()
+        val widest = maxOf(text.measureText(first), text.measureText(second), 1f)
+        val size = 15f * min(1f, (w - 1f).coerceAtLeast(1f) / widest)
+        line(first, box.left, box.y - h * .235f, w, size, snow, maximumHeight = h * .46f)
+        line(second, box.left, box.y + h * .235f, w, size, snow, maximumHeight = h * .46f)
     }
 
     /** Elliptical feathering avoids a visible panel edge on mixed foliage, clouds and water. */
@@ -232,6 +299,7 @@ private class ScreenLettering(private val pixel: Typeface?, private val d: Float
                 else -> if (!box.id.startsWith("nav/")) air(box, true)
             }
         }
+        val navSize = if (scene.shot == WorldInterfaceShot.OVERVIEW) navigationSize(layout) else 16f
         for (box in boxes) {
             val item = scene.objects.firstOrNull { it.id == box.id } ?: continue
             val w = box.right - box.left
@@ -243,7 +311,7 @@ private class ScreenLettering(private val pixel: Typeface?, private val d: Float
                     line(item.value, x, y + .69f * h, w, 32f, ink, font = Typeface.DEFAULT, maximumHeight = .62f * h)
                 }
                 item.id.startsWith("nav/") -> {
-                    line(item.text, box.x, box.y, w - 4 * d, 16f, ink, Paint.Align.CENTER, maximumHeight = h)
+                    line(item.text, box.x, box.y, layout.navigationInkWidth, navSize, ink, Paint.Align.CENTER, maximumHeight = h)
                     if (item.id != "nav/settings") {
                         fill.color = alpha(ink, .66f)
                         drawCircle(box.right, box.y, 1.25f * d, fill)
@@ -279,7 +347,7 @@ private class ScreenLettering(private val pixel: Typeface?, private val d: Float
                     drawCircle(x + length * pos, box.y + 9 * d, 2.6f * d, fill)
                 }
                 item.id == "timer/start" -> line(item.text, x, box.y, w, 20f, snow, opacity = startOpacity * if (item.action == null) .55f else 1f)
-                item.id == "message" -> line(item.text, x, box.y, w, 15f, snow)
+                item.id == "message" -> notice(item.text, box)
                 else -> line(box.text, box.x, box.y, w - 12 * d, 15f, snow, Paint.Align.CENTER)
             }
         }
