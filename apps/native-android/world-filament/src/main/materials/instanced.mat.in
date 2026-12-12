@@ -129,14 +129,14 @@ vertex {
         if ((materialParams.vertexFlags & 4) != 0) {
             // At a T junction the rasterizer rounds one long edge and two short
             // edges independently. Overlap only the in-plane cell boundaries
-            // (~0.06 px head-on, at most 1/128 of a cell), never the face depth.
+            // (~0.07 px head-on, at most 1/128 of a cell), never the face depth.
             float3 axis = abs(material.sourceNormal.xyz);
             float3 rim = vec3(equal(abs(localPosition.xyz), vec3(0.5))) * (vec3(1.0) - axis);
             highp vec4 pivot = getWorldFromModelMatrix() * transform[3];
             // clip.w tracks depth in perspective and is one in orthographic views.
             highp float clipW = (getClipFromViewMatrix() * (getViewFromWorldMatrix() * pivot)).w;
             highp float scale = abs(getClipFromViewMatrix()[1][1]) * materialParams.viewportSize.y;
-            highp float guard = clamp(0.12 * clipW / max(1.0, scale), 0.0, 1.0 / 128.0);
+            highp float guard = clamp(0.14 * clipW / max(1.0, scale), 0.0, 1.0 / 128.0);
             if (any(equal(axis, vec3(1.0)))) localPosition.xyz += sign(localPosition.xyz) * rim * guard;
         }
         // Adjacent cells must agree on the corner before subtracting the
