@@ -179,16 +179,40 @@ internal object FocusCommands {
         }
         val remainder = ordered.drop(habitRounds.toInt())
         if (explicit && entries.sumOf { it.getLong("rounds") } > remainder.size) fail("MARATHON_SPLIT_INVALID")
-        var offset = 0
-        for (a in habits) { val p = project(a.getString("projectId"))!!; repeat(a.getInt("rounds")) { RewardRules.advanceHabit(m, p, ordered[offset++]) } }
-        offset = 0
-        for ((i, entry) in entries.withIndex()) {
-            val (p, task) = contexts[i]; val assigned = if (explicit) remainder.drop(offset).take(entry.getInt("rounds")) else remainder
-            if (explicit) offset += entry.getInt("rounds")
-            val progress = entry.getLong("progressBasisPoints"); task.put("progressBasisPoints", progress)
-            val r = JSONObject().put("id", entry.getString("reportId")).put("projectId", p.getString("id")).put("subtaskId", task.getString("id")).put("focusSessionIds", JSONArray(assigned.map { it.getString("id") })).put("progressBasisPoints", progress).put("reportedAt", now)
-            if (explicit) r.put("allocation", "explicit") else r.put("shared", true)
-            array("progressReports").put(r); event("SubtaskProgressReported", "subtaskId" to task.getString("id"), "progressBasisPoints" to progress); lock(m, p, progress)
+        val rawOrder = (c.opt("allocationOrder") as? JSONArray)?.let { a -> List(a.length()) { a.getString(it) } }
+        if (rawOrder != null) {
+            if (entries.isNotEmpty() && !explicit) fail("MARATHON_SPLIT_INVALID")
+            val expectedCounts = linkedMapOf<String, Int>()
+            for (a in habits) expectedCounts["habit:${a.getString("projectId")}"] = a.getInt("rounds")
+            for (e in entries) expectedCounts["task:${e.getString("subtaskId")}"] = e.getInt("rounds")
+            val actualCounts = rawOrder.groupingBy { it }.eachCount()
+            if (actualCounts != expectedCounts) fail("MARATHON_SPLIT_INVALID")
+            val slots = FocusReportTime.orderFullFirst(ordered, { it.getLong("actualDurationMs") }, { it.getLong("plannedDurationMs") })
+            val assignedByKey = linkedMapOf<String, MutableList<JSONObject>>()
+            rawOrder.forEachIndexed { idx, key -> assignedByKey.getOrPut(key) { arrayListOf() }.add(slots[idx]) }
+            for (a in habits) {
+                val p = project(a.getString("projectId"))!!
+                for (session in assignedByKey["habit:${a.getString("projectId")}"].orEmpty()) RewardRules.advanceHabit(m, p, session)
+            }
+            for ((i, entry) in entries.withIndex()) {
+                val (p, task) = contexts[i]
+                val assigned = assignedByKey["task:${task.getString("id")}"].orEmpty()
+                val progress = entry.getLong("progressBasisPoints"); task.put("progressBasisPoints", progress)
+                val r = JSONObject().put("id", entry.getString("reportId")).put("projectId", p.getString("id")).put("subtaskId", task.getString("id")).put("focusSessionIds", JSONArray(assigned.map { it.getString("id") })).put("progressBasisPoints", progress).put("reportedAt", now).put("allocation", "explicit")
+                array("progressReports").put(r); event("SubtaskProgressReported", "subtaskId" to task.getString("id"), "progressBasisPoints" to progress); lock(m, p, progress)
+            }
+        } else {
+            var offset = 0
+            for (a in habits) { val p = project(a.getString("projectId"))!!; repeat(a.getInt("rounds")) { RewardRules.advanceHabit(m, p, ordered[offset++]) } }
+            offset = 0
+            for ((i, entry) in entries.withIndex()) {
+                val (p, task) = contexts[i]; val assigned = if (explicit) remainder.drop(offset).take(entry.getInt("rounds")) else remainder
+                if (explicit) offset += entry.getInt("rounds")
+                val progress = entry.getLong("progressBasisPoints"); task.put("progressBasisPoints", progress)
+                val r = JSONObject().put("id", entry.getString("reportId")).put("projectId", p.getString("id")).put("subtaskId", task.getString("id")).put("focusSessionIds", JSONArray(assigned.map { it.getString("id") })).put("progressBasisPoints", progress).put("reportedAt", now)
+                if (explicit) r.put("allocation", "explicit") else r.put("shared", true)
+                array("progressReports").put(r); event("SubtaskProgressReported", "subtaskId" to task.getString("id"), "progressBasisPoints" to progress); lock(m, p, progress)
+            }
         }
         entries.forEach { seal(m, project(it.getString("projectId"))!!) }; sessions.forEach { if (!it.has("settledAt")) it.put("settledAt", now) }
         settleExtensionTail(m,history,host)

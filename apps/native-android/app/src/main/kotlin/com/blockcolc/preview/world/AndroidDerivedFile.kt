@@ -39,11 +39,16 @@ internal class AndroidDerivedFile<T:Any>(
     private val format:DerivedFileFormat<T>,
     private val maximumBytes:Int=format.maximumBytes,
     private val sharedExecutor:ScheduledThreadPoolExecutor?=null,
-    private val ioGate:Any=Any(),
+    ioGate:Any?=null,
     private val mapReadOnly:Boolean=false,
     private val retainPrevious:Boolean=false
 ):AutoCloseable {
+    companion object {
+        private val pathGates = java.util.concurrent.ConcurrentHashMap<String, Any>()
+        private fun gateFor(path: String): Any = pathGates.computeIfAbsent(path) { Any() }
+    }
     private val gate=Any()
+    private val ioGate:Any
     private val slots:List<AtomicFile>
     private val folder:File
     private val buffers=AndroidPacketBuffers(context)
@@ -56,7 +61,9 @@ internal class AndroidDerivedFile<T:Any>(
         require(format.fileName.matches(Regex("[a-z0-9-]+\\.bin")))
         val root=context.cacheDir.canonicalFile;folder=directory.canonicalFile
         require(folder.path.startsWith(root.path+File.separator)){"Derived cache must stay in a private cache subdirectory"}
-        val current=AtomicFile(File(folder,format.fileName))
+        val target=File(folder,format.fileName)
+        this.ioGate=ioGate?:gateFor(target.canonicalPath)
+        val current=AtomicFile(target)
         slots=if(retainPrevious)listOf(current,AtomicFile(File(folder,format.fileName.removeSuffix(".bin")+"-previous.bin")))
             else listOf(current)
     }

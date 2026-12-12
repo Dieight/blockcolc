@@ -185,8 +185,14 @@ export function settleExternalFocus(previous: DomainState, settlement: ExternalF
           if (project.id.startsWith(defaultId + ":")) project.blueprintId = settlement.defaultBlueprint();
           habit.targetRounds = targetRounds;
           habit.awaitingNextBuilding = false;
+          // Delayed records may predate the previous building's completion.
+          const previousBuilding = state.habitBuildings.find(building =>
+            building.habitProjectId === project.id && building.cycleNumber === habit.cycleNumber - 1);
+          const selectedAt = previousBuilding && previousBuilding.completedAt > endedAt ? previousBuilding.completedAt : endedAt;
+          resetSelectedBuildingCondition(state, project.id, selectedAt);
         }
         advanceHabitBuilding(state, project, row, events);
+        if (!completedDays.has(day)) grantHolidayRewards(state, row, events);
         completedDays.add(day);
         rounds++;
         pending = 0;
@@ -353,10 +359,7 @@ function handle(state: DomainState, command: DomainCommand, clock: Clock): Comma
       habit.targetRounds = command.targetRounds;
       habit.completedFocusSessionIds = [];
       habit.awaitingNextBuilding = false;
-      const runtime = projectCondition(state, project.id);
-      runtime.conditionBasisPoints = 10_000;
-      runtime.inactivityAnchorAt = state.decayPolicy.enabled ? now : null;
-      runtime.assessedMissedPlannedDays = 0;
+      resetSelectedBuildingCondition(state, project.id, now);
       return ok(state, [{ type: "HabitBuildingSelected", projectId: project.id, cycleNumber: habit.cycleNumber, targetRounds: habit.targetRounds }]);
     }
     case "SwitchActiveProject": {
@@ -515,7 +518,7 @@ function handle(state: DomainState, command: DomainCommand, clock: Clock): Comma
         const events: DomainEvent[] = [{ type: "FocusCompletedEarly", sessionId: session.id, subtaskId: null, actualDurationMs }];
         applyRepair(state, project.id, now, events);
         advanceHabitBuilding(state, project, session, events);
-        reachGoalForDate(state, session.completedLocalDate, session.completedAt, events, session.projectId);
+        creditCompletedDay(state, session, events);
         return ok(state, events);
       }
       if (state.progressReports.some((report) => report.id === command.reportId)) return fail(state, "DUPLICATE_ID", "Progress report ID already exists");
@@ -532,7 +535,7 @@ function handle(state: DomainState, command: DomainCommand, clock: Clock): Comma
         state.activeFocusSession = null;
         const events: DomainEvent[] = [{ type: "FocusCompletedEarly", sessionId: session.id, subtaskId: null, actualDurationMs }];
         applyRepair(state, session.projectId, now, events);
-        reachGoalForDate(state, session.completedLocalDate, session.completedAt, events, session.projectId);
+        creditCompletedDay(state, session, events);
         return ok(state, events);
       }
       const subtask = project.subtasks.find((item) => item.id === active.subtaskId);
@@ -563,7 +566,7 @@ function handle(state: DomainState, command: DomainCommand, clock: Clock): Comma
         state.activeProjectId = null;
         events.push({ type: "ProjectSealedAsMonument", projectId: project.id });
       }
-      reachGoalForDate(state, session.completedLocalDate, session.completedAt, events, session.projectId);
+      creditCompletedDay(state, session, events);
       return ok(state, events);
     }
     case "CancelFocus": {
@@ -989,8 +992,15 @@ function completeActiveFocus(state: DomainState, active: NonNullable<DomainState
   const project = state.projects.find((candidate) => candidate.id === session.projectId);
   if (!project) throw new Error("Completed focus references a missing project");
   if (project.kind === "habit" && session.deferredSettlement !== true) advanceHabitBuilding(state, project, session, events);
-  reachGoalForDate(state, session.completedLocalDate, session.completedAt, events, session.projectId);
+  creditCompletedDay(state, session, events);
   return events;
+}
+
+function resetSelectedBuildingCondition(state: DomainState, projectId: string, selectedAt: string): void {
+  const runtime = projectCondition(state, projectId);
+  runtime.conditionBasisPoints = 10_000;
+  runtime.inactivityAnchorAt = state.decayPolicy.enabled ? selectedAt : null;
+  runtime.assessedMissedPlannedDays = 0;
 }
 
 function advanceHabitBuilding(state: DomainState, project: Project, session: FocusSession, events: DomainEvent[]): void {
@@ -1060,7 +1070,6 @@ function applyRepair(state: DomainState, projectId: string, at: string, events: 
 }
 
 function reachGoalForDate(state: DomainState, date: string, at: string, events: DomainEvent[], completingProjectId?: string): void {
-  if (completingProjectId) grantHolidayRewards(state,date,at,completingProjectId,events);
   const goal = ensureDailyGoalForDate(state, date);
   if (!goal.enabled || goal.reachedAt || completedPomodorosOn(state, date) < goal.targetPomodoros) return;
   goal.reachedAt = at;
@@ -1068,9 +1077,15 @@ function reachGoalForDate(state: DomainState, date: string, at: string, events: 
   grantDecorationReward(state, date, at, events, completingProjectId);
 }
 
-function grantHolidayRewards(state:DomainState,date:string,at:string,projectId:string,events:DomainEvent[]):void {
-  const session=state.focusHistory.at(-1);
-  if(!session || session.status==='interrupted' || session.completedLocalDate!==date || session.projectId!==projectId)return;
+type CompletedSession = Exclude<FocusSession, { status: "interrupted" }>;
+
+function creditCompletedDay(state: DomainState, session: CompletedSession, events: DomainEvent[]): void {
+  grantHolidayRewards(state, session, events);
+  reachGoalForDate(state, session.completedLocalDate, session.completedAt, events, session.projectId);
+}
+
+function grantHolidayRewards(state:DomainState,session:CompletedSession,events:DomainEvent[]):void {
+  const { completedLocalDate: date, completedAt: at, projectId } = session;
   const project=state.projects.find(p=>p.id===projectId);
   if(!project)return;
   const completedBuilding=state.habitBuildings.find(b=>b.focusSessionIds.includes(session.id));

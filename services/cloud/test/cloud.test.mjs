@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {CloudStore} from '../src/store.mjs';
+import {WorkspaceValidation} from '../src/workspace-validation.mjs';
 import {createCloudServer} from '../src/server.mjs';
 import {FocusViewerStore} from '../src/focus-viewer-store.mjs';
 import {createInitialState,execute} from '../build/domain.mjs';
@@ -227,8 +228,10 @@ test('multiple friend summaries keep history behind separate per-friend disclosu
   assert.equal(active.startedAt,'2026-11-15T09:55:00.000Z');
   assert.equal(active.endsAt,'2026-11-15T10:20:00.000Z');
   assert.equal(typeof active.historyRevision,'string');
+  assert.equal(active.todayActualFocusMs,60000);
   assert.ok(overview.every(friend=>!Object.hasOwn(friend,'days')));
   assert.ok(overview.filter(friend=>friend.id!==shared.user).every(friend=>!Object.hasOwn(friend,'historyRevision')));
+  assert.ok(overview.filter(friend=>friend.id!==shared.user).every(friend=>!Object.hasOwn(friend,'todayActualFocusMs')));
   const all=await(await get('history/'+shared.user)).json();
   assert.equal(all.today,'2026-11-15');
   assert.equal(all.complete,true);
@@ -239,6 +242,8 @@ test('multiple friend summaries keep history behind separate per-friend disclosu
   assert.equal((await get('history/'+pending.user)).status,404);
   store.friendPolicy(shared,reader.user,{status:false,name:false,time:false,daily:false});
   assert.equal((await get('history/'+shared.user)).status,403);
+  const revoked=(await(await get('summary')).json()).friends.find(friend=>friend.id===shared.user);
+  assert.ok(!Object.hasOwn(revoked,'todayActualFocusMs'));
 });
 
 test('HTTP protocol rejects malformed/unauthorized bodies and survives',async t=>{
@@ -277,9 +282,7 @@ test('revoking a session while its request body is still arriving prevents the w
   assert.deepEqual(await response,{status:401,body:{error:'UNAUTHORIZED'}});assert.equal(store.account(session.user).name,'alice');
 });
 
-test('world and interface preferences sync alongside domain edits and reject invalid values',async t=>{
-  const {store}=fixture(t),{session}=await user(store),{domain,entries}=seed(store,session);
-  const basePrefs={
+const basePrefs={
     focusMinutes:45,habitFocusMinutes:45,habitTargetRounds:10,breakMinutes:5,
     lightingQuality:'auto',constructionOutlineVisibility:'current',
     worldColorAdjustment:{saturation:100,brightness:100,contrast:100},
@@ -288,7 +291,69 @@ test('world and interface preferences sync alongside domain edits and reject inv
     realWeatherEnabled:false,minimalMode:false,
     ambience:{enabled:false,primary:'forest-birds',rainEnabled:false,volume:50},
     language:'zh-CN',quickNotesEnabled:true,
+};
+
+test('v2 preferences reuse checked blueprint files without reading their bodies; quotas and restore still verify',async t=>{
+  const {store}=fixture(t),{session,login}=await user(store);
+  const domain=createInitialState('UTC');
+  for(const id of ['cabin-a','cabin-b']){
+    const blueprint={schemaVersion:1,id,title:id,bounds:{minX:0,maxX:0,minY:0,maxY:0,minZ:0,maxZ:0},
+      voxels:[{x:0,y:0,z:0,materialId:'stone',stage:'foundation',buildOrder:1}]};
+    domain.buildingBlueprintResources.push({id,displayName:id,blueprint,importedAt:'2026-11-15T10:00:00.000Z'});
+  }
+  const {entries,assets}=splitDomain(domain);
+  for(const [key,text] of Object.entries(assets))store.putAsset(session,key,Buffer.from(text));
+  const bytes=rows=>Object.values(rows).reduce((sum,text)=>sum+Buffer.byteLength(text),0);
+  const prefs=canonical(basePrefs), raw=bytes(entries)+Buffer.byteLength(prefs);
+  // Fit these exact entries + both references; an extra valid option only exceeds the expanded limit.
+  store.workspaceValidation=new WorkspaceValidation(store.assets,{maxEntryBytes:raw+1024,maxExpandedBytes:raw+bytes(assets)});
+  let reads=0;
+  const read=store.assets.asset.bind(store.assets);
+  store.assets.asset=(...args)=>{reads++;return read(...args);};
+  store.replace(session,{revision:0,entries,requestId:'initial-blueprints'});
+  assert.equal(reads,2);
+  const server=createCloudServer(store);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const setPreferences=async value=>{
+    const head=store.sync.head(session), current=store.entries(session.user)['@preferences'];
+    const input={requestId:crypto.randomUUID(),epoch:head.epoch,knownEpoch:head.epoch,known:head.packages,
+      execution:head.execution.generation,changes:[{key:'@preferences',before:current==null?null:sha(current),canonical:canonical(value)}]};
+    const result=await fetch('http://127.0.0.1:'+server.address().port+'/v1/sync/commit',{method:'POST',
+      headers:{authorization:'Bearer '+login.token,'content-type':'application/json'},body:JSON.stringify(input)});
+    return [result.status,await result.json()];
   };
+  assert.equal((await setPreferences(basePrefs))[0],200);
+  const shorter={...basePrefs,language:'en'};
+  assert.equal((await setPreferences(shorter))[0],200);
+  assert.equal(reads,2,'two preference writes did not read either blueprint body');
+  assert.deepEqual(await setPreferences({...basePrefs,worldDisplayMode:'single'}),[413,{error:'WORKSPACE_TOO_LARGE'}]);
+  assert.deepEqual(await setPreferences({...basePrefs,focusMinutes:0}),[400,{error:'INVALID_INPUT'}]);
+  assert.equal(store.entries(session.user)['@preferences'],canonical(shorter));
+  assert.equal(reads,2);
+  store.capture(session.user,'2026-11-15');
+  assert.equal(reads,4,'independent backup validation rereads both bodies');
+  store.restore(session,{revision:store.head(session.user).revision,requestId:'restore-blueprints'});
+  assert.equal(reads,6,'restore always verifies both assets');
+  const [key,text]=Object.entries(assets)[0];
+  writeFileSync(store.assetPath(session.user,key),'damaged local fixture');
+  assert.deepEqual(await setPreferences(basePrefs),[503,{error:'ASSET_CORRUPT'}]);
+  assert.equal(store.entries(session.user)['@preferences'],canonical(shorter));
+  store.putAsset(session,key,Buffer.from(text));
+  assert.equal((await setPreferences(basePrefs))[0],200);
+
+  // A process restart forgets all proofs. Revalidate this exact domain once;
+  // the raw wire quota must also hold on the next preference-only cache hit.
+  store.workspaceValidation=new WorkspaceValidation(store.assets,{maxEntryBytes:raw,maxExpandedBytes:raw+bytes(assets)+1024});
+  const cold=reads;
+  assert.equal((await setPreferences(shorter))[0],200);
+  assert.equal(reads,cold+2);
+  assert.deepEqual(await setPreferences({...basePrefs,worldDisplayMode:'single'}),[413,{error:'WORKSPACE_TOO_LARGE'}]);
+  assert.equal(reads,cold+2);
+});
+
+test('world and interface preferences sync alongside domain edits and reject invalid values',async t=>{
+  const {store}=fixture(t),{session}=await user(store),{domain,entries}=seed(store,session);
   const withNote=splitDomain(note(domain,'note-sync','saved with single sky')).entries;
   const singleSkyPrefs={...basePrefs,worldDisplayMode:'single',singleBuildingBackdrop:'sky',
     interfaceStyle:'immersive',reduceMotion:true,reduceTransparency:true};
@@ -313,3 +378,96 @@ test('world and interface preferences sync alongside domain edits and reject inv
     assert.equal(canonical(store.workspace(session).entries),beforeInvalid);
   }
 });
+
+test('compact replace receipts, daily isolation, password revocation cleanup, asset refresh/sweep and expired idle presence',async t=>{
+  const {store,setNow}=fixture(t),{session:a}=await user(store,'alice'),{entries}=seed(store,a);
+  const b=await otherDevice(store,'alice');
+  // #47: compact replace receipt replays full workspace without storing entries blob
+  const req={revision:store.head(a.user).revision,entries,requestId:'compact-replace-1234'};
+  const replaced=store.replace(a,req);
+  const receiptRow=store.db.prepare('SELECT result FROM receipts WHERE user=? AND id=?').get(a.user,'compact-replace-1234');
+  assert.equal(JSON.parse(receiptRow.result).entries,undefined);
+  assert.equal(JSON.parse(receiptRow.result).compactReplace,true);
+  assert.deepEqual(store.replace(a,req),replaced);
+  // #49: replacePassword removes revoked devices, clears owner, reservations, and presence
+  const claimed=store.claim(b,{generation:store.head(a.user).execution});
+  store.integrations.nativeStart(b,{generation:claimed.generation,request:'res-1'});
+  store.presence(b,{currentName:null,startedAt:null,estimatedEndsAt:null,estimatedElapsedMs:0,todayActualFocusMs:0},claimed.generation);
+  await store.changePassword(a,{currentPassword:'correct horse battery staple',password:'new horse battery staple'});
+  assert.deepEqual(store.db.prepare('SELECT id FROM devices WHERE user=?').all(a.user).map(r=>r.id),[a.device]);
+  assert.equal(store.head(a.user).owner,null);
+  assert.equal(store.db.prepare('SELECT count(*) n FROM native_focus_reservations WHERE user=?').get(a.user).n,0);
+  assert.equal(store.db.prepare('SELECT count(*) n FROM presence WHERE user=?').get(a.user).n,0);
+  // #51: expired idle presence must not mark persistent idle sync_v2_focus stale
+  const {session:bob}=await user(store,'bob','device_c_12345678');
+  store.updateAccount(a,{friendsEnabled:true,sharing:{status:true,name:true,time:true,daily:false}});
+  store.updateAccount(bob,{friendsEnabled:true});
+  store.invite(bob,store.account(a.user).friendCode);store.relation(a,bob.user,'accept');
+  const nowClaim=store.claim(a,{generation:store.head(a.user).execution});
+  store.presence(a,{currentName:null,startedAt:null,estimatedEndsAt:null,estimatedElapsedMs:0,todayActualFocusMs:0},nowClaim.generation);
+  setNow('2026-11-15T10:05:00Z');
+  const friendView=store.friends(bob).find(f=>f.id===a.user);
+  assert.equal(friendView.stale,undefined);
+  assert.equal(friendView.focusing,false);
+  // #50: putAsset refreshes created timestamp on hit, and collect sweeps untracked disk files
+  const payload='{"asset":"refresh-me"}',digest=sha(payload);
+  store.putAsset(a,digest,Buffer.from(payload));
+  setNow('2026-11-16T09:00:00Z');
+  store.putAsset(a,digest,Buffer.from(payload));
+  const orphanSha=sha('orphan-bytes'),orphanPath=store.assetPath(a.user,orphanSha);
+  writeFileSync(orphanPath,'orphan-bytes');
+  const partPath=store.assetPath(a.user,digest)+'.leftover.part';
+  writeFileSync(partPath,'part');
+  setNow('2026-11-16T20:00:00Z');
+  store.collect();
+  assert.equal(store.asset(a.user,digest),payload);
+  assert.equal(existsSync(orphanPath),false);
+  assert.equal(existsSync(partPath),false);
+  // #48: daily isolates one corrupt account so healthy accounts still get backed up and old receipts expire
+  seed(store,bob);
+  store.db.prepare("UPDATE sync_entries SET canonical='{corrupt' WHERE user=? AND key='$/schemaVersion'").run(a.user);
+  setNow('2026-12-20T00:05:00Z');
+  store.daily();
+  assert.equal(store.backupInfo(bob).date,'2026-12-19');
+  assert.equal(store.db.prepare('SELECT count(*) n FROM receipts WHERE user=? AND id=?').get(a.user,'compact-replace-1234').n,0);
+});
+
+test('hardening: rejects non-object JSON, limits password changes, caps commit canonical bytes, validates friend id and release session',async t=>{
+  const {store}=fixture(t),{login,session:a}=await user(store,'alice'),b=await otherDevice(store,'alice');
+  seed(store,a);
+  // Revoked session cannot release execution lock.
+  store.revokeDevice(a,b.device);
+  assert.throws(()=>store.release(b,{generation:store.head(a.user).execution}),{code:'UNAUTHORIZED'});
+  // Non-string friend id rejected cleanly.
+  assert.throws(()=>store.relation(a,null,'accept'),{code:'INVALID_INPUT'});
+  assert.throws(()=>store.friendPolicy(a,'',{status:true}),{code:'INVALID_INPUT'});
+  assert.throws(()=>store.friendHistory(a,123),{code:'INVALID_INPUT'});
+  // Oversized canonical entry (>4 MiB) rejected before overlap scan.
+  const h=store.head(a.user);
+  assert.throws(()=>store.commit(a,{
+    requestId:'oversized-commit-1234',epoch:h.epoch,execution:h.execution,
+    changes:[{key:'quickNotes/big',before:null,canonical:'"'+('x'.repeat(4*1024*1024+16))+'"'}],
+  }),{code:'ENTITY_TOO_LARGE',status:413});
+  // HTTP server: reject non-object JSON body and rate-limit POST /v1/password after 12 attempts.
+  const server=createCloudServer(store);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  const port=server.address().port;
+  const post=(path,body,token)=>new Promise((resolve,reject)=>{
+    const req=httpRequest({hostname:'127.0.0.1',port,path,method:'POST',headers:{'content-type':'application/json',...(token?{authorization:`Bearer ${token}`}:{})}},res=>{
+      let data='';res.on('data',c=>data+=c);res.on('end',()=>resolve({status:res.statusCode,body:data}));
+    });
+    req.on('error',reject);req.end(body);
+  });
+  const arrRes=await post('/v1/login','[]');
+  assert.equal(arrRes.status,400);
+  const strRes=await post('/v1/login','"hello"');
+  assert.equal(strRes.status,400);
+  for(let i=0;i<12;i++){
+    const res=await post('/v1/password',JSON.stringify({currentPassword:'wrong',password:'still wrong password'}),login.token);
+    assert.notEqual(res.status,429);
+  }
+  const limited=await post('/v1/password',JSON.stringify({currentPassword:'wrong',password:'still wrong password'}),login.token);
+  assert.equal(limited.status,429);
+});
+

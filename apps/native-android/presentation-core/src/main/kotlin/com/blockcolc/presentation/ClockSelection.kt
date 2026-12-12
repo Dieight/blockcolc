@@ -2,9 +2,12 @@ package com.blockcolc.presentation
 
 import kotlin.math.*
 
-data class RoundDetent(val round:Int,val endMs:Long)
+data class RoundDetent(val round:Int,val endMs:Long,val reachesDailyGoal:Boolean=false) {
+    val dwellMs get()=if(reachesDailyGoal)ClockSelection.GOAL_DWELL_MS else ClockSelection.DWELL_MS
+}
 object ClockSelection {
     const val DWELL_MS=250L
+    const val GOAL_DWELL_MS=350L
     fun steps(deltaDp:Double)=sign(deltaDp).toInt()*floor(abs(deltaDp)/12+.5).toInt()
     fun roundSteps(deltaDp:Double)=sign(deltaDp).toInt()*floor(abs(deltaDp)/26+.5).toInt()
     fun remainingGoalRounds(enabled:Boolean,target:Int,completed:Int):Int? =
@@ -38,7 +41,7 @@ object ClockSelection {
         require(focusMinutes in 1..180&&breakMinutes in 0..60)
         return (1..24).firstOrNull{abs(detentEndMs(it,anchor,focusMinutes,breakMinutes)-endMs)<=60_000L}
     }
-    fun detent(from:Long,to:Long,anchor:Long,focusMinutes:Int,breakMinutes:Int):RoundDetent? {
+    fun detent(from:Long,to:Long,anchor:Long,focusMinutes:Int,breakMinutes:Int,goalRemaining:Int?=null):RoundDetent? {
         require(focusMinutes in 1..180&&breakMinutes in 0..60)
         val ascending=to>=from
         val rounds=(1..24).filter{round->val boundary=anchor+(round*focusMinutes+(round-1)*breakMinutes)*60000L
@@ -47,6 +50,6 @@ object ClockSelection {
         round?:return null
         val end=detentEndMs(round,anchor,focusMinutes,breakMinutes)
         if(!ascending&&end>=from)return null
-        return RoundDetent(round,end)
+        return RoundDetent(round,end,reachesDailyGoal=round==goalRemaining)
     }
 }

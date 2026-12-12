@@ -10,7 +10,9 @@ import java.util.Collections
 enum class OriginalPattern(val wireValue:String) {
     SMOOTH("smooth"),STONE("stone"),COBBLE("cobble"),BRICK("brick"),PLANKS("planks"),BARK("bark"),SHINGLES("shingles"),FABRIC("fabric"),
     CERAMIC("ceramic"),SAND("sand"),SOIL("soil"),GRASS("grass"),FOLIAGE("foliage"),GLASS("glass"),CLEAR_GLASS("clear-glass"),METAL("metal"),
-    ORE("ore"),SCULK("sculk"),MUSHROOM("mushroom"),STRAW("straw"),WATER("water"),LAVA("lava"),PATH("path"),EMISSIVE("emissive")
+    ORE("ore"),SCULK("sculk"),MUSHROOM("mushroom"),STRAW("straw"),WATER("water"),LAVA("lava"),PATH("path"),EMISSIVE("emissive"),
+    MINERAL_GRAIN("mineral-grain"),CUT_MASONRY("cut-masonry"),ICE_FACETS("ice-facets"),
+    SNOW_MASONRY("snow-masonry"),STRIPPED_WOOD("stripped-wood"),CAST_METAL("cast-metal")
 }
 enum class OriginalResponse(val wireValue:String,val code:Int) { DEFAULT("default",0),STONE("stone",1),WOOD("wood",2),METAL("metal",3),GLASS("glass",4) }
 data class MaterialResponse(val roughness:Double,val metalness:Double)
@@ -25,10 +27,12 @@ class OriginalTexture internal constructor(val descriptor:OriginalTextureDescrip
  * decides colours/patterns/components at runtime; it does not embed a baked
  * world, a state-to-model enumeration, Three.js or a browser execution path. */
 class OriginalMaterialLibrary private constructor(tables:Map<String,List<OriginalColor>>,responses:Map<OriginalResponse,MaterialResponse>,textures:Map<OriginalPattern,OriginalTextureDescriptor>,
-    val contentSha:String,private val source:(String)->InputStream) {
+    blockStyles:Map<String,OriginalVisualStyle>,val contentSha:String,private val source:(String)->InputStream) {
     private val tables:Map<String,List<OriginalColor>> = Collections.unmodifiableMap(tables.mapValues{Collections.unmodifiableList(it.value.toList())})
     private val responses:Map<OriginalResponse,MaterialResponse> = Collections.unmodifiableMap(LinkedHashMap(responses))
     private val textures:Map<OriginalPattern,OriginalTextureDescriptor> = Collections.unmodifiableMap(LinkedHashMap(textures))
+    private val blockStyles:Map<String,OriginalVisualStyle> = Collections.unmodifiableMap(LinkedHashMap(blockStyles))
+    internal fun blockStyle(path:String):OriginalVisualStyle? = blockStyles[path]
     fun colors(table:String):List<OriginalColor> = tables.getValue(table)
     fun response(kind:OriginalResponse)=responses.getValue(kind)
     fun descriptor(pattern:OriginalPattern)=textures.getValue(pattern)
@@ -54,7 +58,7 @@ class OriginalMaterialLibrary private constructor(tables:Map<String,List<Origina
             fun number(o:JSONObject,key:String):Double {val n=(o.get(key) as? Number)?.toDouble()?:throw IllegalArgumentException("Expected material number");require(n.isFinite());return n}
             fun integer(o:JSONObject,key:String):Long {val n=number(o,key);require(n in 0.0..Int.MAX_VALUE.toDouble()&&n==kotlin.math.floor(n));return n.toLong()}
             fun bool(o:JSONObject,key:String):Boolean=o.get(key) as? Boolean?:throw IllegalArgumentException("Expected material flag")
-            require(integer(root,"schema")==1L)
+            require(integer(root,"schema")==2L)
             val rawTables=root.getJSONObject("tables");val tables=LinkedHashMap<String,List<OriginalColor>>()
             for(name in listOf("BASE_COLORS","DYE_COLORS","WOOD_COLORS","TERRACOTTA_COLORS","CORAL_COLORS")) {
                 val raw=rawTables.getJSONArray(name);require(raw.length() in 1..128);val seen=HashSet<String>()
@@ -77,7 +81,22 @@ class OriginalMaterialLibrary private constructor(tables:Map<String,List<Origina
                 val anisotropy=number(r,"anisotropy");require(anisotropy==4.0&&bool(r,"generateMipmaps")&&!bool(r,"flipY"))
                 textures[p]=OriginalTextureDescriptor(p,hash,width,height,"srgb",1000,1000,1008,1003,anisotropy,true,false)
             }
-            return OriginalMaterialLibrary(tables,responses,textures,sha(metadata),source)
+            val blockStyles=LinkedHashMap<String,OriginalVisualStyle>()
+            val rawBlockStyles=root.getJSONArray("blockStyles")
+            require(rawBlockStyles.length() in 1..256)
+            val blockId=Regex("[a-z0-9_]{1,128}")
+            val patternsByName=OriginalPattern.entries.associateBy{it.wireValue}
+            val responsesByName=OriginalResponse.entries.associateBy{it.wireValue}
+            for(i in 0 until rawBlockStyles.length()) {
+                val entry=rawBlockStyles.getJSONObject(i)
+                val id=entry.getString("id")
+                val color=integer(entry,"color")
+                require(blockId.matches(id)&&id !in blockStyles&&color<=0xffffff)
+                val response=requireNotNull(responsesByName[entry.getString("response")])
+                val pattern=requireNotNull(patternsByName[entry.getString("pattern")])
+                blockStyles[id]=OriginalVisualStyle(color.toInt(),response,pattern,bool(entry,"transparent"))
+            }
+            return OriginalMaterialLibrary(tables,responses,textures,blockStyles,sha(metadata),source)
         }
     }
 }

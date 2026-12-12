@@ -35,9 +35,12 @@
 
     vec3 surfaceShading(const MaterialInputs material, const ShadingData surface, const LightData light) {
     #if defined(VARIANT_HAS_DIRECTIONAL_LIGHTING) || defined(VARIANT_HAS_DYNAMIC_LIGHTING)
-        vec3 h = normalize(getWorldViewVector() + light.l);
-        float NoV = getNdotV();
         float NoL = saturate(light.NdotL);
+        if (NoL <= 0.0) return vec3(0.0);
+        vec3 hv = getWorldViewVector() + light.l;
+        float h2 = dot(hv, hv);
+        vec3 h = h2 > 1e-12 ? hv * inversesqrt(h2) : getWorldNormalVector();
+        float NoV = getNdotV();
         float incoming = light.visibility;
     #if defined(VARIANT_HAS_DIRECTIONAL_LIGHTING)
         bool directional = true;
@@ -53,7 +56,7 @@
         float V = visibility(surface.roughness, NoV, NoL);
         vec3 F = fresnel(surface.f0, LoH);
         vec3 diffuseColor = surface.diffuseColor * diffuse(surface.roughness, NoV, NoL, LoH);
-        float dfg = prefilteredDFG(surface.perceptualRoughness, NoV).y;
+        float dfg = max(prefilteredDFG(surface.perceptualRoughness, NoV).y, 1e-4);
         vec3 energy = 1.0 + surface.f0 * (1.0 / dfg - 1.0);
         vec3 color = diffuseColor + (D * V) * F * energy;
         return (color * light.colorIntensity.rgb) * (light.colorIntensity.w * light.attenuation * NoL * incoming);

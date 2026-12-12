@@ -13,22 +13,23 @@ Blockcolc is a local-first Android focus timer that turns time spent into a bloc
 - Fixed rounds, end-time plans, a minimal clock and immersive focus. Optional automatic continuation, overtime, focus protection and system reminders.
 - Daily goals, a focus heatmap and time per task. Completed buildings keep a record of the work behind them, and achievements unlock study furnishings.
 - Four settlements, an indoor study, animals, day and night, and weather. The Paper Cut preset reduces rendering load.
-- A library of built-in, reward and imported blueprints with `.litematic` previews and import. Minecraft Java Edition 26.3 packs can provide models, textures, tinting and animations. Supported block entities also have static displays.
+- A library of built-in, reward and imported blueprints with `.litematic` previews and import. Minecraft Java Edition 26.3 and 26.4 packs can provide models, textures, tinting and animations. Supported block entities also have static displays.
 - JSON import and export, a merged daily backup and rollback points. Optional accounts sync records and preferences across devices, provide cloud backups and support friend activity sharing.
 - Simplified Chinese and English, pixel, system and mixed fonts, optional quick notes, date countdowns, nature recordings and rain audio that follows the weather.
 
 ## Install and run
 
-Download the Android APK from [GitHub Releases](https://github.com/Dieight/blockcolc/releases). Existing users can export a JSON backup before upgrading in place with the same signing certificate. To receive previews, turn on **Join beta testing** in **Settings → Advanced & data**.
+Download the Android APK from [GitHub Releases](https://github.com/Dieight/blockcolc/releases). Existing users can export a JSON backup before upgrading in place with the same signing certificate. From v3.2.0, choose **Stable**, **Beta**, or **Iris Rendering** under **Settings → Advanced & data → Update channel**.
 
 Local builds use Node.js 24, JDK 21, Android SDK 35 and Filament 1.56.0's `matc`.
 
-```powershell
+```bash
 npm ci
-.\apps\android\android\gradlew.bat -p apps/native-android :app:assembleDebug '-PmatcPath=C:\dev\filament\bin\matc.exe'
+node apps/native-android/tools/restore-ci-blueprints.mjs
+./apps/android/android/gradlew -p apps/native-android :app:assembleDebug -PmatcPath=<path-to-matc>
 ```
 
-See the [native Android project](apps/native-android/README.md) for module details, configuration and verification. The repository keeps the earlier Web and Android projects for migration comparisons and recovery.
+See the [native Android project](apps/native-android/README.md) for module details, configuration and verification. Current Android APKs are built from `apps/native-android`, which still directly reuses the Gradle wrapper, launcher/splash XML resources, and shared Java/XML sources for `platform-audio` and `platform-weather` from `apps/android/android/`. `apps/web` and `packages/*` remain as shared TypeScript domain logic (including `services/cloud`), asset tools, reference oracles and rollback history.
 
 Change the app language in **Settings → App language**. The two choices always read **简体中文 / English**.
 Language and font changes apply immediately; your project names, imported blueprint names and notes are not translated.
@@ -69,8 +70,13 @@ SunCalc's copyright notice and full license ship with the app and have their own
 
 ## Project documents
 
+- [Workflow conventions](AGENTS.md)
 - [Product behavior](BLOCKCOLC.md)
+- [Architecture](ARCHITECTURE.md)
+- [Design & interaction](DESIGN.md)
+- [Resource pack compatibility](MINECRAFT-VISUAL-COMPATIBILITY.md)
 - [Current work](docs/TODO.md)
 - [Verification and delivery](docs/TESTING.md)
-- [Workspace maintenance](docs/WORKSPACE-MAINTENANCE.md)
+- [Tools index](tools/README.md)
 - [Version records](docs/versions/README.md)
+- [Security policy](SECURITY.md)

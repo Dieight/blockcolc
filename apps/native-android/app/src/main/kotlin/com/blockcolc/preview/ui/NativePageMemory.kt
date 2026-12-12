@@ -19,6 +19,10 @@ internal class NativePageMemory(private val restored:MutableMap<String,List<Any?
             with(saver as Saver<T,Any>){save(state.value)}?.let{listOf(false,it)}}
         return state
     }
+    fun prunePrefix(prefix:String,keep:(String)->Boolean){
+        slots.keys.removeAll{it.startsWith(prefix)&&!keep(it)}
+        restored.keys.removeAll{it.startsWith(prefix)&&!keep(it)}
+    }
     companion object {
         val Saver=Saver<NativePageMemory,Map<String,List<Any?>>>(
             save={memory->val scope=this;buildMap{

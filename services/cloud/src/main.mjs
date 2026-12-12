@@ -1,5 +1,6 @@
 import { CloudStore } from './store.mjs';
 import { createCloudHandler, createCloudServer } from './server.mjs';
+import { openWeatherIssuer } from './weather.mjs';
 import { ExternalFocusBridge } from './external-focus.mjs';
 import { createFocusViewer } from './focus-viewer.mjs';
 const directory=process.env.BLOCKCOLC_CLOUD_DATA;
@@ -7,7 +8,11 @@ if(!directory||!process.env.BLOCKCOLC_TLS_KEY||!process.env.BLOCKCOLC_TLS_CERT)t
 const port=Number(process.env.BLOCKCOLC_CLOUD_PORT??8443);if(!Number.isInteger(port)||port<1024||port>65535)throw new Error('Invalid service port');
 const store=new CloudStore(directory);
 const external=new ExternalFocusBridge(store,{configuration:process.env.BLOCKCOLC_EXTERNAL_CONFIG});
-const cloudHandler=createCloudHandler(store,{onError:type=>console.error('Cloud request failed:',type)});
+// Optional, coordinate-free credential issuance. No calls to the weather provider from this service.
+let weather=null;
+try{weather=openWeatherIssuer(process.env,directory);}
+catch{console.error('Weather token issuance disabled: invalid server configuration');}
+const cloudHandler=createCloudHandler(store,{weather:weather?.issuer,onError:type=>console.error('Cloud request failed:',type)});
 const server=createCloudServer(store,{tls:{key:process.env.BLOCKCOLC_TLS_KEY,cert:process.env.BLOCKCOLC_TLS_CERT},handler:cloudHandler});
 const viewerPort=process.env.BLOCKCOLC_VIEWER_PORT;
 let viewer;
@@ -39,6 +44,6 @@ const stop=async()=>{
     viewer.closeAllConnections();
   }
   await Promise.all(stopped);
-  store.close();process.exit(0);
+  weather?.close();store.close();process.exit(0);
 };
 process.on('SIGTERM',stop);process.on('SIGINT',stop);

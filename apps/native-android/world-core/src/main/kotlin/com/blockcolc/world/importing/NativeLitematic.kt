@@ -43,12 +43,19 @@ class NativeLitematicResult internal constructor(val canonical:String,val previe
 object NativeLitematic {
     private val detailPattern=Regex("(?:door|trapdoor|sign|button|pressure_plate|ladder|rail|carpet|bed|torch|lantern|plant|leaves|vine|flower|banner|candle|chain|skull|head|bell|lever)$")
     private val fixedLights=mapOf("torch" to 14,"wall_torch" to 14,"soul_torch" to 10,"soul_wall_torch" to 10,"lantern" to 15,"soul_lantern" to 10,"glowstone" to 15,"sea_lantern" to 15,"shroomlight" to 15,
-        "end_rod" to 14,"jack_o_lantern" to 15,"magma_block" to 3,"crying_obsidian" to 10,"glow_lichen" to 7,"fire" to 15,"soul_fire" to 10)
-    internal data class State(val name:String,val properties:Map<String,String>)
-    internal data class Voxel(val x:Long,val y:Long,val z:Long,val state:State,val material:String,val placeholder:Boolean,
-        var moved:JSONObject?=null,var pose:JSONObject?=null,var sign:JSONObject?=null,var campfire:JSONObject?=null) {
-        val rank:Int=if(material=="glass"||material=="accent"||detailPattern.containsMatchIn(state.name.substringAfter(':')))1 else 0
+        "end_rod" to 14,"jack_o_lantern" to 15,"magma_block" to 3,"crying_obsidian" to 10,"glow_lichen" to 7,"ice_crystal" to 4,"fire" to 15,"soul_fire" to 10)
+    // Shared by every cell that uses this palette entry (also after normalization).
+    // Classify once: neither voxel traversal nor the JSON emitter should parse block names.
+    internal class State(val name:String,val properties:Map<String,String>) {
+        val isAir=air(name)
+        private val mapping=if(isAir) "" to false else mapBlock(this)
+        val material=mapping.first
+        val placeholder=mapping.second
+        val rank=if(!isAir&&(material=="glass"||material=="accent"||detailPattern.containsMatchIn(name.substringAfter(':'))))1 else 0
+        val light=if(isAir)null else emissive(this)
     }
+    internal data class Voxel(val x:Long,val y:Long,val z:Long,val state:State,
+        var moved:JSONObject?=null,var pose:JSONObject?=null,var sign:JSONObject?=null,var campfire:JSONObject?=null)
     private data class Region(val preview:NativeRegionPreview,val minimum:List<Long>,val palette:List<State>,val packed:LongArray,
         val entities:Int,val tiles:List<Any>,val ticks:Int)
     internal fun invalid(message:String):Nothing=throw NativeLitematicError("INVALID_LITEMATIC",message)
@@ -69,7 +76,7 @@ object NativeLitematic {
             (v as? String)?.takeIf{it.length in 1..128}?:invalid("Invalid block state string")})
     }
     private fun position(value:Any?)=record(value,"Position").let{p->listOf("x","y","z").map{integer(p[it],it)}}
-    internal fun air(name:String)=name in setOf("minecraft:air","minecraft:cave_air","minecraft:void_air")
+    internal fun air(name:String)=name=="minecraft:air"||name=="minecraft:cave_air"||name=="minecraft:void_air"
 
     fun parse(input:InputStream,limits:NativeLitematicLimits=NativeLitematicLimits(),cancelled:()->Boolean={false}):NativeLitematicResult {
         val compressed=Meter(input,limits.compressedBytes,"INPUT_TOO_LARGE",cancelled)
@@ -98,20 +105,23 @@ object NativeLitematic {
         var mapped=0;var placeholderPalette=0;var paletteEntries=0;var entities=0;var tiles=0;var ticks=0
         for(region in regions){
             checkpoint(cancelled);paletteEntries+=region.palette.size;entities+=region.entities;tiles+=region.tiles.size;ticks+=region.ticks
-            val mappings=region.palette.map(::mapBlock)
-            region.palette.forEachIndexed{i,state->if(!air(state.name)){propertyNames+=state.properties.keys
-                if(mappings[i].second){placeholderPalette++;placeholders+=state.name}else mapped++}}
+            region.palette.forEach{state->if(!state.isAir){propertyNames+=state.properties.keys
+                if(state.placeholder){placeholderPalette++;placeholders+=state.name}else mapped++}}
+            // Within one region each index maps to a unique coordinate; only earlier
+            // regions can leave a block behind for an air cell to erase.
+            val mayErase=blocks.isNotEmpty()
             val bits=max(2,ceil(log2(region.palette.size.toDouble())).toInt());val volume=region.preview.volume
             if(region.packed.size.toLong()!=(volume*bits+63)/64)invalid("Unexpected BlockStates long count")
             val width=region.preview.dimensions[0];val depth=region.preview.dimensions[2]
             for(index in 0 until volume){
                 if(index%1024==0L)checkpoint(cancelled)
                 val paletteIndex=packedIndex(region.packed,index,bits);val state=region.palette.getOrNull(paletteIndex)?:invalid("Missing palette index")
+                if(state.isAir&&!mayErase)continue
                 val x=region.minimum[0]+index%width;val z=region.minimum[2]+index/width%depth;val y=region.minimum[1]+index/(width.toLong()*depth)
                 val coordinate=key(x,y,z)
-                if(air(state.name))blocks.remove(coordinate)
-                else {val mapping=mappings[paletteIndex];blocks[coordinate]=Voxel(x,y,z,state,mapping.first,mapping.second)
-                    enforce(blocks.size<=limits.voxels,"Output block count exceeds ${limits.voxels}")}
+                if(state.isAir)blocks.remove(coordinate)
+                else {blocks[coordinate]=Voxel(x,y,z,state)
+                    if(blocks.size>limits.voxels)throw NativeLitematicError("LIMIT_EXCEEDED","Output block count exceeds ${limits.voxels}")}
             }
             for(raw in region.tiles){checkpoint(cancelled);val entity=raw as? Map<*,*>?:continue
                 val p=runCatching{listOf("x","y","z").map{integer(entity[it],it)}}.getOrNull()?:continue
@@ -131,16 +141,16 @@ object NativeLitematic {
         val bounds=JSONObject().put("minX",0).put("minY",0).put("minZ",0).put("maxX",normalized.maxOf{it.x}).put("maxY",normalized.maxOf{it.y}).put("maxZ",normalized.maxOf{it.z})
         val voxels=JSONArray();ordered.forEachIndexed{i,v->if(i%128==0)checkpoint(cancelled)
             val order=if(ordered.size==1)10000 else floor(i.toDouble()/(ordered.size-1)*10000+.5).toInt()
-            val o=JSONObject().put("x",v.x).put("y",v.y).put("z",v.z).put("materialId",v.material).put("buildOrder",order)
+            val o=JSONObject().put("x",v.x).put("y",v.y).put("z",v.z).put("materialId",v.state.material).put("buildOrder",order)
                 .put("stage",when{order<1800->"foundation";order<3800->"frame";order<6500->"walls";order<8800->"roof";else->"details"}).put("sourceBlockId",v.state.name)
             if(v.state.properties.isNotEmpty())o.put("sourceBlockState",JSONObject(v.state.properties))
             v.moved?.let{o.put("movingPistonMovedState",it)};v.pose?.let{o.put("movingPistonPose",it)};v.sign?.let{o.put("sign",it)};v.campfire?.let{o.put("campfire",it)}
-            emissive(v.state)?.let{(kind,level)->o.put("emissiveKind",kind).put("emissiveLevel",level)};voxels.put(o)
+            v.state.light?.let{(kind,level)->o.put("emissiveKind",kind).put("emissiveLevel",level)};voxels.put(o)
         }
         blueprint.put("bounds",bounds).put("voxels",voxels)
         val moved=values.count{it.moved!=null};val pose=values.count{it.pose!=null};val signs=values.count{it.sign!=null};val campfires=values.count{it.campfire!=null}
         val compatibility=mapOf("mappedPaletteEntries" to mapped,"placeholderPaletteEntries" to placeholderPalette,"placeholderBlockNames" to placeholders.toList(),
-            "placeholderVoxelCount" to values.count{it.placeholder},"preservedBlockStateProperties" to propertyNames.toList(),"ignoredEntities" to entities,
+            "placeholderVoxelCount" to values.count{it.state.placeholder},"preservedBlockStateProperties" to propertyNames.toList(),"ignoredEntities" to entities,
             "ignoredTileEntities" to tiles-moved-signs-campfires,"preservedMovingPistonMovedStates" to moved,"preservedMovingPistonPoses" to pose,
             "preservedSignBlockEntities" to signs,"preservedCampfireBlockEntities" to campfires,"ignoredPendingTicks" to ticks)
         checkpoint(cancelled)
@@ -172,7 +182,8 @@ object NativeLitematic {
         return when{
             !s.name.startsWith("minecraft:")->"accent" to true
             path=="snow_block"->"accent" to false
-            test("(?:^|_)(?:glass|glass_pane|ice|stained_glass)(?:$|_)")->"glass" to false
+            path=="chiseled_packed_ice"||path=="chiseled_soulshale"||path.startsWith("packed_ice_brick")->"stone" to false
+            path=="icicle"||test("(?:^|_)(?:glass|glass_pane|ice|stained_glass)(?:$|_)")->"glass" to false
             test("(?:log|wood|stem|hyphae|bamboo_block|fence|fence_gate)$")->"wood" to false
             test("(?:stairs|slab|tile|terracotta|concrete|wool|copper|purpur|prismarine)$")->"roof" to false
             test("(?:planks|shelf|bookshelf|barrel|chest|crafting_table|lectern|door|trapdoor|sign|button|pressure_plate)$")||test("^(?:oak|spruce|birch|jungle|acacia|dark_oak|pale_oak|mangrove|cherry|bamboo|crimson|warped)_")->"plank" to false
@@ -181,7 +192,7 @@ object NativeLitematic {
             else->"accent" to true
         }
     }
-    private fun detail(v:Voxel):Int=v.rank
+    private fun detail(v:Voxel):Int=v.state.rank
     private fun buildOrder(values:List<Voxel>,cancelled:()->Boolean):List<Voxel> {
         val strideY=values.maxOf{it.y}+3;val strideZ=values.maxOf{it.z}+3
         fun key(x:Long,y:Long,z:Long)=(x*strideY+y)*strideZ+z

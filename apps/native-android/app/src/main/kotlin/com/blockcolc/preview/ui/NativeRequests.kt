@@ -25,6 +25,7 @@ import java.util.UUID
     var error by mutableStateOf(error);private set
     val busy get()=pending!=null
     fun submit(work:(String)->Unit){if(busy)return;val id=UUID.randomUUID().toString();pending=id;error=null;work(id)}
+    fun clearError(){error=null}
     internal fun finish(saved:Boolean,reason:String?){pending=null;error=if(saved)null else reason?:"SAVE_FAILED"}
     internal fun savedState()=listOf(pending?:"",error?:"",processIdentity)
     companion object {
@@ -57,12 +58,17 @@ import java.util.UUID
 
 @Composable internal fun NativeRequestError(reason:String?,message:String="保存失败，请重试。"){
     if(reason==null)return
-    val key=when(reason){
-        "CLOUD_VIEW_ONLY"->"请在账户与云同步中将本机设为执行设备。"
-        "EXTERNAL_FOCUS_IN_PROGRESS"->"这个账号正在其他软件专注。请结束后再试。"
-        else->message
-    }
-    Text(LocalNativeUi.current.text(key),color=MaterialTheme.colorScheme.error,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+    Text(LocalNativeUi.current.text(nativeRequestErrorKey(reason,message)),color=MaterialTheme.colorScheme.error,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+}
+
+internal fun nativeRequestErrorKey(reason:String,fallback:String="保存失败，请重试。")=when(reason){
+    "CLOUD_VIEW_ONLY"->"请在账户与云同步中将本机设为执行设备。"
+    "EXTERNAL_FOCUS_IN_PROGRESS"->"这个账号正在其他软件专注。请结束后再试。"
+    "HABIT_BUILDING_SELECTION_REQUIRED"->"先选择下一栋建筑，再继续这项习惯。"
+    "BUSY"->"上一项操作仍在完成，请稍后重试。"
+    "VIEW_NOT_READY"->"页面尚未更新，请刷新后重试。"
+    "OUT_OF_MEMORY"->"可用内存不足，请稍后重试。"
+    else->fallback
 }
 
 /** TextFieldValue is the source for both selection and composing text. No

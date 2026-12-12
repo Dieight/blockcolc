@@ -1,6 +1,6 @@
 {
   "name": "@blockcolc/web",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,6 +9,7 @@
     "build:assets": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests --exclude \"tests/**\"",
+    "test:offline": "vite build && node tools/verify-offline-shell.mjs",
     "test:e2e": "node ../../tools/run-web-e2e.mjs",
     "test:e2e:release": "node ../../tools/run-web-e2e.mjs --release-suites",
     "test:e2e:release:check": "node ../../tools/run-web-e2e.mjs --release-suites-check",
@@ -24,17 +25,17 @@
     "@blockcolc/resource-pack-indexeddb": "file:../../packages/resource-pack-indexeddb",
     "@blockcolc/storage-indexeddb": "file:../../packages/storage-indexeddb",
     "@blockcolc/voxel": "file:../../packages/voxel",
-    "lucide-react": "^0.468.0",
+    "lucide-react": "^1.89.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },
   "devDependencies": {
-    "@playwright/test": "^1.55.1",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^24.10.1",
     "@types/react": "^19.1.11",
     "@types/react-dom": "^19.1.7",
     "typescript": "^5.9.3",
-    "vite": "^7.1.7",
+    "vite": "^8.4.2",
     "vitest": "^3.2.4"
   }
 }

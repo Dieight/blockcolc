@@ -20,6 +20,24 @@ class NativeMaterialUniformsTest {
         assertEquals(2f,NativeMaterialUniforms.pack(null,null,1f,true,false)[11],0f)
         assertThrows(IllegalArgumentException::class.java){NativeMaterialUniforms.pack(null,null,Float.NaN,true,true)}
     }
+
+    @Test fun snowTiersAndWetnessUseOnlySurfaceChannelsAndLeaveTheSkyUntouched() {
+        val date="2026-10-26"
+        fun state(kind:NativeWeatherKind,intensity:Double,storm:Boolean=false)=NativeSurfaceWeather.from(
+            NativeEnvironment.externalWeather(date,NativeWeatherOverride(kind,storm,precipitationIntensity=intensity)))
+        val tiers=listOf(.03,.12,.35,.84).map{state(NativeWeatherKind.SNOW,it).snow}
+        assertTrue(tiers.zipWithNext().all{(a,b)->a>0f&&b>a})
+        assertTrue(state(NativeWeatherKind.RAIN,.12).wet<state(NativeWeatherKind.RAIN,1.0,storm=true).wet)
+        assertEquals(NativeSurfaceWeather.DRY,state(NativeWeatherKind.CLEAR,0.0))
+        val weather=state(NativeWeatherKind.SNOW,.35)
+        val bounds=listOf(-10.0,-12.0,20.0,25.0)
+        val sky=checkNotNull(sample().sky)
+        val surface=NativeMaterialUniforms.pack(null,null,1.6f,true,true,weather,bounds)
+        assertEquals(listOf(weather.snow,0f,-10f,-12f,20f,25f),listOf(0,1,4,5,8,9).map(surface::get))
+        assertEquals(1.6f,surface[7],0f)
+        assertArrayEquals(NativeMaterialUniforms.pack(NativeSkyRole.DOME,sky,1f,true,true),
+            NativeMaterialUniforms.pack(NativeSkyRole.DOME,sky,1f,true,true,weather,bounds),0f)
+    }
     @Test fun celestialAndDomePoliciesMatchTheFormalMaterialsWithoutChangingSkyCoordinates(){
         val sky=checkNotNull(sample().sky);val source=NativeSkyCompiler().prepare(false);val materials=checkNotNull(source.world).materials.map(::JSONObject)
         for((index,role)in NativeSkyRole.entries.withIndex()){

@@ -27,13 +27,16 @@ class UpdateEngine(
     private val token:()->String={java.util.UUID.randomUUID().toString().replace("-","")},
 ) {
     val channel get()=UpdatePolicy.channel(installed)
-    fun accepts(asset:UpdateAsset)=feed==UpdateFeed.BETA||!UpdatePolicy.isBeta(asset.version)
+    fun accepts(asset:UpdateAsset)=UpdatePolicy.accepts(feed,asset)
     private fun record():DownloadRecord?=jobs.read()?.also{
-        UpdatePolicy.validate(it.asset)
-        if(it.id<=0||!it.token.matches(Regex("[a-f0-9]{32}")))throw UpdateFailure(UpdateProblem.STORAGE)
+        try { UpdatePolicy.validate(it.asset) } catch (error: UpdateFailure) { throw UpdateFailure(UpdateProblem.RECORD_INVALID) }
+        if(it.id<=0||!it.token.matches(Regex("[a-f0-9]{32}")))throw UpdateFailure(UpdateProblem.RECORD_INVALID)
     }
     fun cancel():UpdateStatus {
-        record()?.let{downloads.remove(it.id);files.delete(it.token)}
+        // A user-requested reset may forget an invalid record. Never act on
+        // unvalidated system job IDs or paths, nor reset on a transient I/O error.
+        val current=try{record()}catch(error:UpdateFailure){if(error.problem!=UpdateProblem.RECORD_INVALID)throw error;null}
+        current?.let{runCatching{downloads.remove(it.id)};files.delete(it.token)}
         jobs.write(null)
         return UpdateStatus(channel)
     }
@@ -46,17 +49,20 @@ class UpdateEngine(
         cancel()
         val name=token();require(name.matches(Regex("[a-f0-9]{32}")))
         val id=downloads.enqueue(name,asset)
-        try{jobs.write(DownloadRecord(id,name,asset))}catch(e:Exception){downloads.remove(id);files.delete(name);throw UpdateFailure(UpdateProblem.STORAGE)}
+        try{jobs.write(DownloadRecord(id,name,asset))}catch(e:Exception){runCatching{downloads.remove(id)};files.delete(name);throw UpdateFailure(UpdateProblem.STORAGE)}
         return status()
     }
     private fun failed(record:DownloadRecord,problem:UpdateProblem):UpdateStatus {
         // Persist failure before returning it. If recording fails the caller
         // gets a storage error; no ready/install state can escape that path.
-        jobs.write(record.copy(failure=problem));downloads.remove(record.id);files.delete(record.token)
+        jobs.write(record.copy(failure=problem));runCatching{downloads.remove(record.id)};files.delete(record.token)
         return UpdateStatus(channel,UpdatePhase.FAILED,record.asset,problem=problem)
     }
     fun status():UpdateStatus {
-        val record=record()?:return UpdateStatus(channel)
+        val record=try{record()}catch(error:UpdateFailure){
+            if(error.problem!=UpdateProblem.RECORD_INVALID)throw error
+            return UpdateStatus(channel,UpdatePhase.FAILED,problem=error.problem)
+        }?:return UpdateStatus(channel)
         if(channel!=UpdateChannel.STANDARD||!accepts(record.asset)||UpdatePolicy.compare(record.asset.version,currentVersion)<=0)return cancel()
         record.failure?.let{return UpdateStatus(channel,UpdatePhase.FAILED,record.asset,problem=it)}
         val transfer=downloads.query(record.id)

@@ -14,7 +14,7 @@ import com.blockcolc.presentation.*
 import com.blockcolc.preview.WorkspaceUiState
 
 /** The original workbench memory replaces the timer, never overlays it. */
-@Composable fun NativeBuildingMemory(s:WorkspaceUiState,runtime:WorkspaceActions,id:String,onClose:()->Unit,modifier:Modifier=Modifier){
+@Composable fun NativeBuildingMemory(s:WorkspaceUiState,runtime:WorkspaceActions,id:String,onClose:()->Unit,modifier:Modifier=Modifier,onNextBlueprint:(String)->Unit={}){
     val ui=LocalNativeUi.current;val memory=s.workspace?.memories?.buildings?.find{it.id==id}
     val continuing=rememberNativeRequest(s,onClose)
     if(memory==null){LaunchedEffect(id){onClose()};Box(modifier);return}
@@ -60,11 +60,16 @@ import com.blockcolc.preview.WorkspaceUiState
             val next=memory.nextTask?:when{memory.awaitingBuilding->ui.text("选择下一座习惯建筑");memory.nextHabitRound!=null->ui.text("完成本周期第 {0} / {1} 轮",memory.nextHabitRound,memory.habitTarget);else->null}
             if(next!=null){Spacer(Modifier.height(7.dp));NativeSeparator();Row(Modifier.padding(top=5.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.Bottom){NativeText(ui.text("下一步"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant);NativeText(next,NativeTextRole.BODY)}}
             Spacer(Modifier.height(10.dp))
+            val parentHabitAwaiting=monument&&memory.cycleNumber!=null&&s.choices.any{it.id==memory.projectId&&it.habit&&!it.canStart}
             if(!monument){
                 val blocked=!memory.active&&s.planId!=null
                 NativeAction(ui.text(if(memory.active)"继续专注"else"继续这个任务"),{if(memory.active)onClose()else continuing.submit{runtime.dispatch(WorkspaceMutation.SwitchProject(memory.projectId),it)}},Modifier.fillMaxWidth(),pending=continuing.busy,enabled=!blocked&&!s.busy,primary=false,icon="play")
                 if(blocked)NativeText(ui.text("请先结束当前计划"),NativeTextRole.CAPTION)
                 NativeRequestError(continuing)
+            }else if(parentHabitAwaiting){
+                NativeAction(ui.text("选择下一栋建筑"),{onClose();onNextBlueprint(memory.projectId)},Modifier.fillMaxWidth(),enabled=!s.busy,icon="cube")
+                Spacer(Modifier.height(6.dp))
+                NativeText(ui.text("已完成并保留为聚落记忆。投入分布见统计页“纪念建筑”。"),NativeTextRole.CAPTION)
             }else NativeText(ui.text("已完成并保留为聚落记忆。投入分布见统计页“纪念建筑”。"),NativeTextRole.CAPTION)
         }
     }

@@ -51,7 +51,7 @@ class OriginalBlockShapesTest {
             val blocks=expected.getJSONArray(family)
             repeat(blocks.length()){val id=blocks.getString(it);if(ids.add(id))assertEquals(family,registry.family(id)!!.wireValue)}
         }
-        assertEquals(459,ids.size);assertEquals(ids,registry.blockIds)
+        assertEquals(476,ids.size);assertEquals(ids,registry.blockIds)
         assertEquals(oracle.getJSONObject("sourceHashes").getString("packages/voxel/src/original-static-shapes.ts"),registry.sourceSha)
         assertTrue(registry.contentSha.matches(Regex("[a-f0-9]{64}")))
         assertNull(registry.family("unknown_stairs"));assertNull(registry.family("minecraft:oak_stairs"))

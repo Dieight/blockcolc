@@ -10,7 +10,9 @@ import java.time.Instant
 import java.time.ZoneId
 import org.json.JSONObject
 
-data class DailyTarget(val date:String,val target:Int,val enabled:Boolean,val completed:Int,val reached:Boolean)
+data class DailyTarget(val date:String,val target:Int,val enabled:Boolean,val completed:Int,val reached:Boolean){
+    val isComplete get()=enabled&&target>0&&completed>=target
+}
 data class IntegritySettings(val enabled:Boolean,val excursions:Int,val thresholdSeconds:Int)
 data class BirthdaySettings(val enabled:Boolean,val month:Int?,val day:Int?)
 data class WorkspaceSettings(val timeZone:String,val restWeekdays:List<Int>,val integrity:IntegritySettings,val birthday:BirthdaySettings,val environment:String)

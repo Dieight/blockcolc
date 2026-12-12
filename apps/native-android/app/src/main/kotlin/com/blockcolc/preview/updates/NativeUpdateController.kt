@@ -23,19 +23,19 @@ class NativeUpdateController private constructor(context:Context) {
     @Volatile private var enabled=false
     @Volatile private var operable=false
     @Volatile private var language="zh-CN"
-    @Volatile private var feed=if(preferences.getBoolean("beta",UpdatePolicy.isBeta(BuildConfig.PUBLIC_RELEASE_VERSION)))UpdateFeed.BETA else UpdateFeed.STABLE
+    @Volatile private var feed=UpdateFeed.entries.firstOrNull{it.preference==preferences.getString("feed",null)}
+        ?:if(preferences.getBoolean("beta",UpdatePolicy.isBeta(BuildConfig.PUBLIC_RELEASE_VERSION)))UpdateFeed.BETA else UpdateFeed.STABLE
     private var sessionFeed:UpdateFeed?=null
     @Volatile private var view=UpdateView(feed=feed)
     private val presentedNotice=java.util.concurrent.atomic.AtomicLong()
     private val checkRevision=java.util.concurrent.atomic.AtomicLong()
     private var poll:ScheduledFuture<*>?=null
     fun snapshot()=view
-    fun betaEnabled()=feed==UpdateFeed.BETA
-    fun selectBeta(enabled:Boolean){
-        val selection=if(enabled)UpdateFeed.BETA else UpdateFeed.STABLE
+    fun selectedFeed()=feed
+    fun selectFeed(selection:UpdateFeed){
         if(feed==selection)return
         feed=selection
-        preferences.edit().putBoolean("beta",enabled).apply()
+        preferences.edit().putString("feed",selection.preference).remove("beta").apply()
         checkRevision.incrementAndGet()
         session?.cancelCheck()
         run{it.refresh();it.configure(this.enabled,visible,operable)}

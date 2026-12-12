@@ -59,3 +59,18 @@ class NativeBlueprintImport(context:Context):AutoCloseable {
     }
     override fun close(){if(closed)return;closed=true;cancel();listeners.clear();worker.shutdownNow()}
 }
+
+private fun isJsWhitespace(c:Char):Boolean =
+    c in "\t\n\u000b\u000c\r \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff" || c in '\u2000'..'\u200a'
+
+internal fun normalizeImportedBuildingTitle(canonical:String):String = runCatching {
+    val json=org.json.JSONObject(canonical)
+    val raw=json.opt("title") as? String ?: return@runCatching canonical
+    val trimmed=raw.trim(::isJsWhitespace)
+    val end=if(trimmed.length>80){
+        if(Character.isHighSurrogate(trimmed[79])) 79 else 80
+    }else trimmed.length
+    val bounded=trimmed.substring(0,end).trim(::isJsWhitespace)
+    val safe=bounded.ifEmpty{"Untitled"}
+    if(safe==raw)canonical else json.put("title",safe).toString()
+}.getOrDefault(canonical)

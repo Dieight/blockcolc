@@ -25,7 +25,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -33,8 +32,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.offset
-import com.blockcolc.preview.R
-import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -52,14 +49,6 @@ import kotlin.math.sin
  * Use the largest whole cell that fits the glyph's allotted bounds. */
 internal fun nativePixelCell(exact:Float):Float=if(exact>=1f)kotlin.math.floor(exact)else exact
 internal fun nativePixelOrigin(extent:Float,used:Float):Float=kotlin.math.round((extent-used)/2f)
-
-@Composable fun NativeBrand(modifier:Modifier=Modifier){
-    val motion=LocalNativeUi.current.reduceMotion;val scale=remember{Animatable(1f)};val scope=rememberCoroutineScope()
-    Image(painterResource(R.drawable.native_brand),null,modifier.sizeIn(minWidth=44.dp,minHeight=44.dp).clickable(
-        interactionSource=remember{MutableInteractionSource()},indication=null,onClickLabel="blockcolc"){
-        scope.launch{scale.snapTo(1f);if(!motion){scale.animateTo(.80f,tween(80));scale.animateTo(1.13f,tween(110));scale.animateTo(1f,spring(.45f,450f))}}
-    }.semantics{contentDescription="blockcolc"}.padding(6.dp).graphicsLayer{scaleY=scale.value;scaleX=2f-scale.value;translationY=(1f-scale.value)*-12f})
-}
 
 @Composable fun NativeSection(title:String,modifier:Modifier=Modifier,content:@Composable ColumnScope.()->Unit){
     val colors=MaterialTheme.colorScheme
@@ -79,15 +68,20 @@ internal val NativeSettingActionGap = 2.dp
 internal val NativeSettingsRowHeight = 60.dp
 internal val NativeOptionSpacing = 8.dp
 
-@Composable fun NativeDisclosure(title:String,description:String?=null,expanded:Boolean,onExpandedChange:(Boolean)->Unit,valueLabel:String?=null,leading:(@Composable ()->Unit)?=null,rowHeight:androidx.compose.ui.unit.Dp=NativeSettingsRowHeight,titleStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.bodyLarge,indicator:(@Composable ()->Unit)?=null,valueStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.bodyLarge,rowPadding:androidx.compose.ui.unit.Dp=NativeOptionSpacing,contentSpacing:androidx.compose.ui.unit.Dp=NativeOptionSpacing,indicatorSize:androidx.compose.ui.unit.Dp=24.dp,trailing:(@Composable ()->Unit)?=null,descriptionStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.bodySmall,enabled:Boolean=true,showTrailing:Boolean=true,contentBottomSpacing:androidx.compose.ui.unit.Dp=0.dp,content:@Composable ColumnScope.()->Unit){
-    val ui=LocalNativeUi.current;var turns by remember{mutableIntStateOf(if(expanded)1 else 0)}
+@Composable fun NativeDisclosure(title:String,description:String?=null,expanded:Boolean,onExpandedChange:(Boolean)->Unit,valueLabel:String?=null,leading:(@Composable ()->Unit)?=null,rowHeight:androidx.compose.ui.unit.Dp=NativeSettingsRowHeight,titleStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.bodyLarge,indicator:(@Composable ()->Unit)?=null,valueStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.bodyLarge,rowPadding:androidx.compose.ui.unit.Dp=NativeOptionSpacing,contentSpacing:androidx.compose.ui.unit.Dp=NativeOptionSpacing,indicatorSize:androidx.compose.ui.unit.Dp=20.dp,trailing:(@Composable ()->Unit)?=null,descriptionStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.bodySmall,enabled:Boolean=true,showTrailing:Boolean=true,contentBottomSpacing:androidx.compose.ui.unit.Dp=0.dp,content:@Composable ColumnScope.()->Unit){
+    val ui=LocalNativeUi.current
+    val disclosure=updateTransition(expanded,label="disclosure")
+    val reveal=disclosure.animateFloat(transitionSpec={if(ui.reduceMotion)snap()else tween(190)},label="arrow"){if(it)1f else 0f}
     val interaction=remember{MutableInteractionSource()}
-    var previous by remember{mutableStateOf(expanded)}
-    LaunchedEffect(expanded){if(previous!=expanded){turns++;previous=expanded}}
-    val angle by animateFloatAsState(turns*180f,tween(if(ui.reduceMotion)0 else 165),label="disclosure")
     BoxWithConstraints(Modifier.fillMaxWidth()){
-      val density=LocalDensity.current;val measure=rememberTextMeasurer()
-      val stackValue=valueLabel!=null&&measure.measure(valueLabel,valueStyle,softWrap=false,maxLines=1).size.width>with(density){maxWidth.toPx()}*.4f
+      val stackValue=if(valueLabel==null)false else {
+          val density=LocalDensity.current
+          val measure=rememberTextMeasurer()
+          val valueWidth=remember(valueLabel,valueStyle,measure){
+              measure.measure(valueLabel,valueStyle,softWrap=false,maxLines=1).size.width
+          }
+          valueWidth>with(density){maxWidth.toPx()}*.4f
+      }
       Column(Modifier.fillMaxWidth()){
         Row(Modifier.fillMaxWidth().heightIn(min=rowHeight).clickable(enabled=enabled,role=Role.Button,interactionSource=interaction,indication=null){onExpandedChange(!expanded)}
             .nativePressMotion(interaction,enabled)
@@ -109,20 +103,26 @@ internal val NativeOptionSpacing = 8.dp
             ){trailing()}
             if(valueLabel!=null&&!stackValue)Text(valueLabel,Modifier.padding(horizontal=8.dp),style=valueStyle)
             if(trailing!=null&&valueLabel==null)Spacer(Modifier.width(NativeSettingActionGap))
-            if(indicator!=null)indicator()else PixelGlyph("chevron",Modifier.size(indicatorSize).graphicsLayer{rotationZ=angle})
+            if(indicator!=null)indicator()else PixelGlyph("chevron",Modifier.size(indicatorSize).graphicsLayer{
+                // Full turns are clockwise. A quick second tap retraces only
+                // the part already revealed, from the same visible angle.
+                rotationZ=if(disclosure.currentState)360f-reveal.value*180f else reveal.value*180f
+            })
         }
-        NativeExpandedOptions(expanded,contentSpacing,contentBottomSpacing,content)
+        NativeExpandedOptions(disclosure,contentSpacing,contentBottomSpacing,content)
       }
     }
 }
 
 @Composable internal fun NativeExpandedOptions(expanded:Boolean,spacing:androidx.compose.ui.unit.Dp=0.dp,bottomSpacing:androidx.compose.ui.unit.Dp=0.dp,content:@Composable ColumnScope.()->Unit){
+    NativeExpandedOptions(updateTransition(expanded,label="options"),spacing,bottomSpacing,content)
+}
+
+@Composable private fun NativeExpandedOptions(visibility:Transition<Boolean>,spacing:androidx.compose.ui.unit.Dp,bottomSpacing:androidx.compose.ui.unit.Dp,content:@Composable ColumnScope.()->Unit){
     val reduce=LocalNativeUi.current.reduceMotion
-    val visibility=remember{MutableTransitionState(expanded)}
-    LaunchedEffect(expanded){visibility.targetState=expanded}
-    AnimatedVisibility(visibility,modifier=Modifier.graphicsLayer{clip=!visibility.isIdle||!visibility.currentState},
-        enter=expandVertically(tween(if(reduce)0 else 200),expandFrom=Alignment.Top,clip=false),
-        exit=shrinkVertically(tween(if(reduce)0 else 180),shrinkTowards=Alignment.Top,clip=false)){
+    visibility.AnimatedVisibility(visible={it},modifier=Modifier.graphicsLayer{clip=visibility.isRunning||!visibility.currentState||!visibility.targetState},
+        enter=expandVertically(tween(if(reduce)0 else 190),expandFrom=Alignment.Top,clip=false),
+        exit=shrinkVertically(tween(if(reduce)0 else 190),shrinkTowards=Alignment.Top,clip=false)){
         // Only an occupied subtree earns the inset. At rest a physical
         // slider can draw beyond its own row.
         Column(Modifier.fillMaxWidth().layout{measurable,constraints->
@@ -202,28 +202,32 @@ internal val NativeOptionSpacing = 8.dp
     val density=LocalDensity.current;val measure=rememberTextMeasurer();val style=textStyle
     BoxWithConstraints(Modifier.fillMaxWidth()){
         val available=with(density){maxWidth.roundToPx()}
-        val padding=with(density){16.dp.roundToPx()}
-        val iconSpace=with(density){24.dp.roundToPx()}
-        val widths=options.map{
-            val s=optionTextStyles[it.first]?:style
-            val annotated=optionAnnotatedLabels[it.first]
-            val textW=if(annotated!=null)measure.measure(annotated,s,softWrap=false,maxLines=1).size.width
-                else measure.measure(it.second,s,softWrap=false,maxLines=1).size.width
-            textW+padding+(if(it.first in icons)iconSpace else 0)
-        }
         // Labels that cannot share one row wrap into the fewest balanced rows
         // that keep every label whole (five options become 3 + 2); very
-        // large text still ends with one complete option per row.
-        val rows=nativeSegmentRows(options.size){perRow->widths.all{it<=available/perRow}}
-        val starts=rows.runningFold(0){start,count->start+count}
-        val textWidth=(available/rows.max()).minus(padding).minus(if(icons.isEmpty())0 else iconSpace).coerceAtLeast(1)
-        val lineHeight=options.maxOf{
-            val s=optionTextStyles[it.first]?:style
-            val annotated=optionAnnotatedLabels[it.first]
-            if(annotated!=null)measure.measure(annotated,s,constraints=Constraints(maxWidth=textWidth)).size.height
-            else measure.measure(it.second,s,constraints=Constraints(maxWidth=textWidth)).size.height
+        // large text still ends with one complete option per row. Navigation
+        // and selection updates can reuse sizing while labels and width agree.
+        val (rows,rowHeight)=remember(available,density,measure,options,icons,style,optionTextStyles,optionAnnotatedLabels){
+            val padding=with(density){16.dp.roundToPx()}
+            val iconSpace=with(density){24.dp.roundToPx()}
+            val widths=options.map{(id,label)->
+                val optionStyle=optionTextStyles[id]?:style
+                val annotated=optionAnnotatedLabels[id]
+                val textWidth=if(annotated!=null)measure.measure(annotated,optionStyle,softWrap=false,maxLines=1).size.width
+                    else measure.measure(label,optionStyle,softWrap=false,maxLines=1).size.width
+                textWidth+padding+(if(id in icons)iconSpace else 0)
+            }
+            val rowCounts=nativeSegmentRows(options.size){perRow->widths.all{it<=available/perRow}}
+            val textWidth=(available/rowCounts.max()).minus(padding).minus(if(icons.isEmpty())0 else iconSpace).coerceAtLeast(1)
+            val textConstraints=Constraints(maxWidth=textWidth)
+            val lineHeight=options.maxOf{(id,label)->
+                val optionStyle=optionTextStyles[id]?:style
+                val annotated=optionAnnotatedLabels[id]
+                if(annotated!=null)measure.measure(annotated,optionStyle,constraints=textConstraints).size.height
+                else measure.measure(label,optionStyle,constraints=textConstraints).size.height
+            }
+            rowCounts to maxOf(48.dp,with(density){lineHeight.toDp()}+24.dp)
         }
-        val rowHeight=maxOf(48.dp,with(density){lineHeight.toDp()}+24.dp)
+        val starts=rows.runningFold(0){start,count->start+count}
         val row=starts.indexOfLast{it<=index}.coerceIn(0,rows.lastIndex)
         val selectionX by animateFloatAsState((index-starts[row]).toFloat()/rows[row],tween(if(reduce)0 else 200),label="segmented-x")
         val selectionWidth by animateFloatAsState(1f/rows[row],tween(if(reduce)0 else 200),label="segmented-width")
@@ -232,7 +236,11 @@ internal val NativeOptionSpacing = 8.dp
             val interaction=remember{MutableInteractionSource()}
             val itemStyle=optionTextStyles[id]?:style
             val annotated=optionAnnotatedLabels[id]
-            val itemColor=if(id==value)colors.primary else colors.onSurfaceVariant
+            val itemColor=when{
+                !enabled->colors.onSurfaceVariant.copy(alpha=.50f)
+                id==value->colors.primary
+                else->colors.onSurfaceVariant
+            }
             Box(modifier.heightIn(min=rowHeight).selectable(id==value,enabled=enabled,role=Role.Tab,
                 interactionSource=interaction,indication=null,onClick={onChange(id)})
                 .nativePressMotion(interaction,enabled).padding(horizontal=8.dp,vertical=12.dp),contentAlignment=Alignment.Center){
@@ -248,8 +256,8 @@ internal val NativeOptionSpacing = 8.dp
         Canvas(Modifier.matchParentSize()){
             val height=size.height/rows.size
             val x=selectionX*size.width;val y=selectionRow*height;val width=selectionWidth*size.width
-            drawRect(colors.surfaceVariant,Offset(x,y),Size(width,height))
-            drawRect(colors.primary,Offset(x,(y+height-2.dp.toPx()).coerceAtLeast(0f)),Size(width,2.dp.toPx()))
+            drawRect(if(enabled)colors.surfaceVariant else colors.surfaceVariant.copy(alpha=.50f),Offset(x,y),Size(width,height))
+            drawRect(if(enabled)colors.primary else colors.outlineVariant,Offset(x,(y+height-2.dp.toPx()).coerceAtLeast(0f)),Size(width,2.dp.toPx()))
         }
         Column(Modifier.fillMaxWidth().selectableGroup()){
             for((line,count) in rows.withIndex())Row(Modifier.fillMaxWidth()){
@@ -300,18 +308,18 @@ internal fun nativeSegmentRows(count:Int,fits:(perRow:Int)->Boolean):List<Int>{
 
 /** Explanations stay out of the reading flow, but remain available by tap,
  * keyboard activation and accessibility focus; never a hover-only tooltip. */
-@Composable internal fun NativeInfoAction(title:String,explanation:String){
-    NativeInfoAction(title){
+@Composable internal fun NativeInfoAction(title:String,explanation:String,enabled:Boolean=true){
+    NativeInfoAction(title,enabled){
         Text(explanation,Modifier.widthIn(max=300.dp).padding(horizontal=16.dp,vertical=8.dp),style=MaterialTheme.typography.bodySmall)
     }
 }
 
-@Composable internal fun NativeInfoAction(title:String,content:@Composable ColumnScope.()->Unit){
+@Composable internal fun NativeInfoAction(title:String,enabled:Boolean=true,content:@Composable ColumnScope.()->Unit){
     var open by remember{mutableStateOf(false)}
     Box{
-        NativeIconAction(LocalNativeUi.current.text("{0}说明",title),"info",{open=!open})
+        NativeIconAction(LocalNativeUi.current.text("{0}说明",title),"info",{open=!open},enabled=enabled)
         if (LocalNativeSheetPortal.current != null) {
-            NativeSheet(true.takeIf{open},{title},{open=false}){content()}
-        } else DropdownMenu(open,{open=false},content=content)
+            NativeSheet(true.takeIf{open && enabled},{title},{open=false}){content()}
+        } else DropdownMenu(open && enabled,{open=false},content=content)
     }
 }

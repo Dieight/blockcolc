@@ -48,6 +48,8 @@ class OriginalBlockShape internal constructor(val sourceBlockId:String?,val fami
 class OriginalBlockShapes(private val registry:OriginalShapeRegistry=OriginalShapeRegistry.bundled) {
     private val directions=listOf("north","east","south","west")
     private val booleans=setOf("true","false")
+    private val verticalDirections = setOf("up", "down")
+    private val icicleWidths = mapOf("base" to 5, "frustum" to 4, "middle" to 3, "tip_merge" to 3, "tip" to 2)
     private fun words(value:String)=value.split(' ').toSet()
     private val required=mapOf(
         OriginalShapeFamily.CARPET to emptySet(),OriginalShapeFamily.PALE_MOSS to words("bottom east north south west"),
@@ -59,11 +61,13 @@ class OriginalBlockShapes(private val registry:OriginalShapeRegistry=OriginalSha
         OriginalShapeFamily.WALL to words("up north east south west"),OriginalShapeFamily.PANE to directions.toSet(),OriginalShapeFamily.IRON_BARS to directions.toSet(),
         OriginalShapeFamily.DOOR to words("facing open hinge half"),OriginalShapeFamily.TRAPDOOR to words("facing open half"),OriginalShapeFamily.LADDER to words("facing"),
         OriginalShapeFamily.FENCE_GATE to words("facing in_wall open powered"),OriginalShapeFamily.BUTTON to words("face facing powered"),
-        OriginalShapeFamily.PRESSURE_PLATE to words("powered"),OriginalShapeFamily.WEIGHTED_PLATE to words("power"))
+        OriginalShapeFamily.PRESSURE_PLATE to words("powered"),OriginalShapeFamily.WEIGHTED_PLATE to words("power"),
+        OriginalShapeFamily.ICE_CRYSTAL to words("facing"), OriginalShapeFamily.ICICLE to words("attached thickness vertical_direction"))
     private val optional=mapOf(
         OriginalShapeFamily.STAIRS to words("waterlogged"),OriginalShapeFamily.SLAB to words("waterlogged"),OriginalShapeFamily.FENCE to words("waterlogged"),
         OriginalShapeFamily.WALL to words("waterlogged"),OriginalShapeFamily.PANE to words("waterlogged"),OriginalShapeFamily.IRON_BARS to words("waterlogged"),
-        OriginalShapeFamily.DOOR to words("powered"),OriginalShapeFamily.TRAPDOOR to words("powered waterlogged"),OriginalShapeFamily.LADDER to words("waterlogged"))
+        OriginalShapeFamily.DOOR to words("powered"),OriginalShapeFamily.TRAPDOOR to words("powered waterlogged"),OriginalShapeFamily.LADDER to words("waterlogged"),
+        OriginalShapeFamily.ICE_CRYSTAL to words("waterlogged"), OriginalShapeFamily.ICICLE to words("waterlogged"))
     private val strict=OriginalShapeFamily.entries.toSet()-setOf(OriginalShapeFamily.STAIRS,OriginalShapeFamily.SLAB,OriginalShapeFamily.FENCE,OriginalShapeFamily.WALL,
         OriginalShapeFamily.PANE,OriginalShapeFamily.IRON_BARS,OriginalShapeFamily.DOOR,OriginalShapeFamily.TRAPDOOR,OriginalShapeFamily.LADDER)
     private fun lower(s:String)=s.lowercase(Locale.ROOT)
@@ -95,11 +99,14 @@ class OriginalBlockShapes(private val registry:OriginalShapeRegistry=OriginalSha
     private fun valid(f:OriginalShapeFamily,s:Map<String,String>):Boolean {
         val need=required.getValue(f);val extra=optional[f].orEmpty()
         if(s.keys.any{it !in need&&it !in extra}||need.any{it !in s}||extra.any{it in s&&s[it] !in booleans})return false
-        if("facing" in s&&s["facing"] !in directions)return false
+        if ("facing" in s && s["facing"] !in directions &&
+            !(f == OriginalShapeFamily.ICE_CRYSTAL && s["facing"] in verticalDirections)) return false
         fun one(key:String,vararg values:String)=s[key] in values
         fun bool(key:String)=s[key] in booleans
         return when(f) {
             OriginalShapeFamily.CARPET->s.isEmpty()
+            OriginalShapeFamily.ICE_CRYSTAL -> true
+            OriginalShapeFamily.ICICLE -> bool("attached") && s["thickness"] in icicleWidths && s["vertical_direction"] in verticalDirections
             OriginalShapeFamily.PALE_MOSS->bool("bottom")&&directions.all{s[it] in setOf("none","low","tall")}
             OriginalShapeFamily.STAIRS->one("half","bottom","top")&&one("shape","straight","inner_left","inner_right","outer_left","outer_right")
             OriginalShapeFamily.SLAB->one("type","bottom","top","double")
@@ -126,7 +133,8 @@ class OriginalBlockShapes(private val registry:OriginalShapeRegistry=OriginalSha
             OriginalShapeFamily.SLAB->s.getValue("type")
             OriginalShapeFamily.DOOR->"${s["facing"]}|${s["open"]}|${if(s["open"]=="true")s["hinge"]else"closed"}|${s["half"]}"
             OriginalShapeFamily.TRAPDOOR->if(s["open"]=="true")"${s["facing"]}|open|${s["half"]}"else"closed|${s["half"]}"
-            OriginalShapeFamily.LADDER->s.getValue("facing")
+            OriginalShapeFamily.LADDER, OriginalShapeFamily.ICE_CRYSTAL -> s.getValue("facing")
+            OriginalShapeFamily.ICICLE -> "${s["vertical_direction"]}|${s["thickness"]}|${s["attached"]}"
             OriginalShapeFamily.FENCE_GATE->"${s["facing"]}|${s["open"]}|${s["in_wall"]}"
             OriginalShapeFamily.BUTTON->"${s["face"]}|${s["facing"]}|${s["powered"]}"
             OriginalShapeFamily.PRESSURE_PLATE->s.getValue("powered")
@@ -160,18 +168,28 @@ class OriginalBlockShapes(private val registry:OriginalShapeRegistry=OriginalSha
             result+=if(bottom)b(x,8,z,x+8,16,z+8)else b(x,0,z,x+8,8,z+8)
         };return result
     }
-    private fun cross(s:Map<String,String>,width:Int,height:Int,y0:Int,y1:Int):List<BlockBox> {
-        val inset=(16-width)/2;val result=arrayListOf(b(inset,0,inset,inset+width,height,inset+width))
-        for(side in directions)if(s[side]=="true")result+=when(side){
-            "north"->b(inset,y0,0,inset+width,y1,inset);"south"->b(inset,y0,inset+width,inset+width,y1,16)
-            "west"->b(0,y0,inset,inset,y1,inset+width);else->b(inset+width,y0,inset,16,y1,inset+width)
-        };return result
+    private fun cross(s:Map<String,String>,postWidth:Int,armWidth:Int,fence:Boolean=false):List<BlockBox> {
+        val p=(16-postWidth)/2;val a=(16-armWidth)/2
+        // No 'up' property on a fence: stacked cells touch via the full-height post.
+        val result=arrayListOf(b(p,0,p,16-p,16,16-p))
+        fun arm(side:String,y0:Int,y1:Int) {
+            result+=when(side){
+                "north"->b(a,y0,0,16-a,y1,p);"south"->b(a,y0,16-p,16-a,y1,16)
+                "west"->b(0,y0,a,p,y1,16-a);else->b(16-p,y0,a,16,y1,16-a)
+            }
+        }
+        for(side in directions)if(s[side]=="true") {
+            if(fence){arm(side,6,9);arm(side,12,15)}else arm(side,0,16)
+        }
+        return result
     }
     private fun wall(s:Map<String,String>):List<BlockBox> {
         val connected=directions.filter{s[it]!="none"};val height=if(s["up"]=="true"||connected.any{s[it]=="tall"})16 else 12
-        val result=arrayListOf(b(4,0,4,12,height,12))
+        // A straight run without its post uses the same width as its arms.
+        val inset=if(s["up"]=="true")4 else 5
+        val result=arrayListOf(b(inset,0,inset,16-inset,height,16-inset))
         for(side in connected) {val top=if(s[side]=="tall")16 else 12
-            result+=when(side){"north"->b(5,0,0,11,top,4);"south"->b(5,0,12,11,top,16);"west"->b(0,0,5,4,top,11);else->b(12,0,5,16,top,11)}
+            result+=when(side){"north"->b(5,0,0,11,top,inset);"south"->b(5,0,16-inset,11,top,16);"west"->b(0,0,5,inset,top,11);else->b(16-inset,0,5,16,top,11)}
         };return result
     }
     private fun gate(s:Map<String,String>):List<BlockBox> {
@@ -184,14 +202,43 @@ class OriginalBlockShapes(private val registry:OriginalShapeRegistry=OriginalSha
         }
         return boxes.map{rotate(it,s.getValue("facing"))}
     }
+    private fun iceSlice(start: Int, end: Int, radius: Int, direction: String): BlockBox {
+        val low = 8 - radius
+        val high = 8 + radius
+        return when (direction) {
+            "north" -> b(low, low, 16 - end, high, high, 16 - start)
+            "south" -> b(low, low, start, high, high, end)
+            "west" -> b(16 - end, low, low, 16 - start, high, high)
+            "east" -> b(start, low, low, end, high, high)
+            "down" -> b(low, 16 - end, low, high, 16 - start, high)
+            else -> b(low, start, low, high, end, high)
+        }
+    }
+
+    private fun icicle(state: Map<String, String>): List<BlockBox> {
+        val thickness = state.getValue("thickness")
+        val direction = state.getValue("vertical_direction")
+        val radius = icicleWidths.getValue(thickness)
+        val attached = state["attached"] == "true"
+        return buildList {
+            if (attached) add(iceSlice(0, 2, radius + 2, direction))
+            add(iceSlice(if (attached) 2 else 0, 8, radius, direction))
+            add(iceSlice(8, if (thickness == "tip") 13 else 16, radius - 1, direction))
+        }
+    }
+
     private fun boxes(f:OriginalShapeFamily,s:Map<String,String>):List<BlockBox> = when(f) {
+        OriginalShapeFamily.ICE_CRYSTAL -> s.getValue("facing").let { direction ->
+            listOf(iceSlice(0, 5, 4, direction), iceSlice(5, 11, 3, direction), iceSlice(11, 15, 1, direction))
+        }
+        OriginalShapeFamily.ICICLE -> icicle(s)
         OriginalShapeFamily.CARPET->listOf(b(.25,.03125,.25,15.75,1.03125,15.75))
         OriginalShapeFamily.STAIRS->stairs(s)
         OriginalShapeFamily.SLAB->listOf(when(s["type"]){"bottom"->b(0,0,0,16,8,16);"top"->b(0,8,0,16,16,16);else->fullOriginalCell})
-        OriginalShapeFamily.FENCE->cross(s,4,14,4,11)
+        OriginalShapeFamily.FENCE->cross(s,4,2,fence=true)
         OriginalShapeFamily.WALL->wall(s)
-        OriginalShapeFamily.PANE->cross(s,2,16,0,16)
-        OriginalShapeFamily.IRON_BARS->cross(s,4,16,0,16)
+        OriginalShapeFamily.PANE->cross(s,2,2)
+        OriginalShapeFamily.IRON_BARS->cross(s,4,4)
         OriginalShapeFamily.DOOR->listOf(rotate(if(s["open"]=="false")b(0,0,0,16,16,2)else if(s["hinge"]=="left")b(0,0,0,2,16,16)else b(14,0,0,16,16,16),s.getValue("facing")))
         OriginalShapeFamily.TRAPDOOR->if(s["open"]=="false"){val y=if(s["half"]=="bottom")0 else 14;listOf(b(0,y,0,16,y+2,16))}else listOf(rotate(b(0,0,0,16,16,2),s.getValue("facing")))
         OriginalShapeFamily.LADDER->listOf(rotate(b(2,0,0,14,16,2),s.getValue("facing")))

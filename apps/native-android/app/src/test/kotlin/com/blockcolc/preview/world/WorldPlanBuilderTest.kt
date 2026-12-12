@@ -11,7 +11,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.CancellationException
 
-class WorldPlanBuilderTest {
+class WorldPlanBuilderTest : HostWorldTraceTest() {
     private val now=DomainTime.millis("2026-10-25T08:00:00.000Z")
     private fun apply(state:DomainDocument,type:String,vararg fields:Pair<String,Any?>,at:Long=now):DomainDocument {
         val result=DomainEngine.execute(state,DomainEngine.command(type,*fields),at)

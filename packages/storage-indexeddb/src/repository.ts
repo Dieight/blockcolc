@@ -22,6 +22,7 @@ const CURRENT_KEY = "current";
 const REVISION_INDEX = "revision";
 const MAX_ROLLBACK_BACKUPS = 2;
 const ROLLBACK_SUMMARY_PREFIX = 'rollback-summary:';
+const ROLLBACK_ORDER = 'rollback-order';
 
 interface CurrentStateRecord { id: typeof CURRENT_KEY; revision: number; state: DomainState | null }
 interface MetadataRecord { id: "schema"; version: 1 }
@@ -155,10 +156,7 @@ export class IndexedDbStateRepository implements StateRepository, DailyBackupRep
       const actualRevision = current?.revision ?? 0;
       assertMatchingRevision(expectedRevision, actualRevision);
       const rollback = this.newRollback(current?.state ?? null, { reason: "before-import", sourceChecksum: incoming.checksum });
-      const rollbackStore = tx.objectStore(ROLLBACK_STORE);
-      await requestResult(rollbackStore.add(rollback));
-      tx.objectStore(METADATA_STORE).put(rollbackSummaryRecord(rollback));
-      await pruneRollbackBackups(rollbackStore, tx.objectStore(METADATA_STORE));
+      await writeRollbackBackup(tx, rollback);
       if (options.injectFailureAfterRollbackWrite) throw new Error("Injected import replacement failure");
       const nextRevision = actualRevision + 1;
       tx.objectStore(APP_STATE_STORE).put({ id: CURRENT_KEY, revision: nextRevision, state: cloneAndParseState(incoming.payload) } satisfies CurrentStateRecord);
@@ -179,7 +177,7 @@ export class IndexedDbStateRepository implements StateRepository, DailyBackupRep
     try {
       const records = await readRollbackSummaries(tx.objectStore(ROLLBACK_STORE), tx.objectStore(METADATA_STORE));
       await done;
-      return records.sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id));
+      return records;
     } catch(error) { try { tx.abort(); } catch { /* Already closed. */ } await done.catch(()=>undefined); throw error; }
   }
 
@@ -202,10 +200,7 @@ export class IndexedDbStateRepository implements StateRepository, DailyBackupRep
       const currentState = current?.state == null ? null : cloneAndParseState(current.state);
       if (currentState?.activeProjectId !== reason.projectId) throw new Error("Rollback deletion target must be the active project");
       const rollback = this.newRollback(currentState, { reason: "before-delete-active-project", projectId: reason.projectId });
-      const rollbackStore = tx.objectStore(ROLLBACK_STORE);
-      await requestResult(rollbackStore.add(rollback));
-      tx.objectStore(METADATA_STORE).put(rollbackSummaryRecord(rollback));
-      await pruneRollbackBackups(rollbackStore, tx.objectStore(METADATA_STORE));
+      await writeRollbackBackup(tx, rollback);
       const nextRevision = actualRevision + 1;
       store.put({ id: CURRENT_KEY, revision: nextRevision, state: safeState } satisfies CurrentStateRecord);
       await done;
@@ -231,10 +226,7 @@ export class IndexedDbStateRepository implements StateRepository, DailyBackupRep
       const actualRevision = current?.revision ?? 0;
       assertMatchingRevision(expectedRevision, actualRevision);
       const beforeRestore = this.newRollback(current?.state ?? null, { reason: "before-restore", sourceRollbackBackupId: backup.id });
-      const rollbackStore = tx.objectStore(ROLLBACK_STORE);
-      await requestResult(rollbackStore.add(beforeRestore));
-      tx.objectStore(METADATA_STORE).put(rollbackSummaryRecord(beforeRestore));
-      await pruneRollbackBackups(rollbackStore, tx.objectStore(METADATA_STORE));
+      await writeRollbackBackup(tx, beforeRestore);
       const nextRevision = actualRevision + 1;
       const state = backup.state === null ? null : cloneAndParseState(backup.state);
       tx.objectStore(APP_STATE_STORE).put({ id: CURRENT_KEY, revision: nextRevision, state } satisfies CurrentStateRecord);
@@ -390,10 +382,7 @@ export class IndexedDbStateRepository implements StateRepository, DailyBackupRep
       const current = await requestResult<CurrentStateRecord | undefined>(store.get(CURRENT_KEY));
       assertMatchingRevision(expectedRevision, current?.revision ?? 0);
       const rollback = this.newRollback(current?.state ?? null, { reason: 'before-restore', sourceRollbackBackupId: `daily:${backupId}` });
-      const rollbackStore = tx.objectStore(ROLLBACK_STORE);
-      await requestResult(rollbackStore.add(rollback));
-      tx.objectStore(METADATA_STORE).put(rollbackSummaryRecord(rollback));
-      await pruneRollbackBackups(rollbackStore, tx.objectStore(METADATA_STORE));
+      await writeRollbackBackup(tx, rollback);
       const revision = expectedRevision + 1;
       store.put({ id: CURRENT_KEY, revision, state } satisfies CurrentStateRecord);
       tx.objectStore(METADATA_STORE).put({ id: 'last-domain-replacement', revision });
@@ -437,7 +426,7 @@ function rollbackSummaryRecord(backup: RollbackBackup) {
  * Legacy records get their index once. Restore still validates the full state. */
 async function readRollbackSummaries(store: IDBObjectStore, metadata: IDBObjectStore): Promise<RollbackBackupSummary[]> {
   const keys = await requestResult<IDBValidKey[]>(store.getAllKeys());
-  const cached = await requestResult<Array<{id:string;backup?:RollbackBackupSummary}>>(metadata.getAll());
+  const cached = await requestResult<Array<{ id: string; backup?: RollbackBackupSummary; newestFirst?: string[] }>>(metadata.getAll());
   const byId = new Map(cached.filter(item=>item.id.startsWith(ROLLBACK_SUMMARY_PREFIX)).map(item=>[item.id,item.backup]));
   const result: RollbackBackupSummary[] = [];
   for (const key of keys) {
@@ -464,15 +453,26 @@ async function readRollbackSummaries(store: IDBObjectStore, metadata: IDBObjectS
   }
   const expected = new Set(keys.map(key=>`${ROLLBACK_SUMMARY_PREFIX}${String(key)}`));
   for (const item of cached) if(item.id.startsWith(ROLLBACK_SUMMARY_PREFIX)&&!expected.has(item.id))metadata.delete(item.id);
-  return result;
+  const order = cached.find(item => item.id === ROLLBACK_ORDER)?.newestFirst;
+  const positions = new Map(Array.isArray(order) ? order.map((id, index) => [id, index]) : []);
+  const position = (id: string) => positions.get(id) ?? Number.MAX_SAFE_INTEGER;
+  return result.sort((left, right) => position(left.id) - position(right.id)
+    || right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id));
 }
 
-async function pruneRollbackBackups(store: IDBObjectStore, metadata: IDBObjectStore): Promise<void> {
+async function writeRollbackBackup(tx: IDBTransaction, backup: RollbackBackup): Promise<void> {
+  const store = tx.objectStore(ROLLBACK_STORE), metadata = tx.objectStore(METADATA_STORE);
+  await requestResult(store.add(backup));
+  metadata.put(rollbackSummaryRecord(backup));
   const records = await readRollbackSummaries(store, metadata);
-  records
-    .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id))
-    .slice(MAX_ROLLBACK_BACKUPS)
-    .forEach((record) => { store.delete(record.id); metadata.delete(`${ROLLBACK_SUMMARY_PREFIX}${record.id}`); });
+  // The write transaction serializes creation across tabs. Keep the actual
+  // display timestamp and the legacy record shape, but prune by commit order.
+  const ids = [backup.id, ...records.filter(record => record.id !== backup.id).map(record => record.id)];
+  metadata.put({ id: ROLLBACK_ORDER, newestFirst: ids.slice(0, MAX_ROLLBACK_BACKUPS) });
+  for (const id of ids.slice(MAX_ROLLBACK_BACKUPS)) {
+    store.delete(id);
+    metadata.delete(`${ROLLBACK_SUMMARY_PREFIX}${id}`);
+  }
 }
 
 function assertExpectedRevision(value: number): void {

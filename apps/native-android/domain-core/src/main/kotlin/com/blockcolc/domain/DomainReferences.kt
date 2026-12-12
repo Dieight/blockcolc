@@ -48,7 +48,7 @@ internal object DomainReferences {
         if (current != null) {
             check(current.getString("id") !in sessions, "$.activeFocusSession.id", "Duplicate history ID")
             ownership(current.getString("projectId"), current.get("subtaskId"), "$.activeFocusSession", current.opt("deferredSettlement") == true)
-            check(current.getString("projectId") == root.optString("activeProjectId") || current.opt("marathon") == true, "$.activeFocusSession.projectId", "Not active project")
+            check(current.getString("projectId") == root.opt("activeProjectId") || current.opt("marathon") == true, "$.activeFocusSession.projectId", "Not active project")
             check(current.getString("startedAt") >= byProject.getValue(current.getString("projectId")).getString("createdAt"), "$.activeFocusSession.startedAt", "Precedes project")
         }
         check(history.zipWithNext().all { (a, b) -> a.getString("startedAt") <= b.getString("startedAt") }, "$.focusHistory", "History must be chronological")

@@ -113,12 +113,14 @@ class P3GeneratedPacketsTest {
                 surface=SurfaceCoverage(SurfaceEffects.NONE,listOf("native-fluid-surface"),emptyList(),SurfaceOptics(fluidSurface=true)))
             builder.add(OriginalFluids.geometry(water.faceMask,false),material,matrices(1),aux=FloatBuffer.wrap(floatArrayOf(water.packedMetadata.toFloat(),water.packedCorners.toFloat(),0f,0f)),castShadow=false)
             p.loadGenerated(NativeGeneratedScene(listOf(builder.build()),lighting(),SourcePost.NONE,camera(),0,2));e.flushAndWait()
-            val live=p.diagnostics();assertEquals(25,live.getInt("packets"));assertEquals(25,live.getInt("textureCreated")) // 24 RGBA patterns plus white
+            val live=p.diagnostics()
+            assertEquals(OriginalPattern.entries.size+1,live.getInt("packets")) // Original tiles and the fluid packet.
+            assertEquals(OriginalPattern.entries.size+1,live.getInt("textureCreated")) // Original tiles and the white texture.
             assertEquals(2,live.getInt("geometryCreated"))
             p.close();e.flushAndWait();val retired=p.diagnostics();assertEquals(retired.getInt("textureCreated"),retired.getInt("textureDestroyed"));assertEquals(retired.getInt("geometryCreated"),retired.getInt("geometryDestroyed"))
             JSONObject().put("patterns",OriginalPattern.entries.size).put("live",live).put("retired",retired)
         }
-        assertEquals(24,report.getInt("patterns"))
+        assertEquals(30,report.getInt("patterns"))
     }
     @Test fun cloudAndGroundedPrecipitationOwnersRollbackTogetherAfterARealSecondOwnerGpuFailure(){
         onRenderer{p,e->

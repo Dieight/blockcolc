@@ -17,7 +17,7 @@ object OriginalStructureCodec {
     const val MAX_BYTES=8*1024*1024
     private const val MAGIC=0x31534742
     private const val FORMAT=1
-    private const val REVISION=1
+    private const val REVISION=3
     private const val MAX_CELLS=300000
     private fun checkpoint(cancelled:()->Boolean){if(cancelled()||Thread.currentThread().isInterrupted)throw CancellationException("Structure cache superseded")}
     private fun hex(bytes:ByteArray)=bytes.joinToString(""){"%02x".format(it.toInt()and 255)}

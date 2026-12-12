@@ -43,7 +43,7 @@ object NativeEphemeris {
         val c=RAD*((1.914602-t*(.004817+t*.000014))*sm+(.019993-.000101*t)*2*sm*cm+.000289*sm*(3-4*sm*sm))
         val om=RAD*(125.04-1934.136*t);val l=l0+c-RAD*(.00569+.00478*sin(om))
         val e=RAD*(23.439291-t*(.0130042+t*(.00000016-t*.000000504)))+RAD*.00256*cos(om)
-        return Equatorial(atan2(cos(e)*sin(l),cos(l)),asin(sin(e)*sin(l)))
+        return Equatorial(atan2(cos(e)*sin(l),cos(l)),asin((sin(e)*sin(l)).coerceIn(-1.0,1.0)))
     }
     private fun moon(d:Double):Equatorial {
         val t=d/36525
@@ -66,9 +66,9 @@ object NativeEphemeris {
         val deps=(9.20*cos(om)+.57*cos(2*ls)+.10*cos(2*lm)-.09*cos(2*om))/3600
         val eps=RAD*(23.439291-t*(.0130042+t*(.00000016-t*.000000504))+deps)
         val l=RAD*(lp+sl/1e6+dpsi);val b=RAD*(sb/1e6)
-        return Equatorial(atan2(sin(l)*cos(eps)-tan(b)*sin(eps),cos(l)),asin(sin(b)*cos(eps)+cos(b)*sin(eps)*sin(l)),385000.56+sr/1000)
+        return Equatorial(atan2(sin(l)*cos(eps)-tan(b)*sin(eps),cos(l)),asin((sin(b)*cos(eps)+cos(b)*sin(eps)*sin(l)).coerceIn(-1.0,1.0)),385000.56+sr/1000)
     }
-    private fun altitude(h:Double,phi:Double,dec:Double)=asin(sin(phi)*sin(dec)+cos(phi)*cos(dec)*cos(h))
+    private fun altitude(h:Double,phi:Double,dec:Double)=asin((sin(phi)*sin(dec)+cos(phi)*cos(dec)*cos(h)).coerceIn(-1.0,1.0))
     private fun azimuth(h:Double,phi:Double,dec:Double)=(atan2(sin(h),cos(h)*sin(phi)-tan(dec)*cos(phi))/RAD+540)%360
     private fun refraction(altitude:Double):Double {val h=max(0.0,altitude);return .0002967/tan(h+.00312536/(h+.08901179))}
     fun sunPosition(time:Long,coordinates:NativeCoordinates):NativeCelestialPosition {
@@ -78,13 +78,13 @@ object NativeEphemeris {
     }
     fun moonPosition(time:Long,coordinates:NativeCoordinates):NativeCelestialPosition {
         val d=days(time);val c=moon(tt(d));val h=RAD*(280.46061837+360.98564736629*d)+RAD*coordinates.longitude-c.ra
-        val phi=RAD*coordinates.latitude;val geo=altitude(h,phi,c.dec);val alt=geo-asin(6378.14/c.distance*cos(geo))
+        val phi=RAD*coordinates.latitude;val geo=altitude(h,phi,c.dec);val alt=geo-asin((6378.14/c.distance*cos(geo)).coerceIn(-1.0,1.0))
         val pa=atan2(sin(h),tan(phi)*cos(c.dec)-sin(c.dec)*cos(h))
         return NativeCelestialPosition(azimuth(h,phi,c.dec),(alt+refraction(alt))/RAD,c.distance,pa/RAD)
     }
     fun illumination(time:Long):NativeLunarIllumination {
         val d=tt(days(time));val s=sun(d);val m=moon(d)
-        val phi=acos(sin(s.dec)*sin(m.dec)+cos(s.dec)*cos(m.dec)*cos(s.ra-m.ra))
+        val phi=acos((sin(s.dec)*sin(m.dec)+cos(s.dec)*cos(m.dec)*cos(s.ra-m.ra)).coerceIn(-1.0,1.0))
         val inc=atan2(149598000*sin(phi),m.distance-149598000*cos(phi))
         val angle=atan2(cos(s.dec)*sin(s.ra-m.ra),sin(s.dec)*cos(m.dec)-cos(s.dec)*sin(m.dec)*cos(s.ra-m.ra));val waxing=angle<0
         val phase=.5+.5*inc*(if(waxing)-1 else 1)/PI

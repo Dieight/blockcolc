@@ -35,6 +35,8 @@ class RewardPresentationTest {
         repeat(200){queue.preview(false)};assertTrue(queue.take()!!.preview);assertNull(queue.take())
         queue.accept(listOf(event("BirthdayRewardGranted")));assertNull(queue.take(false))
         queue.preview(true);assertEquals(CelebrationKind.GOAL_PREVIEW,queue.take(false)!!.kind)
+        queue.previewAchievement();val achPreview=queue.take(false)!!
+        assertEquals(CelebrationKind.ACHIEVEMENT_PREVIEW,achPreview.kind);assertTrue(achPreview.preview)
         assertEquals(CelebrationKind.BIRTHDAY,queue.take()!!.kind)
     }
 

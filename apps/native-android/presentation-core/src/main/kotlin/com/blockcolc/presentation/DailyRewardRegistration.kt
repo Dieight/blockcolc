@@ -12,18 +12,18 @@ import org.json.JSONObject
  * overdue focus halfway through the pool. */
 object DailyRewardRegistration {
     fun prepare(coordinator:FocusCoordinator,ids:List<String>,blueprint:(String)->JSONObject,
-        requestId:(String)->String,now:Long,onCommitted:(Operation)->Unit={}):Int {
+        requestId:(String)->String,now:Long,prepared:Map<String,JSONObject> = emptyMap(),onCommitted:(Operation)->Unit={}):Int {
         require(ids.size==ids.distinct().size)
         val known=coordinator.load().domain.registeredDailyRewardIds()
         val missing=ids.filter{it !in known}
         if(missing.isEmpty())return 0
-        val values=missing.map{imported(it,blueprint(it))}
+        val values=missing.map{prepared[it]?:prepareBlueprint(it,blueprint(it))}
         onCommitted(coordinator.registerDailyRewardBlueprints(requestId("packaged-pool"),values,now))
         return missing.size
     }
     /** Same build-order adapter as the formal toImportedBlueprint. The
      * packaged voxel stage is a renderer hint, not a domain stage authority. */
-    private fun imported(id:String,raw:JSONObject):JSONObject {
+    fun prepareBlueprint(id:String,raw:JSONObject):JSONObject {
         require(raw.getString("id")==id)
         val source=StrictJson.copy(raw) as JSONObject
         val voxels=source.getJSONArray("voxels")

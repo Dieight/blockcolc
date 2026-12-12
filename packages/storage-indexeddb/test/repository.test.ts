@@ -184,6 +184,54 @@ describe("IndexedDbStateRepository", () => {
     expect(retained).not.toContain(rollbackIds[0]);
   });
 
+  it("retains rollback points by commit order across tabs when the clock ties or moves backward", async () => {
+    let now = new Date("2026-07-24T10:00:00.000Z");
+    const ids = ["z-import", "y-import", "x-delete", "w-restore", "v-abort", "u-daily"];
+    const options = {
+      databaseName: `rotation-clock-${sequence}`, now: () => now,
+      newId: () => { const id = ids.shift(); if (!id) throw new Error("Unexpected rollback"); return id; },
+    };
+    const firstTab = new IndexedDbStateRepository(options);
+    const secondTab = new IndexedDbStateRepository(options);
+    const source = new IndexedDbStateRepository({ databaseName: `rotation-clock-source-${sequence}` });
+    try {
+      await firstTab.save(projectState("Morning"), 0);
+      expect(await firstTab.createDailyBackup("2026-07-23")).not.toBeNull();
+      await source.save(projectState("Imported"), 0);
+      const backup = await source.exportBackup();
+      await firstTab.replaceFromImport(backup, 1);
+      await secondTab.replaceFromImport(backup, 2);
+      expect((await firstTab.listRollbackBackups()).map(item => item.id)).toEqual(["y-import", "z-import"]);
+
+      now = new Date("2026-07-24T08:00:00.000Z");
+      const deleted = projectState("Imported");
+      deleted.projects[0]!.status = "deleted";
+      deleted.activeProjectId = null;
+      const deletion = await secondTab.saveWithRollback(deleted, 3, { type: "before-delete-active-project", projectId: "project-1" });
+      expect(await firstTab.listRollbackBackups()).toMatchObject([
+        { id: deletion.rollbackBackupId, createdAt: now.toISOString() }, { id: "y-import" },
+      ]);
+      const restored = await firstTab.restoreRollback(deletion.rollbackBackupId, deletion.revision);
+      expect((await secondTab.load()).state?.activeProjectId).toBe("project-1");
+      expect((await secondTab.listRollbackBackups()).map(item => item.id)).toEqual([restored.rollbackBackupId, deletion.rollbackBackupId]);
+
+      // A failed transaction cannot replace either of the last two usable points.
+      await expect(firstTab.replaceFromImport(backup, restored.revision, { injectFailureAfterRollbackWrite: true })).rejects.toThrow("Injected");
+      expect((await secondTab.listRollbackBackups()).map(item => item.id)).toEqual([restored.rollbackBackupId, deletion.rollbackBackupId]);
+      const daily = await secondTab.restoreDailyBackup("2026-07-23", restored.revision);
+      expect((await firstTab.load()).state?.projects[0]?.title).toBe("Morning");
+      expect((await firstTab.listRollbackBackups()).map(item => item.id)).toEqual([daily.rollbackBackupId, restored.rollbackBackupId]);
+      // Reopening through another connection still allows the displayed latest point to be restored.
+      const reopened = new IndexedDbStateRepository({ ...options, newId: () => "final" });
+      try {
+        await reopened.restoreRollback(daily.rollbackBackupId, daily.revision);
+        expect((await secondTab.load()).state?.projects[0]?.title).toBe("Imported");
+      } finally { reopened.close(); }
+    } finally {
+      firstTab.close(); secondTab.close(); source.close();
+    }
+  });
+
   it("imports into an empty installation and can restore the empty state", async () => {
     const source = new IndexedDbStateRepository({ databaseName: `fresh-export-${sequence}` });
     await source.save(projectState("Recovered"), 0);

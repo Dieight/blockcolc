@@ -101,25 +101,31 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val quality=s.preferences.lightingQuality
     val openingQuality=if(quality=="auto")remember(context){automaticQuality(context)}else quality
     val openingLook=WorldOpeningLook.from(s.preferences.worldDisplayMode,s.preferences.singleBuildingBackdrop)
-    val celebrations=runtime.celebrations
-    var celebration by remember(celebrations){mutableStateOf<WorldInterfaceObject?>(null)}
-    val safeToCelebrate=foreground&&frameReady&&openingReleased&&!movingClock&&page=="timer"&&memory.edit==null&&memory.draft.section.isEmpty()
-    LaunchedEffect(celebrations.version,safeToCelebrate,celebration){
-        if(!safeToCelebrate||celebration!=null)return@LaunchedEffect
-        val burst=celebrations.takeIf{it.peek()!=null}?.take()?:return@LaunchedEffect
-        val completed=if(burst.kind==com.blockcolc.presentation.CelebrationKind.BUILDING)celebrations.completion()else null
-        val label=when(burst.kind){
-            com.blockcolc.presentation.CelebrationKind.BIRTHDAY->if(english)"Happy birthday"else"生日快乐"
-            com.blockcolc.presentation.CelebrationKind.BUILDING,com.blockcolc.presentation.CelebrationKind.BUILDING_PREVIEW->if(english)"Building completed"else"建筑落成"
-            com.blockcolc.presentation.CelebrationKind.ACHIEVEMENT->if(english)"Achievement unlocked"else"达成新成就"
-            else->if(english)"Daily goal reached"else"今日目标达成"
-        }
-        celebration=WorldInterfaceObject("celebration/"+burst.serial,WorldInterfaceRole.METER,label,completed?.title.orEmpty())
-        if(completed!=null)celebrations.closeCompletion()
-        com.blockcolc.preview.ui.NativeTactileAudio.chime(context)
+    val celebrations = runtime.celebrations
+    val safeToCelebrate = foreground && frameReady && openingReleased && !movingClock && page == "timer" &&
+        s.reportPool == null && !s.busy && s.error == null && !s.refreshRequired &&
+        memory.edit == null && memory.draft.section.isEmpty()
+    val presenting = celebrations.presenting
+    LaunchedEffect(celebrations.version, safeToCelebrate, presenting) {
+        if (safeToCelebrate && presenting == null) celebrations.present(worldReady = true, allowMilestone = true)
     }
-    LaunchedEffect(celebration,safeToCelebrate){
-        if(celebration!=null&&safeToCelebrate){delay(3200);celebration=null}
+    val celebration = remember(presenting, english) {
+        presenting?.let { burst ->
+            val label = when (burst.kind) {
+                com.blockcolc.presentation.CelebrationKind.BIRTHDAY -> if (english) "Happy birthday" else "生日快乐"
+                com.blockcolc.presentation.CelebrationKind.BUILDING,
+                com.blockcolc.presentation.CelebrationKind.BUILDING_PREVIEW -> if (english) "Building completed" else "建筑落成"
+                com.blockcolc.presentation.CelebrationKind.ACHIEVEMENT -> if (english) "Achievement unlocked" else "达成新成就"
+                else -> if (english) "Daily goal reached" else "今日目标达成"
+            }
+            WorldInterfaceObject("celebration/" + burst.serial, WorldInterfaceRole.METER, label, burst.completion?.title.orEmpty())
+        }
+    }
+    LaunchedEffect(presenting, safeToCelebrate) {
+        if (presenting == null || !safeToCelebrate) return@LaunchedEffect
+        com.blockcolc.preview.ui.NativeTactileAudio.chime(context)
+        delay(3200)
+        celebrations.finish(presenting.serial)
     }
     // The first frame of a new phase must use its own clock sample. The idle screen
     // may have been on display for minutes before the user starts this session.
@@ -390,7 +396,10 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         if(!openingReleased) WorldOpeningLayer(currentOutline,preparedOutline,startupScene,
             geometryReady=geometryReady&&!openingFailed,frameReady=frameReady&&s.ready&&!openingFailed,
             foreground=foreground,reduceMotion=LocalNativeUi.current.reduceMotion,
-            english=english,onSettings=if(s.ready&&page=="timer"&&pageDepth==WorldPageDepth.WORLD&&activeSheet==null){{travel("settings")}}else null,
+            english=english,onSettings = if (s.ready && page == "timer" && pageDepth == WorldPageDepth.WORLD &&
+                activeSheet == null && (openingFailed || startupScene.shot != WorldInterfaceShot.REPORT)) {
+                { travel("settings") }
+            } else null,
             showReadouts=s.ready&&pageDepth==WorldPageDepth.WORLD&&activeSheet==null,
             onRetry=if(openingFailed)::retryWorld else null,
             onHandoff={openingReleased=true})

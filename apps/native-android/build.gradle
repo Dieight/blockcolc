@@ -7,7 +7,7 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose' version '2.0.21' apply false
 }
 
-def jsonCoreProjects=['domain-core','state-store','focus-core','presentation-core','world-core']
+def jsonCoreProjects=['domain-core','state-store','focus-core','presentation-core','world-core','export-core']
 tasks.register('testAndroidJsonAbiChecker',Exec){
     workingDir rootProject.projectDir
     commandLine 'node','--test','tools/check-android-json-abi.test.mjs'

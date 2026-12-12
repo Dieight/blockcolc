@@ -99,7 +99,7 @@ internal val LocalNativeSystemBarPolicy=staticCompositionLocalOf<NativeSystemBar
 
 /** Explicit app theme also owns system-bar ink, including a modal's separate
  * window. Following only the device theme is wrong for manual Light/Dark. */
-@Composable internal fun NativeWindowAppearance(){
+@Composable internal fun NativeWindowAppearance(sheetCoversStatusBar:Boolean=false){
     val view=LocalView.current
     if(view.isInEditMode)return
     val dialogWindow=(view as? DialogWindowProvider)?.window
@@ -110,14 +110,17 @@ internal val LocalNativeSystemBarPolicy=staticCompositionLocalOf<NativeSystemBar
     val immersive=policy?.immersive
     val darkScrim=policy?.darkStatusScrim==true&&dialogWindow==null
     val darkInk=MaterialTheme.colorScheme.onBackground.luminance()<.5f
-    SideEffect{WindowCompat.getInsetsController(window,window.decorView).apply{
-        isAppearanceLightStatusBars=darkInk&&!darkScrim;isAppearanceLightNavigationBars=darkInk
-        if(dialogWindow!=null&&immersive!=null){
-            applyNativeCutoutPolicy(window)
-            systemBarsBehavior=androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if(immersive)hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())else show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+    SideEffect{
+        if(dialogWindow!=null)prepareNativeDialogWindow(window)
+        WindowCompat.getInsetsController(window,window.decorView).apply{
+            isAppearanceLightStatusBars=if(dialogWindow!=null)darkInk&&sheetCoversStatusBar else darkInk&&!darkScrim
+            isAppearanceLightNavigationBars=darkInk
+            if(dialogWindow!=null&&immersive!=null){
+                systemBarsBehavior=androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if(immersive)hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())else show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
         }
-    }}
+    }
 }
 
 /** The timer world may extend behind the status bar; ordinary navigation still
@@ -148,7 +151,39 @@ internal fun prepareNativeMainWindow(window:android.view.Window){
     applyNativeCutoutPolicy(window)
     window.statusBarColor=android.graphics.Color.TRANSPARENT
     window.navigationBarColor=android.graphics.Color.TRANSPARENT
-    if(android.os.Build.VERSION.SDK_INT>=29)window.isNavigationBarContrastEnforced=false
+    if(android.os.Build.VERSION.SDK_INT>=29){
+        window.isStatusBarContrastEnforced=false
+        window.isNavigationBarContrastEnforced=false
+    }
+}
+
+/** Floating translucent dialogs keep cross-window blur enabled, so PhoneWindow
+ * skips non-floating edge-to-edge flags and keeps fitInsetsTypes on the system
+ * bars unless cleared explicitly. */
+@Suppress("DEPRECATION")
+internal fun prepareNativeDialogWindow(window:android.view.Window){
+    WindowCompat.setDecorFitsSystemWindows(window,false)
+    val requiredFlags=android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+        android.view.WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR or
+        android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
+    val layout=window.attributes
+    var changed=false
+    if((layout.flags and requiredFlags)!=requiredFlags){
+        layout.flags=layout.flags or requiredFlags
+        changed=true
+    }
+    if(android.os.Build.VERSION.SDK_INT>=30){
+        if(layout.fitInsetsTypes!=0){layout.fitInsetsTypes=0;changed=true}
+        if(layout.fitInsetsSides!=0){layout.fitInsetsSides=0;changed=true}
+    }
+    if(changed)window.attributes=layout
+    applyNativeCutoutPolicy(window)
+    if(window.statusBarColor!=android.graphics.Color.TRANSPARENT)window.statusBarColor=android.graphics.Color.TRANSPARENT
+    if(window.navigationBarColor!=android.graphics.Color.TRANSPARENT)window.navigationBarColor=android.graphics.Color.TRANSPARENT
+    if(android.os.Build.VERSION.SDK_INT>=29){
+        if(window.isStatusBarContrastEnforced)window.isStatusBarContrastEnforced=false
+        if(window.isNavigationBarContrastEnforced)window.isNavigationBarContrastEnforced=false
+    }
 }
 
 private fun applyNativeCutoutPolicy(window:android.view.Window){

@@ -106,6 +106,33 @@ describe("axis-aligned block geometry", () => {
     }
   });
 
+  it("turns both cuboids and locally rotated planes around the blockstate Z axis", () => {
+    const manifest = pack({
+      "assets/test/blockstates/ice.json": json({ variants: {
+        "up=false": { model: "test:block/ice" },
+        "up=true": { model: "test:block/ice", z: 180 },
+      } }),
+      "assets/test/models/block/ice.json": json({
+        elements: [
+          { from: [2, 12, 4], to: [8, 16, 12], faces: { up: { texture: "test:block/stone", cullface: "up" } } },
+          {
+            from: [5, 4, 8], to: [11, 16, 8],
+            rotation: { origin: [8, 8, 8], axis: "y", angle: 45 },
+            faces: { north: { texture: "test:block/stone" } },
+          },
+        ],
+      }),
+      "assets/test/textures/block/stone.png": png16(),
+    });
+    expect(resolveBlockGeometry(manifest, "test:ice", { up: "true" })).toMatchObject({
+      status: "resolved_geometry",
+      elements: [
+        { from: [8, 0, 4], to: [14, 4, 12], faces: { down: { cullFace: "down" } } },
+        { blockRotation: { x: 0, y: 0, z: 180 }, faces: { north: { rotation: 0 } } },
+      ],
+    });
+  });
+
   it("keeps UV lock separate from blockstate geometry rotation", () => {
     const manifest = pack({
       "assets/test/blockstates/uv.json": json({ variants: {

@@ -183,3 +183,132 @@ test('cloud backup restores the habit duration and round target with the workspa
   const restored = f.store.restore(f.session, { revision: current.revision, requestId: 'test-restore-prefs' });
   assert.deepEqual(JSON.parse(restored.entries['@preferences']), prefs);
 });
+
+test('out-of-order focusHistory never double-counts overlapping external backfill intervals', async t => {
+  const f = await fixture(t);
+  const created = execute(createInitialState(), {
+    type: 'CreateHabitProject', projectId: 'writing', title: 'Writing',
+    blueprintId: 'builtin-timber-house', targetRounds: 10,
+  }, { now: () => new Date(start - minute) });
+  assert.equal(created.ok, true);
+  f.push({ ...splitDomain(created.state).entries, '@preferences': canonical(prefs) });
+  f.advance(200 * minute);
+  // Seed history out of chronological order: later interval first, then earlier interval.
+  assert.equal(f.offline('later', 100, 125, 'Writing').focusMs, 25 * minute);
+  assert.equal(f.offline('earlier', 0, 25, 'Writing').focusMs, 25 * minute);
+  // Backfill spanning both must only accept [25..100] (75m) + [125..130] (5m) = 80m.
+  const span = f.offline('spanning', 0, 130, 'Writing');
+  assert.equal(span.focusMs, 80 * minute);
+  const total = f.workspace().focusHistory.reduce((sum, row) => sum + row.actualDurationMs, 0);
+  assert.equal(total, 130 * minute);
+});
+
+
+test('external focus starts the next habit building with a valid decay anchor', async t => {
+  const f = await fixture(t);
+  const setup = execute(createInitialState('UTC'), { type: 'EnableDecay',
+    damagePerMissedPlannedDayBasisPoints: 100, gracePlannedDays: 0 }, { now: () => new Date(start) });
+  assert.equal(setup.ok, true);
+  f.push({ ...splitDomain(setup.state).entries, '@preferences': canonical({ ...prefs, habitTargetRounds: 10 }) });
+  f.advance(400 * minute);
+  const first = f.offline('first-building', 100, 350);
+  assert.equal(first.rounds, 10);
+  assert.equal(f.workspace().projectConditions[0].inactivityAnchorAt, null);
+  // Backfilling an earlier round must not date the new building before its predecessor.
+  assert.equal(f.offline('next-building', 0, 25).rounds, 1);
+  const state = f.workspace();
+  assert.equal(state.projects[0].habit.cycleNumber, 2);
+  assert.equal(state.projects[0].habit.awaitingNextBuilding, false);
+  assert.equal(state.projectConditions[0].inactivityAnchorAt, stamp(350));
+  assert.equal(state.projectConditions[0].assessedMissedPlannedDays, 0);
+});
+
+test('holiday backfill credits the actual round even with later history and a separate daily threshold', async t => {
+  const f = await fixture(t);
+  const holiday = Date.parse('2026-11-01T23:25:00.000Z');
+  const from = (holiday - start) / minute;
+  const configured = execute(createInitialState('UTC'), { type: 'SetDailyGoal',
+    date: '2026-11-01', targetPomodoros: 1 }, { now: () => new Date(holiday) });
+  assert.equal(configured.ok, true);
+  f.push({ ...splitDomain(configured.state).entries, '@preferences': canonical(prefs) });
+  // A later, ordinary day already exists; the November 1/2 settlement spans midnight.
+  assert.equal(f.offline('later-day', -60, -35).rounds, 1);
+  assert.equal(f.offline('holiday-backfill', from, from + 80).rounds, 3);
+  const state = f.workspace();
+  const first = state.focusHistory.find(row => row.completedLocalDate === '2026-11-01' && row.external.credited);
+  assert.ok(first);
+  assert.deepEqual(state.holidayRewards.map(reward => reward.holidayId).sort(), ['day-of-dead', 'halloween']);
+  assert.ok(state.holidayRewards.every(reward => reward.sourceSessionId === first.id && reward.awardedAt === first.completedAt));
+  assert.equal(state.dailyGoals.find(goal => goal.date === '2026-11-01').reachedAt, first.completedAt);
+  assert.equal(f.offline('holiday-backfill', from, from + 80).rounds, 3);
+  assert.equal(f.workspace().holidayRewards.length, 2);
+});
+
+test('idle freezes the final interval, releases native focus and retries credit exactly once', async t => {
+  const f = await fixture(t);
+  const { store, session, partner } = f;
+  f.push(splitDomain(createInitialState('UTC')).entries);
+  const frame = { state: 'focus', sessionId: 'reading', sequence: 1 };
+  const idle = { ...frame, state: 'idle', sequence: 2 };
+  store.integrations.report(partner, frame);
+  f.advance(40_000);
+  // Exercise ordinary transaction failure in isolation, even after all writes succeeded.
+  const record = store.integrations.record.bind(store.integrations);
+  t.mock.method(store.integrations, 'record', (...args) => {
+    record(...args);
+    throw new Error('simulated interrupted credit');
+  });
+  const before = store.head(session.user).revision;
+  assert.throws(() => store.integrations.report(partner, idle), { code: 'FOCUS_SETTLEMENT_PENDING', status: 503 });
+  assert.equal(store.head(session.user).revision, before);
+  assert.equal(f.workspace().focusHistory.length, 0);
+  assert.equal(store.integrations.externalBusy(session.user), false);
+  assert.deepEqual(store.integrations.nativeStart(session, { generation: store.head(session.user).execution, request: 'native-focus' }), { ok: true });
+  store.integrations.nativeCancel(session, { request: 'native-focus' });
+  const note = execute(f.workspace(), { type: 'AddQuickNote', noteId: 'memo', text: 'Still synced' }, { now: () => new Date(start + minute) });
+  assert.equal(note.ok, true);
+  f.push(splitDomain(note.state).entries);
+  assert.throws(() => store.integrations.report(partner, idle), { code: 'FOCUS_SETTLEMENT_PENDING' });
+  assert.equal(store.integrations.record.mock.callCount(), 1); // repeated requests respect backoff
+  f.advance(minute);
+  // A fresh service object can recover from disk without the integration resending times.
+  const reopened = new CloudStore(store.directory, { clock: store.clock });
+  try {
+    reopened.integrations.sweep();
+    const settled = reopened.integrations.report(partner, idle);
+    assert.equal(settled.settled, true);
+    assert.equal(settled.focusMs, 40_000);
+    const revision = reopened.head(session.user).revision;
+    assert.deepEqual(reopened.integrations.report(partner, idle), settled);
+    assert.equal(reopened.head(session.user).revision, revision);
+    assert.equal(f.workspace().focusHistory.length, 1);
+    assert.equal(f.workspace().quickNotes[0].id, 'memo');
+  } finally { reopened.close(); }
+});
+
+test('an expired run never blocks restore or applies pending credit to the restored workspace', async t => {
+  const f = await fixture(t);
+  const { store, session, partner } = f;
+  f.push(splitDomain(createInitialState('UTC')).entries);
+  store.capture(session.user);
+  const frame = { state: 'focus', sessionId: 'before-restore', sequence: 1 };
+  store.integrations.report(partner, frame);
+  f.advance(25_000);
+  store.integrations.report(partner, { ...frame, sequence: 2 });
+  f.advance(91_000);
+  assert.equal(store.integrations.externalBusy(session.user), false); // independent of the sweeper
+  const record = t.mock.method(store.integrations, 'record', () => { throw new Error('credit unavailable'); });
+  store.integrations.sweep();
+  assert.equal(record.mock.callCount(), 1);
+  const head = store.head(session.user);
+  const restored = store.restore(session, { revision: head.revision, requestId: 'restore-after-external' });
+  assert.notEqual(restored.epoch, head.epoch);
+  const next = { ...frame, sessionId: 'after-restore' };
+  assert.equal(store.integrations.report(partner, next).accepted, true);
+  const old = { ...frame, state: 'idle', sequence: 3 };
+  assert.throws(() => store.integrations.report(partner, old), { code: 'WORKSPACE_REPLACED', status: 409 });
+  assert.throws(() => store.integrations.report(partner, old), { code: 'WORKSPACE_REPLACED' });
+  assert.equal(store.integrations.runFor(session.user).session, 'after-restore');
+  assert.equal(f.workspace().focusHistory.length, 0);
+  assert.equal(record.mock.callCount(), 1);
+});

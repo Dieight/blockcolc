@@ -274,11 +274,14 @@ export function createFocusFlow(ports: FocusFlowPorts) {
       if (paused) ports.writePlan(paused);
       const result = await ports.dispatch({ type: 'CancelFocus', interruptionCategory }, { deferRefresh: true });
       if (!result.ok) { if (paused) ports.writePlan(plan); return; }
-      if (plan && (plan.totalRounds > 1 || plan.mode === 'marathon')) {
+      if (plan && plan.totalRounds > 1) {
         const { breakStartedAt: _breakStartedAt, breakEndsAt: _breakEndsAt, endAfterBreak: _endAfterBreak,
           automaticContinuation: _automaticContinuation, ...withoutAuthorization } = plan;
         ports.writePlan({ ...withoutAuthorization, status: 'ready', hasStarted: true, currentSessionId: undefined });
-      } else ports.writePlan(null);
+      } else {
+        ports.writePlan(null);
+        if (plan?.mode === 'marathon') ports.resetDraftMode();
+      }
       ports.refresh?.();
       ports.closeEnding();
     }),

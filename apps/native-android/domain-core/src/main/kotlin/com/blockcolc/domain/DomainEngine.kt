@@ -31,12 +31,19 @@ object DomainEngine {
             state.updateActiveFocus(view,before)?.let{return@section DomainOutcome(true,it,mutation.events.map(StrictJson::render))}
         }
         when(type) {
-            "SwitchActiveProject", "CompleteFocus", "CompleteFocusEarly", "ReportSubtaskProgress", "ReportMarathonFocus",
-            "RecordFocusBackgrounded", "RecordFocusForegrounded" -> {
+            "SwitchActiveProject", "CompleteFocus", "CompleteFocusEarly", "FinishExtendedRound", "CancelFocus",
+            "ReportSubtaskProgress", "ReportMarathonFocus",
+            "RecordFocusBackgrounded", "RecordFocusForegrounded", "ConfigureFocusIntegrity", "GrantFocusLifecycleExemption",
+            "SetDailyGoal", "DisableDailyGoal",
+            "AddQuickNote", "SetQuickNoteCompleted", "RenameQuickNote", "DeleteQuickNote",
+            "RenameProject", "AddSubtask", "RemoveSubtask", "RenameSubtask", "ReorderSubtasks",
+            "ConfigureCalendar", "ConfigureBirthday", "ObserveBirthday",
+            "ConfigureWorldEnvironment", "EnableDecay", "DisableDecay", "AssessDecay",
+            "RenameBuildingBlueprint" -> {
                 var events = emptyList<String>()
                 val result = state.editRetainingBlueprints { view ->
                     val mutation = DomainMutation(view, StrictJson.copy(command) as JSONObject, DomainTime.format(nowMs))
-                    check(if (type == "SwitchActiveProject") TaskCommands.run(mutation) else FocusCommands.run(mutation))
+                    check(TaskCommands.run(mutation) || FocusCommands.run(mutation) || PolicyCommands.run(mutation))
                     events = mutation.events.map(StrictJson::render)
                 }
                 if (result != null) return@section DomainOutcome(true, if (result == state) state else result, events)
@@ -56,8 +63,20 @@ object DomainEngine {
         PipelineCost.section("domain.import-decoration-pool"){
             try{
                 require(blueprints.size in 1..256)
-                val root=state.json()
                 val now=DomainTime.format(nowMs)
+                val known=state.registeredDailyRewardIds()
+                if(blueprints.none{it.optString("id") in known}){
+                    val events=ArrayList<String>()
+                    val fast=state.editRetainingBlueprints(allowNewDecorations=true){root->
+                        for(blueprint in blueprints){
+                            val mutation=DomainMutation(root,command("ImportDecorationBlueprint","blueprint" to blueprint),now)
+                            check(TaskCommands.run(mutation))
+                            events.addAll(mutation.events.map(StrictJson::render))
+                        }
+                    }
+                    if(fast!=null)return@section DomainOutcome(true,if(fast==state)state else fast,events)
+                }
+                val root=state.json()
                 val events=ArrayList<String>()
                 for(blueprint in blueprints){
                     val mutation=DomainMutation(root,command("ImportDecorationBlueprint","blueprint" to blueprint),now)

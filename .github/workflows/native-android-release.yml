@@ -1,15 +1,14 @@
 name: Native Android signed candidate
 
 on:
-  push:
-    branches:
-      - codex/native-actions
-    paths-ignore:
-      - '**/*.md'
   workflow_dispatch:
     inputs:
       source_branch:
         description: Approved source branch (leave empty to build main)
+        required: false
+        type: string
+      expected_source_sha:
+        description: Reviewed 40-character source commit (required for real non-main candidates)
         required: false
         type: string
       publish_test_release:
@@ -21,7 +20,7 @@ on:
         default: false
         type: boolean
       stop_on_test_failure:
-        description: Stop at the first failure when retrying the stable host checks
+        description: Stop at the first failure when retrying the host checks
         default: false
         type: boolean
       verify_credentials:
@@ -83,24 +82,6 @@ jobs:
           overwrite: true
           retention-days: 7
 
-  verify-weather:
-    name: Verify weather credentials are available
-    if: github.event_name == 'workflow_dispatch' && inputs.verify_credentials && github.ref == 'refs/heads/main' && github.ref_protected
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    environment: native-release-build
-    steps:
-      - name: Check weather credential format
-        env:
-          WEATHER_HOST: ${{ secrets.BLOCKCOLC_WEATHER_HOST }}
-          WEATHER_KEY: ${{ secrets.BLOCKCOLC_WEATHER_KEY }}
-        run: |
-          if [[ ! "$WEATHER_HOST" =~ ^[a-zA-Z0-9.-]+\.qweatherapi\.com$ || ! "$WEATHER_KEY" =~ ^[0-9a-fA-F]{32}$ ]]; then
-            echo "::error::The weather host or key is missing or invalid."
-            exit 1
-          fi
-          echo "Weather credentials are configured."
-
   verify-signing:
     name: Verify the official signing key
     if: github.event_name == 'workflow_dispatch' && inputs.verify_credentials && github.ref == 'refs/heads/main' && github.ref_protected
@@ -137,9 +118,7 @@ jobs:
 
   plan:
     name: Select the source commit and release channel
-    if: >-
-      github.event_name == 'push' ||
-      (github.ref == 'refs/heads/main' && github.ref_protected && !inputs.verify_credentials)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected && !inputs.verify_credentials
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -156,6 +135,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -167,12 +149,29 @@ jobs:
           REHEARSE: ${{ inputs.rehearse }}
           PUBLISH_TEST: ${{ inputs.publish_test_release }}
         run: node apps/native-android/tools/plan-native-release.mjs
+      - name: Bind the release to the reviewed commit
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_source_sha }}
+          PLANNED_SHA: ${{ steps.plan.outputs.source_sha }}
+          SOURCE_BRANCH: ${{ steps.plan.outputs.source_branch }}
+          REHEARSAL: ${{ steps.plan.outputs.rehearsal }}
+        run: |
+          if [[ "$REHEARSAL" != true && "$SOURCE_BRANCH" != main && -z "$EXPECTED_SHA" ]]; then
+            echo "::error::Set expected_source_sha to the reviewed source commit."
+            exit 1
+          fi
+          if [[ -n "$EXPECTED_SHA" ]]; then
+            [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$PLANNED_SHA" ]] || {
+              echo "::error::The branch head differs from the reviewed commit."
+              exit 1
+            }
+          fi
 
   compile:
     name: Test and build unsigned candidate
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     environment: ${{ needs.plan.outputs.rehearsal == 'true' && 'native-ci-rehearsal' || 'native-release-build' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -187,9 +186,14 @@ jobs:
         with:
           working_directory: release-source
           cache_dependencies: 'false'
-      - name: Run checkpoint tests
+      - name: Run checkpoint and cloud tests at the candidate commit
         working-directory: release-source
-        run: npm run test:fast
+        env:
+          SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          npm run test:fast
+          npm --prefix services/cloud test
       - name: Build and test the candidate
         working-directory: release-source
         env:
@@ -198,41 +202,26 @@ jobs:
           VERSION_CODE: ${{ needs.plan.outputs.version_code }}
           BETA_NUMBER: ${{ needs.plan.outputs.beta_number }}
           BETA_TARGET: ${{ needs.plan.outputs.beta_target }}
-          REHEARSAL: ${{ needs.plan.outputs.rehearsal }}
-          WEATHER_HOST: ${{ secrets.BLOCKCOLC_WEATHER_HOST }}
-          WEATHER_KEY: ${{ secrets.BLOCKCOLC_WEATHER_KEY }}
           STOP_ON_TEST_FAILURE: ${{ inputs.stop_on_test_failure }}
         run: |
           [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
-          umask 077
-          weather_file=$(mktemp "$RUNNER_TEMP/blockcolc-weather.XXXXXX")
-          trap 'rm -f -- "$weather_file"' EXIT
-          if [[ "$REHEARSAL" == true ]]; then
-            WEATHER_HOST=ci-rehearsal.qweatherapi.com
-            WEATHER_KEY=00000000000000000000000000000000
-          fi
-          [[ "$WEATHER_HOST" =~ ^[a-zA-Z0-9.-]+\.qweatherapi\.com$ && "$WEATHER_KEY" =~ ^[0-9a-fA-F]{32}$ ]]
-          printf 'API HOST: %s\nAPI KEY: %s\n' "$WEATHER_HOST" "$WEATHER_KEY" > "$weather_file"
-          args=(-PnativeUpgradeCandidate=true -PnativeExternalSigning=true "-PnativeWeatherConfigFile=$weather_file")
+          args=(-PnativeUpgradeCandidate=true -PnativeExternalSigning=true)
           if [[ -n "$BETA_NUMBER" ]]; then
             args+=("-PnativeBetaNumber=$BETA_NUMBER" "-PnativeBetaVersionCode=$VERSION_CODE" "-PnativeBetaTargetVersion=$BETA_TARGET")
           else
             args+=("-PnativeReleaseVersionCode=$VERSION_CODE")
           fi
-          checks=(:focus-core:test :platform-updates:testReleaseUnitTest :app:testReleaseUnitTest)
-          if [[ -z "$BETA_NUMBER" ]]; then
-            checks=(:nativeReleaseHostChecks)
-            if [[ "$STOP_ON_TEST_FAILURE" != true && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
-              args+=(--continue)
-            fi
+          if [[ "$STOP_ON_TEST_FAILURE" != true && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
+            args+=(--continue)
           fi
           bash apps/android/android/gradlew -p apps/native-android --no-daemon --max-workers=2 \
-            -PmatcPath="$BLOCKCOLC_MATC" "${args[@]}" "${checks[@]}" :app:assembleRelease
+            -PmatcPath="$BLOCKCOLC_MATC" "${args[@]}" :nativeReleaseHostChecks :app:assembleRelease
           mkdir -p "$RUNNER_TEMP/unsigned"
           cp apps/native-android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned/unsigned.apk"
           sha=$(sha256sum "$RUNNER_TEMP/unsigned/unsigned.apk" | cut -d ' ' -f 1)
           jq -n --arg commit "$SOURCE_SHA" --arg version "$VERSION" --arg code "$VERSION_CODE" --arg sha "$sha" \
-            '{commit:$commit, version:$version, versionCode:$code, unsignedSha256:$sha}' \
+            '{commit:$commit, version:$version, versionCode:$code, unsignedSha256:$sha,
+              checks:{commit:$commit, checkpoint:true, cloud:true, nativeReleaseHostChecks:true}}' \
             > "$RUNNER_TEMP/unsigned/candidate.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -252,7 +241,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -279,7 +268,8 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           receipt="$RUNNER_TEMP/unsigned/candidate.json"
           jq -e --arg sha "$SOURCE_SHA" --arg version "$VERSION" --arg code "$VERSION_CODE" \
-            '.commit == $sha and .version == $version and .versionCode == $code' "$receipt" >/dev/null
+            '.commit == $sha and .version == $version and .versionCode == $code and
+             .checks == {commit:$sha, checkpoint:true, cloud:true, nativeReleaseHostChecks:true}' "$receipt" >/dev/null
           source_sha=$(jq -er '.unsignedSha256 | select(test("^[0-9a-f]{64}$"))' "$receipt")
           echo "$source_sha  $RUNNER_TEMP/unsigned/unsigned.apk" | sha256sum -c -
           directory=$(mktemp -d "$RUNNER_TEMP/blockcolc-signing.XXXXXX")
@@ -305,10 +295,15 @@ jobs:
           REHEARSAL_SIGNER: ${{ vars.BLOCKCOLC_REHEARSAL_SIGNER_SHA256 }}
         run: |
           receipt="$RUNNER_TEMP/unsigned/candidate.json"
+          # Read source-branch catalog and version metadata to stay consistent with plan.
+          # blockcolc-cloud-ca.pem stays pinned against protected main as the TLS root trust anchor.
           if [[ "$SOURCE_SHA" != "$GITHUB_SHA" ]]; then
             export BLOCKCOLC_BLUEPRINT_MANIFEST="$RUNNER_TEMP/source-blueprints.json"
             gh api "repos/$GITHUB_REPOSITORY/contents/docs/assets/local-blueprints-manifest.json?ref=$SOURCE_SHA" --jq .content \
               | base64 --decode > "$BLOCKCOLC_BLUEPRINT_MANIFEST"
+            export BLOCKCOLC_VERSION_FILE="$RUNNER_TEMP/source-version.json"
+            gh api "repos/$GITHUB_REPOSITORY/contents/version.json?ref=$SOURCE_SHA" --jq .content \
+              | base64 --decode > "$BLOCKCOLC_VERSION_FILE"
           fi
           args=(--upgrade-candidate)
           if [[ -n "$BETA_NUMBER" ]]; then
@@ -348,6 +343,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: native-signed-candidate

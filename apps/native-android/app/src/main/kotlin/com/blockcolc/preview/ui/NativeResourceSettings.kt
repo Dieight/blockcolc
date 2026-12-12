@@ -58,7 +58,7 @@ import com.blockcolc.world.resource.ResourceArchiveLimits
             }
         }
         state.error?.let{code->Text(ui.text(when(code){
-            "RESOURCE_INPUT_TOO_LARGE","INPUT_TOO_LARGE"->"资源包超过当前格式的导入上限（普通 ZIP 32 MB，26.3 客户端 JAR 64 MB）。"
+            "RESOURCE_INPUT_TOO_LARGE","INPUT_TOO_LARGE"->"资源包超过当前格式的导入上限（普通 ZIP 32 MB，客户端 JAR 64 MB）。"
             "RESOURCE_NO_USABLE_ASSETS"->"未找到可用的方块材质或模型。"
             else->"无法读取或保存本机资源包，原件已保留。"
         }),color=MaterialTheme.colorScheme.error,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})

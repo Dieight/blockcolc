@@ -104,7 +104,9 @@ android {
     if(diagnostics) sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/web-reference')
     if(diagnostics) sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/p2-fixture')
     sourceSets.main.res.srcDir project(':presentation-core').layout.buildDirectory.dir('generated/native-ui/res')
-    aaptOptions { noCompress 'bin','filamat','f32','ogg' }
+    // Filament reads material packages as streams. Keep the formats used by
+    // openFd uncompressed so Android can continue to provide seekable assets.
+    aaptOptions { noCompress 'bin','f32','ogg' }
 }
 
 // Instrumentation belongs to the diagnostic variant. Disabling the component
@@ -126,6 +128,8 @@ tasks.register('prepareNativeLauncherResources',Sync){
     }
     into launcherResources
 }
+// Optional synthetic CAs for the opt-in loopback instrumentation test, never included in the application APK.
+android.sourceSets.androidTest.assets.srcDir layout.buildDirectory.dir('generated/mock-weather-test-assets')
 android.sourceSets.main.res.srcDir launcherResources
 tasks.named('preBuild').configure{dependsOn 'prepareNativeLauncherResources'}
 def cloudPolicyAssets=layout.buildDirectory.dir('generated/cloud-policy')
@@ -186,7 +190,7 @@ tasks.named('preBuild').configure { dependsOn ':presentation-core:exportNativeUi
 tasks.register('buildSourceReference',Exec) {
     workingDir rootProject.projectDir
     commandLine 'node','../../node_modules/vite/bin/vite.js','build','--config','tools/reference-vite.config.ts'
-    inputs.files(fileTree('../../../packages/voxel/src'),fileTree('../tools'),fileTree('../../../spikes/world-closeup') {include 'vite.config.ts'})
+    inputs.files(fileTree('../../../packages/voxel/src'),fileTree('../tools'))
     outputs.dir layout.buildDirectory.dir('generated/web-reference')
 }
 if(diagnostics) tasks.named('preBuild').configure { dependsOn 'buildSourceReference' }

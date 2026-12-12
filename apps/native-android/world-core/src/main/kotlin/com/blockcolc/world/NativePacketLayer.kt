@@ -12,6 +12,9 @@ object PacketOwners {
     const val SKY="atmosphere:sky"
     const val LIGHTNING="atmosphere:lightning"
     const val ANIMALS="wildlife:animals"
+    const val BLUEPRINT_PLACEHOLDER="preview:unknown-blueprint"
+    const val CONSTRUCTION_WAVE="effect:construction"
     fun valid(owner:String)=owner.length in 1..256&&(owner=="world"||replaceable(owner))
-    fun replaceable(owner:String)=owner.startsWith("building:")||owner.startsWith("reward:")||owner==CLOUDS||owner==PRECIPITATION||owner==SKY||owner==LIGHTNING||owner==ANIMALS||owner==INTERIOR||owner==INTERFACE||owner==INTERFACE_READOUT||owner==INTERFACE_CONTOUR
+    fun replaceable(owner:String)=owner.startsWith("building:")||owner.startsWith("reward:")||owner==CLOUDS||owner==PRECIPITATION||owner==SKY||owner==LIGHTNING||owner==ANIMALS||owner==INTERIOR||owner==BLUEPRINT_PLACEHOLDER||owner==CONSTRUCTION_WAVE||
+        owner==INTERFACE||owner==INTERFACE_READOUT||owner==INTERFACE_CONTOUR
 }

@@ -32,12 +32,37 @@ class UpdatePolicyTest {
         }
         val rows=JSONArray().put(row("3.0.0-beta.2")).put(row("3.0.0-beta.10"))
             .put(row("3.1.0-beta.1",draft=true)).put(row("4.0.0-beta.1",prerelease=false))
-        val beta=checkNotNull(UpdatePolicy.betaFeed(rows.toString()))
+        val beta=checkNotNull(UpdatePolicy.testFeed(rows.toString(),UpdateFeed.BETA))
         assertEquals("3.0.0-beta.10",beta.version)
         assertEquals(beta.version,beta.asset?.version)
-        assertEquals("3.0.0",UpdatePolicy.betaFeed(rows.put(row("3.0.0")).toString())?.version)
-        assertNull(UpdatePolicy.betaFeed("[]"))
+        assertEquals("3.0.0",UpdatePolicy.testFeed(rows.put(row("3.0.0")).toString(),UpdateFeed.BETA)?.version)
+        assertNull(UpdatePolicy.testFeed("[]",UpdateFeed.BETA))
         assertThrows(UpdateFailure::class.java){UpdatePolicy.release(row("3.0.0-beta.1").toString())}
+    }
+    @Test fun irisFeedRequiresItsOwnPublishedTagAndApk(){
+        val version="3.2.0-beta.2"
+        val tag="test-iris-rendering-v$version"
+        val url="${UpdatePolicy.REPOSITORY}/releases/download/$tag/Blockcolc-v$version.apk"
+        val large=250L*1024*1024
+        val apk=asset().put("name","Blockcolc-v$version.apk").put("size",large).put("browser_download_url",url)
+        val iris=release(apk).put("tag_name",tag).put("prerelease",true)
+        val rows=JSONArray().put(iris).put(release()).put(release().put("tag_name","v3.3.0-beta.1").put("prerelease",true))
+        val match=checkNotNull(UpdatePolicy.testFeed(rows.toString(),UpdateFeed.IRIS_RENDERING))
+        assertEquals(version,match.version)
+        assertEquals("${UpdatePolicy.REPOSITORY}/releases/tag/$tag",match.url)
+        val ready=checkNotNull(match.asset)
+        assertEquals(large,ready.size)
+        assertFalse(UpdatePolicy.accepts(UpdateFeed.BETA,ready))
+        assertFalse(UpdatePolicy.accepts(UpdateFeed.STABLE,ready))
+        assertTrue(UpdatePolicy.accepts(UpdateFeed.IRIS_RENDERING,ready))
+        assertEquals("3.3.0-beta.1",UpdatePolicy.testFeed(rows.toString(),UpdateFeed.BETA)?.version)
+        assertThrows(UpdateFailure::class.java){UpdatePolicy.release(iris.toString())}
+        assertThrows(UpdateFailure::class.java){UpdatePolicy.validate(ready.copy(size=513L*1024*1024))}
+        iris.put("draft",true)
+        assertNull(UpdatePolicy.testFeed(rows.toString(),UpdateFeed.IRIS_RENDERING))
+        iris.put("draft",false)
+        apk.put("browser_download_url",url.replace(tag,"v$version"))
+        assertNull(UpdatePolicy.testFeed(rows.toString(),UpdateFeed.IRIS_RENDERING)?.asset)
     }
     @Test fun realBytesMustMatchSizeAndDigest(){
         val file=temporary.newFile("update.apk");file.writeText("ten bytes!")

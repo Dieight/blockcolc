@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ORIGINAL_BLOCK_STYLE_PRESETS } from "./original-block-styles";
 
 export const ORIGINAL_MATERIAL_TEXTURE_SIZE = 16;
 
@@ -27,6 +28,12 @@ export const ORIGINAL_MATERIAL_PATTERNS = [
   "lava",
   "path",
   "emissive",
+  "mineral-grain",
+  "cut-masonry",
+  "ice-facets",
+  "snow-masonry",
+  "stripped-wood",
+  "cast-metal",
 ] as const;
 
 export type OriginalMaterialPattern = typeof ORIGINAL_MATERIAL_PATTERNS[number];
@@ -76,6 +83,8 @@ export function builtinMaterialBlockId(materialId: string): string | undefined {
 export function originalPatternForBlockId(sourceBlockId: string | undefined, materialId: string): OriginalMaterialPattern {
   const path = sourceBlockId?.toLowerCase().split(":").pop() ?? "";
   const namespace = sourceBlockId?.includes(":") ? sourceBlockId.toLowerCase().split(":")[0] : "minecraft";
+  const curated = namespace === "minecraft" ? ORIGINAL_BLOCK_STYLE_PRESETS.get(path) : undefined;
+  if (curated) return curated.pattern;
   // Fire coral is a living reef, not a fire/emissive surface. Keep the
   // exact vanilla families ahead of the broad material-name heuristics.
   if (/^(?:dead_)?(?:tube|brain|bubble|fire|horn)_coral(?:_block|_fan|_wall_fan)?$/.test(path)) {
@@ -188,6 +197,38 @@ export function createPlanarQuadUvs(positions: readonly number[], unitsPerTile =
 function originalMaterialTone(pattern: OriginalMaterialPattern, x: number, y: number, seed: number): number {
   const fine = noise(x, y, seed);
   const coarse = noise(Math.floor(x / 3), Math.floor(y / 3), seed + 41);
+  // Keep the contrast of new patterns low in the mip levels used by distant roofs.
+  const relief = (fine - 127) * .018 + (coarse - 127) * .026;
+  if (pattern === "mineral-grain") {
+    const fleck = (x - 4) ** 2 + (y - 10) ** 2 < 9 || (x - 12) ** 2 + (y - 5) ** 2 < 6;
+    return clampByte(242 + relief + (fleck ? 7 : 0));
+  }
+  if (pattern === "cut-masonry") {
+    const boundary = Math.min(x, y, 15 - x, 15 - y);
+    const bevel = boundary === 0 ? -11 : boundary === 1 ? 4 : 0;
+    const chisel = x + y > 22 && x * 2 - y > 11 ? -5 : 0;
+    return clampByte(241 + relief + bevel + chisel);
+  }
+  if (pattern === "ice-facets") {
+    const facet = x + y < 11 ? 6 : (2 * x - y > 15 && x + y > 18 ? -9 : 0);
+    const crack = y >= 4 && y <= 12 && Math.abs(3 * x - 2 * y - 11) <= 1;
+    return clampByte(239 + relief + facet + (crack ? 7 : 0));
+  }
+  if (pattern === "snow-masonry") {
+    const horizontalJoint = (y === 8 && x >= 2 && x <= 13) || (y === 0 && x >= 6 && x <= 14);
+    const verticalJoint = (x === 5 && y >= 2 && y <= 7) || (x === 11 && y >= 9 && y <= 14);
+    const frost = (x - 5) ** 2 + (y - 6) ** 2 <= 18 ? 4 : 0;
+    return clampByte(247 + relief + frost - (horizontalJoint || verticalJoint ? 9 : 0));
+  }
+  if (pattern === "stripped-wood") {
+    const curve = Math.round(1.5 * Math.sin(y * Math.PI / 8));
+    const grain = x === 5 + curve || (x === 11 - curve && y > 3 && y < 12);
+    return clampByte(238 + relief - (grain ? 9 : 0));
+  }
+  if (pattern === "cast-metal") {
+    const patch = (x - 10) ** 2 + (y - 7) ** 2 < 20;
+    return clampByte(241 + relief + (patch ? 6 : 0));
+  }
   if (pattern === "smooth") return clampByte(247 + fine * 0.035);
   if (pattern === "stone") return clampByte(229 + fine * 0.1 + coarse * 0.07);
   if (pattern === "cobble") {

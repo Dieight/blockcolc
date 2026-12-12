@@ -61,6 +61,12 @@ iconMotion.minus.motions['']={
  keyframes:[{transform:'scale(.65)'},{transform:'scale(1.12)',offset:.65},{transform:'scale(1)'}],
  origin:'50% 50%',delay:0,duration:ICON_MOTION_MS,easing:'ease-out',
 };
+// Date stepping and task reordering rotate this downward arrow at the call site.
+// Disclosures draw the static glyph and follow their own panel transition.
+iconMotion.chevron.motions['']={
+ keyframes:[{transform:'none'},{transform:'translateY(1.5px)',offset:.38},{transform:'none'}],
+ origin:'6px 6px',delay:0,duration:210,easing:'ease-out',
+};
 track('apps/native-android/tools/export-native-ui-assets.mjs');track('package-lock.json');
 const assets=path.join(output,'assets'),res=path.join(output,'res/drawable');mkdirSync(assets,{recursive:true});mkdirSync(res,{recursive:true});
 // Native-only account controls extend the shared atlas without changing Web.

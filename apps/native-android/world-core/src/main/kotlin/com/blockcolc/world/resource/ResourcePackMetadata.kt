@@ -20,7 +20,9 @@ class ResourcePackMetadata internal constructor(val packFormat:Long,private val 
 internal data class ResourceOverlay(val directory:String,val applies:Boolean)
 internal data class ParsedResourceMetadata(val pack:ResourcePackMetadata,val overlays:List<ResourceOverlay>)
 internal object ResourceMetadataParser {
-    val TARGET=ResourceFormat(97,1)
+    private val java263 = ResourceFormat(97, 1)
+    private val java264 = ResourceFormat(104, 0)
+    private val clientFormats = mapOf("26.3" to java263, "26.4" to java264)
     private const val CODE="INVALID_PACK_MCMETA"
     private fun valid(ok:Boolean){packRequire(ok,CODE,"pack.mcmeta")}
     private fun integer(raw:Any?,min:Long=1,max:Long=9007199254740991L):Long{
@@ -39,9 +41,13 @@ internal object ResourceMetadataParser {
         val low=if(modern)bound(pack.get("min_format"),0)else null;val high=if(modern)bound(pack.get("max_format"),Int.MAX_VALUE)else null
         if(low!=null){valid(low<=high!!);valid(low.major>=65||legacy!=null)}else valid(legacy!=null)
         valid(pack.has("description"));val wrapped=JSONArray().put(pack.get("description")).toString();val description=wrapped.substring(1,wrapped.length-1)
-        return ParsedResourceMetadata(ResourcePackMetadata(legacy?:high!!.major,description,low,high),overlays(value))
+        // Older packs keep their 26.3 overlays unless they declare support for 26.4.
+        val target = if (low != null && high != null) {
+            if (java264 in low..high) java264 else java263
+        } else if (legacy == java264.major) java264 else java263
+        return ParsedResourceMetadata(ResourcePackMetadata(legacy?:high!!.major,description,low,high),overlays(value, target))
     }
-    private fun overlays(root:JSONObject):List<ResourceOverlay>{
+    private fun overlays(root:JSONObject,target:ResourceFormat):List<ResourceOverlay>{
         if(!root.has("overlays"))return emptyList()
         val rows=root.optJSONObject("overlays")?.optJSONArray("entries");valid(rows!=null&&rows.length()<=64);rows!!
         val names=HashSet<String>();val values=ArrayList<ResourceOverlay>()
@@ -50,18 +56,28 @@ internal object ResourceMetadataParser {
             valid(row.has("min_format")==row.has("max_format"));val modern=row.has("min_format");val legacy=row.has("formats");valid(modern||legacy)
             var applies=true
             if(modern){val low=bound(row.get("min_format"),0);val high=bound(row.get("max_format"),Int.MAX_VALUE)
-                valid(low<=high);valid(low.major>=65||legacy);applies=TARGET>=low&&TARGET<=high}
+                valid(low<=high);valid(low.major>=65||legacy);applies=target in low..high}
             if(legacy){val raw=row.get("formats");val pair=when(raw){
                 is JSONArray->{valid(raw.length()==2);integer(raw.get(0)) to integer(raw.get(1))}
                 is JSONObject->integer(raw.opt("min_inclusive")) to integer(raw.opt("max_inclusive"))
                 else->integer(raw).let{it to it}
-            };valid(pair.first<=pair.second);applies=applies&&TARGET.major in pair.first..pair.second}
+            };valid(pair.first<=pair.second);applies=applies&&target.major in pair.first..pair.second}
             values+=ResourceOverlay(name,applies)
         };return Collections.unmodifiableList(values)
     }
-    fun client():ResourcePackMetadata=ResourcePackMetadata(97,"{\"text\":\"Minecraft Java Edition 26.3 client assets\"}",TARGET,TARGET)
-    fun isClient(bytes:ByteArray,cancelled:()->Boolean):Boolean=try{
-        val v=ResourceJson.objectValue(bytes,cancelled);val p=v.optJSONObject("pack_version")
-        v.opt("id")=="26.3"&&p?.opt("resource_major")==97.0&&p.opt("resource_minor")==1.0
-    }catch(e:java.util.concurrent.CancellationException){throw e}catch(_:Exception){false}
+    fun client(bytes: ByteArray, cancelled: () -> Boolean): ResourcePackMetadata? {
+        val version = try {
+            ResourceJson.objectValue(bytes, cancelled)
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
+        val id = version.opt("id") as? String ?: return null
+        val format = clientFormats[id] ?: return null
+        val pack = version.optJSONObject("pack_version") ?: return null
+        if (pack.opt("resource_major") != format.major.toDouble() || pack.opt("resource_minor") != format.minor.toDouble()) return null
+        val description = JSONObject().put("text", "Minecraft Java Edition $id client assets").toString()
+        return ResourcePackMetadata(format.major, description, format, format)
+    }
 }

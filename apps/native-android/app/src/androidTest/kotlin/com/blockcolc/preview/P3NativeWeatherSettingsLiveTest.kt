@@ -33,7 +33,9 @@ class P3NativeWeatherSettingsLiveTest {
         val controller=AtomicReference<NativeRealWeatherController>()
         instrumentation.runOnMainSync{controller.set(NativeRealWeatherController.get(context))}
         fun state():RealWeatherView{val value=AtomicReference<RealWeatherView>();instrumentation.runOnMainSync{value.set(controller.get().snapshot())};return value.get()}
-        assertTrue(WeatherCredentials.fromLocalBuild().configured);assertFalse(controller.get().permissionGranted())
+        org.junit.Assume.assumeTrue("Live-provider manual acceptance only",InstrumentationRegistry.getArguments().getString("approvedRealWeather")=="true")
+        org.junit.Assume.assumeTrue("Use an explicitly consenting test account",controller.get().mayRequestLocation())
+        assertFalse(controller.get().permissionGranted())
         runtime.testDatabase(true).get(30,TimeUnit.SECONDS)
         var preferences=false;var mounted=false;var show by mutableStateOf(true);var cleaned=false;var success:RealWeatherView?=null
         try{

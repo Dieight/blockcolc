@@ -5,6 +5,13 @@ import org.junit.Test
 import org.json.JSONObject
 
 class PixelMotionIconTest {
+    @Test fun dateAndReorderArrowsMakeOneShortExcursionAndReturnToTheirCell(){
+        val spec=UiResources.load().iconMotion.getValue("chevron").motions.getValue("")
+        assertEquals(210,spec.duration)
+        assertEquals(0f,spec.at(0f).y,0f)
+        assertTrue(spec.at(70f).y>0f)
+        assertEquals(0f,spec.at(210f).y,0f)
+    }
     @Test fun bothRoundStepperGlyphsHaveMotion(){
         val icons=UiResources.load().iconMotion
         for(name in listOf("minus","plus")){

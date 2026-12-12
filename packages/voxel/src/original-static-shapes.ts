@@ -31,7 +31,9 @@ export type OriginalStaticShapeFamily =
   | "fence-gate"
   | "button"
   | "pressure-plate"
-  | "weighted-pressure-plate";
+  | "weighted-pressure-plate"
+  | "ice-crystal"
+  | "icicle";
 
 export type OriginalStaticShapeFallbackReason =
   | "missing-source"
@@ -127,10 +129,16 @@ const fullCell = box([0, 0, 0], [16, 16, 16]);
 const FULL_CELL: GridBox = Object.freeze({ min: Object.freeze(fullCell.min), max: Object.freeze(fullCell.max) });
 const SIGN_WOODS = `acacia bamboo birch cherry crimson dark_oak jungle mangrove oak pale_oak poplar spruce warped`.split(" ");
 
-// Exact 26.3 vanilla blockstate IDs confirmed from local assets/minecraft/blockstates
-// entry names. Do not replace this with suffix matching: mod/unknown IDs must stay cube.
+const COLD_MASONRY = ["calcite", "polished_calcite", "polished_calcite_brick", "packed_ice_brick", "snow_brick"];
+const ICICLE_WIDTHS = new Map([["base", 5], ["frustum", 4], ["middle", 3], ["tip_merge", 3], ["tip", 2]]);
+const VERTICAL_DIRECTIONS = ["up", "down"];
+
+// Exact vanilla blockstate IDs checked against the 26.3 and 26.4 registries.
+// Mod/unknown IDs remain cubes even when they use a matching suffix.
 const VANILLA_SHAPE_PATHS: Readonly<Record<OriginalStaticShapeFamily, ReadonlySet<string>>> = {
   carpet: new Set(`black_carpet blue_carpet brown_carpet cyan_carpet gray_carpet green_carpet light_blue_carpet light_gray_carpet lime_carpet magenta_carpet moss_carpet orange_carpet pink_carpet purple_carpet red_carpet white_carpet yellow_carpet`.split(" ")),
+  "ice-crystal": new Set(["ice_crystal"]),
+  icicle: new Set(["icicle"]),
   "pale-moss-carpet": new Set(["pale_moss_carpet"]),
   lever: new Set(["lever"]),
   lantern: new Set(["lantern", "soul_lantern"]),
@@ -140,10 +148,10 @@ const VANILLA_SHAPE_PATHS: Readonly<Record<OriginalStaticShapeFamily, ReadonlySe
   "wall-sign": new Set(SIGN_WOODS.map((wood) => `${wood}_wall_sign`)),
   "hanging-sign": new Set(SIGN_WOODS.map((wood) => `${wood}_hanging_sign`)),
   "wall-hanging-sign": new Set(SIGN_WOODS.map((wood) => `${wood}_wall_hanging_sign`)),
-  stairs: new Set(`acacia_stairs andesite_stairs bamboo_mosaic_stairs bamboo_stairs birch_stairs black_concrete_stairs black_wool_stairs blackstone_stairs blue_concrete_stairs blue_wool_stairs brick_stairs brown_concrete_stairs brown_wool_stairs cherry_stairs cinnabar_brick_stairs cinnabar_stairs cobbled_deepslate_stairs cobblestone_stairs crimson_stairs cut_copper_stairs cyan_concrete_stairs cyan_wool_stairs dark_oak_stairs dark_prismarine_stairs deepslate_brick_stairs deepslate_tile_stairs diorite_stairs end_stone_brick_stairs exposed_cut_copper_stairs granite_stairs gray_concrete_stairs gray_wool_stairs green_concrete_stairs green_wool_stairs jungle_stairs light_blue_concrete_stairs light_blue_wool_stairs light_gray_concrete_stairs light_gray_wool_stairs lime_concrete_stairs lime_wool_stairs magenta_concrete_stairs magenta_wool_stairs mangrove_stairs mossy_cobblestone_stairs mossy_stone_brick_stairs mud_brick_stairs nether_brick_stairs oak_stairs orange_concrete_stairs orange_wool_stairs oxidized_cut_copper_stairs pale_oak_stairs pink_concrete_stairs pink_wool_stairs polished_andesite_stairs polished_blackstone_brick_stairs polished_blackstone_stairs polished_cinnabar_stairs polished_deepslate_stairs polished_diorite_stairs polished_granite_stairs polished_sulfur_stairs polished_tuff_stairs poplar_stairs prismarine_brick_stairs prismarine_stairs purple_concrete_stairs purple_wool_stairs purpur_stairs quartz_stairs red_concrete_stairs red_nether_brick_stairs red_sandstone_stairs red_wool_stairs resin_brick_stairs sandstone_stairs smooth_quartz_stairs smooth_red_sandstone_stairs smooth_sandstone_stairs spruce_stairs stone_brick_stairs stone_stairs sulfur_brick_stairs sulfur_stairs tuff_brick_stairs tuff_stairs warped_stairs waxed_cut_copper_stairs waxed_exposed_cut_copper_stairs waxed_oxidized_cut_copper_stairs waxed_weathered_cut_copper_stairs weathered_cut_copper_stairs white_concrete_stairs white_wool_stairs yellow_concrete_stairs yellow_wool_stairs`.split(" ")),
-  slab: new Set(`acacia_slab andesite_slab bamboo_mosaic_slab bamboo_slab birch_slab black_concrete_slab black_wool_slab blackstone_slab blue_concrete_slab blue_wool_slab brick_slab brown_concrete_slab brown_wool_slab cherry_slab cinnabar_brick_slab cinnabar_slab cobbled_deepslate_slab cobblestone_slab crimson_slab cut_copper_slab cut_red_sandstone_slab cut_sandstone_slab cyan_concrete_slab cyan_wool_slab dark_oak_slab dark_prismarine_slab deepslate_brick_slab deepslate_tile_slab diorite_slab end_stone_brick_slab exposed_cut_copper_slab granite_slab gray_concrete_slab gray_wool_slab green_concrete_slab green_wool_slab jungle_slab light_blue_concrete_slab light_blue_wool_slab light_gray_concrete_slab light_gray_wool_slab lime_concrete_slab lime_wool_slab magenta_concrete_slab magenta_wool_slab mangrove_slab mossy_cobblestone_slab mossy_stone_brick_slab mud_brick_slab nether_brick_slab oak_slab orange_concrete_slab orange_wool_slab oxidized_cut_copper_slab pale_oak_slab petrified_oak_slab pink_concrete_slab pink_wool_slab polished_andesite_slab polished_blackstone_brick_slab polished_blackstone_slab polished_cinnabar_slab polished_deepslate_slab polished_diorite_slab polished_granite_slab polished_sulfur_slab polished_tuff_slab poplar_slab prismarine_brick_slab prismarine_slab purple_concrete_slab purple_wool_slab purpur_slab quartz_slab red_concrete_slab red_nether_brick_slab red_sandstone_slab red_wool_slab resin_brick_slab sandstone_slab smooth_quartz_slab smooth_red_sandstone_slab smooth_sandstone_slab smooth_stone_slab spruce_slab stone_brick_slab stone_slab sulfur_brick_slab sulfur_slab tuff_brick_slab tuff_slab warped_slab waxed_cut_copper_slab waxed_exposed_cut_copper_slab waxed_oxidized_cut_copper_slab waxed_weathered_cut_copper_slab weathered_cut_copper_slab white_concrete_slab white_wool_slab yellow_concrete_slab yellow_wool_slab`.split(" ")),
+  stairs: new Set(`acacia_stairs andesite_stairs bamboo_mosaic_stairs bamboo_stairs birch_stairs black_concrete_stairs black_wool_stairs blackstone_stairs blue_concrete_stairs blue_wool_stairs brick_stairs brown_concrete_stairs brown_wool_stairs cherry_stairs cinnabar_brick_stairs cinnabar_stairs cobbled_deepslate_stairs cobblestone_stairs crimson_stairs cut_copper_stairs cyan_concrete_stairs cyan_wool_stairs dark_oak_stairs dark_prismarine_stairs deepslate_brick_stairs deepslate_tile_stairs diorite_stairs end_stone_brick_stairs exposed_cut_copper_stairs granite_stairs gray_concrete_stairs gray_wool_stairs green_concrete_stairs green_wool_stairs jungle_stairs light_blue_concrete_stairs light_blue_wool_stairs light_gray_concrete_stairs light_gray_wool_stairs lime_concrete_stairs lime_wool_stairs magenta_concrete_stairs magenta_wool_stairs mangrove_stairs mossy_cobblestone_stairs mossy_stone_brick_stairs mud_brick_stairs nether_brick_stairs oak_stairs orange_concrete_stairs orange_wool_stairs oxidized_cut_copper_stairs pale_oak_stairs pink_concrete_stairs pink_wool_stairs polished_andesite_stairs polished_blackstone_brick_stairs polished_blackstone_stairs polished_cinnabar_stairs polished_deepslate_stairs polished_diorite_stairs polished_granite_stairs polished_sulfur_stairs polished_tuff_stairs poplar_stairs prismarine_brick_stairs prismarine_stairs purple_concrete_stairs purple_wool_stairs purpur_stairs quartz_stairs red_concrete_stairs red_nether_brick_stairs red_sandstone_stairs red_wool_stairs resin_brick_stairs sandstone_stairs smooth_quartz_stairs smooth_red_sandstone_stairs smooth_sandstone_stairs spruce_stairs stone_brick_stairs stone_stairs sulfur_brick_stairs sulfur_stairs tuff_brick_stairs tuff_stairs warped_stairs waxed_cut_copper_stairs waxed_exposed_cut_copper_stairs waxed_oxidized_cut_copper_stairs waxed_weathered_cut_copper_stairs weathered_cut_copper_stairs white_concrete_stairs white_wool_stairs yellow_concrete_stairs yellow_wool_stairs`.split(" ").concat(COLD_MASONRY.map((id) => id + "_stairs"))),
+  slab: new Set(`acacia_slab andesite_slab bamboo_mosaic_slab bamboo_slab birch_slab black_concrete_slab black_wool_slab blackstone_slab blue_concrete_slab blue_wool_slab brick_slab brown_concrete_slab brown_wool_slab cherry_slab cinnabar_brick_slab cinnabar_slab cobbled_deepslate_slab cobblestone_slab crimson_slab cut_copper_slab cut_red_sandstone_slab cut_sandstone_slab cyan_concrete_slab cyan_wool_slab dark_oak_slab dark_prismarine_slab deepslate_brick_slab deepslate_tile_slab diorite_slab end_stone_brick_slab exposed_cut_copper_slab granite_slab gray_concrete_slab gray_wool_slab green_concrete_slab green_wool_slab jungle_slab light_blue_concrete_slab light_blue_wool_slab light_gray_concrete_slab light_gray_wool_slab lime_concrete_slab lime_wool_slab magenta_concrete_slab magenta_wool_slab mangrove_slab mossy_cobblestone_slab mossy_stone_brick_slab mud_brick_slab nether_brick_slab oak_slab orange_concrete_slab orange_wool_slab oxidized_cut_copper_slab pale_oak_slab petrified_oak_slab pink_concrete_slab pink_wool_slab polished_andesite_slab polished_blackstone_brick_slab polished_blackstone_slab polished_cinnabar_slab polished_deepslate_slab polished_diorite_slab polished_granite_slab polished_sulfur_slab polished_tuff_slab poplar_slab prismarine_brick_slab prismarine_slab purple_concrete_slab purple_wool_slab purpur_slab quartz_slab red_concrete_slab red_nether_brick_slab red_sandstone_slab red_wool_slab resin_brick_slab sandstone_slab smooth_quartz_slab smooth_red_sandstone_slab smooth_sandstone_slab smooth_stone_slab spruce_slab stone_brick_slab stone_slab sulfur_brick_slab sulfur_slab tuff_brick_slab tuff_slab warped_slab waxed_cut_copper_slab waxed_exposed_cut_copper_slab waxed_oxidized_cut_copper_slab waxed_weathered_cut_copper_slab weathered_cut_copper_slab white_concrete_slab white_wool_slab yellow_concrete_slab yellow_wool_slab`.split(" ").concat(COLD_MASONRY.map((id) => id + "_slab"))),
   fence: new Set(`acacia_fence bamboo_fence birch_fence cherry_fence crimson_fence dark_oak_fence jungle_fence mangrove_fence nether_brick_fence oak_fence pale_oak_fence poplar_fence spruce_fence warped_fence`.split(" ")),
-  wall: new Set(`andesite_wall blackstone_wall brick_wall cinnabar_brick_wall cinnabar_wall cobbled_deepslate_wall cobblestone_wall deepslate_brick_wall deepslate_tile_wall diorite_wall end_stone_brick_wall granite_wall mossy_cobblestone_wall mossy_stone_brick_wall mud_brick_wall nether_brick_wall polished_blackstone_brick_wall polished_blackstone_wall polished_cinnabar_wall polished_deepslate_wall polished_sulfur_wall polished_tuff_wall prismarine_wall red_nether_brick_wall red_sandstone_wall resin_brick_wall sandstone_wall stone_brick_wall sulfur_brick_wall sulfur_wall tuff_brick_wall tuff_wall`.split(" ")),
+  wall: new Set(`andesite_wall blackstone_wall brick_wall cinnabar_brick_wall cinnabar_wall cobbled_deepslate_wall cobblestone_wall deepslate_brick_wall deepslate_tile_wall diorite_wall end_stone_brick_wall granite_wall mossy_cobblestone_wall mossy_stone_brick_wall mud_brick_wall nether_brick_wall polished_blackstone_brick_wall polished_blackstone_wall polished_cinnabar_wall polished_deepslate_wall polished_sulfur_wall polished_tuff_wall prismarine_wall red_nether_brick_wall red_sandstone_wall resin_brick_wall sandstone_wall stone_brick_wall sulfur_brick_wall sulfur_wall tuff_brick_wall tuff_wall`.split(" ").concat(COLD_MASONRY.map((id) => id + "_wall"))),
   pane: new Set(`black_stained_glass_pane blue_stained_glass_pane brown_stained_glass_pane cyan_stained_glass_pane glass_pane gray_stained_glass_pane green_stained_glass_pane light_blue_stained_glass_pane light_gray_stained_glass_pane lime_stained_glass_pane magenta_stained_glass_pane orange_stained_glass_pane pink_stained_glass_pane purple_stained_glass_pane red_stained_glass_pane white_stained_glass_pane yellow_stained_glass_pane`.split(" ")),
   "iron-bars": new Set(["iron_bars"]),
   door: new Set(`acacia_door bamboo_door birch_door cherry_door copper_door crimson_door dark_oak_door exposed_copper_door iron_door jungle_door mangrove_door oak_door oxidized_copper_door pale_oak_door poplar_door spruce_door warped_door waxed_copper_door waxed_exposed_copper_door waxed_oxidized_copper_door waxed_weathered_copper_door weathered_copper_door`.split(" ")),
@@ -475,6 +483,63 @@ function familyForPath(path: string): OriginalStaticShapeFamily | null {
 }
 let shapeFamilyIndex:Map<string,OriginalStaticShapeFamily>|undefined;
 
+// An explicit source state always wins. For older generated blueprints that only name
+// a fence/pane/bar, infer its four arms from known supports before slicing by progress.
+// Conservative by design: unknown blocks and partial shapes aren't guessed solid.
+const implicitFullSides = new Set((
+  "stone granite diorite andesite calcite tuff cobblestone mossy_cobblestone stone_bricks mossy_stone_bricks deepslate cobbled_deepslate " +
+  "polished_granite polished_diorite polished_andesite deepslate_bricks bricks nether_bricks red_nether_bricks blackstone obsidian " +
+  "sandstone cut_sandstone smooth_sandstone red_sandstone quartz_block smooth_quartz terracotta dirt grass_block glass tinted_glass"
+).split(" "));
+for (const wood of "oak spruce birch jungle acacia dark_oak mangrove cherry pale_oak poplar".split(" ")) {
+  for (const suffix of ["log", "wood"]) for (const prefix of ["", "stripped_"]) implicitFullSides.add(prefix+wood+"_"+suffix);
+  implicitFullSides.add(wood+"_planks");
+}
+for (const wood of ["crimson","warped"]) {
+  for (const suffix of ["stem","hyphae"]) for (const prefix of ["","stripped_"]) implicitFullSides.add(prefix+wood+"_"+suffix);
+  implicitFullSides.add(wood+"_planks");
+}
+implicitFullSides.add("bamboo_planks");
+for (const dye of "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split(" "))
+  for (const suffix of ["wool","concrete","terracotta","stained_glass"]) implicitFullSides.add(dye+"_"+suffix);
+
+export function withImplicitConnections(voxels: BlueprintVoxel[]): BlueprintVoxel[] {
+  const sides = ["north","east","south","west"] as const;
+  const dx = [0,1,0,-1], dz = [-1,0,1,0];
+  const pathOf = (v: BlueprintVoxel|undefined) => v?.sourceBlockId?.startsWith("minecraft:") ? v.sourceBlockId.slice(10) : "";
+  const key = (x:number,y:number,z:number) => x+":"+y+":"+z;
+  let index: Map<string,BlueprintVoxel>|undefined, result: BlueprintVoxel[]|undefined;
+  const masks: Record<string,string>[] = [];
+  for (let i=0;i<voxels.length;i++) {
+    const v=voxels[i]!, id=v.sourceBlockId;
+    if (v.sourceBlockState !== undefined || !id || !(id.endsWith("_fence") || id.endsWith("_pane") || id.endsWith("_bars"))) continue;
+    const path=pathOf(v), family=familyForPath(path);
+    if (family!=="fence" && family!=="pane" && family!=="iron-bars") continue;
+    if (!index) { index=new Map(); for (const n of voxels) index.set(key(n.x,n.y,n.z),n); }
+    let mask=0;
+    for (let j=0;j<4;j++) {
+      const n=index.get(key(v.x+dx[j]!,v.y,v.z+dz[j]!)); if (!n) continue;
+      const p=pathOf(n), f=familyForPath(p);
+      const compatible = family==="fence" ? f==="fence" && (p==="nether_brick_fence")===(path==="nether_brick_fence")
+        : f==="pane" || f==="iron-bars" || f==="wall";
+      let connected: boolean;
+      if (compatible) {
+        const other=n.sourceBlockState?.[sides[(j+2)%4]!];
+        connected=other===undefined || other==="true" || other==="low" || other==="tall";
+      } else if (family==="fence" && f==="fence-gate") {
+        const facing=n.sourceBlockState?.facing;
+        connected=(j%2===0) ? facing==="east" || facing==="west" : facing==="north" || facing==="south";
+      } else connected=implicitFullSides.has(p) || (f==="slab" && n.sourceBlockState?.type==="double");
+      if (connected) mask |= 1<<j;
+    }
+    const state=masks[mask] ??= Object.freeze({
+      north:String((mask&1)!==0),east:String((mask&2)!==0),south:String((mask&4)!==0),west:String((mask&8)!==0),waterlogged:"false",
+    });
+    (result??=voxels.slice())[i]={...v,sourceBlockState:state};
+  }
+  return result??voxels;
+}
+
 function canonicalState(input: Readonly<Record<string, string>> | undefined): State | null {
   if (input === undefined || input === null || typeof input !== "object" || Array.isArray(input)) return null;
   const entries = Object.entries(input);
@@ -507,6 +572,8 @@ function validStateFor(family: OriginalStaticShapeFamily, state: State): boolean
     button: ["face", "facing", "powered"],
     "pressure-plate": ["powered"],
     "weighted-pressure-plate": ["power"],
+    "ice-crystal": ["facing"],
+    icicle: ["attached", "thickness", "vertical_direction"],
   };
   const optional: Record<OriginalStaticShapeFamily, Readonly<Record<string, readonly string[]>>> = {
     carpet: {},
@@ -532,6 +599,8 @@ function validStateFor(family: OriginalStaticShapeFamily, state: State): boolean
     button: {},
     "pressure-plate": {},
     "weighted-pressure-plate": {},
+    "ice-crystal": { waterlogged: ["true", "false"] },
+    icicle: { waterlogged: ["true", "false"] },
   };
   const allowed = new Set([...required[family], ...Object.keys(optional[family])]);
   if (Object.keys(state).some((key) => !allowed.has(key)) || required[family].some((key) => !(key in state))) return false;
@@ -542,7 +611,10 @@ function validStateFor(family: OriginalStaticShapeFamily, state: State): boolean
     if (key in optional[family] && !optional[family][key]!.includes(value)) return false;
   }
   const facing = state.facing;
-  if (facing !== undefined && !isFacing(facing)) return false;
+  if (facing !== undefined && !isFacing(facing)
+    && !(family === "ice-crystal" && VERTICAL_DIRECTIONS.includes(facing))) return false;
+  if (family === "icicle") return isBool(state.attached!) && ICICLE_WIDTHS.has(state.thickness!)
+    && VERTICAL_DIRECTIONS.includes(state.vertical_direction!);
   if (family === "stairs" && !["bottom", "top"].includes(state.half!)) return false;
   if (family === "stairs" && !["straight", "inner_left", "inner_right", "outer_left", "outer_right"].includes(state.shape!)) return false;
   if (family === "slab" && !["bottom", "top", "double"].includes(state.type!)) return false;
@@ -570,7 +642,8 @@ function validStateFor(family: OriginalStaticShapeFamily, state: State): boolean
 function isRegistryExactFamily(family: OriginalStaticShapeFamily): boolean {
   return family === "fence-gate" || family === "button" || family === "pressure-plate" || family === "weighted-pressure-plate"
     || family === "lever" || family === "lantern" || family === "candle" || family === "bed" || family === "pale-moss-carpet"
-    || family === "sign" || family === "wall-sign" || family === "hanging-sign" || family === "wall-hanging-sign";
+    || family === "sign" || family === "wall-sign" || family === "hanging-sign" || family === "wall-hanging-sign"
+    || family === "ice-crystal" || family === "icicle";
 }
 
 function hasCanonicalRawStateKeysAndValues(input: Readonly<Record<string, string>> | undefined): boolean {
@@ -593,7 +666,8 @@ function normalizedGeometryState(family: OriginalStaticShapeFamily, state: State
   if (family === "trapdoor") return state.open === "true"
     ? `${state.facing}|open|${state.half}`
     : `closed|${state.half}`;
-  if (family === "ladder") return state.facing!;
+  if (family === "ladder" || family === "ice-crystal") return state.facing!;
+  if (family === "icicle") return `${state.vertical_direction}|${state.thickness}|${state.attached}`;
   if (family === "fence-gate") return `${state.facing}|${state.open}|${state.in_wall}`;
   if (family === "button") return `${state.face}|${state.facing}|${state.powered}`;
   if (family === "pressure-plate") return state.powered!;
@@ -605,6 +679,19 @@ function normalizedGeometryState(family: OriginalStaticShapeFamily, state: State
 function boxesFor(family: OriginalStaticShapeFamily, state: State): GridBox[] {
   switch (family) {
     case "carpet": return [box([0.25, 0.03125, 0.25], [15.75, 1.03125, 15.75])];
+    case "ice-crystal": return [
+      iceSlice(0, 5, 4, state.facing!), iceSlice(5, 11, 3, state.facing!), iceSlice(11, 15, 1, state.facing!),
+    ];
+    case "icicle": {
+      const direction = state.vertical_direction!;
+      const radius = ICICLE_WIDTHS.get(state.thickness!)!;
+      const attached = state.attached === "true";
+      return [
+        ...(attached ? [iceSlice(0, 2, radius + 2, direction)] : []),
+        iceSlice(attached ? 2 : 0, 8, radius, direction),
+        iceSlice(8, state.thickness === "tip" ? 13 : 16, radius - 1, direction),
+      ];
+    }
     case "pale-moss-carpet": return [];
     case "lever":
     case "lantern": return [];
@@ -617,10 +704,10 @@ function boxesFor(family: OriginalStaticShapeFamily, state: State): GridBox[] {
     case "stairs": return stairBoxes(state.facing as Facing, state.half!, state.shape!);
     case "slab": return state.type === "bottom" ? [box([0, 0, 0], [16, 8, 16])]
       : state.type === "top" ? [box([0, 8, 0], [16, 16, 16])] : [FULL_CELL];
-    case "fence": return connectedCross(state, 4, 14, 4, 11);
+    case "fence": return connectedCross(state, 4, 2, true);
     case "wall": return wallBoxes(state);
-    case "pane": return connectedCross(state, 2, 16, 0, 16);
-    case "iron-bars": return connectedCross(state, 4, 16, 0, 16);
+    case "pane": return connectedCross(state, 2, 2);
+    case "iron-bars": return connectedCross(state, 4, 4);
     case "door": return doorBoxes(state);
     case "trapdoor": return trapdoorBoxes(state);
     case "ladder": return ladderBoxes(state.facing as Facing);
@@ -837,15 +924,19 @@ function stairBoxes(facing: Facing, half: string, shape: string): GridBox[] {
   return boxes;
 }
 
-function connectedCross(state: State, width: number, height: number, armMinY: number, armMaxY: number): GridBox[] {
-  const inset = (16 - width) / 2;
-  const boxes = [box([inset, 0, inset], [inset + width, height, inset + width])];
+function connectedCross(state: State, postWidth: number, armWidth: number, fence = false): GridBox[] {
+  const p = (16 - postWidth) / 2, a = (16 - armWidth) / 2;
+  // No 'up' property on a fence: stacked cells touch via the full-height post.
+  const boxes = [box([p, 0, p], [16 - p, 16, 16 - p])];
   for (const side of ["north", "east", "south", "west"] as const) {
     if (state[side] !== "true") continue;
-    if (side === "north") boxes.push(box([inset, armMinY, 0], [inset + width, armMaxY, inset]));
-    if (side === "south") boxes.push(box([inset, armMinY, inset + width], [inset + width, armMaxY, 16]));
-    if (side === "west") boxes.push(box([0, armMinY, inset], [inset, armMaxY, inset + width]));
-    if (side === "east") boxes.push(box([inset + width, armMinY, inset], [16, armMaxY, inset + width]));
+    const arm = (y0: number, y1: number) => {
+      if (side === "north") boxes.push(box([a, y0, 0], [16-a, y1, p]));
+      if (side === "south") boxes.push(box([a, y0, 16-p], [16-a, y1, 16]));
+      if (side === "west") boxes.push(box([0, y0, a], [p, y1, 16-a]));
+      if (side === "east") boxes.push(box([16-p, y0, a], [16, y1, 16-a]));
+    };
+    if (fence) { arm(6, 9); arm(12, 15); } else arm(0, 16);
   }
   return boxes;
 }
@@ -856,17 +947,17 @@ function wallBoxes(state: State): GridBox[] {
   const boxes: GridBox[] = [];
   const postHeight = state.up === "true" || connected.some((side) => state[side] === "tall")
     ? 16 : 12;
-  // The post joins every arm even when the vanilla `up` property suppresses
-  // the tall central nub; omitting it would make each side a disconnected bar.
-  boxes.push(box([4, 0, 4], [12, postHeight, 12]));
+  // Keep the arms joined but don't leave a wider pillar when the post is absent.
+  const inset = state.up === "true" ? 4 : 5;
+  boxes.push(box([inset, 0, inset], [16-inset, postHeight, 16-inset]));
   for (const side of connected) {
     const tall = state[side] === "tall";
     const bottom = 0;
     const top = tall ? 16 : 12;
-    if (side === "north") boxes.push(box([5, bottom, 0], [11, top, 4]));
-    if (side === "south") boxes.push(box([5, bottom, 12], [11, top, 16]));
-    if (side === "west") boxes.push(box([0, bottom, 5], [4, top, 11]));
-    if (side === "east") boxes.push(box([12, bottom, 5], [16, top, 11]));
+    if (side === "north") boxes.push(box([5, bottom, 0], [11, top, inset]));
+    if (side === "south") boxes.push(box([5, bottom, 16-inset], [11, top, 16]));
+    if (side === "west") boxes.push(box([0, bottom, 5], [inset, top, 11]));
+    if (side === "east") boxes.push(box([16-inset, bottom, 5], [16, top, 11]));
   }
   return boxes;
 }
@@ -927,6 +1018,19 @@ function buttonBoxes(face: string, facing: Facing, powered: boolean): GridBox[] 
 
 function pressurePlateBoxes(powered: boolean): GridBox[] {
   return [box([1, 0, 1], [15, powered ? 1 : 2, 15])];
+}
+
+function iceSlice(start: number, end: number, radius: number, direction: string): GridBox {
+  const low = 8 - radius;
+  const high = 8 + radius;
+  switch (direction) {
+    case "north": return box([low, low, 16 - end], [high, high, 16 - start]);
+    case "south": return box([low, low, start], [high, high, end]);
+    case "west": return box([16 - end, low, low], [16 - start, high, high]);
+    case "east": return box([start, low, low], [end, high, high]);
+    case "down": return box([low, 16 - end, low], [high, 16 - start, high]);
+    default: return box([low, start, low], [high, end, high]);
+  }
 }
 
 function rotateBox(source: GridBox, facing: Facing): GridBox {

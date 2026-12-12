@@ -2,6 +2,7 @@ package com.blockcolc.preview.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.*
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
@@ -11,27 +12,38 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.blockcolc.presentation.*
 import com.blockcolc.storage.PlanMode
 import com.blockcolc.preview.*
+import com.blockcolc.preview.blueprints.NativeBlueprintLibrary
 import java.util.UUID
 
-data class ProjectEditor(val token:String=UUID.randomUUID().toString(),val nextHabit:Boolean=false,val initialHabit:Boolean=false)
+data class ProjectEditor(val token:String=UUID.randomUUID().toString(),val nextHabit:Boolean=false,val initialHabit:Boolean=false,val nextHabitProject:String?=null)
 data class TitleEditor(val token:String=UUID.randomUUID().toString(),val projectId:String,val taskId:String?,val initial:String,val add:Boolean=false)
 private data class SubtaskDraft(val id:String,val value:TextFieldValue)
 
 /** The original creation form is a page above the navigation, not a sheet. */
-@Composable fun NativeProjectEditor(model:ProjectEditor?,s:WorkspaceUiState,runtime:WorkspaceActions,onClose:()->Unit){
+@Composable fun NativeProjectEditor(model:ProjectEditor?,s:WorkspaceUiState,runtime:WorkspaceActions,bottomInset:Boolean=true,onClose:()->Unit){
     val entry=model?:return;val ui=LocalNativeUi.current;val colors=MaterialTheme.colorScheme
+    val layout=LocalNativeWindowLayout.current
     val focus=androidx.compose.ui.platform.LocalFocusManager.current
     val request=rememberNativeRequest(s,onClose)
     androidx.compose.runtime.key(entry.token){
       var habit by rememberSaveable(entry.token){mutableStateOf(entry.nextHabit||entry.initialHabit)}
       var title by rememberSaveable(entry.token,stateSaver=TextFieldValue.Saver){mutableStateOf(TextFieldValue(ui.text("我的第一座工坊")))}
-      var blueprint by rememberSaveable(entry.token){mutableStateOf("builtin-small-workshop")}
-      val target=rememberSaveable(entry.token){s.preferences.habitTargetRounds}
+      var blueprint by rememberSaveable(entry.token){mutableStateOf(if(entry.nextHabit)"" else NativeBlueprintLibrary.DEFAULT_PROJECT_BLUEPRINT_ID)}
+      val defaultHabitRounds=s.preferences.habitTargetRounds.coerceIn(10,30)
+      val inheritedHabitRounds=remember(entry.token,entry.nextHabit,entry.nextHabitProject,s.activeProject,s.workspace?.projects,defaultHabitRounds){
+          val targetProjectId=entry.nextHabitProject?:s.activeProject
+          val previous=if(entry.nextHabit&&targetProjectId!=null)s.workspace?.projects?.find{it.id==targetProjectId}?.habitTarget else null
+          (previous?:defaultHabitRounds).coerceIn(10,30)
+      }
+      var customTarget by rememberSaveable(entry.token){mutableIntStateOf(defaultHabitRounds)}
+      val effectiveTarget=if(entry.nextHabit)inheritedHabitRounds else customTarget.coerceIn(10,30)
       var adding by rememberSaveable(entry.token,stateSaver=TextFieldValue.Saver){mutableStateOf(TextFieldValue())}
       var tasks by rememberSaveable(entry.token,stateSaver=listSaver<List<SubtaskDraft>,Any>(
           save={list->list.flatMap{listOf<Any>(it.id,it.value.text,it.value.selection.start,it.value.selection.end)}},
@@ -39,56 +51,158 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
           mutableStateOf(listOf("确定目标","完成核心工作","检查并收尾").map{SubtaskDraft(UUID.randomUUID().toString(),TextFieldValue(ui.text(it)))})
       }
       androidx.activity.compose.BackHandler(enabled=!request.busy,onBack=onClose)
-      NativePageScroll{
-        Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-            PixelGlyph("cube",Modifier.size(24.dp),colors.primary)
-            NativeText(ui.text(if(entry.nextHabit)"选择下一栋建筑"else"新增任务"),NativeTextRole.TITLE)
-        }
-        if(!entry.nextHabit){
-            NativeSegments(listOf(false to ui.text("普通大型任务"),true to ui.text("习惯任务")),habit,{habit=it},!request.busy,icons=mapOf(false to "cube",true to "repeat"),textStyle=MaterialTheme.typography.labelMedium)
-            Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
-                NativeText(ui.text(if(habit)"习惯名称"else"大型任务"),NativeTextRole.CAPTION)
-                FormalProjectInput(ui.text("任务名称"),title,{title=it},!request.busy)
-            }
-        }
-        if(!habit){
-            Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
-                Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){NativeText(ui.text("拆成小任务"),NativeTextRole.CAPTION,Modifier.weight(1f));FormalTextAction(ui.text("清空"),"",{tasks=emptyList()},enabled=!request.busy)}
-                for((index,task) in tasks.withIndex())androidx.compose.runtime.key(task.id){
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        Box(Modifier.size(30.dp).background(colors.surfaceVariant),contentAlignment=androidx.compose.ui.Alignment.Center){NativeText((index+1).toString(),NativeTextRole.CAPTION,color=colors.primary)}
-                        Box(Modifier.weight(1f)){FormalProjectInput(if(index==0)ui.text("小任务名称")else ui.text("小任务 {0}",index+1),task.value,{v->tasks=tasks.map{if(it.id==task.id)it.copy(value=v)else it}},!request.busy)}
-                        NativeIconAction(ui.text("删除小任务 {0}",index+1),"close",{tasks=tasks.filterNot{it.id==task.id}},enabled=!request.busy)
+      val valid=s.blueprints.items.any{it.id==blueprint&&it.selectable}&&(entry.nextHabit||title.text.isNotBlank())&&(habit||tasks.isNotEmpty()&&tasks.all{it.value.text.isNotBlank()})
+      val formDetails:@Composable ColumnScope.()->Unit={
+          if(!entry.nextHabit){
+              NativeSegments(listOf(false to ui.text("普通大型任务"),true to ui.text("习惯任务")),habit,{habit=it},!request.busy,icons=mapOf(false to "cube",true to "repeat"),textStyle=MaterialTheme.typography.labelMedium)
+              Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
+                  NativeText(ui.text(if(habit)"习惯名称"else"大型任务"),NativeTextRole.CAPTION)
+                  FormalProjectInput(ui.text("任务名称"),title,{title=it},!request.busy)
+              }
+          }
+          if(!habit){
+              Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
+                  Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){NativeText(ui.text("拆成小任务"),NativeTextRole.CAPTION,Modifier.weight(1f));FormalTextAction(ui.text("清空"),"",{tasks=emptyList()},enabled=!request.busy)}
+                  for((index,task) in tasks.withIndex())androidx.compose.runtime.key(task.id){
+                      Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                          Box(Modifier.size(30.dp).background(colors.surfaceVariant),contentAlignment=androidx.compose.ui.Alignment.Center){NativeText((index+1).toString(),NativeTextRole.CAPTION,color=colors.primary)}
+                          Box(Modifier.weight(1f)){FormalProjectInput(if(index==0)ui.text("小任务名称")else ui.text("小任务 {0}",index+1),task.value,{v->tasks=tasks.map{if(it.id==task.id)it.copy(value=v)else it}},!request.busy)}
+                          NativeIconAction(ui.text("删除小任务 {0}",index+1),"close",{tasks=tasks.filterNot{it.id==task.id}},enabled=!request.busy)
+                      }
+                  }
+                  Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                      Box(Modifier.weight(1f)){FormalProjectInput(ui.text("新增小任务"),adding,{adding=it},!request.busy,ui.text("例如：整理验证结果"),true)}
+                      FormalTextAction(ui.text("添加"),"plus",{if(adding.composition==null&&adding.text.isNotBlank()){tasks=tasks+SubtaskDraft(UUID.randomUUID().toString(),adding);adding=TextFieldValue()}},enabled=!request.busy&&adding.text.isNotBlank())
+                  }
+              }
+          }else if(!entry.nextHabit){
+              // Creating a new habit: allow per-habit custom rounds (10..30) without altering global Settings default.
+              Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                  Row(
+                      Modifier.fillMaxWidth().heightIn(min=52.dp),
+                      verticalAlignment=Alignment.CenterVertically,
+                      horizontalArrangement=Arrangement.spacedBy(8.dp),
+                  ){
+                      NativeText(ui.text("每座建筑"),NativeTextRole.BODY,Modifier.weight(1f))
+                      NativeIconAction(
+                          ui.text("减少轮数"),
+                          "minus",
+                          {customTarget=(customTarget-1).coerceIn(10,30)},
+                          Modifier.testTag("habit-target-rounds-minus"),
+                          enabled=!request.busy&&customTarget>10,
+                      )
+                      Box(
+                          Modifier.widthIn(min=56.dp).testTag("habit-target-rounds-value")
+                              .semantics(mergeDescendants=true){stateDescription=ui.text("{0} 轮",customTarget)},
+                          contentAlignment=Alignment.Center,
+                      ){
+                          NativeText(ui.text("{0} 轮",customTarget),NativeTextRole.TITLE,accent=true)
+                      }
+                      NativeIconAction(
+                          ui.text("增加轮数"),
+                          "plus",
+                          {customTarget=(customTarget+1).coerceIn(10,30)},
+                          Modifier.testTag("habit-target-rounds-plus"),
+                          enabled=!request.busy&&customTarget<30,
+                      )
+                  }
+                  Row(
+                      Modifier.fillMaxWidth(),
+                      verticalAlignment=Alignment.CenterVertically,
+                      horizontalArrangement=Arrangement.spacedBy(8.dp),
+                  ){
+                      NativeText(
+                          if(customTarget==defaultHabitRounds)ui.text("默认沿用设置中的 {0} 轮（10–30 轮），仅用于当前习惯，不会修改全局默认设置。",defaultHabitRounds)
+                          else ui.text("当前习惯自定义为 {0} 轮（全局默认仍为 {1} 轮），创建后本周期内不变。",customTarget,defaultHabitRounds),
+                          NativeTextRole.CAPTION,
+                          Modifier.weight(1f),
+                          color=colors.onSurfaceVariant,
+                      )
+                      if(customTarget!=defaultHabitRounds){
+                          NativeIconAction(ui.text("恢复默认"),"reset",{customTarget=defaultHabitRounds},enabled=!request.busy)
+                      }
+                  }
+              }
+          }else Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+              NativeText(ui.text("每座建筑"),NativeTextRole.CAPTION)
+              NativeText("$effectiveTarget "+ui.text("轮专注"),NativeTextRole.TITLE,accent=true)
+              NativeText(ui.text("沿用该习惯设定；选定蓝图后，本周期内不会改变。"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+          }
+      }
+      val blueprintSection:@Composable ColumnScope.()->Unit={
+          Column(verticalArrangement=Arrangement.spacedBy(NativeOptionSpacing)){
+              NativeText(ui.text("选择建筑蓝图"),NativeTextRole.BODY)
+              NativeBlueprintPicker(s.blueprints,blueprint,!request.busy,previewHeight=if(layout.windowClass==NativeWindowClass.PHONE_LANDSCAPE)196.dp else 280.dp){blueprint=it}
+          }
+      }
+      Column(Modifier.fillMaxSize().background(colors.background).imePadding()){
+        if(layout.useTwoPaneContent){
+            Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.TopCenter){
+                Column(
+                    Modifier.fillMaxSize().widthIn(max=layout.maxTwoPaneWidth)
+                        .padding(horizontal=layout.pageHorizontalPadding,vertical=10.dp),
+                    verticalArrangement=Arrangement.spacedBy(14.dp),
+                ){
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                        PixelGlyph("cube",Modifier.size(24.dp),colors.primary)
+                        NativeText(ui.text(if(entry.nextHabit)"选择下一栋建筑"else"新增任务"),NativeTextRole.TITLE)
+                    }
+                    Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(24.dp)){
+                        Column(
+                            Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom=16.dp),
+                            verticalArrangement=Arrangement.spacedBy(16.dp),
+                            content=formDetails,
+                        )
+                        Column(
+                            Modifier.weight(1.1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom=16.dp),
+                            verticalArrangement=Arrangement.spacedBy(12.dp),
+                            content=blueprintSection,
+                        )
                     }
                 }
-                Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    Box(Modifier.weight(1f)){FormalProjectInput(ui.text("新增小任务"),adding,{adding=it},!request.busy,ui.text("例如：整理验证结果"),true)}
-                    FormalTextAction(ui.text("添加"),"plus",{if(adding.composition==null&&adding.text.isNotBlank()){tasks=tasks+SubtaskDraft(UUID.randomUUID().toString(),adding);adding=TextFieldValue()}},enabled=!request.busy&&adding.text.isNotBlank())
+            }
+        }else{
+            NativePageScroll(Modifier.weight(1f)){
+                Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    PixelGlyph("cube",Modifier.size(24.dp),colors.primary)
+                    NativeText(ui.text(if(entry.nextHabit)"选择下一栋建筑"else"新增任务"),NativeTextRole.TITLE)
+                }
+                formDetails()
+                blueprintSection()
+            }
+        }
+        // Sticky bottom action bar: confirm immediately after picking any blueprint without scrolling past the full catalog
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(colors.surface)
+                .drawBehind{drawLine(colors.outlineVariant,androidx.compose.ui.geometry.Offset.Zero,androidx.compose.ui.geometry.Offset(size.width,0f),1.dp.toPx())}
+                .then(if(bottomInset)Modifier.navigationBarsPadding()else Modifier),
+            contentAlignment=Alignment.Center,
+        ){
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .then(if(layout.useTwoPaneContent)Modifier.widthIn(max=layout.maxTwoPaneWidth) else if(layout.maxSingleColumnWidth!=Dp.Unspecified)Modifier.widthIn(max=layout.maxSingleColumnWidth) else Modifier)
+                    .padding(horizontal=layout.pageHorizontalPadding,vertical=12.dp),
+                verticalArrangement=Arrangement.spacedBy(8.dp),
+            ){
+                NativeRequestError(request)
+                Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    FormalTextAction(ui.text("取消"),"",onClose,Modifier.widthIn(min=64.dp),!request.busy)
+                    NativeAction(ui.text(if(request.busy)"正在创建…"else if(entry.nextHabit)"确认选择"else"开始建造"),{
+                        if(BuildConfig.NATIVE_DIAGNOSTICS)android.util.Log.i("BlockcolcEditor","explicit-create habit=$habit")
+                        val cmd=if(entry.nextHabit)WorkspaceMutation.NextHabitBuilding(entry.nextHabitProject?:s.activeProject?:return@NativeAction,blueprint,effectiveTarget)
+                            else if(habit)WorkspaceMutation.CreateHabit(UUID.randomUUID().toString(),title.text,blueprint,effectiveTarget)
+                            else WorkspaceMutation.CreateProject(UUID.randomUUID().toString(),title.text,blueprint,tasks.map{WorkspaceMutation.NewSubtask(it.id,it.value.text)})
+                        // An explicit save commits the visible composing text. IME
+                        // candidate Enter is still not a submission action.
+                        if(BuildConfig.NATIVE_DIAGNOSTICS&&(title.composition!=null||tasks.any{it.value.composition!=null}))android.util.Log.i("BlockcolcEditor","explicit-create-composition")
+                        title=title.copy(composition=null);tasks=tasks.map{it.copy(value=it.value.copy(composition=null))};focus.clearFocus()
+                        request.submit{runtime.dispatch(cmd,it)}
+                    },Modifier.weight(1f),pending=request.busy,enabled=valid&&!s.busy,icon="hammer")
                 }
             }
-        }else Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
-            NativeText(ui.text("每座建筑"),NativeTextRole.CAPTION);NativeText("$target "+ui.text("轮专注"),NativeTextRole.TITLE,accent=true)
-            NativeText(ui.text("统一在设置中调整；创建后，本周期内不会改变。"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
-        }
-        Column(verticalArrangement=Arrangement.spacedBy(NativeOptionSpacing)){
-            NativeText(ui.text("选择建筑蓝图"),NativeTextRole.BODY)
-            NativeBlueprintPicker(s.blueprints,blueprint,!request.busy){blueprint=it}
-        }
-        NativeRequestError(request)
-        val valid=s.blueprints.items.any{it.id==blueprint&&it.selectable}&&(entry.nextHabit||title.text.isNotBlank())&&(habit||tasks.isNotEmpty()&&tasks.all{it.value.text.isNotBlank()})
-        Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            FormalTextAction(ui.text("取消"),"",onClose,Modifier.widthIn(min=64.dp),!request.busy)
-            NativeAction(ui.text(if(request.busy)"正在创建…"else if(entry.nextHabit)"确认选择"else"开始建造"),{
-                if(BuildConfig.NATIVE_DIAGNOSTICS)android.util.Log.i("BlockcolcEditor","explicit-create habit=$habit")
-                val cmd=if(entry.nextHabit)WorkspaceMutation.NextHabitBuilding(s.activeProject?:return@NativeAction,blueprint,target)
-                    else if(habit)WorkspaceMutation.CreateHabit(UUID.randomUUID().toString(),title.text,blueprint,target)
-                    else WorkspaceMutation.CreateProject(UUID.randomUUID().toString(),title.text,blueprint,tasks.map{WorkspaceMutation.NewSubtask(it.id,it.value.text)})
-                // An explicit save commits the visible composing text. IME
-                // candidate Enter is still not a submission action.
-                if(BuildConfig.NATIVE_DIAGNOSTICS&&(title.composition!=null||tasks.any{it.value.composition!=null}))android.util.Log.i("BlockcolcEditor","explicit-create-composition")
-                title=title.copy(composition=null);tasks=tasks.map{it.copy(value=it.value.copy(composition=null))};focus.clearFocus()
-                request.submit{runtime.dispatch(cmd,it)}
-            },Modifier.weight(1f),pending=request.busy,enabled=valid&&!s.busy,icon="hammer")
         }
       }
     }
@@ -124,22 +238,52 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
 
 @Composable fun NativeGoalEditor(open:Boolean,s:WorkspaceUiState,runtime:WorkspaceActions,onClose:()->Unit){
     val ui=LocalNativeUi.current;val request=rememberNativeRequest(s);val colors=MaterialTheme.colorScheme
+    val dark=colors.background.luminance()<.5f
     NativeSheet(if(open)s.workspace?.today else null,{ui.text("今日目标")},onClose,!request.busy){date->
-        val saved=s.workspace!!.todayGoal
-        var draft by rememberSaveable(date){mutableIntStateOf(if(saved.enabled)saved.target else 0)}
-        NativeText(ui.text("目标轮次"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
-        Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            Text("$draft",style=MaterialTheme.typography.displaySmall,color=if(draft>0)colors.primary else colors.onSurfaceVariant,maxLines=1)
-            NativeText(ui.text("轮"),NativeTextRole.BODY,Modifier.padding(bottom=6.dp),color=colors.onSurfaceVariant)
+        val saved=s.workspace?.todayGoal?:return@NativeSheet
+        val savedTarget=if(saved.enabled)saved.target else 0
+        var draft by rememberSaveable(date){mutableIntStateOf(savedTarget)}
+        var preview by remember(date){mutableStateOf<Int?>(null)}
+        var flight by remember(date){mutableStateOf<Int?>(null)}
+        LaunchedEffect(savedTarget,request.busy){if(!request.busy)draft=savedTarget}
+        val shown=preview?:flight?:draft
+        val reached=shown>0&&saved.completed>=shown
+        val goalInk=NativePalette.goalText(dark)
+        Row(Modifier.fillMaxWidth().heightIn(min=26.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+            NativeText(
+                if(preview!=null)ui.text("预计 {0}",if(shown==0)ui.text("关闭")else ui.rounds(shown))else ui.text("目标轮次"),
+                NativeTextRole.CAPTION,
+                color=if(reached)goalInk else if(preview!=null)colors.primary else colors.onSurfaceVariant,
+            )
+            if(reached)GildedGoalSeal(ui.text("今日已达标"),dark)
         }
-        NativePhysicalSlider(ui.text("目标轮次"),draft,0,20,1,enabled=!request.busy&&!s.busy){value->
+        Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Text("$shown",style=MaterialTheme.typography.displaySmall,color=when{reached->goalInk;shown>0->colors.primary;else->colors.onSurfaceVariant},maxLines=1)
+            NativeText(ui.text("轮"),NativeTextRole.BODY,Modifier.padding(bottom=6.dp),color=if(reached)goalInk else colors.onSurfaceVariant)
+        }
+        NativePhysicalSlider(
+            label=ui.text("目标轮次"),
+            value=draft,
+            min=0,
+            max=20,
+            step=1,
+            enabled=!request.busy&&!s.busy,
+            onPreview={preview=it},
+            onFlightValue={flight=it},
+        ){value->
             draft=value
-            request.submit{runtime.dispatch(WorkspaceMutation.DailyGoal(date,value),it)}
+            if(value!=savedTarget){
+                request.submit{runtime.dispatch(WorkspaceMutation.DailyGoal(date,value),it)}
+            }
         }
         NativeText(
-            if(draft==0)ui.text("今日目标已关闭")else ui.text("每日专注 {0} · 约 {1}",ui.rounds(draft),formatDuration(draft*s.preferences.focusMinutes*60_000L)),
+            when{
+                shown==0->ui.text("今日目标已关闭")
+                reached->ui.text("今日目标已达成")+" · "+ui.text("{0} / {1} 轮",saved.completed,shown)
+                else->ui.text("每日专注 {0} · 约 {1}",ui.rounds(shown),formatDuration(shown*s.preferences.focusMinutes*60_000L))
+            },
             NativeTextRole.CAPTION,
-            color=colors.onSurfaceVariant,
+            color=if(reached)goalInk else colors.onSurfaceVariant,
         )
         if(request.busy)NativeBusy()
         NativeRequestError(request)
@@ -154,12 +298,22 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
 
 @Composable fun NativeManualEditor(open:Boolean,s:WorkspaceUiState,runtime:WorkspaceActions,onStylePicker:(()->Unit)?=null,onClose:()->Unit){
     val ui=LocalNativeUi.current;val request=rememberNativeRequest(s,onClose)
-    var operation by rememberSaveable(open,s.planId){mutableStateOf<String?>(null)}
-    val entry=remember(open,s.planId){
+    val liveTimer=s.timer
+    var operation by rememberSaveable(open,s.planId,liveTimer?.surface,liveTimer?.extensionStartedAt){mutableStateOf<String?>(null)}
+    val liveEntry=remember(open,s.planId,liveTimer?.surface,liveTimer?.extensionStartedAt,liveTimer?.completedRounds,liveTimer?.mayCancelRunning){
         val planId=s.planId
         val timer=s.timer
-        if(open&&planId!=null&&timer!=null)ManualFocusSheet(planId,timer,s.choices.any{it.id==timer.projectId&&it.habit})else null
+        if(open&&planId!=null&&timer!=null&&timer.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST)){
+            ManualFocusSheet(planId,timer,s.choices.any{it.id==timer.projectId&&it.habit})
+        }else null
     }
+    var frozenBusyEntry by remember{mutableStateOf<ManualFocusSheet?>(null)}
+    if(request.busy){
+        if(frozenBusyEntry==null)frozenBusyEntry=liveEntry
+    }else{
+        frozenBusyEntry=null
+    }
+    val entry=if(request.busy)frozenBusyEntry?:liveEntry else liveEntry
     val options=listOf("external-interruption" to "外部打扰","task-blocked" to "任务受阻","fatigue" to "需要休息","priority-changed" to "优先级变化","device-or-app" to "设备或应用问题","other" to "其他")
     NativeSheet(entry,{item->ui.text(when{
         item.extending->"加时专注"
@@ -167,7 +321,7 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
         operation=="cancel"->"取消整个多轮计划？"
         item.resting->"结束休息"
         else->"如何结束这次专注？"
-    })},onClose,!request.busy){item->
+    })},{if(!request.busy)onClose()},!request.busy){item->
         val planId=item.planId
         val timer=item.timer
         val resting=item.resting
@@ -175,6 +329,7 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
         val deferred=item.deferred
         val habit=item.habit
         var category by rememberSaveable(planId){mutableStateOf<String?>(null)}
+        var submittedReason by rememberSaveable(planId){mutableStateOf<String?>(null)}
         var note by rememberSaveable(planId,stateSaver=TextFieldValue.Saver){mutableStateOf(TextFieldValue())}
         val enabled=!request.busy&&!s.busy
         if(operation==null && onStylePicker!=null)
@@ -185,7 +340,7 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
         }else if(operation==null){
             NativeText(if(deferred)ui.text("结束后统一分配") else timer?.taskTitle?:ui.text(if(habit)"习惯专注"else"本次专注"),NativeTextRole.BODY)
             if(!resting){
-                FormalEndChoice(ui.text("中断本轮"),ui.text("保留已有任务进度，不计完整轮次")+if(deferred||timer.totalRounds>1)ui.text("；本轮计划继续")else"","stop",enabled){operation="interrupt"}
+                FormalEndChoice(ui.text("中断本轮"),ui.text("保留已有任务进度，不计完整轮次")+if(timer.totalRounds>1)ui.text("；本轮计划继续")else"","stop",enabled){operation="interrupt"}
                 val detail=when{
                     deferred->if((timer?.completedRounds?:0)+1>=(timer?.totalRounds?:1))"记录本轮，并进入本场统一汇报"else"记录本轮，并继续本场计划"
                     habit->"推进当前习惯建筑，并结束本轮计划"
@@ -194,22 +349,34 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
                 FormalEndChoice(ui.text(if(request.busy)"正在保存…"else if(deferred||habit)"提前完成本轮"else"提前完成任务"),ui.text(detail),"check",enabled,request.busy){request.submit{runtime.decideFocus(FocusDecision.CompleteEarly,it)}}
             }else FormalGlassAction(ui.text("结束休息"),{request.submit{runtime.decideFocus(FocusDecision.EndRest,it)}},pending=request.busy,enabled=enabled,reading=true)
             if(timer.mayCancelRunning)FormalEndChoice(ui.text("取消整个计划"),ui.text("结束后续轮次，保留已完成轮次"),"close",enabled){operation="cancel"}
-        }else if(operation=="interrupt"){
-            NativeText(ui.text("选择一项便于以后复盘，也可以不记录。"),NativeTextRole.BODY)
-            for((id,label) in options+listOf(null to "不记录"))FormalGlassAction(ui.text(if(request.busy)"正在保存…"else label),{
-                val reason=FocusEndReason.entries.find{it.key==id}
-                request.submit{runtime.decideFocus(FocusDecision.Interrupt(reason),it)}
-            },pending=request.busy,enabled=enabled,reading=true)
-            FormalGlassAction(ui.text("返回"),{operation=null},enabled=enabled,reading=true)
         }else{
-            NativeText(ui.text("已完成轮次会保留。当前未完成轮次会按中断记录。"),NativeTextRole.BODY)
-            for((id,label) in options)FormalGlassAction(ui.text(label),{category=id},enabled=enabled,selected=category==id,reading=true)
-            NativeTextEntry(ui.text("补充说明（可选）"),note,{if(it.text.length<=200)note=it},enabled,singleLine=false)
-            NativeText(ui.text("{0} / 200 字",note.text.length),NativeTextRole.CAPTION)
-            FormalGlassAction(ui.text(if(request.busy)"正在保存…"else"确认取消整个计划"),{
-                if(note.composition==null&&category!=null)request.submit{runtime.decideFocus(FocusDecision.Cancel(FocusEndReason.entries.first{it.key==category},note.text),it)}
-            },pending=request.busy,enabled=enabled&&category!=null,danger=true,reading=true)
-            FormalGlassAction(ui.text("返回"),{operation=null},enabled=enabled,reading=true)
+            val interrupting=operation=="interrupt"
+            NativeText(ui.text(if(interrupting)"选择一项便于以后复盘，也可以不记录。"else"已完成轮次会保留。当前未完成轮次会按中断记录。"),NativeTextRole.BODY)
+            val reasons=if(interrupting)options+listOf(null to "不记录") else options
+            for((id,label) in reasons){
+                val submitting=request.busy&&submittedReason==id
+                FormalGlassAction(ui.text(label),{
+                    if(interrupting)request.submit{
+                        submittedReason=id
+                        runtime.decideFocus(FocusDecision.Interrupt(FocusEndReason.entries.find{it.key==id}),it)
+                    }
+                    else if(!request.busy)category=id
+                },modifier=Modifier.alpha(if(request.busy&&!submitting).45f else 1f)
+                    .semantics{if(submitting)progressBarRangeInfo=ProgressBarRangeInfo.Indeterminate},
+                    pending=submitting,enabled=enabled,selected=!interrupting&&category==id,reading=true)
+            }
+            if(!interrupting){
+                NativeTextEntry(ui.text("补充说明（可选）"),note,{if(!request.busy&&it.text.length<=200)note=it},enabled,singleLine=false)
+                NativeText(ui.text("{0} / 200 字",note.text.length),NativeTextRole.CAPTION)
+                FormalGlassAction(ui.text("确认取消整个计划"),{
+                    val reason=FocusEndReason.entries.find{it.key==category}
+                    if(note.composition==null&&reason!=null)request.submit{
+                        submittedReason=reason.key
+                        runtime.decideFocus(FocusDecision.Cancel(reason,note.text),it)
+                    }
+                },enabled=enabled&&category!=null,danger=true,reading=true)
+            }
+            FormalGlassAction(ui.text("返回"),{if(!request.busy)operation=null},enabled=enabled,reading=true)
         }
         NativeRequestError(request)
     }

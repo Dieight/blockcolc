@@ -26,6 +26,8 @@
 - 结算返回 `settled`、`focusMs`、`rounds` 和 `projectId`。相同会话的重试返回原结算结果。收到 `NATIVE_FOCUS_IN_PROGRESS` 或 `EXTERNAL_FOCUS_IN_PROGRESS` 时，用对应提示告诉用户已有一端在专注。
 - 兼容软件可以在结束后补传一段离线记录。使用 `state: "recorded"`、全新的 `sessionId` 和 `sequence: 1`，带上 ISO 8601 的 `startedAt`、`endedAt`。支持最近 30 天内、最长 24 小时的实际专注区间。休息应拆成不计入的空档。已经同步的时间优先，只计入未重叠的部分。
 
+实时会话结束或心跳过期后会立即释放占用。若返回 `503 FOCUS_SETTLEMENT_PENDING`，该会话的已确认时段仍保存在待结算队列中，请稍后使用原 `sessionId` 重试，不要另建会话重复补传。服务会自动重试（失败后间隔 1 分钟至 1 小时）；某账号在同一工作区已有 20 项待结算时，将暂停接受新的实时会话，不影响原生专注、同步或还原。明确还原或替换工作区后，旧工作区尚未结算的会话不会写入新工作区，重试会返回 `409 WORKSPACE_REPLACED`。
+
 ## 读取好友
 
 `GET /v1/integrations/friends` 返回 `account`（ID 和显示名）及 `friends`。仅包含已确认、且允许第三方查看其分享的好友。实时状态、任务名、时间和每日记录分别按好友的分享权限返回。字段缺失表示该字段未获准显示，或当前没有可用记录。

@@ -63,6 +63,36 @@ class P3FocusIntentTest {
             }
         }
     }
+    @Test fun overdueFinishAndCommittedDraftReplaySurviveAndroidSqliteReopen()=withName{name->
+        val minute=60_000L
+        val cutoff=at+minute+52*minute+20_000L
+        val draft=FocusDraft("p",null,PlanMode.MINIMAL,DraftSchedule.Rounds(1))
+        val preferences=prefs(ClientPreferences(focusMinutes=1,breakMinutes=0,autoExtendFocus=true))
+        AndroidStateDatabase(context,name).use{db->
+            val store=NativeStateStore(db);store.initialize(initial(false))
+            val c=FocusCoordinator(store,name)
+            FocusActions(c,preferences).begin("begin",draft,at)
+            c.reconcile("extend",at+minute)
+            val stopped=WorkspaceCommands.decide(c,"finish",FocusDecision.FinishExtension,cutoff)
+            assertEquals(50,stopped.state.recovery.plan!!.extensionRounds)
+            assertEquals(DomainTime.format(cutoff),stopped.state.recovery.plan!!.extensionFinishAt)
+        }
+        AndroidStateDatabase(context,name).use{db->
+            val c=FocusCoordinator(NativeStateStore(db),name);val a=FocusActions(c,preferences)
+            val late=cutoff+24*60*minute
+            assertTrue(a.begin("begin",draft,late).replayed)
+            val state=c.resume(late){"pending"}.state
+            val pool=checkNotNull(ReportPool.from(state.domain,state.recovery))
+            assertEquals(53,pool.totalRounds);assertEquals(20_000L,pool.partialExtensionMs)
+            assertEquals(cutoff-at,pool.totalDurationMs)
+            assertTrue(WorkspaceCommands.decide(c,"finish",FocusDecision.FinishExtension,late).replayed)
+            val report=ReportDraft(pool.planId)
+            val saved=a.report("report",report,late)
+            assertNull(saved.state.recovery.plan)
+            assertTrue(a.report("report",report,late+1).replayed)
+            assertEquals(saved.state.token,c.load().token)
+        }
+    }
     @Test fun exactDeadlineAndUnifiedAllocationRoundTripOnTheActualAndroidJsonLibrary()=withName{name->
         val preferences=prefs(ClientPreferences(focusMinutes=25,breakMinutes=5))
         AndroidStateDatabase(context,name).use{db->

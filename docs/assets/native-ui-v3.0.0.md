@@ -1,6 +1,6 @@
 # v3.0.0 原生界面资源
 
-原生迁移沿用已经采用的字形、品牌图案和英文词条，不另做图标或字体方案。它们已进入独立预览工程，完整页面和视觉验收仍在 [P3 工作包](../versions/3.0.0-p3.md)推进。
+原生客户端沿用既定字形、品牌图案和英文词条，不另做图标或字体方案；历史迁移验收封存于 `archive/docs-2026-12:docs/versions/3.0.0-p3.md`。
 
 ## 像素字体
 
@@ -11,8 +11,8 @@
 
 ## 图标和文字
 
-`apps/native-android/tools/export-native-ui-assets.mjs` 从当前 `PixelIcon.tsx` 提取 25 款 12 格字形；品牌使用同一个 `PixelBrand` 的 10 个路径，生成原生 VectorDrawable，不另画近似图。共用词条来自 `messages-en.ts`，目前为 1,368 条。生成物记录来源和依赖摘要，测试核对当前源文件。
+`apps/native-android/tools/export-native-ui-assets.mjs` 从 `PixelIcon.tsx` 提取 12 格像素字形；品牌使用同一个 `PixelBrand` 的 10 个路径生成原生 VectorDrawable；共用词条来自 `messages-en.ts`（并叠加 `NativeCopy.kt` 原生词条，精确数量以构建生成清单为准）。生成物记录来源和依赖摘要，`UiResourcesTest` 核对当前源文件。
 
 用户写入的任务名、便签及导入元数据不作为翻译键。字形和词条由后台执行器在界面就绪前载入；绘制和切换语言不重新读文件。原生浅深主题沿用现行语义色，像素／系统字体共用字号角色。
 
-二进制一致性和编译检查不能代替手机上的字重、可读性、布局和 IME 验收；这些结果分别记在 P3 工作包，不把资源转换算作完整 UI 已迁移。
+二进制一致性和编译检查不能代替手机上的字重、可读性、布局和 IME 验收。

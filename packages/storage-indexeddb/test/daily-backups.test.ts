@@ -62,6 +62,11 @@ describe('daily content-addressed history',()=>{
     await f.repository.createDailyBackup('2026-07-23');
     expect((await f.repository.listRollbackBackups()).map(x=>x.id)).toEqual(['old']);
     const db=await database(f.name);expect(db.version).toBe(3);db.close();
+    f.setNow('2026-07-23T08:00:00.000Z');
+    const saved=await f.repository.replaceFromImport(await f.repository.exportBackup(),5);
+    expect((await f.repository.listRollbackBackups()).map(x=>x.id)).toEqual([saved.rollbackBackupId,'old']);
+    await f.repository.restoreRollback('old',saved.revision);
+    expect((await f.repository.load()).state).toEqual(state);
   });
   it('keeps one merged checkpoint, reuses immutable blocks, and restores exports independently',async()=>{
     const f=fixture();const result=execute(projectState(),{type:'ImportBuildingBlueprint',blueprint:{schemaVersion:1,id:'one-block',title:'One block',bounds:{minX:0,maxX:0,minY:0,maxY:0,minZ:0,maxZ:0},voxels:[{x:0,y:0,z:0,materialId:'stone',stage:'foundation',buildOrder:0}]}},{now:()=>new Date('2026-07-23T09:00:00.000Z')});

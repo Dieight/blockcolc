@@ -64,9 +64,30 @@ export function parseJavaNbtWithPistonNumericTagTypes(
   };
 }
 
+// Java writeUTF encodes NUL as C0 80 and supplementary characters as two
+// three-byte UTF-16 code units. Ordinary UTF-8 spans (including four-byte
+// characters from non-Java writers) must still pass the strict decoder.
+function decodeJavaNbtString(raw: Uint8Array, decoder: TextDecoder): string {
+  let start = 0;
+  let value = "";
+  for (let i = 0; i < raw.length; i++) {
+    const a = raw[i], b = raw[i + 1], c = raw[i + 2];
+    let unit: number;
+    if (a === 0xc0 && b === 0x80) unit = 0;
+    else if (a === 0xed && b !== undefined && b >= 0xa0 && b <= 0xbf && c !== undefined && (c & 0xc0) === 0x80) {
+      unit = 0xd000 | ((b & 0x3f) << 6) | (c & 0x3f);
+    } else continue;
+    if (start < i) value += decoder.decode(raw.subarray(start, i));
+    value += String.fromCharCode(unit);
+    i += unit === 0 ? 1 : 2;
+    start = i + 1;
+  }
+  return start === 0 ? decoder.decode(raw) : value + decoder.decode(raw.subarray(start));
+}
+
 class JavaNbtReader {
   private readonly view: DataView;
-  private readonly decoder = new TextDecoder("utf-8", { fatal: true });
+  private readonly decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   private offset = 0;
   private tagCount = 0;
   private readonly pistonNumericTagTypes = new WeakMap<Record<string, unknown>, number>();
@@ -185,7 +206,7 @@ class JavaNbtReader {
     const raw = this.bytes.subarray(this.offset, this.offset + length);
     this.offset += length;
     try {
-      return this.decoder.decode(raw);
+      return decodeJavaNbtString(raw, this.decoder);
     } catch (cause) {
       throw new JavaNbtParseError(`${location} is not valid UTF-8`, { cause });
     }

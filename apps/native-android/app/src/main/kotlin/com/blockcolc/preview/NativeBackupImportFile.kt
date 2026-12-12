@@ -39,6 +39,17 @@ internal class NativeBackupImportFile private constructor(val file:File,val byte
     fun discard(){check(!file.exists()||file.delete()){"导入暂存文件未清理"}}
     companion object {
         private fun hex(bytes:ByteArray)=bytes.joinToString(""){"%02x".format(it.toInt()and 255)}
+        /** Called only by the singleton backup actor before it can own a live
+         * preview. A process restart cannot resume the in-memory confirmation. */
+        fun discardAbandoned(directory: File) {
+            if (!directory.exists()) return
+            val candidates = directory.listFiles() ?: throw java.io.IOException("Import staging directory unavailable")
+            for (candidate in candidates) {
+                if (candidate.isFile && candidate.name.startsWith("backup-") && candidate.name.endsWith(".pending")) {
+                    if (!candidate.delete() && candidate.exists()) throw java.io.IOException("Import staging cleanup failed")
+                }
+            }
+        }
         fun capture(directory:File,input:InputStream,limit:Long=StrictJson.FILE_LIMIT.toLong()):NativeBackupImportFile {
             require(limit in 1..StrictJson.FILE_LIMIT.toLong())
             check(directory.isDirectory||directory.mkdirs()){"导入暂存目录不可用"}

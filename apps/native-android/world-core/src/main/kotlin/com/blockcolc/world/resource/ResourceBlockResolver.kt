@@ -87,7 +87,7 @@ class ResourceBlockResolver private constructor(private val catalog:ResourceBloc
         val out=LinkedHashMap<String,ResourceModelFace>()
         for(face in resourceFaces){val ref=resolved.faces[face]?:fail("MISSING_FACE",choice.model);val (texture,translucent)=resolveTexture(ref,resolved,choice.model)
             val metadata=resolved.metadata[face]?:defaultFace(ref)
-            out[rotateFace(face,choice.x,choice.y)]=ResourceModelFace(texture,metadata.uv,faceTextureRotation(face,choice.x,choice.y,choice.uvlock,metadata.rotation),metadata.tintIndex,null,translucent)
+            out[rotateFace(face,choice.rotation)]=ResourceModelFace(texture,metadata.uv,faceTextureRotation(face,choice.rotation,choice.uvlock,metadata.rotation),metadata.tintIndex,null,translucent)
         };ResourceBlockTextures(choice.model,out)
     }
     private fun selectedChoices(blockId:String,state:Map<String,String>,position:ResourceBlockPosition?,cancelled:()->Boolean):Pair<String,List<ResourceModelReference>>{
@@ -110,7 +110,7 @@ class ResourceBlockResolver private constructor(private val catalog:ResourceBloc
      * them. Position randomization still runs through the same source rule. */
     internal fun geometryChoiceKey(blockId:String,state:Map<String,String>,position:ResourceBlockPosition?,cancelled:()->Boolean):String=try{
         val (id,choices)=selectedChoices(blockId,state,position,cancelled)
-        id+";"+choices.joinToString(";"){"${it.model}:${it.x}:${it.y}:${it.uvlock}"}
+        id+";"+choices.joinToString(";"){"${it.model}:${it.rotation.x}:${it.rotation.y}:${it.rotation.z}:${it.uvlock}"}
     }catch(f:Failure){"fallback:${f.reason}:${f.id}"}
     fun geometry(blockId:String,state:Map<String,String> = emptyMap(),position:ResourceBlockPosition?=null,cancelled:()->Boolean={false}):ResourceBlockResolution=boundary{
         val (id,choices)=selectedChoices(blockId,state,position,cancelled)
@@ -120,50 +120,52 @@ class ResourceBlockResolver private constructor(private val catalog:ResourceBloc
                 resourceFaces.associateWith{resolved.metadata[it]?:defaultFace(resolved.faces.getValue(it))}))else null
             if(elements==null||output.size+elements.size>128)fail("GEOMETRY_LIMIT_EXCEEDED",id)
             for(element in elements){checkpoint(cancelled);quads+=element.faces.size;if(quads>768)fail("GEOMETRY_LIMIT_EXCEEDED",id)
-                val rotated=choice.x!=0||choice.y!=0
+                val rotated = !choice.rotation.isIdentity
                 val reversed=element.rotation==null&&rotated&&element.from.values().zip(element.to.values()).any{it.first>it.second}
-                val bounds=if(element.rotation==null&&!reversed&&rotated)rotateBounds(element.from,element.to,choice.x,choice.y)else null
+                val bounds=if(element.rotation==null&&!reversed&&rotated)rotateBounds(element.from,element.to,choice.rotation)else null
                 val faces=LinkedHashMap<String,ResourceModelFace>()
                 for((face,metadata)in element.faces){val (texture,translucent)=resolveTexture(metadata.texture,resolved,choice.model)
-                    val target=if(element.rotation==null&&!reversed)rotateFace(face,choice.x,choice.y)else face
-                    val rotation=if(reversed){if(!choice.uvlock)metadata.rotation else (metadata.rotation-faceTextureRotation(face,choice.x,choice.y,false,0)+360)%360}
-                        else faceTextureRotation(face,choice.x,choice.y,choice.uvlock,metadata.rotation)
+                    val target=if(element.rotation==null&&!reversed)rotateFace(face,choice.rotation)else face
+                    // A deferred Z turn already moves the model-space UVs with its vertices.
+                    val modelSpaceUv = reversed || (element.rotation != null && choice.rotation.z != 0)
+                    val rotation = if (modelSpaceUv) {
+                        if (!choice.uvlock) metadata.rotation
+                        else (metadata.rotation - faceTextureRotation(face, choice.rotation, false, 0) + 360) % 360
+                    } else faceTextureRotation(face, choice.rotation, choice.uvlock, metadata.rotation)
                     faces[target]=ResourceModelFace(texture,metadata.uv,rotation,metadata.tintIndex,
-                        if(metadata.cullFace!=null&&element.rotation==null)rotateFace(metadata.cullFace,choice.x,choice.y)else null,translucent)
+                        if(metadata.cullFace!=null&&element.rotation==null)rotateFace(metadata.cullFace,choice.rotation)else null,translucent)
                 }
                 output+=ResourceBlockElement(bounds?.first?:element.from,bounds?.second?:element.to,element.shade,element.shadeDirectionOverride,faces,element.rotation,
-                    if(element.rotation!=null||reversed)choice.x to choice.y else null)
+                    if(element.rotation!=null||reversed)choice.rotation else null)
             }
         };ResourceBlockGeometry(id,output)
     }
     companion object{
         private val zero=ResourceVector3(0.0,0.0,0.0);private val full=ResourceVector3(16.0,16.0,16.0);private val fullUv=ResourceFaceUv(0.0,0.0,16.0,16.0)
         private fun defaultFace(texture:String)=ResourceModelFace(texture,fullUv)
-        private fun rotate(v:ResourceVector3,x:Int,y:Int):ResourceVector3{
-            var a=v.x;var b=v.y;var c=v.z
-            repeat(x/90){val old=b;b=c;c=-old};repeat(y/90){val old=a;a=-c;c=old}
-            return ResourceVector3(if(a==0.0)0.0 else a,if(b==0.0)0.0 else b,if(c==0.0)0.0 else c)
-        }
         private fun normal(face:String)=when(face){"down"->ResourceVector3(0.0,-1.0,0.0);"up"->ResourceVector3(0.0,1.0,0.0);"north"->ResourceVector3(0.0,0.0,-1.0)
             "south"->ResourceVector3(0.0,0.0,1.0);"west"->ResourceVector3(-1.0,0.0,0.0);else->ResourceVector3(1.0,0.0,0.0)}
-        private fun rotateFace(face:String,x:Int,y:Int):String{val v=rotate(normal(face),x,y);return when{v.y== -1.0->"down";v.y==1.0->"up";v.z== -1.0->"north";v.z==1.0->"south";v.x== -1.0->"west";else->"east"}}
+        private fun rotateFace(face:String,turn:ResourceBlockRotation):String{val v=turn.rotate(normal(face));return when{v.y== -1.0->"down";v.y==1.0->"up";v.z== -1.0->"north";v.z==1.0->"south";v.x== -1.0->"west";else->"east"}}
         private fun basis(face:String):Pair<ResourceVector3,ResourceVector3> = when(face){
             "down"->ResourceVector3(1.0,0.0,0.0) to ResourceVector3(0.0,0.0,-1.0);"up"->ResourceVector3(1.0,0.0,0.0) to ResourceVector3(0.0,0.0,1.0)
             "north"->ResourceVector3(-1.0,0.0,0.0) to ResourceVector3(0.0,-1.0,0.0);"south"->ResourceVector3(1.0,0.0,0.0) to ResourceVector3(0.0,-1.0,0.0)
             "west"->ResourceVector3(0.0,0.0,1.0) to ResourceVector3(0.0,-1.0,0.0);else->ResourceVector3(0.0,0.0,-1.0) to ResourceVector3(0.0,-1.0,0.0)
         }
         private fun negate(v:ResourceVector3)=ResourceVector3(if(v.x==0.0)0.0 else -v.x,if(v.y==0.0)0.0 else -v.y,if(v.z==0.0)0.0 else -v.z)
-        fun faceTextureRotation(face:String,x:Int,y:Int,uvlock:Boolean,faceRotation:Int=0):Int{
-            require(face in resourceFaces&&listOf(x,y,faceRotation).all{it in listOf(0,90,180,270)})
+        fun faceTextureRotation(face:String,x:Int,y:Int,uvlock:Boolean,faceRotation:Int=0):Int =
+            faceTextureRotation(face, ResourceBlockRotation(x, y), uvlock, faceRotation)
+
+        private fun faceTextureRotation(face:String,turn:ResourceBlockRotation,uvlock:Boolean,faceRotation:Int):Int{
+            require(face in resourceFaces&&listOf(turn.x,turn.y,turn.z,faceRotation).all{it in listOf(0,90,180,270)})
             if(uvlock)return faceRotation
-            val target=basis(rotateFace(face,x,y));val u=rotate(basis(face).first,x,y)
+            val target=basis(rotateFace(face,turn));val u=turn.rotate(basis(face).first)
             val induced=when(u){target.first->0;target.second->90;negate(target.first)->180;else->270}
             return (faceRotation+induced)%360
         }
-        private fun rotateBounds(from:ResourceVector3,to:ResourceVector3,x:Int,y:Int):Pair<ResourceVector3,ResourceVector3>{
+        private fun rotateBounds(from:ResourceVector3,to:ResourceVector3,turn:ResourceBlockRotation):Pair<ResourceVector3,ResourceVector3>{
             val points=ArrayList<ResourceVector3>()
             for(a in listOf(from.x,to.x))for(b in listOf(from.y,to.y))for(c in listOf(from.z,to.z)){
-                val v=rotate(ResourceVector3(a-8,b-8,c-8),x,y);points+=ResourceVector3(v.x+8,v.y+8,v.z+8)}
+                val v=turn.rotate(ResourceVector3(a-8,b-8,c-8));points+=ResourceVector3(v.x+8,v.y+8,v.z+8)}
             return ResourceVector3(points.minOf{it.x},points.minOf{it.y},points.minOf{it.z}) to ResourceVector3(points.maxOf{it.x},points.maxOf{it.y},points.maxOf{it.z})
         }
     }

@@ -74,7 +74,7 @@ test('a failed first list is distinct from empty and can be retried successfully
     probeWindow.__armColdListFailure = () => { probeWindow.__coldListFailure = true; };
     const originalGetAll = IDBObjectStore.prototype.getAll;
     IDBObjectStore.prototype.getAll = function(...args: Parameters<IDBObjectStore['getAll']>) {
-      if (this.name === 'resourcePacks' && probeWindow.__coldListFailure) {
+      if (this.name === 'resourcePackSummaries' && probeWindow.__coldListFailure) {
         probeWindow.__coldListFailure = false;
         throw new Error('synthetic resource list failure');
       }

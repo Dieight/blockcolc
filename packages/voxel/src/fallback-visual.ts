@@ -1,4 +1,5 @@
 import type { BlueprintVoxel } from "./blueprint";
+import { ORIGINAL_BLOCK_STYLE_PRESETS } from "./original-block-styles";
 import { materialResponseForVoxel, type MaterialResponseKind } from "./material-response";
 import {
   isOriginalMaterialPattern,
@@ -32,9 +33,9 @@ const DYE_COLORS: Readonly<Record<string, number>> = {
 };
 
 const WOOD_COLORS: Readonly<Record<string, number>> = {
-  pale_oak: 0xd6c6a5, dark_oak: 0x5d402b, mangrove: 0x8e3c50, cherry: 0xd98792,
+  pale_oak: 0xd6c6a5, dark_oak: 0x5d402b, mangrove: 0x8e3c50, cherry: 0xf8c8c0,
   spruce: 0x76553c, birch: 0xd8c18b, jungle: 0xa97c55, acacia: 0xa85b36,
-  bamboo: 0xc5a746, crimson: 0x6d2635, warped: 0x2d7d78, oak: 0xb68c55, poplar: 0xa9825f,
+  bamboo: 0xc5a746, crimson: 0x6d2635, warped: 0x2d7d78, oak: 0xb68c55, poplar: 0xb3a497,
 };
 
 const TERRACOTTA_COLORS:Readonly<Record<string,number>>={white:0xd3b59e,orange:0xa95827,magenta:0x95576c,light_blue:0x716c89,yellow:0xba8524,lime:0x677532,pink:0xa14f4f,gray:0x3d2e29,light_gray:0x876b62,cyan:0x565b5b,purple:0x764556,blue:0x4a3b5b,brown:0x4d3326,green:0x4c542b,red:0x913e2c,black:0x251810};
@@ -48,6 +49,8 @@ export function fallbackVisualStyleForVoxel(
 ): FallbackVisualStyle {
   const path = voxel.sourceBlockId?.toLowerCase().split(":").pop() ?? "";
   const namespace = voxel.sourceBlockId?.includes(":") ? voxel.sourceBlockId.toLowerCase().split(":")[0] : "minecraft";
+  const curated = namespace === "minecraft" ? ORIGINAL_BLOCK_STYLE_PRESETS.get(path) : undefined;
+  if (curated) return fallbackStyle(curated.color, curated.response, curated.pattern, curated.transparent === true);
   const componentPath = path === "stone_button" || path === "stone_pressure_plate"
     || path === "polished_blackstone_button" || path === "polished_blackstone_pressure_plate"
     || path === "light_weighted_pressure_plate" || path === "heavy_weighted_pressure_plate";
@@ -62,7 +65,6 @@ export function fallbackVisualStyleForVoxel(
   let response = materialResponseForVoxel(voxel);
   const pattern = originalPatternForBlockId(voxel.sourceBlockId, voxel.materialId);
   let transparent = voxel.materialId === "glass";
-  let opacity = transparent ? 0.44 : 1;
 
   if ((componentPath || coral || path === "sea_pickle") && namespace !== "minecraft") {
     // Unknown/modded component IDs retain the semantic material fallback.
@@ -157,21 +159,22 @@ export function fallbackVisualStyleForVoxel(
     color = 0xe5ece8;
   }
 
-  if (namespace==='minecraft' && (path==='packed_ice' || path==='blue_ice')) {
-    // Solid ice spires were accidentally rendered like pale transparent firs.
-    color=path==='blue_ice'?0x82aeca:0xb6cee1;transparent=false;opacity=1;
-  } else if (/(?:^|_)glass(?:_|$)|(?:^|_)ice(?:_|$)/.test(path)) {
+  if (/(?:^|_)glass(?:_|$)|(?:^|_)ice(?:_|$)/.test(path)) {
     transparent = true;
-    opacity = 0.44;
     response = "glass";
   }
+  return fallbackStyle(color, response, pattern, transparent);
+}
+
+function fallbackStyle(color: number, response: MaterialResponseKind, pattern: OriginalMaterialPattern,
+  transparent: boolean): FallbackVisualStyle {
   return {
     key: `fallback:${color.toString(16).padStart(6, "0")}:${response}:${pattern}:${transparent ? "t" : "o"}`,
     color,
     response,
     pattern,
     transparent,
-    opacity,
+    opacity: transparent ? 0.44 : 1,
   };
 }
 

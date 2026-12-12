@@ -58,6 +58,22 @@ class NativeLitematicOracleTest {
         assertThrows(NativeLitematicError::class.java){parse(bytes(10,0,0,9,0,1,120,3,0,0,0,2,0,0,0,1,0,0,0,2,0),NativeNbtLimits(tags=2))}
         assertThrows(NativeLitematicError::class.java){parse(bytes(10,0,0,8,0,1,120,0,1,121,0),NativeNbtLimits(retainedBytes=1))}
     }
+    @Test fun javaWriteUtfAndOrdinaryUtf8PreserveNamesAndValues() {
+        val key = "名🧱"
+        val value = "\u0000🏮𠮷田"
+        fun document(writeValue: DataOutputStream.() -> Unit) = ByteArrayOutputStream().also { buffer ->
+            DataOutputStream(buffer).use { out ->
+                out.writeByte(10); out.writeUTF(""); out.writeByte(8); out.writeUTF(key)
+                out.writeValue(); out.writeByte(0)
+            }
+        }.toByteArray()
+        val java = document { writeUTF(value) }
+        val plain = document { val bytes = value.toByteArray(); writeShort(bytes.size); write(bytes) }
+        for (bytes in listOf(java, plain)) {
+            assertEquals(value, NativeJavaNbt(bytes.inputStream(), NativeNbtLimits()) { false }.root()[key])
+        }
+    }
+
     @Test fun byteArraysShareCollectionLimitAndNestedAllocationsShareRetainedBudget(){
         fun document(write:DataOutputStream.()->Unit)=ByteArrayOutputStream().also{out->DataOutputStream(out).use{it.writeByte(10);it.writeUTF("");it.write();it.writeByte(0)}}.toByteArray()
         fun parse(bytes:ByteArray,limits:NativeNbtLimits)=NativeJavaNbt(bytes.inputStream(),limits){false}.root()

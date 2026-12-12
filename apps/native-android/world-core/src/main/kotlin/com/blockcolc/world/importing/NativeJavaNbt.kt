@@ -28,7 +28,29 @@ internal class NativeJavaNbt(input:InputStream,private val limits:NativeNbtLimit
     }
     private fun string():String {
         val n=data.readUnsignedShort();require(n<=limits.stringBytes){"NBT string budget exceeded"};charge(n*3L+40)
-        val bytes=ByteArray(n);data.readFully(bytes);return decoder.reset().decode(ByteBuffer.wrap(bytes)).toString()
+        val bytes = ByteArray(n); data.readFully(bytes)
+        // writeUTF uses C0 80 for NUL and three bytes per UTF-16 surrogate.
+        // Decode everything else strictly, retaining ordinary UTF-8 compatibility.
+        var text: StringBuilder? = null
+        var start = 0
+        var i = 0
+        while (i < n) {
+            val a = bytes[i].toInt() and 255
+            val unit = when {
+                a == 0xc0 && i + 1 < n && bytes[i + 1] == 0x80.toByte() -> 0
+                a == 0xed && i + 2 < n && (bytes[i + 1].toInt() and 255) in 0xa0..0xbf &&
+                    (bytes[i + 2].toInt() and 0xc0) == 0x80 ->
+                    0xd000 or ((bytes[i + 1].toInt() and 0x3f) shl 6) or (bytes[i + 2].toInt() and 0x3f)
+                else -> { i++; continue }
+            }
+            val out = text ?: StringBuilder(n).also { text = it }
+            if (start < i) out.append(decoder.decode(ByteBuffer.wrap(bytes, start, i - start)))
+            out.append(unit.toChar())
+            i += if (unit == 0) 2 else 3
+            start = i
+        }
+        val tail = decoder.decode(ByteBuffer.wrap(bytes, start, n - start))
+        return text?.append(tail)?.toString() ?: tail.toString()
     }
     private fun length(maximum:Int=limits.collectionLength):Int=data.readInt().also{require(it in 0..maximum){"NBT collection length exceeded"}}
     private fun compound(depth:Int):Map<String,Any> {

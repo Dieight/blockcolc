@@ -15,7 +15,7 @@ internal object PolicyCommands {
             "ObserveBirthday" -> {
                 val date = LocalDate.parse(DomainTime.localDate(now, s.getJSONObject("calendar").getString("timeZone"))); val b = s.getJSONObject("birthday")
                 if (!b.getBoolean("enabled") || date.monthValue != b.getInt("month") || date.dayOfMonth != minOf(b.getInt("day"), date.lengthOfMonth()) || objects("birthdayRewards").any { it.getInt("year") == date.year }) return true
-                val owner = objects("projects").find { it.getString("id") == s.optString("activeProjectId") && it.getString("status") != "deleted" } ?: objects("projects").find { it.getString("status") != "deleted" }
+                val owner = objects("projects").find { it.getString("id") == s.opt("activeProjectId") && it.getString("status") != "deleted" } ?: objects("projects").find { it.getString("status") != "deleted" }
                 array("birthdayRewards").put(JSONObject().put("year", date.year).put("date", date.toString()).put("awardedAt", now).put("settlementIndex", owner?.get("settlementIndex") ?: JSONObject.NULL))
                 event("BirthdayRewardGranted", "year" to date.year, "date" to date.toString())
             }
@@ -94,9 +94,14 @@ internal object RewardRules {
         if (count < target) return; require(count == target)
         val cycle = h.getLong("cycleNumber"); val buildingId = "habit-building:$projectId:$cycle"; require(objects("habitBuildings").none { it.getString("id") == buildingId })
         val plot = project.getLong("settlementIndex"); project.put("settlementIndex", nextPlot())
+        val supportedIds = ids(supported).toSet()
+        val latestCompletedAt = objects("focusHistory")
+            .filter { it.getString("id") in supportedIds }
+            .maxOfOrNull { it.getString(if (it.getString("status") == "interrupted") "interruptedAt" else "completedAt") }
+            ?: session.getString(if (session.getString("status") == "interrupted") "interruptedAt" else "completedAt")
         array("habitBuildings").put(JSONObject().put("id", buildingId).put("habitProjectId", projectId).put("habitTitle", project.getString("title")).put("cycleNumber", cycle)
             .put("settlementIndex", plot).put("blueprintId", project.getString("blueprintId")).put("importedBlueprint", StrictJson.copy(project.get("importedBlueprint")))
-            .put("targetRounds", target).put("focusSessionIds", StrictJson.copy(supported)).put("completedAt", session.getString(if (session.getString("status") == "interrupted") "interruptedAt" else "completedAt")))
+            .put("targetRounds", target).put("focusSessionIds", StrictJson.copy(supported)).put("completedAt", latestCompletedAt))
         h.put("cycleNumber", cycle + 1).put("completedFocusSessionIds", JSONArray()).put("awaitingNextBuilding", true)
         condition(projectId).put("conditionBasisPoints", 10000).put("inactivityAnchorAt", JSONObject.NULL).put("assessedMissedPlannedDays", 0)
         event("HabitBuildingCompleted", "projectId" to projectId, "buildingId" to buildingId, "cycleNumber" to cycle)

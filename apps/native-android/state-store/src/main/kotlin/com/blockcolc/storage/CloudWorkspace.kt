@@ -50,18 +50,30 @@ data class CloudWorkspace(val entries:Map<String,String>,val assets:Map<String,S
                 if(key.startsWith("\$/")){val name=key.substring(2);require(name in RecordLayout.singletons);values[name]=wire;continue}
                 val at=key.indexOf('/');require(at>0)
                 val section=key.substring(0,at);val id=key.substring(at+1);require(section in RecordLayout.arrays)
-                val row=StrictJson.parse(wire) as JSONObject;val value=row.get("value");val field=slot(section)
+                val row=StrictJson.parse(wire) as JSONObject
+                require(row.keys().asSequence().toSet()==setOf("ordinal","value"))
+                val rawOrdinal=row.get("ordinal")
+                require(rawOrdinal is Number)
+                val ordDouble=rawOrdinal.toDouble()
+                require(ordDouble.isFinite()&&ordDouble==kotlin.math.floor(ordDouble)&&ordDouble in 0.0..100000.0)
+                val value=row.get("value");val field=slot(section)
                 if(field!=null&&value is JSONObject&&!value.isNull(field)){
                     val ref=value.getJSONObject(field);require(ref.keys().asSequence().toSet()==setOf("\$asset"))
-                    value.put(field,JSONObject().put("\$nativeAsset",ref.getString("\$asset")))
+                    val assetRef=ref.get("\$asset");require(assetRef is String)
+                    value.put(field,JSONObject().put("\$nativeAsset",assetRef))
                 }
-                records.add(StateRecord(section,id,row.getInt("ordinal"),StrictJson.render(value)))
+                records.add(StateRecord(section,id,ordDouble.toInt(),StrictJson.render(value)))
             }
             val normalized=records.groupBy{it.section}.flatMap{(_,rows)->rows.sortedWith(compareBy<StateRecord>{it.ordinal}.thenBy{it.key}).mapIndexed{i,row->row.copy(ordinal=i)}}
             return RecordLayout.join(values,normalized){sha->asset(sha).also{require(StrictJson.sha(it)==sha){"CLOUD_ASSET_DIGEST"}}}
         }
         fun recovery(entries:Map<String,String>,domain:DomainDocument):RecoveryContext {
-            val plan=entries["@plan"]?.let{JSONObject(it).opt("plan")}?:JSONObject.NULL
+            val plan=entries["@plan"]?.let{wire->
+                val raw=StrictJson.parse(wire,65536) as JSONObject
+                require(raw.has("plan")&&raw.keys().asSequence().all{it=="plan"||it=="automaticEnabled"})
+                if(raw.has("automaticEnabled"))require(raw.get("automaticEnabled") is Boolean)
+                raw.get("plan")
+            }?:JSONObject.NULL
             return RecoveryContext.parse(StrictJson.render(JSONObject().put("schema",1).put("plan",plan).put("automatic",JSONObject.NULL)),domain)
         }
         /** CAS compares the last acknowledged remote value, never a new

@@ -9,6 +9,7 @@ import {
   isOriginalStaticShapeBlockId,
   originalStaticShapeForVoxel,
   planOriginalStaticShapeBatches,
+  withImplicitConnections,
 } from "../src/original-static-shapes";
 import { fallbackVisualStyleForOriginalComponent, fallbackVisualStyleForVoxel } from "../src/fallback-visual";
 import { sourceCandleEmissionForVoxel, sourceLanternEmissionForVoxel } from "../src/lighting";
@@ -173,6 +174,42 @@ describe("original static shape approximations", () => {
     expect(pane.boxes.every((entry) => (entry.max[0] - entry.min[0]) <= 0.125)).toBe(true);
     expect(bars.bounds.min[2]).toBe(-0.5);
     expect(bars.family).toBe("iron-bars");
+  });
+
+  it("touches stacked post ends and has two distinct rails meeting across each horizontal seam", () => {
+    const none={north:"false",east:"false",south:"false",west:"false"};
+    const post=shape("minecraft:oak_fence",none).boxes[0]!;
+    expect(post.max[1]).toBe(1+post.min[1]);
+    for(const [side,opposite,axis,sign] of [["north","south",2,-1],["east","west",0,1],["south","north",2,1],["west","east",0,-1]] as const) {
+      const bars=(which:string,edge:number)=>shape("minecraft:oak_fence",{...none,[which]:"true"}).boxes
+        .filter(b=>(edge>0?b.max:b.min)[axis]===edge*.5)
+        .map(b=>[b.min[1],b.max[1],b.min[2-axis],b.max[2-axis]]);
+      const expected=[[6/16-.5,9/16-.5,-1/16,1/16],[12/16-.5,15/16-.5,-1/16,1/16]];
+      expect(bars(side,sign)).toEqual(expected);
+      expect(bars(opposite,-sign)).toEqual(expected);
+    }
+    const wall=shape("minecraft:cobblestone_wall",{up:"false",north:"low",south:"low",west:"none",east:"none"});
+    expect(wall.boxes.every(b=>b.min[0]===-3/16 && b.max[0]===3/16)).toBe(true);
+  });
+
+  it("only infers missing states, using horizontal neighbors in source space and preserving explicit no-links", () => {
+    const p=(id:string,x:number,y:number,z:number,state?:Record<string,string>):BlueprintVoxel =>
+      ({sourceBlockId:"minecraft:"+id,x,y,z,materialId:"stone",buildOrder:0,...(state?{sourceBlockState:state}:{})});
+    const none={north:"false",east:"false",south:"false",west:"false",waterlogged:"false"};
+    const test=(neighbor:BlueprintVoxel)=>withImplicitConnections([p("oak_fence",0,0,0),neighbor])[0]!.sourceBlockState;
+    expect(test(p("nether_brick_fence",1,0,0))).toEqual(none);
+    expect(test(p("spruce_fence",0,1,0))).toEqual(none);
+    expect(test(p("oak_planks",0,0,-1))).toEqual({...none,north:"true"});
+    expect(test(p("spruce_fence",1,0,0))).toEqual({...none,east:"true"});
+    expect(test(p("spruce_fence",1,0,0,none))).toEqual(none);
+    expect(test(p("oak_fence_gate",1,0,0,{facing:"north"}))).toEqual({...none,east:"true"});
+    expect(test(p("oak_fence_gate",1,0,0,{facing:"east"}))).toEqual(none);
+    expect(test(p("not_real_planks",0,0,-1))).toEqual(none);
+    const src=[p("glass_pane",0,0,0),p("iron_bars",-1,0,0),p("stone_brick_wall",1,0,0,{west:"low"}),p("oak_fence",0,0,-1,none)];
+    const out=withImplicitConnections(src);
+    expect(out[0]!.sourceBlockState).toEqual({...none,west:"true",east:"true"});
+    expect(out[1]!.sourceBlockState).toEqual({...none,east:"true"});
+    expect(out[2]).toBe(src[2]);expect(out[3]).toBe(src[3]);expect(src[0]!.sourceBlockState).toBeUndefined();
   });
 
   it("changes door/trapdoor geometry for orientation, hinge, open and vertical half", () => {

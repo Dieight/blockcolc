@@ -130,11 +130,12 @@ test.describe('packaged local blueprint catalog', () => {
     await expect(page.locator('html')).toHaveAttribute('data-bootstrap-state', 'ready');
 
     const options = page.locator('label.blueprint-option');
-    await expect(options).toHaveCount(3 + LOCAL_BUILDINGS.length);
+    await expect(options).toHaveCount(4 + LOCAL_BUILDINGS.length);
     await expect.poll(async () => options.locator('strong').allTextContents()).toEqual([
       '林边工坊',
       '河岸木屋',
       '村庄礼拜堂',
+      '问号雕塑',
       ...LOCAL_BUILDINGS.map(entry => entry.title),
     ]);
     for (const reward of LOCAL_REWARDS) {

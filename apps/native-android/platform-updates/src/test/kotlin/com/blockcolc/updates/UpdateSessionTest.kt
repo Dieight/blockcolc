@@ -73,4 +73,19 @@ class UpdateSessionTest {
         stable.session.refresh()
         assertNull(stable.job)
     }
+    @Test fun switchingTestChannelsCancelsAnIncompatibleTransfer(){
+        val version="3.2.0-beta.2"
+        val iris=asset.copy(version=version,url="${UpdatePolicy.REPOSITORY}/releases/download/test-iris-rendering-v$version/Blockcolc-v$version.apk")
+        val source=Fixture(feed=UpdateFeed.IRIS_RENDERING)
+        source.release=AppRelease(version,"notes",iris)
+        source.session.configure(true,true,true)
+        assertEquals(iris,source.job?.asset)
+        val beta=Fixture(feed=UpdateFeed.BETA)
+        beta.job=source.job
+        beta.session.refresh()
+        assertNull(beta.job)
+        beta.session.download(iris)
+        assertEquals(UpdateProblem.CHANNEL,beta.session.view.problem)
+        assertEquals(0,beta.transfers)
+    }
 }

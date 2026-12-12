@@ -82,7 +82,7 @@ class P3CloudUiTest {
         val resources=UiResources.load()
         compose.setContent{
             NativeTheme(ClientPreferences(language="en"),resources,reduceMotion=true){
-                NativeMinimalFriends(CloudView(account=account,friends=rows),visible){refreshes.incrementAndGet()}
+                NativeMinimalFriends(CloudView(account=account,friends=rows),visible,{_,_->error("Unexpected history request")}){refreshes.incrementAndGet()}
             }
         }
         compose.onNodeWithText("Shared friend").assertIsDisplayed()
@@ -95,6 +95,72 @@ class P3CloudUiTest {
         compose.waitUntil(5000){refreshes.get()>0}
         compose.onNodeWithText("Friends").assertIsDisplayed().assert(hasClickAction().not())
         compose.onNodeWithContentDescription("View friends").assertDoesNotExist()
+    }
+
+    @Test fun minimalFriendRowsSwitchInPlaceAndRespectRevokedHistory() {
+        val account = JSONObject().put("id", "reader").put("friendsEnabled", true)
+        fun accepted(id: String, name: String) = JSONObject().put("id", id).put("name", name).put("status", "accepted")
+        val live = accepted("shared", "Shared friend").put("currentName", "Reading").put("focusing", true)
+            .put("startedAt", "2026-12-09T04:00:00Z").put("endsAt", "2026-12-09T04:25:00Z")
+        var shared by mutableStateOf(JSONObject(live.toString()).put("historyRevision", "revision"))
+        val hidden = accepted("hidden", "Private friend").put("focusing", false)
+        val requests = AtomicInteger()
+        val resources = UiResources.load()
+        compose.setContent {
+            NativeTheme(ClientPreferences(language = "en"), resources) {
+                NativeMinimalFriends(CloudView(account = account, friends = listOf(shared, hidden)), true, { reader, friend ->
+                    assertEquals("reader", reader)
+                    assertEquals("shared", friend)
+                    requests.incrementAndGet()
+                    JSONObject("""{"today":"2026-12-09","complete":true,"days":[{"date":"2026-12-08","actualFocusMs":3600000},{"date":"2026-12-09","actualFocusMs":2100000}]}""")
+                }) {}
+            }
+        }
+
+        val row = compose.onNodeWithText("Shared friend")
+        val other = compose.onNodeWithText("Private friend")
+        val otherTop = other.fetchSemanticsNode().boundsInRoot.top
+        val total = "Today's focus · 35 min"
+        compose.onNodeWithText("Reading", substring = true).assertIsDisplayed()
+        compose.waitUntil(5000) { requests.get() == 1 }
+        compose.waitForIdle()
+        row.performTouchInput { click() }
+        compose.onNodeWithText(total).assertIsDisplayed()
+        compose.onNodeWithText("Reading", substring = true).assertDoesNotExist()
+        assertEquals(otherTop, other.fetchSemanticsNode().boundsInRoot.top, 1f)
+
+        other.performClick()
+        compose.onNodeWithText("Focus time isn't shared").assertIsDisplayed()
+        compose.onNodeWithText(total).assertIsDisplayed()
+        row.performClick()
+        compose.onNodeWithText("Reading", substring = true).assertIsDisplayed()
+        row.performClick()
+        compose.onNodeWithText(total).assertIsDisplayed()
+        assertEquals(1, requests.get())
+
+        compose.runOnIdle { shared = JSONObject(live.toString()) }
+        compose.onNodeWithText(total).assertDoesNotExist()
+        assertEquals(2, compose.onAllNodesWithText("Focus time isn't shared").fetchSemanticsNodes().size)
+        assertEquals(1, requests.get())
+    }
+
+    @Test fun minimalFriendCanShowTodaysTotalAsSoonAsTheLiveRowAppears() {
+        val account=JSONObject().put("id","reader").put("friendsEnabled",true)
+        var row by mutableStateOf(JSONObject().put("id","friend").put("name","Reading friend").put("status","accepted")
+            .put("focusing",true).put("currentName","Reading").put("historyRevision","day-one").put("todayActualFocusMs",2_100_000))
+        val resources=UiResources.load()
+        compose.setContent {
+            NativeTheme(ClientPreferences(language="en"),resources,reduceMotion=true) {
+                NativeMinimalFriends(CloudView(account=account,friends=listOf(row)),true,{_,_->error("Unexpected history fetch")}) {}
+            }
+        }
+        compose.onNodeWithText("Reading").assertIsDisplayed()
+        compose.onNodeWithText("Reading friend").performClick()
+        compose.onNodeWithText("Today's focus · 35 min").assertIsDisplayed()
+        compose.runOnIdle { row=JSONObject(row.toString()).put("historyRevision","day-two").put("todayActualFocusMs",0) }
+        compose.onNodeWithText("Today's focus · 0 min").assertIsDisplayed()
+        compose.runOnIdle { row=JSONObject(row.toString()).apply { remove("historyRevision");remove("todayActualFocusMs") } }
+        compose.onNodeWithText("Focus time isn't shared").assertIsDisplayed()
     }
 
     @Test fun friendSummariesOpenOnlyTheSelectedSharedHistory(){

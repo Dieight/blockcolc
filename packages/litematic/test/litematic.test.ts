@@ -39,6 +39,26 @@ describeSampleCompatibility("Litematic sample compatibility", () => {
 });
 
 describe("Litematic decoding boundaries", () => {
+  it("imports Java modified UTF-8 metadata and region names from a gzip blueprint", async () => {
+    const result = await parseLitematic(makeLitematic({
+      name: "Lantern 🏮", author: "𠮷田", regions: { "一层 🧱": makeRegion({
+        position: { x: 0, y: 0, z: 0 }, size: { x: 1, y: 1, z: 1 }, palette: ["minecraft:stone"], values: [0],
+      }) },
+    }));
+    expect(result.preview).toMatchObject({ name: "Lantern 🏮", author: "𠮷田", regions: [{ name: "一层 🧱" }] });
+    expect(result.blueprint.voxels).toHaveLength(1);
+  });
+
+  it("decodes Java NUL and preserves ordinary UTF-8 and the encoded-byte limit", () => {
+    const stringTag = (bytes: number[]) => Uint8Array.of(10, 0, 0, 8, 0, 1, 120, 0, bytes.length, ...bytes, 0);
+    const java = stringTag([0xc0, 0x80, 0xed, 0xa0, 0xbd, 0xed, 0xb8, 0x80]);
+    const plain = stringTag([0, 0xf0, 0x9f, 0x98, 0x80]);
+    expect(parseJavaNbt(java).x).toBe("\0😀");
+    expect(parseJavaNbt(plain).x).toBe("\0😀");
+    expect(() => parseJavaNbt(java, { maxStringBytes: 7 })).toThrow();
+    expect(parseJavaNbt(stringTag([0xef, 0xbb, 0xbf, 0x61])).x).toBe("\ufeffa");
+  });
+
   it("reads palette values that straddle signed 64-bit longs", () => {
     const values = Array.from({ length: 22 }, (_, index) => index % 8);
     const packed = pack(values, 3);
@@ -790,12 +810,12 @@ function blockTileEntity(id: string, x: number, y: number, z: number, fields: Re
   return nbt.compound({ x: nbt.int(x), y: nbt.int(y), z: nbt.int(z), id: nbt.string(id), ...fields });
 }
 
-function makeLitematic(input: { regions: Record<string, RegionInput>; dataVersion?: number }): Buffer {
+function makeLitematic(input: { regions: Record<string, RegionInput>; dataVersion?: number; name?: string; author?: string }): Buffer {
   const root = nbt.compound({
     Version: nbt.int(7),
     SubVersion: nbt.int(1),
     MinecraftDataVersion: nbt.int(input.dataVersion ?? 3953),
-    Metadata: nbt.compound({ Name: nbt.string("Synthetic"), Author: nbt.string("Test"), Description: nbt.string("") }),
+    Metadata: nbt.compound({ Name: nbt.string(input.name ?? "Synthetic"), Author: nbt.string(input.author ?? "Test"), Description: nbt.string("") }),
     Regions: nbt.compound(Object.fromEntries(Object.entries(input.regions).map(([name, region]) => [name, nbt.compound(region)]))),
   });
   return gzipSync(writeJavaNbt(root));

@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
-class WorldGenerationWorkerTest {
+class WorldGenerationWorkerTest : HostWorldTraceTest() {
     @Test fun selectedResourcesPrepareOnTheWorldWorkerAndCloseThereExactlyOnce(){
         val queue=java.util.concurrent.LinkedBlockingQueue<Runnable>();val seen=java.util.concurrent.CopyOnWriteArrayList<String>();val closed=java.util.concurrent.atomic.AtomicInteger()
         val choice=com.blockcolc.preview.resources.ResourceWorldSelection("a".repeat(64))

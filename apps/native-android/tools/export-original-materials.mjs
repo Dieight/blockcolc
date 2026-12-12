@@ -10,6 +10,7 @@ const hashes={},sha=b=>createHash('sha256').update(b).digest('hex');
 const plugin={name:'expose-source-original-material-data',setup(b){b.onLoad({filter:/[\\/]voxel[\\/]src[\\/]fallback-visual\.ts$/},args=>({
  contents:readFileSync(args.path,'utf8')+`\nexport {BASE_COLORS,DYE_COLORS,WOOD_COLORS,TERRACOTTA_COLORS,CORAL_COLORS};
  export {ORIGINAL_MATERIAL_PATTERNS,createOriginalMaterialTexture,builtinMaterialBlockId,originalPatternForBlockId,originalPatternForMaterialId} from './original-materials';
+ export {ORIGINAL_BLOCK_STYLE_PRESETS} from './original-block-styles';
  export {MATERIAL_RESPONSES,materialResponseForVoxel,materialResponseForMaterialId,materialResponseCode} from './material-response';`,loader:'ts',resolveDir:path.dirname(args.path)
 }));}};
 const compiled=await build({entryPoints:[path.join(root,'packages/voxel/src/fallback-visual.ts')],bundle:true,write:false,platform:'node',format:'esm',metafile:true,preserveSymlinks:true,plugins:[plugin]});
@@ -22,6 +23,7 @@ if(process.argv[3]==='--oracle'){
  const shapes=JSON.parse(readFileSync(path.join(root,'apps/native-android/world-core/build/generated/original-shape-oracle/original-shape-oracle.json'),'utf8'));
  for(const generated of [catalog,shapes])for(const [name,expected]of Object.entries(generated.sourceHashes)){assert.equal(sha(readFileSync(path.join(root,name))),expected,'Stale material input: '+name);hashes[name]=expected;}
  const ids=new Set(Object.values(shapes.registry).flat().map(id=>'minecraft:'+id));
+ for(const id of source.ORIGINAL_BLOCK_STYLE_PRESETS.keys())ids.add('minecraft:'+id);
  for(const e of catalog.entries){const bytes=readFileSync(path.join(directory,e.sha256+'.json'));assert.equal(sha(bytes),e.sha256);for(const v of JSON.parse(bytes).voxels)if(v.sourceBlockId)ids.add(v.sourceBlockId);}
  for(const dye of Object.keys(source.DYE_COLORS))for(const kind of ['wool','carpet','concrete','concrete_powder','terracotta','glazed_terracotta','stained_glass','stained_glass_pane','bed','banner','candle','cushion','shulker_box'])ids.add('minecraft:'+dye+'_'+kind);
  for(const wood of Object.keys(source.WOOD_COLORS))for(const kind of ['log','wood','planks','stairs','slab','shelf','bookshelf','button','pressure_plate','fence_gate','door','hanging_sign'])ids.add('minecraft:'+wood+'_'+kind);
@@ -55,7 +57,10 @@ for(const pattern of source.ORIGINAL_MATERIAL_PATTERNS){
   minFilter:texture.minFilter,magFilter:texture.magFilter,anisotropy:texture.anisotropy,generateMipmaps:texture.generateMipmaps,flipY:texture.flipY});texture.dispose();
 }
 const tables={};for(const key of ['BASE_COLORS','DYE_COLORS','WOOD_COLORS','TERRACOTTA_COLORS','CORAL_COLORS'])tables[key]=Object.entries(source[key]).map(([name,color])=>({name,color}));
-const registry={schema:1,sourceHashes:hashes,tables,responses:Object.entries(source.MATERIAL_RESPONSES).map(([kind,value])=>({kind,...value})),entries};
+const blockStyles=Array.from(source.ORIGINAL_BLOCK_STYLE_PRESETS,([id,style])=>({
+ id,...style,transparent:style.transparent??false
+}));
+const registry={schema:2,sourceHashes:hashes,tables,blockStyles,responses:Object.entries(source.MATERIAL_RESPONSES).map(([kind,value])=>({kind,...value})),entries};
 writeFileSync(path.join(output,'native-original-materials/materials.json'),JSON.stringify(registry));
 // Only reclaim obsolete content-addressed bytes inside this generator's exact
 // build directory. Alternate evidence outputs and all original assets stay put.
@@ -66,4 +71,4 @@ if(path.resolve(output)===expected){
  const wanted=new Set(entries.map(e=>e.sha256+'.rgba'));
  for(const entry of readdirSync(folder,{withFileTypes:true}))if(entry.isFile()&&/^[a-f0-9]{64}\.rgba$/.test(entry.name)&&!wanted.has(entry.name))unlinkSync(path.join(folder,entry.name));
 }
-console.log(JSON.stringify({textures:entries.length,pixelBytes:entries.length*16*16*4,colors:Object.values(tables).reduce((n,t)=>n+t.length,0),sources:Object.keys(hashes).length}));
+console.log(JSON.stringify({textures:entries.length,blockStyles:blockStyles.length,pixelBytes:entries.length*16*16*4,colors:Object.values(tables).reduce((n,t)=>n+t.length,0),sources:Object.keys(hashes).length}));

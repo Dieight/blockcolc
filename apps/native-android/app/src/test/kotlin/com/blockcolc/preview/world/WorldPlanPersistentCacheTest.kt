@@ -9,7 +9,7 @@ import org.junit.Test
 import java.io.IOException
 import java.util.concurrent.CancellationException
 
-class WorldPlanPersistentCacheTest {
+class WorldPlanPersistentCacheTest : HostWorldTraceTest() {
     private class BytesCache:TerrainCachePort {
         var bytes:ByteArray?=null;var reads=0;var writes=0
         override fun read(key:String,cancelled:()->Boolean):TerrainMesh? {reads++;return bytes?.let{TerrainMeshCodec.decode(key,it.copyOf(),cancelled)}}

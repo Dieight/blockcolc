@@ -27,7 +27,7 @@ class OriginalMaterialStylesTest {
         val root=generateSequence(File(System.getProperty("user.dir"))){it.parentFile}.first{File(it,"packages/voxel/src/original-materials.ts").isFile}
         val hashes=oracle.getJSONObject("sourceHashes")
         for(name in hashes.keys())assertEquals("Stale original material oracle: $name",hashes.getString(name),sha(File(root,name).readBytes()))
-        val library=OriginalMaterialLibrary.bundled;val patterns=rows(oracle.getJSONArray("patterns"));assertEquals(24,patterns.size)
+        val library=OriginalMaterialLibrary.bundled;val patterns=rows(oracle.getJSONArray("patterns"));assertEquals(30,patterns.size)
         for(p in patterns) {
             val pattern=OriginalPattern.entries.first{it.wireValue==p.getString("pattern")};val descriptor=library.descriptor(pattern);val texture=library.texture(pattern)
             assertSame(descriptor,texture.descriptor);assertEquals(p.getString("sha256"),descriptor.sha256)
@@ -77,7 +77,9 @@ class OriginalMaterialStylesTest {
             {it.getJSONArray("entries").getJSONObject(0).put("width",16.5)},
             {it.getJSONObject("tables").getJSONArray("DYE_COLORS").getJSONObject(0).put("color",1.5)},
             {it.getJSONArray("entries").getJSONObject(0).put("generateMipmaps","true")},
-            {it.getJSONArray("responses").getJSONObject(0).put("roughness",-1)})
+            {it.getJSONArray("responses").getJSONObject(0).put("roughness",-1)},
+            {it.getJSONArray("blockStyles").getJSONObject(0).put("pattern","unknown")},
+            {it.getJSONArray("blockStyles").getJSONObject(0).put("color",0x1000000)})
         for(change in changes){val root=JSONObject(metadata.toString(Charsets.UTF_8));change(root);assertThrows(IllegalArgumentException::class.java){OriginalMaterialLibrary.read(root.toString().toByteArray()){ByteArrayInputStream(raw)}}}
     }
 }

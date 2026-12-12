@@ -59,8 +59,22 @@ internal fun checkWorldGallery(test: ImmersivePageInstrumentation, evidence: Wor
         check(text.contains(goal.title))
         check(if (goal.progress == 10000) text.contains("已落成") else text.contains("${goal.progress/100}%"))
         sameDatabase(scene)
+        // Residency in the GPU owner table alone does not make a building visible.
+        // Count rays whose first *touchable mesh* under the live view is the named building.
+        // This is a sparse visibility check, not a claim about pixel coverage.
+        val mesh = test.worldUi {
+            val world = checkNotNull(nativeWorld(test.activity.window.decorView))
+            var targetHits = 0
+            var otherHits = 0
+            for (row in 1..17) for (column in 1..15) {
+                val id = world.visibleBuildingAt(world.width * column / 16f, world.height * row / 18f)
+                if (id == goal.id) targetHits++ else if (id != null) otherHits++
+            }
+            JSONObject().put("sampleCount", 17 * 15).put("targetHits", targetHits).put("otherHits", otherHits)
+        }
         evidence.observation(scene,JSONObject().put("buildingId",goal.id).put("progress",goal.progress)
-            .put("durationMs",goal.durationMs).put("index",index+1).put("title",goal.title))
+            .put("durationMs",goal.durationMs).put("index",index+1).put("title",goal.title).put("visibleMesh",mesh))
+        check(mesh.getInt("targetHits") > 0) { "The selected building has no reachable visible mesh: " + goal.id }
         evidence.still(scene)
     }
     fun statistics() = test.find("专注热力图","Focus heatmap") != null &&

@@ -46,10 +46,9 @@ class WorkspaceOracleTest {
                         put(id,row.getLong("durationMs"))
                     }
                 }
-                // This fixture has a full minute and 40 seconds of short time.
-                // The two assigned rounds each receive 20 seconds of that time.
-                val expectedTargets=if(label=="deferred:64")mapOf("habit" to 80000L,"host" to 20000L)else original
-                assertEquals(label,expectedTargets,targets)
+                // Completed/early rounds keep their own actual duration and unallocated
+                // short rounds remain unallocated, matching the formal domain oracle.
+                assertEquals(label,original,targets)
             }
             val achievements=expected.getJSONArray("achievements")
             assertEquals(20,projection.achievements.size)
@@ -83,6 +82,10 @@ class WorkspaceOracleTest {
         assertEquals(250L,ClockSelection.DWELL_MS)
         assertEquals(RoundDetent(1,now+25*60000),ClockSelection.detent(now,now+26*60000,now,25,5))
         assertEquals(RoundDetent(2,now+55*60000),ClockSelection.detent(now+26*60000,now+56*60000,now,25,5))
+        assertEquals(250L,ClockSelection.detent(now,now+26*60000,now,25,5,goalRemaining=2)?.dwellMs)
+        val goal=ClockSelection.detent(now+26*60000,now+56*60000,now,25,5,goalRemaining=2)
+        assertEquals(RoundDetent(2,now+55*60000,reachesDailyGoal=true),goal)
+        assertEquals(350L,goal?.dwellMs)
         assertNull(ClockSelection.detent(now+55*60000,now+56*60000,now,25,5))
         assertNull(ClockSelection.shift(now+5*60000,-1,now));assertEquals(now+86400000,ClockSelection.shift(null,9999,now))
     }

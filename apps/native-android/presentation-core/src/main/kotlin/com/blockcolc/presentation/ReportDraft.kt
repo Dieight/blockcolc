@@ -13,12 +13,14 @@ import org.json.JSONObject
 
 data class ReportSession(val id:String,val durationMs:Long,val plannedMs:Long)
 data class ReportTarget(val projectId:String,val projectTitle:String,val taskId:String?,val title:String,val progress:Int,val maxRounds:Int,
-    val projectProgress:Int=0,val habitCycle:Int?=null,val habitCompleted:Int?=null,val habitTarget:Int?=null)
+    val projectProgress:Int=0,val habitCycle:Int?=null,val habitCompleted:Int?=null,val habitTarget:Int?=null,val awaitingBuilding:Boolean=false)
 data class ReportPool(val planId:String,val mode:PlanMode,val sessions:List<ReportSession>,val targets:List<ReportTarget>,
     val partialExtension:ReportSession?=null){
     val totalRounds get()=sessions.size
     val partialExtensionMs get()=partialExtension?.durationMs?:0L
     val totalDurationMs get()=sessions.sumOf{it.durationMs}+partialExtensionMs
+    /** Sessions ordered full nominal rounds first, shortened final round(s) last. */
+    val orderedSlots:List<ReportSession> get()=FocusReportTime.orderFullFirst(sessions,{it.durationMs},{it.plannedMs})
     companion object {
         fun from(domain:DomainDocument,recovery:RecoveryContext):ReportPool? {
             if(recovery.plan?.phase!=PlanPhase.REPORT)return null
@@ -48,7 +50,10 @@ data class ReportPool(val planId:String,val mode:PlanMode,val sessions:List<Repo
                 if(plan.mode==PlanMode.ROUNDS&&projectId!=plan.projectId)emptyList()
                 else if(p.getString("kind")=="habit"){
                     val h=p.getJSONObject("habit")
-                    if(plan.mode==PlanMode.ROUNDS||h.getBoolean("awaitingNextBuilding"))emptyList()
+                    val awaiting=h.getBoolean("awaitingNextBuilding")
+                    if(plan.mode==PlanMode.ROUNDS)emptyList()
+                    else if(awaiting)listOf(ReportTarget(projectId,title,null,title,0,0,
+                        habitCycle=h.getInt("cycleNumber"),habitCompleted=0,habitTarget=h.getInt("targetRounds"),awaitingBuilding=true))
                     else listOf(ReportTarget(projectId,title,null,title,0,minOf(sessions.size,h.getInt("targetRounds")-h.getJSONArray("completedFocusSessionIds").length()),
                         habitCycle=h.getInt("cycleNumber"),habitCompleted=h.getJSONArray("completedFocusSessionIds").length(),habitTarget=h.getInt("targetRounds")))
                 }else p.getJSONArray("subtasks").let{a->
@@ -65,8 +70,45 @@ data class ReportPool(val planId:String,val mode:PlanMode,val sessions:List<Repo
 
 data class TaskAllocation(val projectId:String,val taskId:String,val progress:Int,val rounds:Int=0)
 data class HabitAllocation(val projectId:String,val rounds:Int)
-data class ReportDraft(val planId:String,val tasks:List<TaskAllocation> = emptyList(),val habits:List<HabitAllocation> = emptyList()){
+data class ReportDraft(
+    val planId:String,
+    val tasks:List<TaskAllocation> = emptyList(),
+    val habits:List<HabitAllocation> = emptyList(),
+    val allocationOrder:List<String> = emptyList(),
+){
     val allocated get()=tasks.sumOf{it.rounds.toLong()}+habits.sumOf{it.rounds.toLong()}
+
+    /** Updates [allocationOrder] when a target's round count changes so earlier
+     * clicks always keep full integer rounds and the final click absorbs any
+     * shortened round or sub-half extension tail. */
+    fun withOrderAdjusted(key:String,newRounds:Int):List<String>{
+        val current=allocationOrder.count{it==key}
+        if(newRounds==current)return allocationOrder
+        if(newRounds>current)return allocationOrder+List(newRounds-current){key}
+        var toDrop=current-newRounds
+        val out=ArrayList<String>(allocationOrder.size-toDrop)
+        for(i in allocationOrder.indices.reversed()){
+            val item=allocationOrder[i]
+            if(item==key&&toDrop>0)toDrop-- else out.add(item)
+        }
+        out.reverse()
+        return out
+    }
+
+    /** Normalized per-round recipient keys matching exact counts of [habits] & [tasks]. */
+    fun resolvedOrder():List<String>{
+        val remaining=linkedMapOf<String,Int>()
+        for(h in habits)remaining["habit:${h.projectId}"]=h.rounds
+        for(t in tasks)if(t.rounds>0)remaining["task:${t.taskId}"]=t.rounds
+        val out=ArrayList<String>(allocated.toInt())
+        for(key in allocationOrder){
+            val left=remaining[key]?:0
+            if(left>0){out.add(key);remaining[key]=left-1}
+        }
+        for((key,left) in remaining)repeat(left){out.add(key)}
+        return out
+    }
+
     fun validate(pool:ReportPool){
         require(pool.planId==planId&&pool.totalRounds>0){"This report is no longer pending"}
         require(tasks.map{it.taskId}.distinct().size==tasks.size&&habits.map{it.projectId}.distinct().size==habits.size){"Duplicate allocation"}
@@ -78,12 +120,27 @@ data class ReportDraft(val planId:String,val tasks:List<TaskAllocation> = emptyL
             require(task.rounds>0||task.progress==target.progress){"Advancing progress requires an explicit round"}
         }
         for(habit in habits){
-            val target=pool.targets.find{it.projectId==habit.projectId&&it.taskId==null}?:error("Habit is no longer available")
+            val target=pool.targets.find{it.projectId==habit.projectId&&it.taskId==null&&!it.awaitingBuilding}?:error("Habit is no longer available")
             require(habit.rounds<=target.maxRounds){"The habit building cannot receive these rounds"}
         }
         if(pool.mode==PlanMode.ROUNDS){
             require(tasks.size==1&&tasks.single().rounds==pool.totalRounds&&habits.isEmpty()){"An ordinary report belongs to its pending subtask"}
         }
+    }
+    /** Builds a partial settlement command for finishing a single habit building
+     * mid-report so the user can pick its next blueprint and continue allocating
+     * the remaining rounds in the same report session. */
+    fun partialHabitCommand(pool:ReportPool,habitProjectId:String,rounds:Int):JSONObject{
+        require(pool.planId==planId&&pool.mode!=PlanMode.ROUNDS){"Partial habit settlement requires unified report"}
+        val target=pool.targets.find{it.projectId==habitProjectId&&it.taskId==null&&!it.awaitingBuilding}?:error("Habit is no longer available")
+        require(rounds in 1..target.maxRounds&&rounds<pool.totalRounds){"Partial settlement requires remaining rounds"}
+        val picked=pool.orderedSlots.take(rounds)
+        return DomainEngine.command(
+            "ReportMarathonFocus",
+            "focusSessionIds" to JSONArray(picked.map{it.id}),
+            "entries" to JSONArray(),
+            "habitAllocations" to JSONArray().put(JSONObject().put("projectId",habitProjectId).put("rounds",rounds)),
+        )
     }
     /** Rebuilt against saved state immediately before submit; caller supplies
      * fresh report IDs. No shared/guessed attribution or optimistic progress. */
@@ -95,22 +152,26 @@ data class ReportDraft(val planId:String,val tasks:List<TaskAllocation> = emptyL
         val entries=JSONArray(tasks.filter{it.rounds>0}.map{t->JSONObject().put("reportId",newId()).put("projectId",t.projectId)
             .put("subtaskId",t.taskId).put("progressBasisPoints",t.progress).put("rounds",t.rounds)})
         val habitEntries=JSONArray(habits.map{JSONObject().put("projectId",it.projectId).put("rounds",it.rounds)})
+        val order=resolvedOrder()
         return DomainEngine.command("ReportMarathonFocus","focusSessionIds" to JSONArray(pool.sessions.map{it.id}),"entries" to entries,"habitAllocations" to habitEntries)
-            .also{command->if(allocated>0)pool.partialExtension?.let{command.put("partialExtensionSessionId",it.id)}}
+            .also{command->
+                if(order.isNotEmpty())command.put("allocationOrder",JSONArray(order))
+                if(allocated==pool.totalRounds.toLong())pool.partialExtension?.let{command.put("partialExtensionSessionId",it.id)}
+            }
     }
     fun assignedDurations(pool:ReportPool):Map<String,Long>{
-        validate(pool);val result=linkedMapOf<String,Long>();var offset=0
-        val assigned=pool.sessions.take(allocated.toInt()).map{it.id}
-        val durations=FocusReportTime.distribute(
-            (pool.sessions+listOfNotNull(pool.partialExtension)).map{ReportedFocusTime(it.id,it.durationMs,it.plannedMs)},assigned,
-        )
-        fun duration(rounds:Int):Long{
-            val sum=pool.sessions.subList(offset,offset+rounds).sumOf{durations[it.id]?:it.durationMs}
-            offset+=rounds
-            return sum
+        validate(pool)
+        val slots=pool.orderedSlots
+        val order=resolvedOrder()
+        val assignedIds=slots.take(order.size).map{it.id}
+        val reported=pool.sessions.map{ReportedFocusTime(it.id,it.durationMs,it.plannedMs,interrupted=false)}+
+            listOfNotNull(pool.partialExtension?.let{ReportedFocusTime(it.id,it.durationMs,it.plannedMs,interrupted=true)})
+        val durations=FocusReportTime.distribute(reported,assignedIds)
+        val result=linkedMapOf<String,Long>()
+        order.forEachIndexed{index,key->
+            val session=slots[index]
+            result[key]=(result[key]?:0L)+(durations[session.id]?:session.durationMs)
         }
-        for(h in habits)result["habit:${h.projectId}"]=duration(h.rounds)
-        for(t in tasks)if(t.rounds>0)result["task:${t.taskId}"]=duration(t.rounds)
         return result
     }
 }

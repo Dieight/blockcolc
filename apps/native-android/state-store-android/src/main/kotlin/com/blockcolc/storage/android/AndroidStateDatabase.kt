@@ -89,17 +89,18 @@ class AndroidStateDatabase(context: Context, name: String = "p2-state.db") : Sql
             val quoted=names.map{"\""+it.replace("\"","\"\"")+"\""}
             val limit=262144/names.size
             val bounded=quoted.joinToString(","){"CASE WHEN length(CAST($it AS BLOB))>$limit THEN NULL ELSE $it END AS $it"}
+            val barrier="SELECT * FROM ($inner) LIMIT -1 OFFSET 0"
             // Batch ordinary cells; only oversized cells use a scalar read.
             // This avoids thousands of OFFSET statements for small history
             // blocks while keeping each CursorWindow row below 256 KiB.
-            return db.rawQuery("SELECT $bounded FROM ($inner)",bindings).use{cursor->buildList{
+            return db.rawQuery("SELECT $bounded FROM ($barrier)",bindings).use{cursor->buildList{
                 var row=0
                 while(cursor.moveToNext()){
                     add(quoted.indices.map{i->if(!cursor.isNull(i)){
                         check(cursor.getType(i)==Cursor.FIELD_TYPE_STRING){"Expected non-null SQLite text"};cursor.getString(i)
                     }else{
-                        check(statement("SELECT typeof(${quoted[i]}) FROM ($inner) LIMIT 1 OFFSET $row").use{it.simpleQueryForString()}=="text"){"Expected non-null SQLite text"}
-                        statement("SELECT ${quoted[i]} FROM ($inner) LIMIT 1 OFFSET $row").use{checkNotNull(it.simpleQueryForString())}
+                        check(statement("SELECT typeof(${quoted[i]}) FROM ($barrier) LIMIT 1 OFFSET $row").use{it.simpleQueryForString()}=="text"){"Expected non-null SQLite text"}
+                        statement("SELECT ${quoted[i]} FROM ($barrier) LIMIT 1 OFFSET $row").use{checkNotNull(it.simpleQueryForString())}
                     }})
                     row++
                 }
@@ -121,12 +122,13 @@ class AndroidStateDatabase(context: Context, name: String = "p2-state.db") : Sql
                     require(sql.trimStart().startsWith("SELECT",true))
                     val names=cursor.columnNames.toList();require(names.toSet().size==names.size)
                     val inner=sql.trim().removeSuffix(";")
+                    val barrier="SELECT * FROM ($inner) LIMIT -1 OFFSET 0"
                     fun statement(query:String)=db.compileStatement(query).also{stmt->bindings.forEachIndexed{i,value->if(value==null)stmt.bindNull(i+1)else stmt.bindString(i+1,value)}}
-                    val count=statement("SELECT COUNT(*) FROM ($inner)").use{it.simpleQueryForLong()}
+                    val count=statement("SELECT COUNT(*) FROM ($barrier)").use{it.simpleQueryForLong()}
                     require(count in 0..Int.MAX_VALUE.toLong())
                     List(count.toInt()){row->names.map{name->
                         val quoted="\""+name.replace("\"","\"\"")+"\""
-                        val suffix=" FROM ($inner) LIMIT 1 OFFSET $row"
+                        val suffix=" FROM ($barrier) LIMIT 1 OFFSET $row"
                         when(statement("SELECT typeof($quoted)"+suffix).use{it.simpleQueryForString()}){
                             "null"->null
                             "text"->statement("SELECT $quoted"+suffix).use{it.simpleQueryForString()}

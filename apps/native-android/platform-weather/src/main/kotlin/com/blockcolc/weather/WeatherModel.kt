@@ -3,24 +3,16 @@ package com.blockcolc.weather
 import java.net.HttpURLConnection
 import java.util.Collections
 
-class WeatherCredentials private constructor(internal val host:String,internal val key:String) {
-    val configured get()=QWeatherProtocol.isValidQWeatherHost(host)&&QWeatherProtocol.isValidApiKey(key)
-    override fun toString()="WeatherCredentials(configured=$configured)"
-    companion object {
-        fun fromLocalBuild()=WeatherCredentials(BuildConfig.QWEATHER_HOST,BuildConfig.QWEATHER_KEY)
-        internal fun supplied(host:String,key:String)=WeatherCredentials(host,key)
-    }
-}
 data class WeatherIdentity(val packageName:String,val certificateSha1:String) {
     init {require(packageName.matches(Regex("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+")))
         require(certificateSha1.matches(Regex("(?:[0-9A-F]{2}:){19}[0-9A-F]{2}")))}
 }
 class WeatherCoordinates(val latitude:Double,val longitude:Double) {
     init {require(latitude.isFinite()&&longitude.isFinite()&&latitude in -90.0..90.0&&longitude in -180.0..180.0){"Invalid weather coordinates"}}
-    internal val path get()="${QWeatherProtocol.formatCoordinate(latitude)}/${QWeatherProtocol.formatCoordinate(longitude)}"
     override fun toString()="WeatherCoordinates"
 }
 enum class WeatherFailure(val wire:String) {
+    DIRECT_CONSENT_REQUIRED("direct_consent_required"),WEATHER_LOGIN_REQUIRED("weather_login_required"),WEATHER_TOKEN_UNAVAILABLE("weather_token_unavailable"),
     NOT_CONFIGURED("not_configured"),SIGNING_IDENTITY_UNAVAILABLE("signing_identity_unavailable"),
     REQUEST_CANCELLED("request_cancelled"),NETWORK_UNAVAILABLE("network_unavailable"),REQUEST_TIMEOUT("request_timeout"),
     RESPONSE_TOO_LARGE("response_too_large"),UNSUPPORTED_RESPONSE_ENCODING("unsupported_response_encoding"),
@@ -57,8 +49,8 @@ class WeatherCalendar internal constructor(val canonical:String,val coordinates:
 class WeatherRequest {
     private val gate=Any();@Volatile var cancelled=false;private set
     private var connection:HttpURLConnection?=null
-    internal fun bind(value:HttpURLConnection)=synchronized(gate){if(cancelled)false else{check(connection==null);connection=value;true}}
-    internal fun release(value:HttpURLConnection)=synchronized(gate){if(connection===value)connection=null}
+    fun bind(value:HttpURLConnection)=synchronized(gate){if(cancelled)false else{check(connection==null);connection=value;true}}
+    fun release(value:HttpURLConnection)=synchronized(gate){if(connection===value)connection=null}
     internal fun <T> publish(action:()->T):WeatherResult<T> = synchronized(gate){
         if(cancelled)WeatherResult.Unavailable(WeatherFailure.REQUEST_CANCELLED)else WeatherResult.Available(action())
     }

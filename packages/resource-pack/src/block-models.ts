@@ -66,7 +66,7 @@ export interface ResolvedBlockElement {
   /** Element-local rotation is retained for the geometry compiler. */
   rotation?: BlockElementRotation;
   /** Blockstate rotation applied after an element-local rotation. */
-  blockRotation?: { x: FaceRotation; y: FaceRotation };
+  blockRotation?: BlockStateRotation;
 }
 
 export interface ResolvedBlockGeometry {
@@ -87,10 +87,14 @@ export interface BlockModelIssue {
   message: string;
 }
 
-export interface NormalizedModelReference {
+export interface BlockStateRotation {
+  x: FaceRotation;
+  y: FaceRotation;
+  z?: FaceRotation;
+}
+
+export interface NormalizedModelReference extends BlockStateRotation {
   model: string;
-  x: 0 | 90 | 180 | 270;
-  y: 0 | 90 | 180 | 270;
   uvlock: boolean;
   weight: number;
 }
@@ -310,12 +314,12 @@ export function resolveBlockTextures(
     const textureId = resolveTextureReference(texture, resolved.textures, resolved.forceTranslucentTextures, [], 0);
     if ("reason" in textureId) return { ...textureId, resourceId: choice.model };
     if (!textureIds.has(textureId.value)) return { status: "fallback", reason: "MISSING_TEXTURE", resourceId: textureId.value };
-    const targetFace = rotateFace(face, choice.x, choice.y);
+    const targetFace = rotateFace(face, choice.x, choice.y, choice.z);
     const metadata = resolved.faceMetadata[face] ?? defaultFaceMetadata(texture);
     const resolvedFace = {
       texture: textureId.value,
       uv: metadata.uv,
-      rotation: resolveFaceTextureRotation(face, choice.x, choice.y, choice.uvlock, metadata.rotation),
+      rotation: resolveFaceTextureRotation(face, choice.x, choice.y, choice.uvlock, metadata.rotation, choice.z),
       ...(metadata.tintIndex === undefined ? {} : { tintIndex: metadata.tintIndex }),
       ...(textureId.forceTranslucent ? { forceTranslucent: true } : {}),
     };
@@ -381,27 +385,31 @@ function resolveGeometryChoices(
       if (quadCount > MAX_RESOLVED_QUADS) {
         return { status: "fallback", reason: "GEOMETRY_LIMIT_EXCEEDED", resourceId: outputModelId };
       }
+      const rotated = choice.x !== 0 || choice.y !== 0 || Boolean(choice.z);
       const preserveReversedWinding = element.rotation === undefined
-        && (choice.x !== 0 || choice.y !== 0)
+        && rotated
         && element.from.some((coordinate, axis) => coordinate > element.to[axis]!);
-      const transformed = element.rotation === undefined && !preserveReversedWinding && (choice.x !== 0 || choice.y !== 0)
-        ? rotateElementBounds(element.from, element.to, choice.x, choice.y)
+      const transformed = element.rotation === undefined && !preserveReversedWinding && rotated
+        ? rotateElementBounds(element.from, element.to, choice.x, choice.y, choice.z)
         : undefined;
+      const blockRotation = { x: choice.x, y: choice.y, ...(choice.z ? { z: choice.z } : {}) };
+      // A deferred Z turn already moves the model-space UVs with its vertices.
+      const modelSpaceUv = preserveReversedWinding || (element.rotation !== undefined && Boolean(choice.z));
       const resolvedFaces: Partial<Record<BlockFace, ResolvedBlockFace>> = {};
       for (const [face, metadata] of Object.entries(element.faces) as Array<[BlockFace, NormalizedModelFace]>) {
         const textureId = resolveTextureReference(metadata.texture, resolved.textures, resolved.forceTranslucentTextures, [], 0);
         if ("reason" in textureId) return { ...textureId, resourceId: choice.model };
         if (!textureIds.has(textureId.value)) return { status: "fallback", reason: "MISSING_TEXTURE", resourceId: textureId.value };
-        const targetFace = element.rotation === undefined && !preserveReversedWinding ? rotateFace(face, choice.x, choice.y) : face;
+        const targetFace = element.rotation === undefined && !preserveReversedWinding ? rotateFace(face, choice.x, choice.y, choice.z) : face;
         resolvedFaces[targetFace] = {
           texture: textureId.value,
           uv: metadata.uv,
-          rotation: preserveReversedWinding
-            ? resolveModelSpaceFaceTextureRotation(face, choice.x, choice.y, choice.uvlock, metadata.rotation)
-            : resolveFaceTextureRotation(face, choice.x, choice.y, choice.uvlock, metadata.rotation),
+          rotation: modelSpaceUv
+            ? resolveModelSpaceFaceTextureRotation(face, choice.x, choice.y, choice.uvlock, metadata.rotation, choice.z)
+            : resolveFaceTextureRotation(face, choice.x, choice.y, choice.uvlock, metadata.rotation, choice.z),
           ...(metadata.tintIndex === undefined ? {} : { tintIndex: metadata.tintIndex }),
           ...(textureId.forceTranslucent ? { forceTranslucent: true } : {}),
-          ...(metadata.cullFace === undefined || element.rotation !== undefined ? {} : { cullFace: rotateFace(metadata.cullFace, choice.x, choice.y) }),
+          ...(metadata.cullFace === undefined || element.rotation !== undefined ? {} : { cullFace: rotateFace(metadata.cullFace, choice.x, choice.y, choice.z) }),
         };
       }
       output.push({
@@ -414,9 +422,9 @@ function resolveGeometryChoices(
         faces: resolvedFaces,
         ...(element.rotation === undefined ? {} : {
           rotation: element.rotation,
-          blockRotation: { x: choice.x, y: choice.y },
+          blockRotation,
         }),
-        ...(preserveReversedWinding ? { blockRotation: { x: choice.x, y: choice.y } } : {}),
+        ...(preserveReversedWinding ? { blockRotation } : {}),
       });
     }
   }
@@ -570,10 +578,12 @@ function parseModelChoices(raw: unknown, maximum = MAX_VARIANT_MODEL_CHOICES, na
   const normalized = choices.map((choice) => {
     const value = plainRecord(choice, `${name} model`);
     const model = resourceLocation(value.model, "minecraft", true);
+    const z = rotation(value.z);
     return {
       model,
       x: rotation(value.x),
       y: rotation(value.y),
+      ...(z === 0 ? {} : { z }),
       uvlock: value.uvlock === undefined ? false : booleanValue(value.uvlock, "uvlock"),
       weight: value.weight === undefined ? 1 : positiveInteger(value.weight, "weight"),
     };
@@ -789,7 +799,7 @@ function validNormalizedMultipart(parts: readonly NormalizedMultipartPart[]): bo
 function validMultipartModelReference(reference: NormalizedModelReference | undefined): boolean {
   if (!reference || !Number.isSafeInteger(reference.weight) || reference.weight <= 0 || reference.weight > 10_000
     || typeof reference.uvlock !== "boolean") return false;
-  if (![0, 90, 180, 270].includes(reference.x) || ![0, 90, 180, 270].includes(reference.y)) return false;
+  if (![reference.x, reference.y, reference.z ?? 0].every((value) => [0, 90, 180, 270].includes(value))) return false;
   try {
     return resourceLocation(reference.model, "minecraft", true) === reference.model;
   } catch {
@@ -908,11 +918,12 @@ function rotateElementBounds(
   to: BlockElementVector,
   x: FaceRotation,
   y: FaceRotation,
+  z?: FaceRotation,
 ): { from: BlockElementVector; to: BlockElementVector } {
   const points: BlockElementVector[] = [];
   for (const px of [from[0], to[0]]) {
     for (const py of [from[1], to[1]]) {
-      for (const pz of [from[2], to[2]]) points.push(rotateElementPoint([px, py, pz], x, y));
+      for (const pz of [from[2], to[2]]) points.push(rotateElementPoint([px, py, pz], x, y, z));
     }
   }
   return {
@@ -921,8 +932,8 @@ function rotateElementBounds(
   };
 }
 
-function rotateElementPoint(point: BlockElementVector, x: FaceRotation, y: FaceRotation): BlockElementVector {
-  const [rotatedX, rotatedY, rotatedZ] = rotateBlockstateVector([point[0] - 8, point[1] - 8, point[2] - 8], x, y);
+function rotateElementPoint(point: BlockElementVector, x: FaceRotation, y: FaceRotation, z?: FaceRotation): BlockElementVector {
+  const [rotatedX, rotatedY, rotatedZ] = rotateBlockstateVector([point[0] - 8, point[1] - 8, point[2] - 8], x, y, z);
   return [rotatedX + 8, rotatedY + 8, rotatedZ + 8];
 }
 
@@ -943,9 +954,9 @@ function resolveTextureReference(
   return { value: resolved.value, forceTranslucent: resolved.forceTranslucent || forceTranslucentTextures[variable] === true };
 }
 
-function rotateFace(face: BlockFace, x: FaceRotation, y: FaceRotation): BlockFace {
+function rotateFace(face: BlockFace, x: FaceRotation, y: FaceRotation, z?: FaceRotation): BlockFace {
   const vector = faceVector(face);
-  const [rotatedX, rotatedY, rotatedZ] = rotateBlockstateVector([vector.x, vector.y, vector.z], x, y);
+  const [rotatedX, rotatedY, rotatedZ] = rotateBlockstateVector([vector.x, vector.y, vector.z], x, y, z);
   return vectorFace({ x: rotatedX, y: rotatedY, z: rotatedZ });
 }
 
@@ -960,10 +971,11 @@ export function resolveFaceTextureRotation(
   y: FaceRotation,
   uvlock: boolean,
   faceRotationValue: FaceRotation = 0,
+  z?: FaceRotation,
 ): FaceRotation {
   if (uvlock) return faceRotationValue;
-  const targetFace = rotateFace(face, x, y);
-  const rotatedU = rotateVector(faceBasis(face).u, x, y);
+  const targetFace = rotateFace(face, x, y, z);
+  const rotatedU = rotateVector(faceBasis(face).u, x, y, z);
   const targetBasis = faceBasis(targetFace);
   const induced = vectorEquals(rotatedU, targetBasis.u)
     ? 0
@@ -981,9 +993,10 @@ function resolveModelSpaceFaceTextureRotation(
   y: FaceRotation,
   uvlock: boolean,
   faceRotationValue: FaceRotation,
+  z?: FaceRotation,
 ): FaceRotation {
   if (!uvlock) return faceRotationValue;
-  const induced = resolveFaceTextureRotation(face, x, y, false, 0);
+  const induced = resolveFaceTextureRotation(face, x, y, false, 0, z);
   return ((faceRotationValue - induced + 360) % 360) as FaceRotation;
 }
 
@@ -1019,8 +1032,8 @@ function faceBasis(face: BlockFace): { u: AxisVector; v: AxisVector } {
   }
 }
 
-function rotateVector(vector: AxisVector, x: FaceRotation, y: FaceRotation): AxisVector {
-  const [rotatedX, rotatedY, rotatedZ] = rotateBlockstateVector([vector.x, vector.y, vector.z], x, y);
+function rotateVector(vector: AxisVector, x: FaceRotation, y: FaceRotation, z?: FaceRotation): AxisVector {
+  const [rotatedX, rotatedY, rotatedZ] = rotateBlockstateVector([vector.x, vector.y, vector.z], x, y, z);
   return {
     x: rotatedX as AxisVector["x"],
     y: rotatedY as AxisVector["y"],
@@ -1028,16 +1041,17 @@ function rotateVector(vector: AxisVector, x: FaceRotation, y: FaceRotation): Axi
   };
 }
 
-function rotateBlockstateVector(
+export function rotateBlockstateVector(
   vector: readonly [number, number, number],
   x: FaceRotation,
   y: FaceRotation,
+  z: FaceRotation = 0,
 ): [number, number, number] {
   let [rotatedX, rotatedY, rotatedZ] = vector;
-  // Variant$SimpleModelState uses Z·Y·X, so points act through X then Y;
-  // Minecraft 26.3 blockstate quadrants map to negative-axis matrices.
+  // Blockstate quarter-turns act through X, Y, then Z using negative-axis matrices.
   for (let turns = 0; turns < x / 90; turns += 1) [rotatedX, rotatedY, rotatedZ] = [rotatedX, rotatedZ, -rotatedY];
   for (let turns = 0; turns < y / 90; turns += 1) [rotatedX, rotatedY, rotatedZ] = [-rotatedZ, rotatedY, rotatedX];
+  for (let turns = 0; turns < z / 90; turns += 1) [rotatedX, rotatedY, rotatedZ] = [rotatedY, -rotatedX, rotatedZ];
   return [rotatedX, rotatedY, rotatedZ];
 }
 
