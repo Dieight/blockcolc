@@ -1,6 +1,14 @@
 package com.blockcolc.preview.world
 
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.content.ContextWrapper
+import com.blockcolc.world.filament.NativeWorldView
+import com.blockcolc.world.ImmersiveCameraCue
+import com.blockcolc.world.WorldInterfaceScene
+import com.blockcolc.world.WorldInterfaceSite
+import com.blockcolc.world.ImmersiveShot
 import android.view.View
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -49,7 +57,7 @@ import kotlinx.coroutines.delay
  * presenting a newly requested settlement or lighting quality. */
 internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
 
-@Composable fun NativeWorldHost(
+@Composable internal fun NativeWorldHost(
     runtime: PreviewRuntime,
     visible: Boolean,
     quality: String,
@@ -73,12 +81,25 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
     spatialSource: String? = null,
     holdConstructionUpdates: Boolean = false,
     onBuildingPicked: (String) -> Unit = {},
+    immersiveCue: ImmersiveCameraCue? = null,
+    interfaceScene: WorldInterfaceScene? = null,
+    onInterfaceAction: (String) -> Unit = {},
+    onInterfaceView: (NativeWorldView) -> Unit = {},
+    onInterfaceFailure: () -> Unit = {},
+    onInterfacePrepared: (Boolean) -> Unit = {},
+    inputEnabled: Boolean = true,
+    restoreOpeningPose: WorldOpeningArt? = null,
+    rememberedOpening: WorldInterfaceScene? = null,
 ) {
     val context = LocalContext.current
     val ui = LocalNativeUi.current
     val cacheTag = LocalColdWorldCacheTag.current
-    val narrative = WorldDisplayNarrative.fromWire(worldDisplayMode)
-    val singleBackdrop = SingleBuildingBackdrop.fromWire(singleBuildingBackdrop)
+    val usesWorldPreference=interfaceScene==null || interfaceScene.site==WorldInterfaceSite.SETTINGS ||
+        interfaceScene.site==WorldInterfaceSite.REPORT ||
+        interfaceScene.site==WorldInterfaceSite.CLOCK && interfaceScene.shot!=com.blockcolc.world.WorldInterfaceShot.OVERVIEW
+    val narrative=if(usesWorldPreference)WorldDisplayNarrative.fromWire(worldDisplayMode) else WorldDisplayNarrative.SETTLEMENT
+    val singleBackdrop=if(narrative==WorldDisplayNarrative.SINGLE)SingleBuildingBackdrop.fromWire(singleBuildingBackdrop)
+        else SingleBuildingBackdrop.MAQUETTE
     val owner = remember(context, interaction, cacheTag) { NativeWorldHostOwner(context, interaction, cacheTag) }
     SideEffect { owner.audio(spatialSource) }
     val lanterns = com.blockcolc.preview.ui.LocalFriendLanterns.current
@@ -121,22 +142,76 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
         }.toMap()
     }
     val effectiveActiveProjectId = if (canHold) heldActiveProjectId else activeProjectId
-    val singleOwnerId = if (narrative == WorldDisplayNarrative.SINGLE) effectiveActiveProjectId else null
+    val singleOwnerId = if (narrative == WorldDisplayNarrative.SINGLE)
+        interfaceScene?.buildingId ?: effectiveActiveProjectId else null
     val lifecycle = remember(context) {
         generateSequence(context) { (it as? ContextWrapper)?.baseContext }
             .filterIsInstance<LifecycleOwner>()
             .firstOrNull()?.lifecycle
     }
-    var foreground by remember { mutableStateOf(lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) ?: true) }
+    var started by remember { mutableStateOf(lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) ?: true) }
+    val districtCue=immersiveCue ?: interfaceScene?.let { district ->
+        val clock=district.objects.firstOrNull{it.role==com.blockcolc.world.WorldInterfaceRole.DISPLAY}?.id
+        val shot=when(district.site){
+            com.blockcolc.world.WorldInterfaceSite.CLOCK->if(clock in setOf("clock/focus","clock/extension","clock/rest"))ImmersiveShot.FOCUS else ImmersiveShot.TIMER
+            com.blockcolc.world.WorldInterfaceSite.TASKS->if(interaction.selected!=null)ImmersiveShot.BUILDING else ImmersiveShot.TASKS
+            com.blockcolc.world.WorldInterfaceSite.STATISTICS,com.blockcolc.world.WorldInterfaceSite.FRIENDS,com.blockcolc.world.WorldInterfaceSite.SETTINGS->ImmersiveShot.PANORAMA
+            com.blockcolc.world.WorldInterfaceSite.STUDY->ImmersiveShot.STUDY
+            com.blockcolc.world.WorldInterfaceSite.REPORT->ImmersiveShot.REPORT
+        }
+        val subject=district.buildingId ?: if(district.site==com.blockcolc.world.WorldInterfaceSite.TASKS)interaction.selected?:effectiveActiveProjectId else effectiveActiveProjectId
+        ImmersiveCameraCue(shot,subject,detailOpen=district.objects.any{it.action=="back"},
+            celebrationKey=district.objects.firstOrNull{it.id.startsWith("celebration/")}?.id
+                ?:if(shot==ImmersiveShot.REPORT)runtime.latest.reportPool?.planId else null)
+    }
+    val immersiveStage = districtCue != null
+    val immersiveNow by rememberUpdatedState(immersiveStage)
+    var wakeRevision by remember(owner) { mutableIntStateOf(0) }
+    val power = remember(context) { context.getSystemService(android.os.PowerManager::class.java) }
+    fun systemMotionLimited()=power?.isPowerSaveMode==true || runCatching{
+        android.provider.Settings.Global.getFloat(context.contentResolver,android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,1f)<=0f
+    }.getOrDefault(false)
+    var platformStill by remember(context,immersiveStage){mutableStateOf(immersiveStage&&systemMotionLimited())}
+    var screenOn by remember(context, immersiveStage) { mutableStateOf(!immersiveStage || power?.isInteractive != false) }
+    DisposableEffect(context, immersiveStage) {
+        if (!immersiveStage) onDispose {}
+        else {
+            val receiver = object : android.content.BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: android.content.Intent) {
+                    if(intent.action==android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED){
+                        platformStill=systemMotionLimited()
+                        return
+                    }
+                    platformStill=systemMotionLimited()
+                    screenOn = intent.action != android.content.Intent.ACTION_SCREEN_OFF && power?.isInteractive != false
+                    if (screenOn) wakeRevision++ else owner.pausePresentation()
+                }
+            }
+            val filter = android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF).apply {
+                addAction(android.content.Intent.ACTION_SCREEN_ON)
+                addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            }
+            androidx.core.content.ContextCompat.registerReceiver(context, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+            val observer=object:android.database.ContentObserver(Handler(Looper.getMainLooper())){
+                override fun onChange(selfChange:Boolean){platformStill=systemMotionLimited()}
+            }
+            context.contentResolver.registerContentObserver(android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ANIMATOR_DURATION_SCALE),false,observer)
+            screenOn = power?.isInteractive != false
+            platformStill=systemMotionLimited()
+            onDispose { context.unregisterReceiver(receiver);context.contentResolver.unregisterContentObserver(observer) }
+        }
+    }
+    val foreground = started && screenOn
     val captureRequested = backdrop?.requested == true
-    val clipBottom = backdrop?.clipBottom
-    val projectionHeight = backdrop?.projectionHeight ?: measuredBounds.height.toInt()
-    val projectionTop = backdrop?.projectionTop ?: 0
+    val clipBottom=if(interfaceScene!=null)null else backdrop?.clipBottom
+    val projectionHeight=if(interfaceScene!=null)measuredBounds.height.toInt() else backdrop?.projectionHeight?:measuredBounds.height.toInt()
+    val projectionTop=if(interfaceScene!=null)0 else backdrop?.projectionTop?:0
     val density = LocalDensity.current
     val preparingHidden = retainSurface && foreground && (owner.settlementChanging || owner.qualityChanging) && !owner.error
     val wantedSettlement = backdrop?.requestedSettlement ?: input?.environmentStyle
     val wantedQuality = backdrop?.requestedQuality ?: effectiveQuality
-    val wantedNarrative = WorldDisplayNarrative.fromWire(backdrop?.requestedNarrative ?: worldDisplayMode)
+    val wantedNarrative=if(usesWorldPreference)WorldDisplayNarrative.fromWire(backdrop?.requestedNarrative?:worldDisplayMode)
+        else WorldDisplayNarrative.SETTLEMENT
     val wantedBackdrop = SingleBuildingBackdrop.fromWire(backdrop?.requestedBackdrop ?: singleBuildingBackdrop)
     val appearanceReady = owner.presentedAppearance(wantedSettlement, wantedQuality, wantedNarrative, wantedBackdrop)
     LaunchedEffect(narrative, singleBackdrop, singleOwnerId) {
@@ -164,6 +239,13 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
         }
     }
     SideEffect {
+        owner.onInterfaceAction=onInterfaceAction
+        owner.onInterfaceFailure=onInterfaceFailure
+        owner.restoreOpeningPose=restoreOpeningPose
+        owner.rememberedOpening=rememberedOpening
+        owner.rememberedOpeningLook=WorldOpeningLook.from(worldDisplayMode,singleBuildingBackdrop)
+        owner.interfaceScene(interfaceScene,districtCue?.buildingId,runtime.latest.preferences.fontStyle)
+        owner.direct(districtCue, ui.reduceMotion||platformStill)
         owner.onBuildingPicked = { pickedCallback(it) }
         backdrop?.ready = owner.hasScene && !owner.loading && !owner.error && appearanceReady
         backdrop?.opening = owner.opening
@@ -200,17 +282,28 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
     }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START) foreground = true
-            else if (event == Lifecycle.Event.ON_STOP) foreground = false
+            if (event == Lifecycle.Event.ON_START) {
+                started = true
+                if (immersiveNow) wakeRevision++
+            } else if (event == Lifecycle.Event.ON_STOP) {
+                started = false
+                if (immersiveNow) owner.pausePresentation()
+            }
         }
         lifecycle?.addObserver(observer)
         onDispose { lifecycle?.removeObserver(observer) }
     }
-    val ready = visible && foreground && owner.hasScene && !owner.loading && !owner.roomLoading && !owner.error && appearanceReady
+    LaunchedEffect(owner.roomError,interfaceScene?.site){
+        if(owner.roomError && interfaceScene?.site==WorldInterfaceSite.STUDY)owner.onInterfaceFailure()
+    }
+    val scenePresented=owner.hasScene&&!owner.loading&&!owner.roomLoading&&!owner.error&&!owner.singleSwitching&&appearanceReady
+    val ready=visible&&foreground&&scenePresented&&(interfaceScene==null||owner.interfaceReady)
+    val interfacePrepared=interfaceScene!=null&&owner.interfacePrepared&&!owner.error
+    LaunchedEffect(interfacePrepared){onInterfacePrepared(interfacePrepared)}
     val readyCallback by rememberUpdatedState(onReady)
     LaunchedEffect(ready) { readyCallback(ready) }
     DisposableEffect(owner) { onDispose { readyCallback(false) } }
-    val prepareWorld = backdrop?.corePresented != false
+    val prepareWorld = interfaceScene != null || backdrop?.corePresented != false
     var heldByOtherPage by remember(owner) { mutableStateOf(false) }
     var resumeRetainedWorld by remember(owner) { mutableStateOf(true) }
     LaunchedEffect(visible, retainSurface) {
@@ -226,13 +319,30 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
         }
     }
     val renderVisible = visible && foreground && resumeRetainedWorld
+    val shot = interfaceScene?.shot
+    val architecturalDaylight = effectiveQuality == "cinematic" && !interaction.indoors && when (shot) {
+        com.blockcolc.world.WorldInterfaceShot.QUICK, com.blockcolc.world.WorldInterfaceShot.ARMED,
+        com.blockcolc.world.WorldInterfaceShot.FOCUS, com.blockcolc.world.WorldInterfaceShot.REST,
+        com.blockcolc.world.WorldInterfaceShot.OVERVIEW -> true
+        else -> false
+    }
+    val worldAtmosphere = remember(atmosphere, shot == com.blockcolc.world.WorldInterfaceShot.OVERVIEW, architecturalDaylight) {
+        atmosphere?.let {
+            val live = shot?.atmosphere(it) ?: it
+            if (architecturalDaylight) com.blockcolc.world.NativeSky.forArchitecturalView(live) else live
+        }
+    }
+    val sceneOutlines=if(interfaceScene!=null)"off" else outlineVisibility
     LaunchedEffect(
         input,
         renderVisible,
+        projectionHeight,
+        wakeRevision,
+        interfaceScene != null,
         effectiveQuality,
-        atmosphere,
+        worldAtmosphere,
         buildingCondition,
-        outlineVisibility,
+        sceneOutlines,
         resourceSelection,
         prepareWorld,
         retainSurface,
@@ -243,13 +353,13 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
         singleOwnerId,
         darkTheme,
     ) {
-        owner.atmosphere(atmosphere)
+        owner.atmosphere(worldAtmosphere)
         owner.request(
             input,
             renderVisible,
             effectiveQuality,
             buildingCondition,
-            outlineVisibility,
+            sceneOutlines,
             resourceSelection,
             prepareWorld,
             retainSurface && foreground,
@@ -289,8 +399,8 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
     val currentPage = actionPage
     Box(
         modifier
-            .pointerInput(visible) {
-                if (visible) awaitPointerEventScope {
+            .pointerInput(visible, inputEnabled) {
+                if (visible && inputEnabled) awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if (event.changes.any { it.pressed && !it.previousPressed }) resumeRetainedWorld = true
@@ -301,13 +411,13 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
                 if (visible) Modifier.semantics {
                     contentDescription = ui.text("聚落世界")
                     stateDescription = ui.text(
-                        if (appearanceReady && owner.currentScene(input, effectiveQuality, buildingCondition, outlineVisibility, resourceSelection, narrative, singleBackdrop, singleOwnerId, darkTheme)) {
+                        if (appearanceReady && owner.currentScene(input, effectiveQuality, buildingCondition, sceneOutlines, resourceSelection, narrative, singleBackdrop, singleOwnerId, darkTheme)) {
                             "世界已就绪"
                         } else {
                             "正在建造世界"
                         },
                     )
-                    if (appearanceReady) {
+                    if (appearanceReady && inputEnabled && interfaceScene == null) {
                         customActions = worldAccessibilityActions(
                             ui, targets, displayLabels, currentPage, onPage = { actionPage = it },
                         ) { id ->
@@ -326,12 +436,13 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
         owner.viewKey?.let { viewKey ->
             key(viewKey) {
                 AndroidView(
-                    factory = { owner.createView(it, viewKey) },
+                    factory = { owner.createView(it, viewKey).also(onInterfaceView) },
                     modifier = Modifier.fillMaxSize(),
                     update = {
+                        if (interfaceScene != null) onInterfaceView(it)
                         it.visibility = if (visible || preparingHidden || retainSurface && owner.hasScene && !owner.error) View.VISIBLE else View.INVISIBLE
-                        it.isEnabled = visible && appearanceReady
-                        it.importantForAccessibility = if (visible) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                        it.isEnabled = visible && inputEnabled && (appearanceReady || interfaceScene != null)
+                        it.importantForAccessibility = if (visible && inputEnabled) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                     },
                 )
             }
@@ -341,7 +452,7 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
             animationSpec = tween(if (owner.singleSwitching) 110 else 280, easing = FastOutSlowInEasing),
             label = "single-building-switch-veil",
         )
-        if (visible && singleVeilAlpha > 0.005f && owner.hasScene && !owner.loading && appearanceReady) {
+        if (interfaceScene == null && visible && singleVeilAlpha > 0.005f && owner.hasScene && !owner.loading && appearanceReady) {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -350,7 +461,7 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
                     .background(MaterialTheme.colorScheme.background.copy(alpha = singleVeilAlpha)),
             )
         }
-        if (coverVisible && foreground) {
+        if (interfaceScene == null && coverVisible && foreground) {
             val bounds = if (projectionHeight > 0) {
                 Modifier
                     .fillMaxWidth()
@@ -373,7 +484,7 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
                 NativeWorldLoadingCover(!appearanceReady || owner.loading || !owner.hasScene || owner.roomLoading && slowRoomTransition, owner.loadProgress, bounds)
             }
         }
-        val hudReady = showBuiltinHud && visible && foreground && owner.hasScene && !owner.loading && !owner.error && appearanceReady
+        val hudReady = interfaceScene == null && showBuiltinHud && visible && foreground && owner.hasScene && !owner.loading && !owner.error && appearanceReady
         NativeWorldHud(
             hudReady = hudReady,
             immersive = backdrop?.immersive == true,

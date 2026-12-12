@@ -17,7 +17,10 @@ object SettingsCatalog {
         SettingsGroup("advanced","数据、调试与版本","Data, debug & version"),
     )
     val entries=listOf(
+        SettingsEntry("界面风格","appearance","界面风格","Interface style",keywords="经典 沉浸式 全屏 classic immersive fullscreen"),
         SettingsEntry("液态玻璃","appearance","液态玻璃","Liquid glass",keywords="沉浸计时玻璃 透明度 transparency"),
+        SettingsEntry("减少透明度","appearance","减少透明度","Reduce transparency",keywords="不透明 降低通透度 opaque"),
+        SettingsEntry("减少动态效果","appearance","减少动态效果","Reduce motion",keywords="镜头 动画 静态 camera animations"),
         SettingsEntry("主题","appearance","主题","Theme",keywords="深色 浅色 dark light"),
         SettingsEntry("界面语言","appearance","界面语言","App language",keywords="English 简体中文"),
         SettingsEntry("字体","appearance","字体","Fonts",keywords="像素 系统 混合 pixel system mixed"),

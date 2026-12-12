@@ -35,6 +35,8 @@ import com.blockcolc.preview.*
 import java.util.UUID
 import kotlinx.coroutines.delay
 
+internal val LocalSharedNewNote=staticCompositionLocalOf<MutableState<TextFieldValue>?>{null}
+
 /** The released QuickNotes row, inline editor and one-line entry. Both pages
  * share the same saved facts; only the list's available height is different. */
 @Composable fun NativeQuickNotes(s:WorkspaceUiState,runtime:WorkspaceActions,compact:Boolean=false,onIssue:((String)->Unit)?=null){
@@ -51,7 +53,7 @@ import kotlinx.coroutines.delay
             }
         }
     }
-    var input by rememberNativePageState("notes/new",stateSaver=TextFieldValue.Saver){TextFieldValue()}
+    var input by (LocalSharedNewNote.current ?: rememberNativePageState("notes/new",stateSaver=TextFieldValue.Saver){TextFieldValue()})
     var validation by remember{mutableStateOf<String?>(null)}
     val create=rememberNativeRequest(s){input=TextFieldValue()}
     val held=remember{mutableStateMapOf<String,NoteRow>()}

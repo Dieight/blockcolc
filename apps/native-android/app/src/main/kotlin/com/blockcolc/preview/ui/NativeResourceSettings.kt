@@ -66,7 +66,7 @@ import com.blockcolc.world.resource.ResourceArchiveLimits
         state.worldError?.let{Text(ui.text("材质准备失败，可重试或选择原创。"),color=MaterialTheme.colorScheme.error,
             modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite});NativeAction(ui.text("重试"),onRetry,primary=false,enabled=!state.busy,icon="reset",pending=state.operation=="retry")}
     }
-    NativeSheet(metadata?.items?.find{it.id==deleting},{ui.text("删除这个资源包？")},{deleting=null},!state.busy){item->
+    NativeSheet(metadata?.items?.find{it.id==deleting},{ui.text("删除这个资源包？")},{deleting=null},!state.busy,editing=true){item->
         Text(item.name);Text(ui.text("只删除本机保存的资源包，不影响任务与蓝图。"),style=MaterialTheme.typography.bodySmall)
         NativeAction(ui.text("删除资源包"),{deleting=null;onDelete(item.id)},Modifier.fillMaxWidth(),danger=true,enabled=available)
     }

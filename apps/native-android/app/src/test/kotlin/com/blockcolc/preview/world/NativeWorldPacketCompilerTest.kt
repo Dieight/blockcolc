@@ -163,6 +163,24 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
             for(i in 0..2)assertSame(first.scene.sources[i],restored.scene.sources[i])
         }finally{compiler.clear();builder.clear()}
     }
+    @Test fun neighboursAndImmersiveControlsOwnDifferentReplaceableLayers() {
+        val builder = WorldPlanBuilder()
+        val compiler = NativeWorldPacketCompiler()
+        try {
+            val world = builder.terrain(builder.prepare(WorldFacts.from(initial())))
+            val frame = compiler.prepare(WorldRequestIdentity("test.db", 0, 1L), world,
+                options.copy(immersiveInterface = true))
+            val owners = frame.scene.sources.map { it.owner }
+            for (owner in listOf(PacketOwners.NEIGHBOURS, PacketOwners.INTERFACE,
+                    PacketOwners.INTERFACE_READOUT, PacketOwners.INTERFACE_CONTOUR)) {
+                assertTrue(owner, PacketOwners.replaceable(owner))
+                assertEquals(owner, 1, owners.count { it == owner })
+            }
+            assertNull(frame.scene.sources.single { it.owner == PacketOwners.NEIGHBOURS }.world)
+            assertTrue(frame.neighbourhood.berths.isNotEmpty())
+        } finally { compiler.clear(); builder.clear() }
+    }
+
     @Test fun fourActualGeneratedEnvironmentsHaveTerrainRoadsSceneryAndIndependentBuildingOwners(){
         val builder=WorldPlanBuilder();val compiler=NativeWorldPacketCompiler();val base=initial()
         for((index,environment)in WorldEnvironment.entries.withIndex()){
@@ -243,6 +261,25 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
             assertEquals(frame.environment.sky!!.night,frame.environment.surface.night)
         }
         builder.clear();compiler.clear()
+    }
+    @Test fun immersiveOwnersAreOptInAndSwitchingKeepsTheSameUnderlyingSettlementSources(){
+        val builder=WorldPlanBuilder();val compiler=NativeWorldPacketCompiler()
+        try{
+            val plan=builder.terrain(builder.prepare(WorldFacts.from(initial())))
+            val identity=WorldRequestIdentity("switch.db",0,1)
+            for(narrative in WorldDisplayNarrative.entries){
+                val base=options.copy(narrative=narrative)
+                val classic=compiler.prepare(identity,plan,base).scene.sources
+                val immersive=compiler.prepare(identity,plan,base.copy(immersiveInterface=true)).scene.sources
+                assertEquals(classic.map{it.owner}+listOf(PacketOwners.INTERFACE,PacketOwners.INTERFACE_READOUT,PacketOwners.INTERFACE_CONTOUR),
+                    immersive.map{it.owner})
+                assertTrue(immersive.takeLast(3).all{it.world==null})
+                assertSame(classic.first(),immersive.first())
+                val restored=compiler.prepare(identity,plan,base).scene.sources
+                assertEquals(classic.map{it.owner},restored.map{it.owner})
+                assertSame(immersive.first(),restored.first())
+            }
+        }finally{compiler.clear();builder.clear()}
     }
     @Test fun onlyProgressedOwnerChangesAndMetadataOnlyChangesRetainTheExactGpuInputIdentities(){
         val builder=WorldPlanBuilder();val compiler=NativeWorldPacketCompiler();var state=initial();var revision=0L

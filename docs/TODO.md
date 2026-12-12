@@ -8,6 +8,8 @@
 
 开发分支为 `codex/native-beta`。八项功能已在 [v3.3.0 Beta 1](https://github.com/Dieight/blockcolc/releases/tag/v3.3.0-beta.1) 集成，上一版见 [v3.2.0 交付索引](versions/V147.md)。
 
+[沉浸式工作区](versions/immersive-workspace-continuation.md) 追踪建筑巡览、专注计时与启动轮廓交接。
+
 ## 待办与延后项
 
 - **延后处理的 PR**（在 `v3.2.0` 正式版基础上复核）：

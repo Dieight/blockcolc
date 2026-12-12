@@ -38,7 +38,7 @@ class BackupCodecTest {
         val sample = oracle().getJSONArray("outputs").getJSONObject(0)
         val doc = DomainDocument.fromJson(sample.getJSONObject("domain"))
         val at = sample.getString("exportedAt")
-        val settings = """{"breakMinutes":5,"focusMinutes":45,"habitFocusMinutes":25,"habitTargetRounds":12}"""
+        val settings = """{"breakMinutes":5,"focusMinutes":45,"habitFocusMinutes":25,"habitTargetRounds":12,"interfaceStyle":"immersive","reduceMotion":true,"reduceTransparency":true}"""
         for (compact in listOf(false, true)) {
             val wire = BackupCodec.write(doc, at, compact, settings)
             val restored = BackupCodec.read(wire)

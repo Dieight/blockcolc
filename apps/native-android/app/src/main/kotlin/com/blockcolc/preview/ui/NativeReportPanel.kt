@@ -30,6 +30,8 @@ import com.blockcolc.preview.BuildConfig
 import com.blockcolc.preview.NativeStartupTrace
 import com.blockcolc.storage.PlanMode
 
+internal val LocalSharedReportDraft = staticCompositionLocalOf<MutableState<ReportDraft>?> { null }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun NativeReportPanel(
     pool:ReportPool,
@@ -39,9 +41,10 @@ import com.blockcolc.storage.PlanMode
     onPartialHabit:(String,Int,String)->Unit={_,_,_->},
     onNextBlueprint:(String)->Unit={},
     partialPending:Boolean=false,
+    interactive:Boolean=true,
 ){
     val ui=LocalNativeUi.current
-    val busy=pending||partialPending
+    val busy=pending||partialPending||!interactive
     val feedbackDraw = if (BuildConfig.BUILD_TYPE == "benchmark" && (pending || delivered)) {
         remember(pool.planId, pending, delivered) {
             var recorded = false
@@ -54,7 +57,7 @@ import com.blockcolc.storage.PlanMode
             }
         }
     } else Modifier
-    var draft by rememberNativePageState("report/active/draft",stateSaver=reportDraftSaver()){ReportDraft(pool.planId)}
+    var draft by LocalSharedReportDraft.current ?: rememberNativePageState("report/active/draft",stateSaver=reportDraftSaver()){ReportDraft(pool.planId)}
     val poolSignature=remember(pool.planId,pool.sessions,pool.targets){
         val sessionsKey=pool.sessions.joinToString(","){it.id}
         val targetsKey=pool.targets.joinToString("|"){"${it.projectId}:${it.taskId.orEmpty()}:${it.progress}:${it.maxRounds}:${it.awaitingBuilding}"}
@@ -280,7 +283,7 @@ import com.blockcolc.storage.PlanMode
     }
 }
 
-private fun reportDraftSaver()=androidx.compose.runtime.saveable.mapSaver(
+internal fun reportDraftSaver()=androidx.compose.runtime.saveable.mapSaver(
     save={d:ReportDraft->mapOf("plan" to d.planId,
         "tasks" to ArrayList(d.tasks.flatMap{listOf<Any>(it.projectId,it.taskId,it.progress,it.rounds)}),
         "habits" to ArrayList(d.habits.flatMap{listOf<Any>(it.projectId,it.rounds)}),

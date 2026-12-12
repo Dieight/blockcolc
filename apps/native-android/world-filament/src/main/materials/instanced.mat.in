@@ -162,7 +162,9 @@ vertex {
             material.worldPosition = getWorldFromModelMatrix() * vec4(p,1.0);
         }
         #endif
-        if (materialParams.billboardMode != 0) {
+        // World lettering (3) uses the complete instance basis supplied by the
+        // layout. Unlike sprites and points, it keeps its pose when the eye moves.
+        if (materialParams.billboardMode == 1 || materialParams.billboardMode == 2) {
             mat4 model = getWorldFromModelMatrix() * transform;
             vec3 center = model[3].xyz;
             if (materialParams.nativeSkyData[0].w > 1.5) center =
@@ -274,6 +276,9 @@ fragment {
             base.a = mix(base.a, 1.0, smoothstep(24.0, 60.0, cameraDistance));
         }
         if (base.a < materialParams.alphaCutoff) discard;
+        // The UV texture stores anti-aliased glyph coverage and its soft alpha halo.
+        // Apply arrival opacity to both without changing lights or the town's exposure.
+        if (materialParams.billboardMode == 3) base.a *= materialParams.pointSize;
         vec2 cover = materialParams.nativeSkyData[0].w == 0.0 ? materialParams.nativeSkyData[0].xy : vec2(0.0);
         BcWeatherFinish weather = bcWeatherSurface(bcSeason(base.rgb, materialParams.nativeSkyData[0].w == 0.0 ? materialParams.nativeSkyData[3] : vec4(0.0)), variable_sourceNormal.y, cover,
             vec4(materialParams.nativeSkyData[1].xy, materialParams.nativeSkyData[2].xy));

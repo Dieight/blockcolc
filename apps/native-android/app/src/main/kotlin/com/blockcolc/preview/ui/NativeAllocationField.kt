@@ -2,6 +2,8 @@ package com.blockcolc.preview.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -21,7 +23,12 @@ import kotlin.math.*
 
 /** Formal L14 hundred-field geometry, including largest-remainder allocation,
  * golden-angle points, every-fifth spokes and center links. */
-@Composable internal fun NativeAllocationField(rows:List<Pair<TimeTarget,Long>>,goalReached:Boolean=false){
+@Composable internal fun NativeAllocationField(
+    rows: List<Pair<TimeTarget,Long>>,
+    goalReached: Boolean = false,
+    exhibits: Set<String> = emptySet(),
+    openBuilding: ((String) -> Unit)? = null,
+) {
     val ui=LocalNativeUi.current;val colors=MaterialTheme.colorScheme
     val dark=colors.background.luminance()<.5f
     val total=rows.sumOf{it.second}.coerceAtLeast(1)
@@ -61,8 +68,14 @@ import kotlin.math.*
                 for(indices in rows.indices.chunked(columns))Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(16.dp,Alignment.CenterHorizontally)){
                     for(index in indices)key(rows[index].first.key){
                         val row=rows[index];val label=if(row.first.unknown)ui.text("未分配 / 不可追溯")else row.first.projectTitle
-                        Column(Modifier.width(cellWidth),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
-                            androidx.compose.material3.Text(label,style=MaterialTheme.typography.bodySmall,textAlign=TextAlign.Center,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        val id = row.first.buildingId
+                        val canOpen = openBuilding != null && id != null && id in exhibits && !row.first.unknown
+                        val tap = if (canOpen) Modifier.clickable(role=Role.Button,
+                            onClickLabel=ui.text("查看这座建筑")) {
+                            if (id != null) openBuilding?.invoke(id)
+                        } else Modifier
+                        Column(Modifier.width(cellWidth).then(tap),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
+                            androidx.compose.material3.Text(if (canOpen) "$label  ›" else label,style=MaterialTheme.typography.bodySmall,textAlign=TextAlign.Center,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Canvas(Modifier.fillMaxWidth().height(clusterHeight).onGloballyPositioned{child->field?.takeIf{it.isAttached}?.let{centers[index]=it.localPositionOf(child,Offset(child.size.width/2f,child.size.height/2f))}}){
                                 val scale=minOf(size.width,size.height)/176f;val c=Offset(size.width/2,size.height/2)
                                 val ink=if(row.first.unknown)colors.onSurface.copy(alpha=.5f)else palette[index%palette.size]

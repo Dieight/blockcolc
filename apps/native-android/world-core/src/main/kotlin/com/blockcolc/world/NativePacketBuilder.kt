@@ -76,7 +76,7 @@ data class NativeRenderMaterial(val color:LinearRgb=LinearRgb.WHITE,val texture:
         require(listOf(opacity,roughness,metalness,alphaCutoff).all{it.isFinite()&&it in 0f..1f})
         require(emissionStrength.isFinite()&&emissionStrength in 0f..10000f)
         require(depthFunction in 0..7)
-        require(billboardMode in 0..2&&pointSize.isFinite()&&pointSize in .001f..10000f&&listOf(billboardCenterX,billboardCenterY).all{it.isFinite()&&it in 0f..1f})
+        require(billboardMode in 0..3&&pointSize.isFinite()&&pointSize in .001f..10000f&&listOf(billboardCenterX,billboardCenterY).all{it.isFinite()&&it in 0f..1f})
         require(atlas==null||texture===atlas.color&&vertexColors&&surface.optics.atlas==null&&billboardMode==0)
     }
     internal fun metadata(id:Int,textureId:Int?):JSONObject=JSONObject().put("id",id).put("sourceType",if(unlit)"NativeUnlit"else"NativePbr")

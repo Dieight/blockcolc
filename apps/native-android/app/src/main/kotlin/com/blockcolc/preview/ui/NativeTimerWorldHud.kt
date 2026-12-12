@@ -154,6 +154,7 @@ import kotlinx.coroutines.delay
     maquetteMode: Boolean,
     hasRoom: Boolean,
     worldInteraction: NativeWorldInteractionState?,
+    onWorldStyle: (() -> Unit)? = null,
 ) {
     val ui = LocalNativeUi.current
     val context = LocalContext.current
@@ -206,6 +207,7 @@ import kotlinx.coroutines.delay
         exit = if (ui.reduceMotion) ExitTransition.None else fadeOut(tween(240)),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onWorldStyle != null) GalleryWorldIcon(ui.text("沉浸式界面"), "gear", overSky, onWorldStyle)
             GalleryWorldIcon(ui.text("重置视角"), "reset", overSky) {
                 NativeTactileAudio.tick(context, 1080f)
                 interaction.resetView()

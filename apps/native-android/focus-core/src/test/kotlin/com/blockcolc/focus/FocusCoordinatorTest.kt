@@ -74,6 +74,28 @@ class FocusCoordinatorTest {
         assertEquals(3,settled.domain.projectionJson().getJSONArray("progressReports").getJSONObject(0).getJSONArray("focusSessionIds").length())
     }
 
+    @Test fun completedPooledRoundsKeepTheExactTerminalDeadlineAcrossReopen(){
+        for(mode in listOf(PlanMode.MINIMAL,PlanMode.MARATHON))run { _,store,c ->
+            val end=at+180000
+            c.confirm("confirm",spec(mode=mode,rest=30000,count=2,exact=end).copy(focusMs=45000),at)
+            c.start("first",false,at)
+            c.reconcile("first-deadline",at+45000,c.deadline(c.load()))
+            c.reconcile("rest-deadline",at+75000,c.deadline(c.load()))
+            c.start("second",false,at+76000)
+            val terminal=c.reconcile("second-deadline",at+121000,c.deadline(c.load())).state
+            val rest=checkNotNull(terminal.recovery.plan)
+            assertEquals(PlanPhase.REST,rest.phase);assertTrue(rest.terminalRest)
+            assertEquals(rest.exactEndAt,rest.phaseEndsAt)
+            assertEquals(2,terminal.domain.projectionJson().getJSONArray("focusHistory").length())
+            val reopened=FocusCoordinator(store,"test-db")
+            val ticket=reopened.deadline(reopened.load())!!
+            assertEquals(PlanPhase.REST,reopened.reconcile("early",end-1,ticket).state.recovery.plan!!.phase)
+            val done=reopened.reconcile("report-due",end,ticket).state
+            assertEquals(PlanPhase.REPORT,done.recovery.plan!!.phase)
+            assertEquals(rest.completedSessionIds,done.recovery.plan!!.completedSessionIds)
+            assertEquals(done.token,reopened.reconcile("duplicate",end+1,ticket).state.token)
+        }
+    }
     @Test fun terminalRestAndShortTailDoNotCreateExtraCompletedRounds()=run{_,store,c->
         c.begin("timed",spec(count=1,exact=at+1200).copy(extendAfterPlan=true),false,at)
         val rest=c.reconcile("rest",at+1000).state.recovery.plan!!
