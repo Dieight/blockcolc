@@ -12,7 +12,7 @@
     "@blockcolc/resource-pack": "file:../resource-pack"
   },
   "devDependencies": {
-    "fake-indexeddb": "^6.2.4",
+    "fake-indexeddb": "^6.2.9",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4"
   }
