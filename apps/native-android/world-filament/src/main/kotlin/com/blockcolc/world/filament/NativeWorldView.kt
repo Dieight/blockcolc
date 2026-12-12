@@ -215,9 +215,11 @@ class NativeWorldView(context: Context, private val fixture: String, private val
     private var motionTime=0L;private var flingX=0.0;private var flingY=0.0
     private var installedInterface=listOf<Long>()
     @Volatile private var projectedInterface:List<WorldInterfaceTarget> = emptyList()
+    @Volatile private var settledShot:com.blockcolc.world.WorldInterfaceShot?=null
     @Volatile var outdoorUserBearing:Double?=null
         private set
     override fun interfaceTargets():List<WorldInterfaceTarget> = projectedInterface
+    override fun settledInterfaceShot()=settledShot
     var onInterfaceAction:(String)->Unit = {}
     var onInterfacePresented:()->Unit = {}
     private var interfaceAnnounced=false
@@ -272,6 +274,7 @@ class NativeWorldView(context: Context, private val fixture: String, private val
         pendingInkAdoption=false
         directShot(shot)
         awaitingInterfacePlacement=true;travellingToAddress=false
+        settledShot=null
         projectedInterface=emptyList();visibleInk=null;interfaceAnnounced=false
         if(shot !in setOf(com.blockcolc.world.WorldInterfaceShot.ARMED,com.blockcolc.world.WorldInterfaceShot.FOCUS)) clearContour()
         invalidatePicks();cameraDirty=true;requestFrame()
@@ -1222,6 +1225,8 @@ class NativeWorldView(context: Context, private val fixture: String, private val
                 colorPipeline?.draw(r)?:r.render(v);r.endFrame()
                 if (cached) frameQueue?.submitted()
                 if(interfacePackets!=null)publishInterface()
+                if(!awaitingInterfacePlacement&&!pendingInkAdoption&&navigation?.transitionActive==false)
+                    settledShot=interfacePackets?.layout?.scene?.shot
                 cameraDirty=false;lastDrawNs=timestamp
                 if(pendingInteriorFrame && departingInterior==null && navigation?.transitionActive!=true){pendingInteriorFrame=false;awaitInteriorFrame(surfaceTicket,interiorSequence)}
                 if(pendingProjectionFrame&&projectionReceipt?.let{it.surfaceWidth==0||it.surfaceWidth==viewportWidth}==true){

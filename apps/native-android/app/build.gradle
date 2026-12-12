@@ -50,6 +50,7 @@ android {
         testInstrumentationRunner(pageTests?'com.blockcolc.preview.ImmersivePageInstrumentation':'androidx.test.runner.AndroidJUnitRunner')
     }
     defaultConfig { buildConfigField 'boolean','NATIVE_DIAGNOSTICS',diagnostics.toString() }
+    defaultConfig { buildConfigField 'boolean','NATIVE_PAGES_TEST',pageTests.toString() }
     defaultConfig { manifestPlaceholders = [nativeLargeHeap:largeHeap, nativeAppLabel:upgradeCandidate?'方块钟':'blockcolc · native preview'] }
     if(upgradeCandidate&&!externalSigning) signingConfigs.create('formalUpgrade') {
         def required={ name ->

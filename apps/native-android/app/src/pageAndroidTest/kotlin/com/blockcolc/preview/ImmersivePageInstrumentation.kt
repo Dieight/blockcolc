@@ -46,11 +46,14 @@ class ImmersivePageInstrumentation : Instrumentation() {
                 else -> error("Unknown page suite: $suite")
             }
             if (suite != "prepare" && suite != "prepare-performance") {
-                launch()
-                when (suite) {
-                    "visuals" -> checkImmersiveVisuals(this)
-                    "lifecycle" -> checkWorldLifecycle(this)
-                    else -> checkImmersiveFlows(this)
+                if(suite=="flow-friends")checkImmersiveFriends(this)
+                else {
+                    launch()
+                    when (suite) {
+                        "visuals" -> checkImmersiveVisuals(this)
+                        "lifecycle" -> checkWorldLifecycle(this)
+                        else -> checkImmersiveFlows(this)
+                    }
                 }
             }
             result.putString("stream", "PASS $suite\n")

@@ -17,23 +17,23 @@ internal class WorldPostOffice {
     private var name by mutableStateOf("")
     private var password by mutableStateOf("")
     private var confirming by mutableStateOf("")
-    var history by mutableStateOf<JSONObject?>(null)
-    var historyError by mutableStateOf(false)
 
     fun enter(id: String? = null) {
         route = if (id == null) "account" else "visit"
         friendId = id.orEmpty()
         confirming = ""
-        history = null
-        historyError = false
     }
     fun close() {
         route = ""
         friendId = ""
         password = ""
         confirming = ""
-        history = null
     }
+    fun detail(view:CloudView):JSONObject? =
+        view.friends.firstOrNull{
+            route=="visit"&&confirming.isEmpty()&&it.optString("id")==friendId&&it.optString("status")=="accepted"
+        }
+
     fun scene(base: WorldInterfaceScene, v: CloudView, en: Boolean): WorldInterfaceScene {
         fun t(zh: String, english: String) = if (en) english else zh
         val objects = mutableListOf<WorldInterfaceObject>()
@@ -55,21 +55,11 @@ internal class WorldPostOffice {
                 action("cloud/confirm", t("确认", "Confirm"), enabled=!v.busy)
             }
             route == "visit" && friend != null -> {
-                display("friend-name", friend.optString("name"), friend.optString("taskTitle"))
+                display("friend-name", friend.optString("name"), "")
                 if (friend.optString("status") == "pending") {
                     if (friend.optBoolean("incoming")) action("cloud/accept", t("接受邀请", "Accept invite"), enabled=!v.busy)
                     action("cloud/remove", t("撤回或拒绝", "Withdraw or decline"), enabled=!v.busy)
                 } else {
-                    val days = history?.optJSONArray("days")
-                    val total = days?.let { (0 until it.length()).sumOf { i -> it.optJSONObject(i)?.optLong("actualFocusMs",0L)?.coerceAtLeast(0) ?: 0L } }
-                    val duration = total?.let { "${it/60000} min" } ?: if(historyError)t("暂不可用","Unavailable") else t("读取中","Loading")
-                    display("friend-time", t("累计专注", "Total focus"), duration)
-                    if(days != null) for(i in (days.length()-7).coerceAtLeast(0) until days.length()) {
-                        val day = days.optJSONObject(i) ?: continue
-                        val minutes = day.optLong("actualFocusMs", 0)/60000
-                        objects += WorldInterfaceObject("friend-day-$i", WorldInterfaceRole.CELL,
-                            day.optString("date"), "$minutes min", level = (minutes/25).toInt().coerceIn(0,4))
-                    }
                     action("cloud/remove", t("移除好友", "Remove friend"), enabled=!v.busy)
                 }
             }

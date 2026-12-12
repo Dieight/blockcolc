@@ -153,7 +153,8 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     private fun discardImportFile(file:NativeBackupImportFile?){try{file?.discard()}catch(error:Exception){android.util.Log.w("BlockcolcStorage","Import staging cleanup deferred",error)}}
     private val uiPending=java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var recordingTest=false
-    internal fun cloudIoAllowed(isolated:Boolean)=if(isolated)BuildConfig.NATIVE_DIAGNOSTICS&&recordingTest&&cloudTesting else !recordingTest
+    internal fun cloudIoAllowed(isolated:Boolean)=if(isolated)
+        (BuildConfig.NATIVE_DIAGNOSTICS||BuildConfig.NATIVE_PAGES_TEST)&&recordingTest&&cloudTesting else !recordingTest
     private val testJournal=JSONArray()
     private fun record(result:Operation){if(recordingTest){
         require(testJournal.length()<1000)
@@ -953,8 +954,11 @@ class PreviewRuntime private constructor(private val context: Context):Workspace
     }
     internal fun testRead():java.util.concurrent.Future<StoredState>{check(BuildConfig.NATIVE_DIAGNOSTICS);return actor.submit<StoredState>{open(prepareAssets=false).load()}}
     internal fun testReproject():Future<Unit>{check(BuildConfig.NATIVE_DIAGNOSTICS);return actor.submit<Unit>{adopt(open(prepareAssets=false).load());Unit}}
-    internal fun testCloud(begin:Boolean):Future<Unit>{check(BuildConfig.NATIVE_DIAGNOSTICS);return actor.submit<Unit>{
-        check(recordingTest);cloudTesting=begin;cloudGate=if(begin)CloudExecutionGate(context,"cloud-execution-isolated")else deviceCloudGate;Unit
+    internal fun testCloud(begin:Boolean):Future<Unit>{check(BuildConfig.NATIVE_DIAGNOSTICS||BuildConfig.NATIVE_PAGES_TEST);return actor.submit<Unit>{
+        if(BuildConfig.NATIVE_PAGES_TEST&&begin)recordingTest=true
+        check(recordingTest);cloudTesting=begin;cloudGate=if(begin)CloudExecutionGate(context,"cloud-execution-isolated")else deviceCloudGate
+        if(BuildConfig.NATIVE_PAGES_TEST&&!begin)recordingTest=false
+        Unit
     }}
     internal fun testClientPreferences(begin:Boolean):java.util.concurrent.Future<Unit>{
         check(BuildConfig.NATIVE_DIAGNOSTICS)

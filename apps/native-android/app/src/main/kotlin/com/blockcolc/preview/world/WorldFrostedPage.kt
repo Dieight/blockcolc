@@ -72,7 +72,6 @@ internal enum class WorldPageDepth(val frost: Float) {
     text: String,
     onText: (String) -> Unit,
     onAction: (String) -> Unit,
-    startup: Boolean,
     changingWorld: Boolean,
     retryWorld: (() -> Unit)?,
     clarity: Int,
@@ -94,7 +93,7 @@ internal enum class WorldPageDepth(val frost: Float) {
     }
     val frost by animateFloatAsState(maxOf(effectiveDepth.frost,transitionFrost),
         if (ui.reduceMotion) snap() else tween(if(changingWorld)160 else 300), label = "workspace frost")
-    val samplesWorld = !startup && !ui.reduceTransparency && frost > .005f
+    val samplesWorld = !ui.reduceTransparency && frost > .005f
     val normalized = frost / WorldPageDepth.EDITOR.frost
     val diffusion = 1f - clarity.coerceIn(0,100) / 100f
     val glassShade=(frost*.19f+minOf(frost,1f)*.17f).coerceAtMost(.68f)
@@ -115,12 +114,12 @@ internal enum class WorldPageDepth(val frost: Float) {
         if (!ui.reduceMotion) arrival.animateTo(1f, tween(220, easing = LinearOutSlowInEasing))
     }
     val arrivingInk = Modifier.graphicsLayer {
-        alpha = .64f + .36f * arrival.value
+        val glassFraction=if(ui.reduceTransparency||effectiveDepth.frost==0f)1f else (frost/effectiveDepth.frost).coerceIn(0f,1f)
+        alpha = (.64f + .36f * arrival.value)*(.33f + .67f * glassFraction)
         translationY = 5.dp.toPx() * (1f - arrival.value)
     }
     val opacity = when {
         ui.reduceTransparency -> if (effectiveDepth == WorldPageDepth.WORLD && transitionFrost == 0f) 0f else 1f
-        startup -> (frost * .36f).coerceIn(0f, .94f)
         else -> glassShade + (.90f - glassShade) * diffusion * normalized
     }
     Box(

@@ -76,9 +76,10 @@ internal fun prepareImmersiveWorkspace(test: ImmersivePageInstrumentation) {
     val style = if (suite in setOf("flow-draft","flow-control")) "classic" else "immersive"
     val preferences = ClientPreferences(interfaceStyle=style, reduceMotion=false, quickNotesEnabled=true,
         focusMinutes=if(minimal)2 else 25, breakMinutes=if(minimal)1 else 5,
-        minimalMode=minimal, lightingQuality="paper", themeMode="light")
+        minimalMode=minimal, lightingQuality=if(suite=="flow-friends")"cinematic"else"paper",
+        fontStyle=if(suite=="flow-friends")"mixed"else ClientPreferences().fontStyle, themeMode="light")
     initializePageWorkspace(test, document, preferences) { coordinator ->
-        if (suite !in setOf("flow-control","flow-draft","flow-input","flow-backup","flow-rotation")) {
+        if (suite !in setOf("flow-control","flow-draft","flow-input","flow-backup","flow-rotation","flow-friends")) {
             val mode = when (suite) {
                 "flow-marathon", "flow-phase-switch" -> PlanMode.MARATHON
                 "flow-minimal" -> PlanMode.MINIMAL
@@ -246,7 +247,7 @@ private fun hideKeyboard(test:ImmersivePageInstrumentation){
     test.worldUi{manager.hideSoftInputFromWindow(test.activity.window.decorView.windowToken,0)}
 }
 
-private fun pressWorkspaceLabel(test:ImmersivePageInstrumentation,vararg labels:String){
+internal fun pressWorkspaceLabel(test:ImmersivePageInstrumentation,vararg labels:String){
     val bounds=Rect().also(test.waitFor(*labels)::getBoundsInScreen)
     check(!bounds.isEmpty)
     test.tap(bounds.exactCenterX(),bounds.exactCenterY())

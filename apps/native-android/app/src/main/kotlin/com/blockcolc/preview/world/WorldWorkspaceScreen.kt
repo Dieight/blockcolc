@@ -13,6 +13,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import com.blockcolc.presentation.TimerSurface
 import com.blockcolc.preview.*
 import com.blockcolc.preview.ui.NativeBackdrop
+import com.blockcolc.preview.ui.NativeFriendCard
 import com.blockcolc.preview.ui.NativePageMemory
 import com.blockcolc.preview.ui.NativePageState
 import com.blockcolc.preview.ui.NativePageScroll
@@ -26,8 +27,8 @@ import com.blockcolc.preview.ui.NativeSystemBars
 import com.blockcolc.preview.ui.friendLiveStatus
 import com.blockcolc.world.*
 import android.view.View
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class WorkspaceViewport(
     val visible:Boolean, val retain:Boolean, val cover:Boolean, val quality:String, val modifier:Modifier,
@@ -93,6 +94,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     var geometryReady by remember{mutableStateOf(false)}
     var openingReleased by remember(s.generation){mutableStateOf(false)}
     var openingFailed by remember(s.generation){mutableStateOf(false)}
+    var returningFromGallery by remember(s.generation){mutableStateOf(false)}
     val openingCache=remember(context.applicationContext){WorldOpeningCache.get(context)}
     val preparedOpening by openingCache.prepared.collectAsState()
     val openingStamp by runtime.openingStamp.collectAsState()
@@ -135,14 +137,6 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             while(true){cloud.refreshFriends();delay(10000)}
         }
     }
-    LaunchedEffect(post.friendId,cloudView.account?.optString("id")){
-        val account=cloudView.account?.optString("id")?:return@LaunchedEffect
-        val id=post.friendId.takeIf{it.isNotEmpty()}?:return@LaunchedEffect
-        if(cloudView.friends.none{it.optString("id")==id&&it.optString("status")=="accepted"})return@LaunchedEffect
-        try{post.history=cloud.friendHistory(account,id)}
-        catch(e:CancellationException){throw e}
-        catch(e:Exception){post.historyError=true}
-    }
     val friends=remember(cloudView.friends,cloudView.friendOrder,english){
         cloudView.friends.sortedBy{cloudView.friendOrder.indexOf(it.optString("id")).let{pos->if(pos<0)Int.MAX_VALUE else pos}}.map{row->
             val live=friendLiveStatus(row,runtime.focusNow())
@@ -184,19 +178,26 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val scene=if(burst==null)content else content.copy(objects=content.objects+burst)
     val pageDepth=WorldPageDepth.from(scene,currentDraft.section,request!=null,post.route.isNotEmpty())
     val activeSheet=com.blockcolc.preview.ui.LocalNativeSheetPortal.current?.top
-    val routeKey=listOf(page,currentDraft.section,request?.id.orEmpty(),post.route.toString()).joinToString("/")
+    val routeKey=listOf(page,currentDraft.section,request?.id.orEmpty(),post.route,post.friendId).joinToString("/")
     val rememberedOpening=remember(s,now){WorldWorkspaceProjection.scene("timer",s,WorldWorkspaceDraft(),now)}
     val startupScene = if (!openingReleased && page != "timer") rememberedOpening else scene
-    val renderScene=when {
-        !openingReleased -> startupScene
-        pageDepth==WorldPageDepth.WORLD -> scene
-        else -> scene.copy(objects=emptyList(),timeScale=null)
-    }
+    val worldScene=if(openingReleased)scene else startupScene
+    val renderScene=if(pageDepth==WorldPageDepth.WORLD&&activeSheet==null)worldScene
+        else worldScene.copy(objects=emptyList(),timeScale=null)
     val changingWorld=openingReleased&&!openingFailed&&(backdrop.replacingWorld||
         backdrop.requestedSettlement!=null||backdrop.requestedQuality!=null||
         backdrop.requestedNarrative!=null||backdrop.requestedBackdrop!=null)
     val worldInput=openingReleased && frameReady && !changingWorld && !openingFailed && pageDepth==WorldPageDepth.WORLD &&
         activeSheet==null
+    val holdGalleryExit=returningFromGallery&&page=="statistics"&&currentDraft.section.isEmpty()&&
+        !openingFailed&&!LocalNativeUi.current.reduceMotion
+    LaunchedEffect(returningFromGallery,holdGalleryExit,surface) {
+        if(!returningFromGallery)return@LaunchedEffect
+        if(holdGalleryExit)withTimeoutOrNull(3_200){
+            while(surface?.controls?.settledInterfaceShot()!=WorldInterfaceShot.STANDARD)delay(32)
+        }
+        returningFromGallery=false
+    }
 
     fun travel(key:String){
         if(key !in sites)return
@@ -207,6 +208,8 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         }else interaction.exitInterior()
     }
     fun apply(outcome:WorldWorkspaceOutcome){
+        if(scene.shot==WorldInterfaceShot.GALLERY&&page=="statistics"&&outcome.draft.section.isEmpty())
+            returningFromGallery=true
         memory.draft=outcome.draft
         outcome.draft.report?.takeIf{it.planId==s.reportPool?.planId}?.let{memory.report.value=it}
         val host=outcome.host?:return
@@ -387,12 +390,14 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             geometryReady=geometryReady&&!openingFailed,frameReady=frameReady&&s.ready&&!openingFailed,
             foreground=foreground,reduceMotion=LocalNativeUi.current.reduceMotion,
             english=english,onSettings=if(s.ready&&page=="timer"){{travel("settings")}}else null,
-            showReadouts=pageDepth==WorldPageDepth.WORLD&&activeSheet==null,
+            showReadouts=s.ready&&pageDepth==WorldPageDepth.WORLD&&activeSheet==null,
             onRetry=if(openingFailed)::retryWorld else null,
             onHandoff={openingReleased=true})
         val settingsPage = settings?.takeIf { s.ready && page == "settings" && currentDraft.section.isEmpty()
             && post.route.isEmpty() && request == null }
         val report=s.reportPool?.takeIf{scene.shot==WorldInterfaceShot.REPORT&&request==null}
+        val viewer=cloudView.account
+        val friend=post.detail(cloudView)?.takeIf { request==null && viewer!=null }
         val originalPage: (@Composable () -> Unit)? = when {
             settingsPage!=null -> ({
                 NativePageState("world/settings",settingsScroll,settingsMemory) { settingsPage { post.enter() } }
@@ -403,6 +408,17 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
                         reportRequest.submit{runtime.submitReport(draft,it)}
                     },interactive=openingReleased)
                     NativeRequestError(reportRequest)
+                }
+            })
+            friend!=null && viewer!=null -> ({
+                val accountId=viewer.getString("id")
+                val friendId=friend.getString("id")
+                key(accountId,friendId){
+                    NativePageScroll {
+                        NativeFriendCard(friend,viewer.optJSONObject("sharing")?:org.json.JSONObject(),!cloudView.busy,
+                            fetchHistory={cloud.friendHistory(accountId,friendId)},
+                            changeSharing={cloud.sharing(friendId,it)},remove={action("cloud/remove")},detailOnly=true)
+                    }
                 }
             })
             s.ready && page=="statistics" && currentDraft.section.isEmpty() && post.route.isEmpty() &&
@@ -417,8 +433,8 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             })
             else -> null
         }
-        WorldFrostedPage(pageDepth,routeKey,scene,backdrop,request,memory.text,memory::updateText,::action,
-            startup=!openingReleased, changingWorld=changingWorld,
+        WorldFrostedPage(if(holdGalleryExit)WorldPageDepth.WORLD else pageDepth,routeKey,scene,backdrop,request,memory.text,memory::updateText,::action,
+            changingWorld=changingWorld,
             retryWorld=if(openingReleased&&openingFailed)::retryWorld else null,
             clarity=s.preferences.focusGlassTransparency,
             content = originalPage)

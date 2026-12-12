@@ -335,20 +335,21 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
     remove:()->Unit,
     modifier:Modifier=Modifier,
     dragging:Boolean=false,
+    detailOnly:Boolean=false,
 ){
     val name=friend.optString("name")
-    val readOnly=friend.optBoolean("readOnly")
-    val revision=friend.opt("historyRevision") as? String
     var expanded by rememberSaveable{mutableStateOf(false)}
+    val opened=expanded||detailOnly
+    val revision=friend.opt("historyRevision") as? String
     var sharingOpen by rememberSaveable{mutableStateOf(false)}
     var history by remember{mutableStateOf<FriendCalendar?>(null)}
     var fetchedRevision by remember{mutableStateOf<String?>(null)}
     var error by remember{mutableStateOf(false)}
     var retry by remember{mutableIntStateOf(0)}
     val requestHistory by rememberUpdatedState(fetchHistory)
-    LaunchedEffect(revision,expanded,retry){
+    LaunchedEffect(revision,opened,retry){
         if(revision==null){history=null;fetchedRevision=null;error=false;return@LaunchedEffect}
-        if(!expanded||fetchedRevision==revision)return@LaunchedEffect
+        if(!opened||fetchedRevision==revision)return@LaunchedEffect
         error=false
         try{
             val response=requestHistory()
@@ -363,40 +364,46 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
     }
 
     val live=rememberFriendLiveStatus(friend)
-    val summary=friendStatus(friend,live)
-    val time=friendPeriod(friend,live)
-    val description=listOfNotNull(summary,time).joinToString("\n").ifEmpty{null}
-    Column(modifier.fillMaxWidth().then(if(dragging)Modifier.border(1.dp,MaterialTheme.colorScheme.primary).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.6f)).padding(horizontal=10.dp)else Modifier)){
+    val description=listOfNotNull(friendStatus(friend,live),friendPeriod(friend,live)).joinToString("\n").ifEmpty{null}
+    val details: @Composable ()->Unit = {
+        Column(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            if(detailOnly&&description!=null)Text(description,style=MaterialTheme.typography.bodyMedium)
+            if(revision!=null){
+                if(!detailOnly)NativeSeparator()
+                if(error){
+                    Text(cloudText("暂时无法读取专注统计","Focus history is unavailable"),style=MaterialTheme.typography.bodySmall)
+                    val label=cloudText("重试","Retry")
+                    if(detailOnly)FormalTextAction(label,"reset",{retry++})
+                    else NativeAction(label,{retry++},Modifier.fillMaxWidth(),primary=false,icon="reset")
+                }else{
+                    val data=history
+                    if(data==null)NativeBusy(Modifier.padding(8.dp).size(18.dp))else NativeFriendHistory(data)
+                }
+            }
+            if(friend.optBoolean("readOnly"))Text(cloudText("Mutsumi Focus · 公开只读数据","Mutsumi Focus · public, read-only"),style=MaterialTheme.typography.bodySmall)
+            else NativeDisclosure(cloudText("对该好友可见","Visible to this friend"),expanded=sharingOpen,
+                onExpandedChange={sharingOpen=it},rowHeight=44.dp){
+                CloudSharing(friend.optJSONObject("sharing")?:defaultSharing,enabled,onChange=changeSharing)
+                val label=cloudText("使用默认设置","Use defaults")
+                if(detailOnly)FormalTextAction(label,"",{changeSharing(null)},enabled=enabled)
+                else NativeAction(label,{changeSharing(null)},Modifier.fillMaxWidth(),enabled=enabled,primary=false)
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant){
+                    FormalTextAction(cloudText("移除好友","Remove friend"),"close",remove,enabled=enabled)
+                }
+            }
+        }
+    }
+    if(detailOnly)details()
+    else Column(modifier.fillMaxWidth().then(if(dragging)Modifier.border(1.dp,MaterialTheme.colorScheme.primary).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.6f)).padding(horizontal=10.dp)else Modifier)){
         NativeDisclosure(name,description,expanded,{expanded=it},
             titleStyle=MaterialTheme.typography.titleMedium,descriptionStyle=MaterialTheme.typography.bodySmall,
             leading={
                 val color=if(live.focusing)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                 Box(Modifier.size(7.dp).background(color))
             }){
-            Column(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-                if(revision!=null){
-                    NativeSeparator()
-                    if(error){
-                        Text(cloudText("暂时无法读取专注统计","Focus history is unavailable"),style=MaterialTheme.typography.bodySmall)
-                        NativeAction(cloudText("重试","Retry"),{retry++},Modifier.fillMaxWidth(),primary=false,icon="reset")
-                    }else{
-                        val data=history
-                        if(data==null)NativeBusy(Modifier.padding(8.dp).size(18.dp))else NativeFriendHistory(data)
-                    }
-                }
-                if(readOnly)Text(cloudText("Mutsumi Focus · 公开只读数据","Mutsumi Focus · public, read-only"),style=MaterialTheme.typography.bodySmall)
-                else NativeDisclosure(cloudText("对该好友可见","Visible to this friend"),expanded=sharingOpen,
-                    onExpandedChange={sharingOpen=it},rowHeight=44.dp){
-                    CloudSharing(friend.optJSONObject("sharing")?:defaultSharing,enabled,onChange=changeSharing)
-                    NativeAction(cloudText("使用默认设置","Use defaults"),{changeSharing(null)},Modifier.fillMaxWidth(),enabled=enabled,primary=false)
-                }
-                // A quiet entry; the confirmation sheet states what removal does.
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
-                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant){
-                        FormalTextAction(cloudText("移除好友","Remove friend"),"close",remove,enabled=enabled)
-                    }
-                }
-            }
+            details()
         }
         if(!dragging)NativeSeparator()
     }
