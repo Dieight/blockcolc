@@ -25,6 +25,11 @@ internal val releaseBrief: UpdateBrief? = UpdateBrief(
             BriefCopy("读屏浏览建筑", "用读屏时，可在操作菜单中翻页选择大型聚落的建筑。"),
             BriefCopy("Browse buildings by page", "Use the screen reader’s actions menu to page through buildings in a large settlement and select one."),
         ),
+        BriefItem(
+            BriefKind.IMPROVED,
+            BriefCopy("好友页与聚落小屋", "计时页的灯牌显示谁在专注，点好友小屋打开卡片，查看对方分享的聚落缩略图。"),
+            BriefCopy("Friends and their houses", "The sign shows who’s focusing, and tapping a house opens a friend’s card with any settlement thumbnail they’ve shared."),
+        ),
     ),
 )
 
