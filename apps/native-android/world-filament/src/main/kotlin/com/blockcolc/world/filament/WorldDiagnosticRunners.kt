@@ -131,6 +131,8 @@ internal fun buildWorldGeneratedDiagnostics(
             .put("minimum", n.minimum)
             .put("maximum", n.maximum)
             .put("opening", navigation.openingActive)
+            .put("transitionActive", navigation.transitionActive)
+            .put("crossingRoom", navigation.crossingRoom)
             .put("eye", JSONArray(listOf(n.eye.x, n.eye.y, n.eye.z)))
             .put("indoors", navigation.indoors)
             .put("lastPickMs", lastPickMs)

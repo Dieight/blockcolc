@@ -41,6 +41,7 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
     blueprintSettings:@Composable ()->Unit={},
     cloudSettings:@Composable ()->Unit={},
     updateSettings:@Composable ()->Unit={},
+    showPageTitle:Boolean=true,
 ){
     val ui=LocalNativeUi.current;val prefs=s.preferences;val workspace=s.workspace?:return
     val domain=rememberNativeRequest(s)
@@ -62,7 +63,25 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
     @Composable fun renderGroup(groupId:String){
         when(groupId){
             "appearance" -> NativeSection(ui.text(SettingsCatalog.group("appearance").title)){
+            NativeSettingAnchor("界面风格"){
+                NativeSettingsOptionTitle(ui.text("界面风格")){
+                    NativeInfoAction(ui.text("界面风格"),ui.text("点建筑上的物件进行操作。单指环顾，双指缩放，双指横扫前往另一处建筑。"))
+                }
+                NativeSegments(
+                    listOf("classic" to ui.text("经典界面"),"immersive" to ui.text("沉浸式界面")),
+                    prefs.interfaceStyle,{style->update{it.copy(interfaceStyle=style)}},!s.preferencesReadFailed,
+                )
+            }
+            NativeSeparator()
             NativeSettingSlider("液态玻璃",prefs.focusGlassTransparency,0,100,!s.preferencesReadFailed,saving=s.preferencesSaving,error=s.message){n->update{it.copy(focusGlassTransparency=n)}}
+            NativeSeparator()
+            NativeSettingAnchor("减少透明度"){
+                NativeToggle(ui.text("减少透明度"),value=prefs.reduceTransparency,enabled=!s.preferencesReadFailed){v->update{it.copy(reduceTransparency=v)}}
+            }
+            NativeSeparator()
+            NativeSettingAnchor("减少动态效果"){
+                NativeToggle(ui.text("减少动态效果"),value=prefs.reduceMotion,enabled=!s.preferencesReadFailed){v->update{it.copy(reduceMotion=v)}}
+            }
             NativeSeparator()
             NativeSettingAnchor("主题"){
                 NativeSettingsOptionTitle(ui.text("主题"))
@@ -358,7 +377,7 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
                         .padding(top=6.dp,bottom=28.dp),
                     verticalArrangement=Arrangement.spacedBy(10.dp),
                 ){
-                    NativePageTitle(ui.text("设置"))
+                    if(showPageTitle)NativePageTitle(ui.text("设置"))
                     NativeSettingsNavigation(jump)
                     Column(Modifier.fillMaxWidth().padding(top=4.dp)){
                         for((idx,groupId) in SETTINGS_GROUP_IDS.withIndex()){
@@ -417,7 +436,7 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
         }
     }else{
         NativePageScroll{
-            NativePageTitle(ui.text("设置"))
+            if(showPageTitle)NativePageTitle(ui.text("设置"))
             NativeSettingsNavigation(jump)
             if(s.preferencesReadFailed)Text(ui.text("本地设置读取失败，原文件已保留。"),color=MaterialTheme.colorScheme.error)
             for(groupId in SETTINGS_GROUP_IDS)renderGroup(groupId)
@@ -521,7 +540,7 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
             }
         }
     }
-    NativeSheet(selected,{ui.text("确认恢复")},{selected=null},!restore.busy){id->
+    NativeSheet(selected,{ui.text("确认恢复")},{selected=null},!restore.busy,editing=true){id->
         Text(ui.text("恢复将替换当前记录，并保留操作回滚点。旧计划不会自动续轮。"))
         NativeAction(ui.text("确认恢复"),{restore.submit{runtime.restore(id,it)}},Modifier.fillMaxWidth(),pending=restore.busy,enabled=!s.busy,danger=true)
         NativeRequestError(restore)

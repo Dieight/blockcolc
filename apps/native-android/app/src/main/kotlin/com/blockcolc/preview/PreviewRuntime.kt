@@ -97,6 +97,8 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
     private var achievementReceipts = AchievementReceipts(AndroidAchievementReceiptStorage(context))
     private var achievementAttention = AchievementAttention(AndroidAchievementReceiptStorage.attention(context.filesDir))
     private val observingBirthday = AtomicBoolean(false)
+    private val openingIdentity = kotlinx.coroutines.flow.MutableStateFlow<com.blockcolc.preview.world.WorldOpeningStamp?>(null)
+    internal val openingStamp: kotlinx.coroutines.flow.StateFlow<com.blockcolc.preview.world.WorldOpeningStamp?> = openingIdentity
     @Volatile var committedWorld: CommittedWorldInput? = null
         private set
     @Volatile var latest = PreviewSnapshot()
@@ -228,7 +230,7 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
     }
 
     internal fun cloudIoAllowed(isolated: Boolean) =
-        if (isolated) BuildConfig.NATIVE_DIAGNOSTICS && recordingTest && cloudTesting else !recordingTest
+        if (isolated) (BuildConfig.NATIVE_DIAGNOSTICS || BuildConfig.NATIVE_PAGES_TEST) && recordingTest && cloudTesting else !recordingTest
 
     private fun id() = UUID.randomUUID().toString()
 
@@ -348,7 +350,7 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
             publish(latest.copy(uiResources = uiResources ?: UiResources.storageLoading, preferences = preferences.value, preferencesReadFailed = preferences.readFailed))
         }
         val opened = try {
-            coordinator ?: openDatabase()
+            coordinator ?: openDatabase(preferences.value.interfaceStyle == "immersive" && !preferences.readFailed)
         } finally {
             if (assets != null) {
                 val (ui, catalog) = assets.get()
@@ -364,15 +366,22 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
         require(it.matches(Regex("p2-[a-zA-Z0-9-]+\\.db")))
     }
 
-    private fun openDatabase(): FocusCoordinator {
+    private fun openDatabase(immersiveOpening: Boolean = false): FocusCoordinator {
         val name = databaseName()
         db?.close()
         val database = AndroidStateDatabase(context, name)
         db = database
-        recordingTest = BuildConfig.NATIVE_DIAGNOSTICS && prefs.getString("beforeTest", null) != null
+        // An isolated page transport can be registered before the first database read.
+        val diagnosticDatabase = BuildConfig.NATIVE_DIAGNOSTICS && prefs.getString("beforeTest", null) != null
+        recordingTest = diagnosticDatabase || (BuildConfig.NATIVE_PAGES_TEST && cloudTesting)
         val measured = P2MeasuredDatabase(database)
         val openedStore = (if (recordingTest) NativeStateStore(measured) else NativeStateStore(measured, domainReadCache)).also { store = it }
-        if (recordingTest) testHarness.isolatePresentation(name)
+        if (diagnosticDatabase) testHarness.isolatePresentation(name)
+        openingIdentity.value = if (immersiveOpening) runCatching {
+            openedStore.openingStamp()?.let { (generation, digest) ->
+                com.blockcolc.preview.world.WorldOpeningStamp(name, generation, digest)
+            }
+        }.getOrNull() else null
         openedStore.bindBackupPreferences(::backupPreferenceWire)
         P2Trace.event("database-open-start")
         NativeStartupTrace.measure("database-first-read", benchmark = true) {
@@ -723,6 +732,8 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
         val sceneIdentity = if (previous != null && (previous.document.sha256 == state.domain.sha256 || focusBase != null)) previous.sceneIdentity else identity
         if (previous?.identity != identity && sceneIdentity != identity) NativeStartupTrace.point("world-facts-reused")
         val worldInput = CommittedWorldInput(identity, state.domain, s.getJSONObject("worldSettings").getString("environmentStyle"), sceneIdentity)
+        openingIdentity.value = if (preferences.value.interfaceStyle == "immersive" && !preferences.readFailed)
+            com.blockcolc.preview.world.WorldOpeningStamp(identity.database, identity.replacementGeneration, state.domain.sha256) else null
         committedWorld = worldInput
         main.post { if (committedWorld === worldInput) worldListeners.forEach { it(worldInput) } }
         if (!latest.ready) firstBackupEligibleAt = SystemClock.elapsedRealtime() + 2_000

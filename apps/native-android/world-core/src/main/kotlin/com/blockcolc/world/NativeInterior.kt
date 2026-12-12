@@ -13,12 +13,46 @@ data class NativeInteriorItem(val id:String,val x:Double,val y:Double,val z:Doub
 data class NativeInteriorPose(val eye:BlockPoint,val pitch:Double,val fov:Double=55.0,val sceneDistance:Double=1.0)
 class NativeInteriorScene(val source:NativePacketSource,val pose:NativeInteriorPose,val items:List<NativeInteriorItem>,val lamp:BlockPoint,val blocks:List<RenderVoxel>){
     init{require(source.owner==PacketOwners.INTERIOR)}
+    /** The triangle has already been hit in the real room mesh. Resolve the installed object at
+     * that surface point in its rotated local slot; desks, ceiling and walls have no action. */
+    fun furnitureAt(ray:NativePickRay,distance:Double):String?{
+        val wx=ray.origin.x+ray.direction.x*distance-pose.eye.x
+        val wy=ray.origin.y+ray.direction.y*distance-pose.eye.y+NativeInteriorBlocks.EYE_HEIGHT
+        val wz=ray.origin.z+ray.direction.z*distance-pose.eye.z+NativeInteriorBlocks.VIEW_Z
+        for(item in items){
+            val angle=item.quarterTurns*PI/2
+            val dx=wx-item.x;val dz=wz-item.z
+            val x=dx*cos(angle)-dz*sin(angle);val y=wy-item.y;val z=dx*sin(angle)+dz*cos(angle)
+            fun inside(cx:Double,cy:Double,cz:Double,w:Double,h:Double,d:Double)=
+                abs(x-cx)<=w/2+.022 && abs(y-cy)<=h/2+.022 && abs(z-cz)<=d/2+.022
+            val hit=when(item.id){
+                "bed"->inside(0.0,.5,0.0,1.0,1.0,2.0)
+                "reading-chair","armchair"->(if(item.id=="reading-chair")OriginalChairs.reading else OriginalChairs.upholstered)
+                    .any{inside(it.x,it.y,it.z,it.width,it.height,it.depth)}
+                "bookcase"->inside(0.0,1.58,0.0,2.84,3.34,1.03)
+                "cabinet"->inside(0.0,.50,-.04,1.52,1.02,1.11)
+                "clock","map","calendar","travel-frame"->{
+                    val w=if(item.id=="map")1.52 else .75;val h=if(item.id=="map")1.05 else .85
+                    if(abs(item.x)>3.5)inside(0.0,h*.49,0.0,.18,h,w) else inside(0.0,h*.49,0.0,w,h,.18)
+                }
+                "floor-lamp"->inside(0.0,1.03,0.0,.55,2.08,.55)
+                "plant"->inside(0.0,.39,0.0,.61,.80,.61)
+                else->inside(0.0,.37,0.0,.92,.84,.83)
+            }
+            if(hit)return item.id
+        }
+        return null
+    }
+
 }
 
 /** One bounded owner in the existing engine and scene. No world planning,
  * blueprint decoding, database access, second camera renderer, or screenshot. */
-class NativeInteriorCompiler {
-    private val materials=NativeOriginalMaterials()
+class NativeInteriorCompiler(private val terrain:NativePrecipitationGround?=null,
+                             private val landscape:NativePacketSource?=null,
+                             private val materials:NativeOriginalMaterials=NativeOriginalMaterials()) {
+    fun onLandscape(ground:NativePrecipitationGround?,source:NativePacketSource?)=
+        if(ground==null)this else NativeInteriorCompiler(ground,source,materials)
     private val cube=CuboidGeometry.create()
     private val wood=NativeRenderMaterial(color=LinearRgb.fromSrgb(0x785135),texture=materials.pattern(OriginalPattern.PLANKS),
         emission=LinearRgb.fromSrgb(0x48301c),emissionStrength=.24f,fog=false)
@@ -45,7 +79,25 @@ class NativeInteriorCompiler {
         // The eye remains at a natural desk height. A steeper ray hit the
         // opaque window sill, hiding the town behind the desk.
         val pitch=2*PI/180
-        val eye=BlockPoint(target.x,target.y+distance*tan(pitch),target.z+distance)
+        var eye=BlockPoint(target.x,target.y+distance*tan(pitch),target.z+distance)
+        if(terrain!=null){
+            // A distant room above a coast or wooded ridge needs the roof of the entire
+            // ten-by-ten footprint. The height field alone does not include every tree.
+            val centre=BlockPoint(eye.x,0.0,eye.z-NativeInteriorBlocks.VIEW_Z)
+            var floor=Double.NEGATIVE_INFINITY
+            for(ix in -5..5)for(iz in -5..5)floor=max(floor,terrain.at(centre.x+ix,centre.z+iz).toDouble())
+            if(landscape!=null){
+                val altitude=max(terrain.maxY+64.0,eye.y+128.0)
+                val above=BlockPoint(centre.x,altitude,centre.z+.00001)
+                val pose=NativeOrbitFrame(centre,above,altitude,altitude,.1,altitude*2,PI/2,PI/2,
+                    Math.toDegrees(2*atan(5.4/altitude)),null)
+                val survey=WorldMeshDepth(WorldScreenProjection(pose,48,48,true,0.0),48)
+                survey.add(landscape)
+                val nearest=survey.nearest(24.0,24.0,23.0,23.0)
+                if(nearest.isFinite())floor=max(floor,altitude-nearest)
+            }
+            eye=eye.copy(y=max(eye.y,floor+NativeInteriorBlocks.EYE_HEIGHT+.18))
+        }
         val origin=BlockPoint(eye.x,eye.y-NativeInteriorBlocks.EYE_HEIGHT,eye.z-NativeInteriorBlocks.VIEW_Z)
         val rows=LinkedHashMap<NativeRenderMaterial,MutableList<BlockTransform>>()
         var objectTransform=BlockTransform.IDENTITY

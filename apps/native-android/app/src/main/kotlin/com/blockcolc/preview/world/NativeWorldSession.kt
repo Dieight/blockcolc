@@ -24,11 +24,11 @@ class NativeWorldSession(context:Context,deliver:(Runnable)->Unit,directory:File
     private val resources=com.blockcolc.preview.resources.NativeWorldResourcePreparation(com.blockcolc.preview.resources.NativeResourceController.get(application))
     private val worker=WorldGenerationWorker(deliver,signRasterizer,builderFactory={
         // Both resource loading and filesystem preparation start on the worker.
-        val terrain=AndroidTerrainCache(application,directory)
-        val scenery=try{AndroidSceneryCache(application,directory)}catch(error:Exception){terrain.close();throw error}
+        val terrain=AndroidTerrainCache(application,directory,retainPrevious=true)
+        val scenery=try{AndroidSceneryCache(application,directory,retainPrevious=true)}catch(error:Exception){terrain.close();throw error}
         val blueprints=try{AndroidBlueprintCache(application,directory)}catch(error:Exception){terrain.close();scenery.close();throw error}
         val structures=try{AndroidStructureCache(application,directory)}catch(error:Exception){terrain.close();scenery.close();blueprints.close();throw error}
-        val staticWorld=try{AndroidStaticWorldCache(application,directory)}catch(_:Exception){null}
+        val staticWorld=try{AndroidStaticWorldCache(application,directory,retainPrevious=true)}catch(_:Exception){null}
         val paperWorld=try{AndroidStaticWorldCache(application,File(directory,"paper"))}catch(_:Exception){null}
         val files=CacheFiles(terrain,scenery,blueprints,structures,staticWorld,paperWorld)
         synchronized(gate){
@@ -38,6 +38,9 @@ class NativeWorldSession(context:Context,deliver:(Runnable)->Unit,directory:File
         WorldPlanBuilder(sources=NativeBlueprintSources(renderCache=blueprints),terrainCache=terrain,sceneryCache=scenery,
             structures=com.blockcolc.world.generation.OriginalStructureCache(storage=structures))
     },resourcePreparation=resources::prepare,closeResourcePreparation=resources::close,packetAllocator=packetAllocator,
+        onTiming=if(com.blockcolc.preview.BuildConfig.DEBUG) { message ->
+            android.util.Log.i("BlockcolcWorldChange",message)
+        } else null,
         packetCompilerFactory={synchronized(gate){
             NativeWorldPacketCompiler(signRasterizer,packetAllocator,true,caches?.staticWorld,caches?.paperWorld,compactGeometry)
         }})

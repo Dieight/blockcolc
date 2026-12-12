@@ -76,12 +76,14 @@ export function assetKeys(entries){
 export function validateExtra(key,wire){
   fail(wire.length<=65536);const object=JSON.parse(wire);fail(object&&typeof object==='object'&&!Array.isArray(object));
   if(key==='@preferences'){
-    const allowed=new Set('focusMinutes habitFocusMinutes habitTargetRounds breakMinutes lightingQuality constructionOutlineVisibility worldColorAdjustment showWorldCoordinates focusGlassTransparency themeMode fontStyle returnToFocusReminders autoContinueFocus autoCheckUpdates realWeatherEnabled minimalMode ambience language quickNotesEnabled resourceSelection autoExtendFocus worldDisplayMode singleBuildingBackdrop'.split(' '));
+    const allowed=new Set('focusMinutes habitFocusMinutes habitTargetRounds breakMinutes lightingQuality constructionOutlineVisibility worldColorAdjustment showWorldCoordinates focusGlassTransparency themeMode fontStyle returnToFocusReminders autoContinueFocus autoCheckUpdates realWeatherEnabled minimalMode ambience language quickNotesEnabled resourceSelection autoExtendFocus worldDisplayMode singleBuildingBackdrop interfaceStyle reduceMotion reduceTransparency'.split(' '));
     fail(Object.keys(object).every(name=>allowed.has(name)));
     const ranges={focusMinutes:[1,180],habitFocusMinutes:[1,180],habitTargetRounds:[10,30],breakMinutes:[0,60],focusGlassTransparency:[0,100]};
     for(const [name,[low,high]]of Object.entries(ranges))fail(Number.isInteger(object[name])&&object[name]>=low&&object[name]<=high);
     for(const name of 'showWorldCoordinates returnToFocusReminders autoContinueFocus autoCheckUpdates realWeatherEnabled minimalMode quickNotesEnabled'.split(' '))fail(typeof object[name]==='boolean');
-    if(Object.hasOwn(object,'autoExtendFocus'))fail(typeof object.autoExtendFocus==='boolean');
+    for(const name of ['autoExtendFocus','reduceMotion','reduceTransparency'])
+      if(Object.hasOwn(object,name))fail(typeof object[name]==='boolean');
+    if(Object.hasOwn(object,'interfaceStyle'))fail(['classic','immersive'].includes(object.interfaceStyle));
     if(Object.hasOwn(object,'worldDisplayMode'))fail(['settlement','single'].includes(object.worldDisplayMode));
     if(Object.hasOwn(object,'singleBuildingBackdrop'))fail(['maquette','sky'].includes(object.singleBuildingBackdrop));
     const choices={lightingQuality:['auto','performance','balanced','cinematic'],constructionOutlineVisibility:['off','current','all'],themeMode:['system','light','dark'],fontStyle:['pixel','system','mixed'],language:['zh-CN','en']};

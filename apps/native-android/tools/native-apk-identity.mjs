@@ -20,8 +20,8 @@ export function readApk(file){
 export function apkIdentity(file){
  const apk=readApk(file),identity=JSON.parse(apk.read('assets/native-build.json'));
  assert.equal(identity.schema,1);
- assert.ok(['user-preview','diagnostic','upgrade-candidate'].includes(identity.mode));
- assert.equal(identity.applicationId,identity.mode==='upgrade-candidate'?'com.blockcolc.app':'com.blockcolc.preview');
+ assert.ok(['user-preview','diagnostic','upgrade-candidate','page-instrumentation'].includes(identity.mode));
+ assert.equal(identity.applicationId,identity.mode==='upgrade-candidate'?'com.blockcolc.app':identity.mode==='page-instrumentation'?'com.blockcolc.preview.pages':'com.blockcolc.preview');
  assert.equal(typeof identity.privateRelay,'boolean');
  return {apk,identity};
 }
@@ -29,6 +29,21 @@ export function assertDiagnosticApk(file){
  const {apk,identity}=apkIdentity(file);assert.equal(identity.mode,'diagnostic','Diagnostic tool rejected user-preview APK before ADB; build explicitly with -PnativeDiagnostics=true');
  const dex=Buffer.concat(apk.names.filter(x=>/^classes[0-9]*\.dex$/.test(x)).map(x=>apk.read(x)));
  for(const marker of ['P2CostActivity','P3DerivedCacheCheckActivity','p2-startup-'])assert.ok(dex.includes(Buffer.from(marker)),'APK is missing explicit diagnostic implementation: '+marker);
+ return identity;
+}
+
+export function assertPagePair(targetFile,testFile){
+ const {apk,identity}=apkIdentity(targetFile);
+ assert.equal(identity.mode,'page-instrumentation');
+ assert.ok(!apk.names.some(name=>name.endsWith('.world.json')||name.endsWith('.p2pack')),'Page target contains a diagnostic world');
+ const test=readApk(testFile),runner='com.blockcolc.preview.ImmersivePageInstrumentation';
+ const classes=file=>new Set(file.names.filter(name=>/^classes[0-9]*\.dex$/.test(name)).flatMap(name=>dexClassNames(file.read(name))));
+ assert.ok(classes(apk).has('Lcom/blockcolc/preview/MainActivity;'),'Target lacks the production activity');
+ assert.ok(classes(test).has('L'+runner.replaceAll('.','/')+';'),'Test package lacks the page runner');
+ const manifest=test.read('AndroidManifest.xml');
+ for(const value of [identity.applicationId,runner]){
+  assert.ok(manifest.includes(Buffer.from(value,'utf8'))||manifest.includes(Buffer.from(value,'utf16le')),'Missing test manifest identity: '+value);
+ }
  return identity;
 }
 

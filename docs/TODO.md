@@ -6,6 +6,8 @@
 
 ## v3.3.0 Beta
 
+[沉浸式工作区](versions/immersive-workspace-continuation.md) 追踪建筑巡览、专注计时与启动轮廓交接。
+
 开发分支为 `codex/native-beta`。上一版见 [v3.2.0 交付索引](versions/V147.md)。
 
 - [ ] 聚落时光机。按日期回看施工变化，支持时间轴播放和导出成长视频。旧存档按可追溯的历史展示。

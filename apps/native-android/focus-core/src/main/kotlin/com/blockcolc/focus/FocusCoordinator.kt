@@ -453,7 +453,7 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
             if (owner.getString("kind") == "habit" && p.mode != PlanMode.MINIMAL && owner.getJSONObject("habit").getBoolean("awaitingNextBuilding")) { context = RecoveryContext(); return }
             if (next.completedSessionIds.size >= p.totalRounds) {
                 if (exact != null && exact > at && p.restDurationMs > 0) {
-                    context = RecoveryContext(next.copy(phase = PlanPhase.REST, restStartedAt=DomainTime.format(at), phaseEndsAt = DomainTime.format(minOf(exact, at + p.restDurationMs)), terminalRest = true))
+                    context = RecoveryContext(next.copy(phase = PlanPhase.REST, restStartedAt=DomainTime.format(at), phaseEndsAt = p.exactEndAt, terminalRest = true))
                 } else context = finish(next)
             } else rest(next, at)
         }

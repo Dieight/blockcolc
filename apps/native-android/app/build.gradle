@@ -1,7 +1,9 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android'; id 'org.jetbrains.kotlin.plugin.compose' }
 def diagnostics=providers.gradleProperty('nativeDiagnostics').getOrElse('false')=='true'
+def pageTests=providers.gradleProperty('nativePageInstrumentation').getOrElse('false')=='true'
 def upgradeCandidate=providers.gradleProperty('nativeUpgradeCandidate').getOrElse('false')=='true'
 def externalSigning=providers.gradleProperty('nativeExternalSigning').getOrElse('false')=='true'
+if(pageTests&&(diagnostics||upgradeCandidate))throw new GradleException('Page instrumentation uses a dedicated debug target')
 if(externalSigning&&!upgradeCandidate)throw new GradleException('External signing requires the formal package configuration')
 def publicVersion=new groovy.json.JsonSlurper().parse(rootProject.file('../../version.json'))
 def beta=providers.gradleProperty('nativeBetaNumber').orNull
@@ -20,7 +22,7 @@ if(upgradeCandidate&&beta==null&&stableCode==null)
 def minStableCode=publicVersion.versionCode.toInteger()+(publicVersion.versionName==currentReleaseVersion?0:1)
 if(stableCode!=null&&(!upgradeCandidate||beta!=null||!(stableCode==~ /[1-9][0-9]{0,8}/)||stableCode.toInteger()<minStableCode))
     throw new GradleException('The formal versionCode must match or advance the release metadata')
-def nativeAppId=upgradeCandidate?'com.blockcolc.app':'com.blockcolc.preview'
+def nativeAppId=upgradeCandidate?'com.blockcolc.app':pageTests?'com.blockcolc.preview.pages':'com.blockcolc.preview'
 def largeHeap=providers.gradleProperty('nativeLargeHeap').getOrElse('false')
 if(!(largeHeap in ['true','false']))throw new GradleException('nativeLargeHeap must be true or false')
 def diagnosticVersion=providers.gradleProperty('nativePreviewVersionCode')
@@ -45,9 +47,10 @@ android {
         targetSdk 35
         versionCode(upgradeCandidate?(betaCode?:stableCode).toInteger():diagnostics?diagnosticVersion.getOrElse('2').toInteger():benchmarkVersion.getOrElse('19').toInteger())
         versionName(upgradeCandidate?currentReleaseVersion:diagnostics?'0.3-p3-diagnostic':'3.0.0-p3-preview')
-        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        testInstrumentationRunner(pageTests?'com.blockcolc.preview.ImmersivePageInstrumentation':'androidx.test.runner.AndroidJUnitRunner')
     }
     defaultConfig { buildConfigField 'boolean','NATIVE_DIAGNOSTICS',diagnostics.toString() }
+    defaultConfig { buildConfigField 'boolean','NATIVE_PAGES_TEST',pageTests.toString() }
     defaultConfig { manifestPlaceholders = [nativeLargeHeap:largeHeap, nativeAppLabel:upgradeCandidate?'方块钟':'blockcolc · native preview'] }
     if(upgradeCandidate&&!externalSigning) signingConfigs.create('formalUpgrade') {
         def required={ name ->
@@ -61,7 +64,7 @@ android {
         keyPassword required('BLOCKCOLC_KEY_PASSWORD')
     }
     buildTypes {
-        debug { minifyEnabled !diagnostics; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),'user-preview.pro' }
+        debug { minifyEnabled !diagnostics&&!pageTests; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),'user-preview.pro' }
         release {
             if(!externalSigning) signingConfig(upgradeCandidate?signingConfigs.formalUpgrade:signingConfigs.debug)
             debuggable false
@@ -78,9 +81,15 @@ android {
             debuggable false
         }
     }
+    sourceSets.debug.manifest.srcFile 'src/window/AndroidManifest.xml'
+    sourceSets.release.manifest.srcFile 'src/window/AndroidManifest.xml'
     sourceSets.main.java.srcDir upgradeCandidate?'src/upgradeCandidate/kotlin':diagnostics?'src/diagnostic/kotlin':'src/userPreview/kotlin'
     if(!diagnostics) sourceSets.main.java.srcDir 'src/optimized/kotlin'
     if(diagnostics)sourceSets.test.java.srcDir 'src/diagnosticTest/kotlin'
+    if(pageTests) {
+        sourceSets.androidTest.setRoot('src/pageAndroidTest')
+        sourceSets.androidTest.java.setSrcDirs(['src/pageAndroidTest/kotlin'])
+    }
     if(diagnostics) { sourceSets.main.res.srcDir 'src/diagnostic/res' }
     if(diagnostics||upgradeCandidate) {
         sourceSets.main.java.srcDir 'src/upgrade/kotlin'
@@ -105,7 +114,8 @@ android {
 androidComponents.beforeVariants(androidComponents.selector().all()){variant->
     if(diagnostics && variant.buildType=='benchmark')variant.enable=false
     if(upgradeCandidate && variant.buildType!='release')variant.enable=false
-    variant.enableAndroidTest=diagnostics
+    if(pageTests && variant.buildType!='debug')variant.enable=false
+    variant.enableAndroidTest=diagnostics || pageTests && variant.buildType=='debug'
 }
 
 // Reuse the approved product artwork and legacy splash across both Android
@@ -147,12 +157,14 @@ dependencies {
     implementation 'androidx.compose.material3:material3'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
-    androidTestImplementation 'androidx.test:runner:1.6.2'
-    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
-    androidTestImplementation 'androidx.test:rules:1.6.1'
-    androidTestImplementation 'androidx.test.uiautomator:uiautomator:2.3.0'
-    androidTestImplementation platform('androidx.compose:compose-bom:2024.10.01')
-    androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
+    if(!pageTests) {
+        androidTestImplementation 'androidx.test:runner:1.6.2'
+        androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+        androidTestImplementation 'androidx.test:rules:1.6.1'
+        androidTestImplementation 'androidx.test.uiautomator:uiautomator:2.3.0'
+        androidTestImplementation platform('androidx.compose:compose-bom:2024.10.01')
+        androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
+    }
     if(diagnostics) debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }
 tasks.register('prepareWorldInputs', Sync) {
@@ -240,7 +252,7 @@ android.sourceSets.androidTest.resources.srcDir project(':world-core').layout.bu
 tasks.configureEach {
     if(name.startsWith('process')&&name.endsWith('UnitTestJavaRes'))
         dependsOn ':presentation-core:exportWorldProjectionOracle',':domain-core:exportCommandOracle',':world-core:exportNativeResourceBlocksOracle',':world-core:exportNativeResourceTerrainOracle',':presentation-core:exportRewardPresentationOracle'
-    if(name.startsWith('process')&&name.endsWith('AndroidTestJavaRes'))dependsOn ':world-core:exportTerrainDeviceOracle',':world-core:exportSceneryDeviceOracle',':world-core:exportNativeResourceArchiveOracle',':world-core:exportNativeResourceTexturesOracle',':world-core:exportNativeResourceBlocksOracle',':world-core:exportNativeResourceStackOracle',':world-core:exportNativeResourceAtlasOracle',':world-core:exportNativeAtlasProgramsOracle',':world-core:exportNativeResourceGeometryOracle',':world-core:exportNativeResourceTerrainOracle'
+    if(!pageTests&&name.startsWith('process')&&name.endsWith('AndroidTestJavaRes'))dependsOn ':world-core:exportTerrainDeviceOracle',':world-core:exportSceneryDeviceOracle',':world-core:exportNativeResourceArchiveOracle',':world-core:exportNativeResourceTexturesOracle',':world-core:exportNativeResourceBlocksOracle',':world-core:exportNativeResourceStackOracle',':world-core:exportNativeResourceAtlasOracle',':world-core:exportNativeAtlasProgramsOracle',':world-core:exportNativeResourceGeometryOracle',':world-core:exportNativeResourceTerrainOracle'
 }
 if(diagnostics) tasks.named('preBuild').configure { dependsOn 'prepareConstructionInputs' }
 
@@ -250,6 +262,11 @@ tasks.register('assembleP3DebugPair',Exec){
     dependsOn 'assembleDebug','assembleDebugAndroidTest'
     workingDir rootProject.projectDir
     commandLine 'node','tools/preview-apk-pair.mjs','--record'
+}
+if(pageTests)tasks.register('assemblePagesDebugPair',Exec){
+    dependsOn 'assembleDebug','assembleDebugAndroidTest'
+    workingDir rootProject.projectDir
+    commandLine 'node','tools/preview-apk-pair.mjs','--pages','--record'
 }
 
 dependencies { implementation project(':export-core') }
@@ -270,7 +287,7 @@ if(diagnostics){
 }
 def identity=layout.buildDirectory.file('generated/native-build/native-build.json')
 tasks.register('prepareNativeBuildIdentity'){
-    def mode=upgradeCandidate?'upgrade-candidate':diagnostics?'diagnostic':'user-preview'
+    def mode=upgradeCandidate?'upgrade-candidate':diagnostics?'diagnostic':pageTests?'page-instrumentation':'user-preview'
     inputs.property 'mode',mode
     inputs.property 'applicationId',nativeAppId
     inputs.property 'privateRelay',false
@@ -281,7 +298,7 @@ tasks.register('prepareNativeBuildIdentity'){
 android.sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/native-build')
 tasks.named('preBuild').configure {dependsOn 'prepareNativeBuildIdentity'}
 tasks.register('requireNativeDiagnostics'){doLast{if(!diagnostics)throw new GradleException('Instrumentation requires -PnativeDiagnostics=true; user preview has no diagnostic APIs/assets')}}
-tasks.configureEach {if(name=='assembleP3DebugPair'||name.contains('AndroidTest')&&name!='requireNativeDiagnostics')dependsOn 'requireNativeDiagnostics'}
+tasks.configureEach {if(name=='assembleP3DebugPair'||!pageTests&&name.contains('AndroidTest')&&name!='requireNativeDiagnostics')dependsOn 'requireNativeDiagnostics'}
 
 tasks.register('recordUserPreview',Exec){
     dependsOn 'verifyUserPreviewPackage'
@@ -320,4 +337,8 @@ tasks.register('recordBenchmarkPreview',Exec){
 
 // Synthetic external material checks are instrumentation-only, never user assets.
 android.sourceSets.androidTest.resources.srcDir project(':world-core').layout.buildDirectory.dir('generated/resource-special-oracle')
-tasks.configureEach {if(name.startsWith('process')&&name.endsWith('AndroidTestJavaRes'))dependsOn ':world-core:exportResourceSpecialOracle'}
+tasks.configureEach {if(!pageTests&&name.startsWith('process')&&name.endsWith('AndroidTestJavaRes'))dependsOn ':world-core:exportResourceSpecialOracle'}
+if(pageTests){
+    android.sourceSets.androidTest.resources.setSrcDirs([])
+    kotlin.sourceSets.androidTest.kotlin.setSrcDirs(['src/pageAndroidTest/kotlin'])
+}

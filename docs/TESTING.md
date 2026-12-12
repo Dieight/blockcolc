@@ -34,6 +34,13 @@
   - **Beta 发布与 `services/cloud` 部署均不要求本机连接真机。**
 - **视觉审看**：涉及 UI 或渲染时实际打开截图核对；固定导航与弹页覆盖浅/深主题、状态栏安全区，以及减少动态/降低透明度状态。
 
+### 沉浸式工作区的页面测试
+
+交互页面验收可用 `-PnativePageInstrumentation=true :app:assemblePagesDebugPair`。此构筑使用独立包名 `com.blockcolc.preview.pages`、正常产品 Activity 与 Android SDK 的 UiAutomation。测试按场景生成自己的 SQLite 工作区，经过产品的世界生成、绘制和输入路径。与设备交互前，在 `apps/native-android` 运行 `node tools/preview-apk-pair.mjs --pages` 核对目标 APK、测试 APK、仪器入口和源码摘要，再安装 `app/build/outputs/apk/debug/app-debug.apk`、`app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`。
+
+`adb -s SERIAL shell am instrument -w -e suite flow-draft com.blockcolc.preview.pages.test/com.blockcolc.preview.ImmersivePageInstrumentation` 检查便签草稿。其他专注用例使用 `flow-regular`、`flow-habit`、`flow-minimal`、`flow-marathon` 和 `flow-control`。视觉用例使用 `suite visuals`，可传 `-e visualProfile smoke -e visualQuality paper -e orientation portrait` 先检查一个竖屏场景。截图保存在该测试目标的 `files/page-instrumentation/`。只准备同一组数据供冷启动、旋转测量时，使用 `-e suite prepare -e style classic` 或 `-e suite prepare -e style immersive`，随后直接启动产品 Activity。页面 Debug 包用于流程核验，交付性能另在实际优化型 APK 上测量。
+
+
 ## 补充蓝图打包
 
 补充蓝图源码位于 `packages/voxel/src/local-blueprints/`（由 `.gitignore` 忽略）。CI 干净检出通过 `node apps/native-android/tools/restore-ci-blueprints.mjs` 从 `apps/native-android/ci-assets/local-blueprints.zip` 还原并校验 SHA-256。新增或更新蓝图时运行：
