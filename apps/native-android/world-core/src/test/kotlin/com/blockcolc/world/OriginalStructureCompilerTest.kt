@@ -6,10 +6,66 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.nio.IntBuffer
+import java.nio.ByteBuffer
 import java.nio.ReadOnlyBufferException
 import java.util.concurrent.CancellationException
 
 class OriginalStructureCompilerTest {
+    @Test fun landmarkTransformRowsUseWorkerStorageWithoutChangingMembershipSerializationOrOcclusion() {
+        // The returning coast that exhausted a 192 MiB ART heap had a
+        // 23,313-row original cube group, before its final packet existed.
+        val count=23_313
+        val cells=List(count){i->RenderVoxel((i%157).toDouble(),(i/157).toDouble(),-3.0,"stone",0)}
+        val input=BuildingPreparation.staticStructure(cells,"returning-coast")
+        val compiler=OriginalStructureCompiler()
+        val reference=compiler.compile(input)
+        val sizes=mutableListOf<Int>()
+        val result=NativePacketBuffers.using(NativePacketAllocator { bytes->
+            sizes.add(bytes);ByteBuffer.allocateDirect(bytes)
+        }){compiler.compile(input)}
+        assertEquals(listOf(count*16*4),sizes)
+        assertEquals(reference.estimatedBytes,result.estimatedBytes)
+        val batch=result.batches.single()
+        assertTrue(batch.matrices().isDirect)
+        assertTrue(batch.matrices().isReadOnly)
+        assertEquals(count,batch.instanceCount)
+        assertEquals(reference.batches.single().members(),batch.members())
+        assertEquals(reference.batches.single().occlusion(),batch.occlusion())
+        assertEquals(reference.batches.single().faceOcclusion(),batch.faceOcclusion())
+        assertEquals(reference.batches.single().matrices(),batch.matrices())
+        assertThrows(ReadOnlyBufferException::class.java){batch.matrices().put(0,3f)}
+        batch.matrices().get()
+        assertEquals(0,batch.matrices().position())
+        val key=OriginalStructureCodec.key(result.inputKey,result.origin)
+        assertArrayEquals(checkNotNull(OriginalStructureCodec.encode(key,reference)),checkNotNull(OriginalStructureCodec.encode(key,result)))
+    }
+
+    @Test fun cancellationAndAllocationFailuresDoNotPublishOrLeakTheWorkerScope() {
+        val input=BuildingPreparation.staticStructure(List(1024){i->RenderVoxel(i.toDouble(),0.0,0.0,"stone",0)},"replacement")
+        val original=BuildingPreparation.staticStructure(input.intact.take(1),"visible")
+        val origin=BlockPoint(0.0,0.0,0.0)
+        val cache=OriginalStructureCache()
+        val visible=cache.prepare("owner",original,origin)
+        var staged=false
+        assertThrows(CancellationException::class.java) {
+            NativePacketBuffers.using(NativePacketAllocator{bytes->staged=true;ByteBuffer.allocateDirect(bytes)}){
+                cache.prepare("owner",input,origin,cancelled={staged})
+            }
+        }
+        assertTrue(staged)
+        assertFalse(NativePacketBuffers.hasPlatformAllocator)
+        assertSame(visible,cache.prepare("owner",original,origin))
+        assertThrows(java.io.IOException::class.java) {
+            NativePacketBuffers.using(NativePacketAllocator{throw java.io.IOException("staging failed")}){
+                cache.prepare("owner",input,origin)
+            }
+        }
+        assertFalse(NativePacketBuffers.hasPlatformAllocator)
+        assertSame(visible,cache.prepare("owner",original,origin))
+        val replacement=cache.prepare("owner",input,origin)
+        assertEquals(1024,replacement.batches.single().instanceCount)
+        assertFalse(replacement.batches.single().matrices().isDirect)
+    }
     private fun values(buffer:IntBuffer)=List(buffer.remaining()){buffer.get()}
     private fun blueprint(origin:Long=0L):BlueprintSnapshot {
         fun cell(x:Int,id:String,state:Map<String,String>?=null)=JSONObject().put("x",origin+x).put("y",0).put("z",0).put("materialId","stone").put("buildOrder",if(x==0)0 else 5000)
