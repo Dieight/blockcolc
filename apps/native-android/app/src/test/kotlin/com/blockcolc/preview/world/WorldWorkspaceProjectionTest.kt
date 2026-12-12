@@ -58,6 +58,30 @@ class WorldWorkspaceProjectionTest {
         click("confirm/yes",s,confirmation.draft)
         assertEquals(FocusDecision.CompleteEarly,writer.commands.single())
     }
+    @Test fun absoluteFinishTicksBeforeStartAndDuringWaitWithoutChangingThePlan() {
+        // Saved at 12:30:20 with a 13:10 finish. The snapshot stays at 39:40.
+        val end = now + 2_380_000L
+        for (surface in listOf(TimerSurface.PREPARED, TimerSurface.WAITING)) {
+            val saved = timer.copy(surface = surface, planId = "later", mode = PlanMode.MARATHON,
+                deadline = com.blockcolc.domain.DomainTime.format(end), remainingMs = 2_380_000L)
+            val s = state.copy(timer = saved, planId = saved.planId)
+            assertEquals(end, saved.worldClockOrigin())
+            fun face(at: Long) = WorldWorkspaceProjection.scene("timer", s, draft, at)
+                .objects.single { it.id == if (surface == TimerSurface.PREPARED) "clock/prepared" else "clock/waiting" }
+            assertEquals("39:40", face(now).value)
+            assertEquals("35:42", face(now + 238_000L).value)
+            assertEquals("35:30", face(now + 250_000L).value)
+            assertEquals("00:01", face(end - 1L).value)
+            assertEquals("00:00", face(end + 4_000L).value)
+            if (surface == TimerSurface.PREPARED) assertEquals("open/plan", face(now).action)
+            val fixed = saved.copy(mode = PlanMode.ROUNDS, deadline = null, remainingMs = 133 * 60_000L)
+            assertNull(fixed.worldClockOrigin())
+            assertEquals("133:00", WorldWorkspaceProjection.scene("timer", s.copy(timer = fixed), draft, end)
+                .objects.single { it.id.startsWith("clock/") && it.role == WorldInterfaceRole.DISPLAY }.value)
+        }
+        assertTrue(writer.commands.isEmpty())
+    }
+
     @Test fun leavingBreakControlsForClassicReturnsToTheSameRunningClock(){
         val t=timer.copy(surface=TimerSurface.REST,planId="same-plan",mode=PlanMode.MARATHON,totalRounds=2,
             taskTitle="Roof",deadline=com.blockcolc.domain.DomainTime.format(now+120000))

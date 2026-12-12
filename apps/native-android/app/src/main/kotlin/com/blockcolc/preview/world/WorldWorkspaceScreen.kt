@@ -134,9 +134,16 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
         mutableLongStateOf(runtime.focusNow())
     }
     var now by phaseClock
-    LaunchedEffect(phaseClock){
-        while(movingClock && foreground && page=="timer"){
-            delay(1000L-now.mod(1000));now=runtime.focusNow()
+    // A saved end time is live even while its first round has not started. Keep
+    // movingClock reserved for active focus/rest navigation and interruption rules.
+    val clockOrigin = remember(s.timer) { s.timer?.worldClockOrigin() }
+    LaunchedEffect(phaseClock, clockOrigin) {
+        if (!foreground || page != "timer" || clockOrigin == null) return@LaunchedEffect
+        while (true) {
+            val instant = runtime.focusNow()
+            now = instant
+            if (instant >= clockOrigin && s.timer?.extensionStartedAt == null) break
+            delay(1000L - Math.floorMod(instant - clockOrigin, 1000L))
         }
     }
     LaunchedEffect(foreground,page,cloudView.account?.optString("id")){

@@ -48,6 +48,14 @@ internal fun worldTextPages(text:String):List<String>{
     if(start<text.length)pages+=text.substring(start)
     return pages
 }
+/** An exact finish keeps counting down before the first round and between rounds.
+ * This is a display clock only: it must not put a saved plan in the running state. */
+internal fun TimerPresentation.worldClockOrigin(): Long? = when (surface) {
+    TimerSurface.FOCUS -> extensionStartedAt ?: deadline
+    TimerSurface.REST, TimerSurface.PREPARED, TimerSurface.WAITING -> deadline
+    else -> null
+}?.let(DomainTime::millis)
+
 internal fun worldClock(ms:Long):String{
     val seconds=(ms.coerceAtLeast(0)+999)/1000
     return "%02d:%02d".format(Locale.ROOT,seconds/60,seconds%60)
@@ -244,9 +252,10 @@ internal object WorldWorkspaceProjection {
     private fun timer(b:Objects,now:Long){
         val s=b.s;val t=s.timer;val p=selectedProject(s,b.d);val task=selectedTask(p,b.d)
         val running=t?.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST)
+        val origin = t?.worldClockOrigin()
         val time=when{
-            t?.extensionStartedAt!=null->(now-DomainTime.millis(t.extensionStartedAt!!)).coerceAtLeast(0)
-            running&&t?.deadline!=null->(DomainTime.millis(t.deadline!!)-now).coerceAtLeast(0)
+            origin != null && t?.extensionStartedAt != null -> (now - origin).coerceAtLeast(0)
+            origin != null -> (origin - now).coerceAtLeast(0)
             t?.surface==TimerSurface.IDLE->quickDuration(s,b.d)*60000L
             else->t?.remainingMs?:s.preferences.focusMinutes*60000L
         }
