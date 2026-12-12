@@ -164,11 +164,9 @@ internal class CloudSocialClient(
         com.blockcolc.presentation.SettlementHistory {
         require(UUID_PATTERN.matches(friend))
         val login = currentSession()?.takeIf { it.account == account } ?: throw CloudFailure("UNAUTHORIZED")
-        val initial = currentView()
-        val tracked = initial.friends.any { it.optString("id") == friend }
         fun ensureVisible() {
             if (currentSession() !== login || !ioAllowed()) throw CloudFailure("UNAUTHORIZED")
-            if (!currentView().mayReadVillage(account, friend, tracked)) throw CloudFailure("VILLAGE_PRIVATE")
+            if (!currentView().mayReadVillage(account, friend)) throw CloudFailure("VILLAGE_PRIVATE")
         }
         ensureVisible()
         return previewSlots.withPermit {
@@ -206,13 +204,13 @@ internal class CloudSocialClient(
     }
 }
 
-/** The GET is always authorized by the server. If also backed by a list row,
- * discard the result when a newer summary removes the row or its permission. */
-internal fun CloudView.mayReadVillage(accountId: String, peer: String, tracked: Boolean): Boolean {
+/** The server still checks the GET. A summary revocation or session change
+ * while a card was queued or decoding must also invalidate the result. */
+internal fun CloudView.mayReadVillage(accountId: String, peer: String): Boolean {
     val owner = account ?: return false
     if (owner.optString("id") != accountId || !owner.optBoolean("friendsEnabled") ||
         friendsError != null || error == "UNAUTHORIZED") return false
-    val row = friends.firstOrNull { it.optString("id") == peer } ?: return !tracked
+    val row = friends.firstOrNull { it.optString("id") == peer } ?: return false
     return row.optString("status") == "accepted" && !row.optBoolean("readOnly") &&
         row.optJSONObject("village")?.let { VillagePermit.read(it).canVisit } == true
 }

@@ -38,7 +38,7 @@ async function setup(t) {
   const a=await user('alpine'),b=await user('ocean');
   store.invite(a.s,store.account(b.id).friendCode);
   store.relation(b.s,a.id,'accept');
-  return {dir,store,a,b,call,tick:ms=>{now+=ms;}};
+  return {dir,store,a,b,call,user,tick:ms=>{now+=ms;}};
 }
 
 function putHistory(store,session,start,minutes,secret) {
@@ -91,6 +91,43 @@ test('villages are opt-in, per pair and stripped of personal and imported data',
   await b.api(path,null,404);
   store.updateAccount(a.s,{friendsEnabled:true});
   await b.api(path,null,403);
+});
+
+test('preview-only client changes a single pair without touching unrelated grants or default sharing',async t=>{
+  const {store,a,b,user}=await setup(t);
+  const c=await user('coast');
+  await a.api('friends/invite',{code:store.account(c.id).friendCode});
+  await c.api('friends/respond',{id:a.id,action:'accept'});
+  const pair=(x,y,visit,build)=>x.api('friends/village',{id:y.id,visit,build});
+  const summary=async (x,y)=>(await x.api('friends/summary')).friends.find(f=>f.id===y.id).village;
+  for(const peer of [b,c]){
+    await pair(a,peer,true,true);
+    await pair(peer,a,true,true);
+  }
+  const untouched=await summary(a,c);
+  assert.deepEqual(untouched,{visit:true,canVisit:true,build:true,invited:true,progress:0});
+  const preferences={...store.account(a.id).sharing,status:true};
+  store.updateAccount(a.s,{sharing:preferences});
+  store.updateAccount(a.s,{sharing:{...preferences,status:false}});
+  assert.equal(store.account(a.id).friendsEnabled,true);
+  assert.deepEqual(await summary(a,b),untouched);
+  assert.deepEqual(await summary(a,c),untouched);
+  await b.api('friends/village/'+a.id);
+  assert.deepEqual(await summary(a,b),untouched);
+  // This is the only write made by a new client when disabling B's preview.
+  await pair(a,b,false,false);
+  await b.api('friends/village/'+a.id,null,403);
+  await a.api('friends/village/'+b.id);
+  assert.deepEqual(await summary(a,b),{visit:false,canVisit:true,build:false,invited:true});
+  assert.deepEqual(await summary(b,a),{visit:true,canVisit:false,build:true,invited:false});
+  assert.deepEqual(await summary(a,c),untouched);
+  assert.deepEqual(await summary(c,a),untouched);
+  await c.api('friends/village/'+a.id);
+  await pair(a,b,true,false);
+  await b.api('friends/village/'+a.id);
+  assert.deepEqual(await summary(a,b),{visit:true,canVisit:true,build:false,invited:true});
+  assert.deepEqual(await summary(a,c),untouched);
+  assert.equal(store.account(a.id).sharing.status,false);
 });
 
 test('shared building starts on mutual acceptance, credits unique time and resets on revoke',async t=>{
