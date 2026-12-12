@@ -130,7 +130,7 @@ internal class NativeWorldHostOwner(
                 old.site == WorldInterfaceSite.STATISTICS && value.shot == com.blockcolc.world.WorldInterfaceShot.OVERVIEW -> incoming
                 else -> view?.outdoorUserBearing
             }
-            cancelDistrictPlacement();view?.beginInterfaceTravel(value.shot)
+            cancelDistrictPlacement();view?.beginInterfaceTravel(value)
         }
         districtScene=value;districtBuilding=buildingId
         if(value==null){

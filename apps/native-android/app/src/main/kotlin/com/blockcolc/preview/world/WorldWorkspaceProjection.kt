@@ -207,8 +207,10 @@ internal object WorldWorkspaceProjection {
         val project=s.timer?.projectId?:selectedProject(s,draft)?.id
         val buildings=s.workspace?.memories?.buildings.orEmpty()
         val subject=buildings.firstOrNull{it.projectId==project&&it.active}?:buildings.lastOrNull{it.projectId==project}
-        val scale=if(shot==WorldInterfaceShot.QUICK && s.timer?.surface==TimerSurface.IDLE)
-            WorldInterfaceTimeScale(quickDuration(s,draft),1,180,1) else null
+        val scale = if ((shot == WorldInterfaceShot.QUICK || shot == WorldInterfaceShot.ARMED) &&
+            s.timer?.surface == TimerSurface.IDLE && !draft.startingQuick) {
+            WorldInterfaceTimeScale(quickDuration(s, draft), 1, 180, 1)
+        } else null
         val title=when(site){
             WorldInterfaceSite.CLOCK->if(shot==WorldInterfaceShot.OVERVIEW)b.tr("聚落总览","Settlement")else subject?.title?:b.tr("计时","Timer")
             WorldInterfaceSite.TASKS->b.tr("任务","Tasks")

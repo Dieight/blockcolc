@@ -21,9 +21,11 @@ class WorldContourLight {
     fun drag(fraction:Float?){drag=fraction?.coerceIn(0f,1f)}
     fun sample(now:Long,stationary:Boolean):Sample {
         val seconds=(now-selectedAt).coerceAtLeast(0)/1e9
+        if (shot == WorldInterfaceShot.QUICK || shot == WorldInterfaceShot.ARMED) {
+            drag?.let { return Sample(.65f + .30f * it, .40f + .50f * it) }
+        }
         return when(shot){
-            WorldInterfaceShot.QUICK -> drag?.let { Sample(.65f+.30f*it, .40f+.50f*it) } ?:
-                Sample(if(stationary).61f else (.61+.14*sin(seconds*2*PI/3.8)).toFloat(),.40f)
+            WorldInterfaceShot.QUICK -> Sample(if(stationary).61f else (.61+.14*sin(seconds*2*PI/3.8)).toFloat(),.40f)
             WorldInterfaceShot.ARMED -> Sample(if(stationary).76f else (.74+.045*cos(seconds*2*PI/3.8)).toFloat(),.72f)
             WorldInterfaceShot.FOCUS -> Sample(if(stationary)0f else releaseFrom*(1-((now-releasedAt)/390_000_000.0).coerceIn(0.0,1.0)).toFloat(),.52f)
             else -> Sample(0f,.40f)

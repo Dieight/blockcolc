@@ -147,6 +147,7 @@ internal object WorldWorkspaceActions {
             }
         }
         if(action.startsWith("time/") && page=="timer" && d.section.isEmpty() && s.timer?.surface==TimerSurface.IDLE){
+            if (d.startingQuick) return result()
             if(action=="time/cancel")return result(d.copy(previewMinutes=null))
             if(action=="time/arm")return result(d.copy(armed=true,quickMinutes=quickDuration(s,d),previewMinutes=null))
             val minutes=action.substringAfterLast('/').toIntOrNull()?.takeIf{it in 1..180}?:return result()

@@ -49,6 +49,8 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private var statisticsView:StatisticsView?=null
     fun interfaceFraming(value: WorldInterfaceFraming?) {
         if (district == value) return
+        if (touching && value != null) reframeOnTap = true
+        heldFlight = null
         val old = district
         val entering=value?.shot==WorldInterfaceShot.GALLERY && old?.shot!=WorldInterfaceShot.GALLERY
         val leaving=old?.shot==WorldInterfaceShot.GALLERY && value?.shot!=WorldInterfaceShot.GALLERY
@@ -76,21 +78,32 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private var reduceCameraMotion = false
     private var manualComposition = false
     private var touching = false
+    private var dragSpan = 0.0
+    private var coastGain = 0.0
     private var coastX=0.0;private var coastY=0.0;private var coastAt=0L
     val coasting get()=coastAt!=0L
     fun coast(dxPerSecond:Double,dyPerSecond:Double,now:Long){
         if(district==null || reduceCameraMotion || touching || !dxPerSecond.isFinite() || !dyPerSecond.isFinite())return
         coastX=dxPerSecond.coerceIn(-390.0,390.0);coastY=dyPerSecond.coerceIn(-230.0,230.0)
+        // Inertia starts with the sensitivity at lift-off, not one derived from frame size.
+        coastGain = if (nearShot) {
+            val fine = fineYaw()
+            fine + (SWEEP_GAIN - fine) * ((abs(dragSpan) - FINE_SPAN) / RAMP_SPAN).coerceIn(0.0, 1.0)
+        } else .011
         coastAt=if(hypot(coastX,coastY)>20.0)now else 0L
     }
     fun advanceCoast(now:Long):Boolean{
-        if(!coasting)return false
-        val seconds=((now-coastAt).coerceAtLeast(0L)/1e9).coerceAtMost(.28)
-        val near=district?.shot in setOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS)
-        val tail=if(near).085 else .14
-        val decay=exp(-seconds/tail)
-        drag(coastX*tail*(1-decay),coastY*tail*(1-decay))
-        coastX*=decay;coastY*=decay;coastAt=if(hypot(coastX,coastY)<4.0)0 else now
+        if (!coasting || now <= coastAt) return false
+        val seconds = (now - coastAt) / 1e9
+        val tail = if (nearShot) .085 else .14
+        // Integrate only up to the exact stop speed, including the last partial frame.
+        val stop = 4.0 / hypot(coastX, coastY)
+        val decay = max(stop, exp(-seconds / tail))
+        val travel = tail * (1.0 - decay)
+        rotate(coastX * travel, coastY * travel, coastX * travel * coastGain)
+        coastX *= decay
+        coastY *= decay
+        coastAt = if (decay <= stop) 0L else now
         return true
     }
     private var manualBeforeContact = false
@@ -162,10 +175,14 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             if (fromFov != null && toFov != null) fromFov+(toFov-fromFov)*ease+(speed?.fov ?: 0.0)*tail else null)
     }
     private var opening:CameraTransition?=null
+    // Touch down freezes a flight immediately. Only a real orbit takes it over.
+    private var heldFlight: CameraTransition? = null
+    private var reframeOnTap = false
+    val holdingFlight: Boolean get() = heldFlight != null
     val openingActive:Boolean get()=opening?.isOpening==true
     val transitionActive:Boolean get()=opening!=null || roomCrossing!=null
     val crossingRoom:Boolean get()=roomCrossing!=null
-    val transitionFraction:Double get()=min(roomCrossing?.fraction?:1.0,opening?.let{it.elapsed.toDouble()/it.durationNs}?:1.0)
+    val transitionFraction:Double get()=min(roomCrossing?.fraction?:1.0,(opening ?: heldFlight)?.let{it.elapsed.toDouble()/it.durationNs}?:1.0)
     val indoors:Boolean get()=interior!=null
     val orthographic:Boolean get()=camera.paper&&!indoors&&district==null
     val orthographicEyeOffset:Double get()=if(orthographic)paperEyeOffset(target,distance)else 0.0
@@ -174,6 +191,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     val atmosphericDistance:Double get()=interior?.sceneDistance?:distance
     fun interior(pose:NativeInteriorPose?){
         if(pose==interior)return
+        heldFlight = null
         val old=interior
         val entering=old==null&&pose!=null
         if(district!=null && cue!=null && !touching && !reduceCameraMotion && !camera.preview && (old==null)!=(pose==null)){
@@ -348,7 +366,13 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
      * takes ownership immediately, even before it crosses touch slop. */
     fun gesture(active: Boolean) {
         if(active)coastAt=0L
-        if (active && !touching) manualBeforeContact = manualComposition
+        if (active && !touching) {
+            manualBeforeContact = manualComposition
+            reframeOnTap = false
+            dragSpan = 0.0
+            heldFlight = opening?.takeIf { district != null && cue != null && it.cinematic && !it.room && roomCrossing == null }
+        }
+        if (!active) heldFlight = null
         touching = active
         if (active && cue != null) {
             if(roomCrossing!=null){
@@ -370,12 +394,25 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     }
 
     fun releaseTap(){
-        touching=false
-        manualComposition=manualBeforeContact
+        if (!touching) return
+        touching = false
+        if (reframeOnTap && district != null) {
+            // A different destination may have arrived while waiting for UP.
+            manualComposition = false
+            cue?.let { composeShot(it, false) }
+            return
+        }
+        manualComposition = manualBeforeContact
+        heldFlight?.let {
+            it.previous = null
+            opening = it
+            heldFlight = null
+        }
     }
     fun direct(next: ImmersiveCameraCue?, reduceMotion: Boolean) {
         val previous = cue
         if (next == previous && (next == null || reduceCameraMotion == reduceMotion)) return
+        heldFlight = null
         if(reduceMotion || next!=previous)coastAt=0L
         reduceCameraMotion = reduceMotion
         if(reduceMotion || next==null)roomCrossing=null
@@ -401,6 +438,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             classicPose = ClassicPose(selected, distance / fitted, pitch, azimuth, interiorPitch, interiorAzimuth, interiorFov)
         }
         if (touching) {
+            reframeOnTap = district != null
             manualComposition = true
             return
         }
@@ -555,6 +593,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         if(p>=1.0)opening=null
     }
     fun resetView(){
+        heldFlight = null
         opening=null
         cue?.let {
             manualComposition=false;if(indoors)roomBearing=null else userBearing=null;roomManualEye=null
@@ -564,20 +603,54 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         interior?.let{interiorAzimuth=PI/2;interiorPitch=it.pitch;interiorFov=it.fov;return};pitch=camera.defaultPitch;azimuth=camera.defaultAzimuth;fit(true)
     }
     fun resetMap(){selected=null;resetView()}
-    fun drag(dx:Double,dy:Double){require(dx.isFinite()&&dy.isFinite());opening=null;if(interior!=null){interiorAzimuth+=dx*.006;if(district!=null)roomBearing=interiorAzimuth;interiorPitch=(interiorPitch+dy*.0045).coerceIn(-65*PI/180,68*PI/180);return}
-        val near=district?.shot in setOf(WorldInterfaceShot.QUICK,WorldInterfaceShot.ARMED,WorldInterfaceShot.FOCUS)
-        // A short thumb movement in a narrow portrait frustum should reveal the side wall.
-        // Larger sweeps ramp back towards the normal orbit without introducing a dead zone.
-        val horizontalFov=2*atan(tan(camera.fov*PI/360)*aspect)
-        // The wider portrait lens brings the eye closer to the foreground controls.
-        // Reduce fine yaw in proportion to that shorter arm so the ruler stays within reach.
-        val closeLensScale=(camera.fov/outdoorFov).coerceAtMost(1.0)
-        val fine=(horizontalFov*.0064).coerceIn(.00165,.0044)*closeLensScale
-        val gain=if(near)fine+( .0095-fine)*((abs(dx)-9)/31).coerceIn(0.0,1.0) else .011
-        azimuth+=dx*gain;if(district!=null)userBearing=azimuth
-        pitch=(pitch+dy*(if(near).0027 else .0045)).coerceIn(if(district!=null)PI/180 else camera.minPitch,64*PI/180)}
+    private val nearShot: Boolean get() = when (district?.shot) {
+        WorldInterfaceShot.QUICK, WorldInterfaceShot.ARMED, WorldInterfaceShot.FOCUS -> true
+        else -> false
+    }
+
+    private fun fineYaw(): Double {
+        val horizontalFov = 2 * atan(tan(camera.fov * PI / 360) * aspect)
+        val closeLensScale = (camera.fov / outdoorFov).coerceAtMost(1.0)
+        return (horizontalFov * .0064).coerceIn(.00165, .0044) * closeLensScale
+    }
+
+    // Integral of the fine-to-sweep gain over signed distance from contact.
+    // Coalescing MotionEvents or retracing a sweep must not change the bearing.
+    private fun nearYaw(span: Double, fine: Double): Double {
+        val beyond = (abs(span) - FINE_SPAN).coerceAtLeast(0.0)
+        val ramp = min(beyond, RAMP_SPAN)
+        val area = ramp * ramp / (2 * RAMP_SPAN) + (beyond - ramp)
+        return fine * span + sign(span) * (SWEEP_GAIN - fine) * area
+    }
+
+    fun drag(dx: Double, dy: Double) {
+        require(dx.isFinite() && dy.isFinite())
+        val yaw = if (nearShot) {
+            val before = if (touching) dragSpan else 0.0
+            dragSpan = before + dx
+            val fine = fineYaw()
+            nearYaw(dragSpan, fine) - nearYaw(before, fine)
+        } else dx * .011
+        rotate(dx, dy, yaw)
+    }
+
+    private fun rotate(dx: Double, dy: Double, yaw: Double) {
+        heldFlight = null
+        opening = null
+        if (interior != null) {
+            interiorAzimuth += dx * .006
+            if (district != null) roomBearing = interiorAzimuth
+            interiorPitch = (interiorPitch + dy * .0045).coerceIn(-65 * PI / 180, 68 * PI / 180)
+            return
+        }
+        azimuth += yaw
+        if (district != null) userBearing = azimuth
+        pitch = (pitch + dy * if (nearShot) .0027 else .0045)
+            .coerceIn(if (district != null) PI / 180 else camera.minPitch, 64 * PI / 180)
+    }
     fun pinch(previous:Double,current:Double,centerDelta:Double=0.0){
         require(listOf(previous,current,centerDelta).all{it.isFinite()}&&previous>0&&current>0)
+        heldFlight = null
         opening=null
         if(interior!=null){interiorFov=(interiorFov*previous/current).coerceIn(38.0,72.0);return}
         distance=(distance*previous/current).coerceIn(minimum,maximum);pitch=(pitch+centerDelta*.0025).coerceIn(if(district!=null)PI/180 else camera.minPitch,64*PI/180)
@@ -606,6 +679,9 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     fun ray(x:Double,y:Double,width:Int,height:Int)=projection(width,height).ray(x,y)
     fun screen(point:BlockPoint,width:Int,height:Int)=projection(width,height).screen(point)
     companion object {
+        private const val FINE_SPAN = 9.0
+        private const val RAMP_SPAN = 31.0
+        private const val SWEEP_GAIN = .0095
         private fun owned(targets:List<NativeOrbitTarget>)=Collections.unmodifiableList(targets.toList()).also{require(it.size<=4095&&it.map{t->t.id}.distinct().size==it.size)}
         internal fun sub(a:BlockPoint,b:BlockPoint)=BlockPoint(a.x-b.x,a.y-b.y,a.z-b.z)
         internal fun dot(a:BlockPoint,b:BlockPoint)=a.x*b.x+a.y*b.y+a.z*b.z

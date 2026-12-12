@@ -36,6 +36,9 @@ internal class WorldSceneAccessibility(
         "gallery/track" -> if (english) "Next building, ${item.text}" else "切换建筑，${item.text}"
         else -> item.text
     }
+    private fun durationControl(item: WorldInterfaceTarget) =
+        item.id == "clock/scale" || item.id == "clock/idle" && item.action == "timer/start"
+
     private fun bounds(item: WorldInterfaceTarget) = Rect(floor(item.left).toInt(), floor(item.top).toInt(),
         ceil(item.right).toInt(), ceil(item.bottom).toInt())
 
@@ -70,8 +73,8 @@ internal class WorldSceneAccessibility(
                     else AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS)
                 isClickable = item.action.isNotEmpty()
                 if (isClickable) addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
-                if(item.id=="clock/scale")scale()?.let{range->
-                    className="android.widget.SeekBar"
+                if (durationControl(item)) scale()?.let { range ->
+                    if (item.id == "clock/scale") className = "android.widget.SeekBar"
                     rangeInfo=AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT,
                         range.minMinutes.toFloat(),range.maxMinutes.toFloat(),range.minutes.toFloat())
                     isScrollable=true
@@ -88,8 +91,8 @@ internal class WorldSceneAccessibility(
         override fun performAction(id: Int, action: Int, arguments: Bundle?): Boolean {
             if (id == View.NO_ID) return view.performAccessibilityAction(action, arguments)
             val item = target(id) ?: return false
-            if(item.id=="clock/scale"){
-                val range=scale()?:return false
+            val range = if (durationControl(item)) scale() else null
+            if (range != null) {
                 val next=when{
                     action==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD->range.minutes+range.stepMinutes
                     action==AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD->range.minutes-range.stepMinutes
