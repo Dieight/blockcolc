@@ -50,10 +50,8 @@ import kotlin.math.*
     }
 }
 
-/** A friend's album is a single public snapshot. This UI gets neither their
- * backup nor any local task titles from the remote account. */
 @Composable internal fun NativeAlbumPanel(book:SettlementHistory,library:NativeBlueprintLibrary,
-                                          start:Long=book.today,end:Long=book.today,visit:Boolean=false,
+                                          start:Long=book.today,end:Long=book.today,
                                           focusIndex:Long?=null,archives:Map<String,BuildingArchive> = emptyMap(),
                                           onArchive:(BuildingArchive)->Unit={}) {
     val ui=LocalNativeUi.current
@@ -68,8 +66,7 @@ import kotlin.math.*
         failed=false
         try {
             album=withContext(Dispatchers.Default){
-                val assets=if(visit)NativeBlueprintLibrary(library.items.filter { it.original }) else library
-                SettlementAlbum.prepare(SettlementBoard.build(book,assets,dateStreets=true,cancelled={!isActive})){!isActive}
+                SettlementAlbum.prepare(SettlementBoard.build(book,library,dateStreets=true,cancelled={!isActive})){!isActive}
             }
         } catch(e:CancellationException){throw e}
         catch(_:Exception){failed=true}
@@ -77,13 +74,13 @@ import kotlin.math.*
     val loaded=album
     if(failed) NativeAction(ui.text("重新读取聚落"),{attempt++},icon="reset",primary=false)
     else if(loaded==null) Box(Modifier.fillMaxWidth().height(180.dp),contentAlignment=Alignment.Center){NativeBusy(Modifier.size(32.dp))}
-    else AlbumViewer(loaded,start,end,visit,focusIndex,archives,onArchive)
+    else AlbumViewer(loaded,start,end,focusIndex,archives,onArchive)
 }
 
 private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
 
 @Composable private fun AlbumViewer(
-    album:SettlementAlbum,start:Long,end:Long,visit:Boolean,focusIndex:Long?,
+    album:SettlementAlbum,start:Long,end:Long,focusIndex:Long?,
     archives:Map<String,BuildingArchive>,onArchive:(BuildingArchive)->Unit,
 ){
     val ui=LocalNativeUi.current
@@ -102,7 +99,7 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
     var playing by remember { mutableStateOf(false) }
     var fraction by remember { mutableFloatStateOf(0f) }
     var still by remember(album) { mutableStateOf<AlbumStill?>(null) }
-    val from=if(!highlight || visit)null else if(range && day==end)start else max(day-6,minDay)
+    val from=if(!highlight)null else if(range && day==end)start else max(day-6,minDay)
     val target=AlbumView(day,angle=angle,sky=sky,highlightFrom=from,selected=selected,zoom=zoom,panX=pan.x,panY=pan.y)
     val liveTarget by rememberUpdatedState(target)
     LaunchedEffect(album,playing,if(playing)null else target) {
@@ -145,12 +142,9 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
     val date=LocalDate.ofEpochDay(visible).toString()
     val dateBar:@Composable ()->Unit = {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-            if(visit) NativeText(ui.text("访客视角"),NativeTextRole.SECTION,Modifier.weight(1f))
-            else {
-                NativeIconAction(ui.text("前一天"),"minus",{seek(day-1)},enabled=day>minDay&&!playing)
-                NativeText(date,NativeTextRole.SECTION,Modifier.weight(1f),maxLines=1)
-                NativeIconAction(ui.text("后一天"),"plus",{seek(day+1)},enabled=day<maxDay&&!playing)
-            }
+            NativeIconAction(ui.text("前一天"),"minus",{seek(day-1)},enabled=day>minDay&&!playing)
+            NativeText(date,NativeTextRole.SECTION,Modifier.weight(1f),maxLines=1)
+            NativeIconAction(ui.text("后一天"),"plus",{seek(day+1)},enabled=day<maxDay&&!playing)
             NativeIconAction(ui.text("旋转 90°"),"reset",{angle=(angle+1)%4})
             NativeIconAction(ui.text("重置视角"),"map",{angle=0;zoom=1f;pan=Offset.Zero})
         }
@@ -214,15 +208,15 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
             val progress=focus.progress(visible)
             Row(Modifier.fillMaxWidth().testTag("album-selection"),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                val label=(if(visit)ui.text(focus.title) else focus.title)+"  ·  "+(progress/100f).toString().removeSuffix(".0")+"%"
+                val label=focus.title+"  ·  "+(progress/100f).toString().removeSuffix(".0")+"%"
                 NativeText(label,NativeTextRole.BODY,Modifier.weight(1f),accent=true,maxLines=2)
-                if(!visit) archives[focus.buildingId]?.let { archive->
+                archives[focus.buildingId]?.let { archive->
                     FormalTextAction(ui.text("查看档案"),"map",{onArchive(archive)})
                 }
             }
         }
     }
-    if(landscape && !visit) {
+    if(landscape) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(16.dp)) {
             val side=minOf(200.dp,layout.contentHeight*.49f)
             postcard(Modifier.size(side))
@@ -234,28 +228,26 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
         }
     } else {
         dateBar()
-        postcard(Modifier.fillMaxWidth().heightIn(max=if(landscape)236.dp else 410.dp))
-        if(!visit) timeline()
+        postcard(Modifier.fillMaxWidth().heightIn(max=410.dp))
+        timeline()
         selection()
     }
     if(focus!=null&&!playing){
-        if(!visit){
             val events=focus.days.filter{it.date in (from?:visible)..visible}
             val subjects=events.flatMap{it.subjects}.distinct().joinToString(" · ")
             val work=formatDuration(events.sumOf{it.durationMs})
             NativeText(listOf(work,subjects).filter{it.isNotBlank()}.joinToString("  ·  "),NativeTextRole.CAPTION,maxLines=4)
-        }
     }else if(!playing){
         NativeText(imageLabel,NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
     }
-    if(book.incomplete&&!visit)NativeText(ui.text("部分旧进度只在有记录的日期显示。"),NativeTextRole.CAPTION)
+    if(book.incomplete)NativeText(ui.text("部分旧进度只在有记录的日期显示。"),NativeTextRole.CAPTION)
     NativeSegments(AlbumSky.entries.map{it to ui.text(when(it){
             AlbumSky.CLEAR->"晴";AlbumSky.SUNSET->"黄昏";AlbumSky.NIGHT->"夜晚";AlbumSky.RAIN->"雨";AlbumSky.SNOW->"雪"
         })},sky,{sky=it})
-    AlbumSave(album,target,visit,!playing)
+    AlbumSave(album,target,!playing)
 }
 
-@Composable private fun AlbumSave(album:SettlementAlbum,target:AlbumView,visit:Boolean,enabled:Boolean){
+@Composable private fun AlbumSave(album:SettlementAlbum,target:AlbumView,enabled:Boolean){
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val ui=LocalNativeUi.current
@@ -293,8 +285,8 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
             NativeText("$progress%",NativeTextRole.BODY,Modifier.weight(1f))
             FormalTextAction(ui.text("取消"),"close",{job?.cancel()})
         }else {
-            NativeAction(ui.text("保存明信片"),{card.launch("blockcolc-$date.png")},Modifier.weight(1f),enabled=enabled,primary=visit,icon="export")
-            if(!visit)NativeAction(ui.text("导出短片"),{movie.launch("blockcolc-$date.mp4")},Modifier.weight(1f),enabled=enabled,icon="export")
+            NativeAction(ui.text("保存明信片"),{card.launch("blockcolc-$date.png")},Modifier.weight(1f),enabled=enabled,primary=false,icon="export")
+            NativeAction(ui.text("导出短片"),{movie.launch("blockcolc-$date.mp4")},Modifier.weight(1f),enabled=enabled,icon="export")
         }
     }
     if(message.isNotEmpty())NativeText(ui.text(message),NativeTextRole.CAPTION)

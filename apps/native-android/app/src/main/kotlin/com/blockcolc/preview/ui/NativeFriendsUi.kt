@@ -86,7 +86,7 @@ internal fun CloudView.orderedFriends(preferred:List<String> = friendOrder):List
 
 private fun JSONObject.villagePeer():String? {
     val shared = has("focusing") || optJSONObject("visible")?.optBoolean("status")==true
-    if(!shared && optJSONObject("village")?.has("progress")!=true)return null
+    if(!shared)return null
     return (opt("id") as? String)?.takeIf{it.isNotBlank()}
 }
 
@@ -296,47 +296,142 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
 }
 
 @Composable internal fun NativeFriendsPanel(controller:NativeCloudController,view:CloudView,onRemove:(String)->Unit){
+    val accountId=checkNotNull(view.account).getString("id")
+    var now by remember(accountId){mutableLongStateOf(controller.focusNow() ?: System.currentTimeMillis())}
+    LaunchedEffect(accountId){
+        while(true){
+            controller.refreshFriends()
+            now=controller.focusNow() ?: System.currentTimeMillis()
+            delay(10_000)
+        }
+    }
+    val library = LocalVisitLibrary.current
+    val hidden = LocalNativeUi.current.text("自添加建筑")
+    NativeFriendDirectory(
+        view = view, now = now,
+        loadThumbnail = { peer -> controller.community.visit(accountId,peer,library,hidden) },
+        loadHistory = { peer -> controller.friendHistory(accountId,peer) },
+        grantThumbnail = { peer,allowed -> controller.community.configureVillage(accountId,peer,allowed).visit },
+        onOrder = { controller.saveFriendOrder(accountId,it) },
+        onHouses = { controller.setShowFriendHouses(accountId,it) },
+        onSharing = controller::sharing, onRemove = onRemove, refresh = controller::refreshFriends,
+        invitations = { NativeFriendInvitations(controller, view) },
+        privacy = { NativeFriendPrivacy(controller, view) },
+    )
+}
+
+private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
+
+/** Entry from a world marker opens this same card, without moving the camera
+ * or asking the user to find the name again in a long list. */
+@Composable internal fun NativeFriendDirectory(
+    view: CloudView,
+    loadThumbnail: suspend (String) -> com.blockcolc.presentation.SettlementHistory,
+    loadHistory: suspend (String) -> JSONObject,
+    grantThumbnail: suspend (String, Boolean) -> Boolean,
+    now: Long,
+    onOrder: (List<String>) -> Unit,
+    onHouses: (Boolean) -> Unit,
+    onSharing: (String, JSONObject?) -> Unit,
+    onRemove: (String) -> Unit,
+    refresh: () -> Unit,
+    invitations: @Composable () -> Unit,
+    privacy: @Composable () -> Unit,
+) {
+    val account = checkNotNull(view.account)
+    val accountId = account.getString("id")
+    val requested = LocalFriendTarget.current
+    var selected by rememberSaveable(accountId, requested) { mutableStateOf(requested) }
+    var tab by rememberSaveable(accountId) { mutableStateOf(FriendsTab.ALL) }
+    val accepted = remember(view.friends, view.friendOrder) { view.orderedFriends() }
+    val online = view.friendsError == null && view.error != "UNAUTHORIZED"
+    val focusing = remember(accepted, now, online) {
+        if (!online) emptyList() else accepted.filter { friendLiveStatus(it, now).focusing }
+    }
+    val incoming = view.friends.count { it.optString("status") == "pending" && it.optBoolean("incoming") }
+    val friend = accepted.firstOrNull { it.optString("id") == selected }
+    @Composable fun card(item: JSONObject, modifier: Modifier, dragging: Boolean, expanded: Boolean = false) {
+        val peer = item.getString("id")
+        val permit = item.optJSONObject("village")?.takeUnless { item.optBoolean("readOnly") }
+            ?.let { com.blockcolc.preview.VillagePermit.read(it) }
+        NativeFriendCard(
+            friend=item,
+            defaultSharing=account.optJSONObject("sharing") ?: JSONObject(),
+            enabled=!view.busy && online,
+            fetchHistory={loadHistory(peer)},
+            changeSharing={onSharing(peer,it)},
+            remove={onRemove(peer)},
+            modifier=modifier, dragging=dragging, initiallyExpanded=expanded, online=online,
+            thumbnail = if (online && permit?.canVisit == true) {
+                { NativeVillageThumbnail(accountId,peer) { loadThumbnail(peer) } }
+            } else null,
+            villageActions = { if (permit != null) NativeVillageAccess(accountId,peer,permit,online,grantThumbnail) },
+        )
+    }
+
+    if (!online) {
+        FormalTextAction(cloudText("刷新失败，重试","Refresh failed · Retry"), "reset", refresh)
+    }
+    if (friend != null) {
+        key(accountId,selected) { card(friend, Modifier, false, expanded = true) }
+        FormalTextAction(cloudText("全部好友","All friends"), "friends", { selected=null })
+        return
+    }
+    val total = accepted.size
+    val live = focusing.size
+    val inviteLabel = if (incoming > 0) cloudText("邀请 $incoming","Invites $incoming") else cloudText("邀请","Invites")
+    NativeSegments(listOf(
+        FriendsTab.ALL to cloudText("全部 $total", "All $total"),
+        FriendsTab.FOCUS to cloudText("专注中 $live","Focus $live"),
+        FriendsTab.INVITATIONS to inviteLabel,
+        FriendsTab.SETTINGS to cloudText("设置","Settings"),
+    ), tab, { tab=it })
+    Spacer(Modifier.height(8.dp))
+    when(tab) {
+        FriendsTab.SETTINGS -> {
+            NativeToggle(cloudText("显示好友小屋","Show friend houses"),
+                description=cloudText("仅影响本机的聚落画面。","Only affects the settlement on this device."),
+                value=view.showFriendHouses, onChange=onHouses)
+            NativeSeparator()
+            NativeSection(cloudText("默认分享","Default sharing")) { privacy() }
+        }
+        FriendsTab.INVITATIONS -> invitations()
+        FriendsTab.ALL -> {
+            if(accepted.isEmpty()){
+                NativeEmptyStatePlate(
+                    motif=NativeEmptyMotif.FRIENDS_BRIDGE,
+                    title=if(online)cloudText("还没有好友","No friends yet")else cloudText("好友暂不可用","Friends are unavailable"),
+                    caption=if (online) cloudText("交换 18 位好友码后，可在这里看彼此的专注节奏。",
+                        "Share an 18-character code to follow each other's focus pace.") else null,
+                    compact=true,
+                )
+                NativeAction(cloudText("添加好友","Add friend"),{tab=FriendsTab.INVITATIONS},
+                    Modifier.fillMaxWidth(),enabled=online,icon="plus")
+            } else NativeOrderedFriendList(accountId,view,onOrder){ item,modifier,dragging ->
+                card(item, modifier, dragging)
+            }
+        }
+        FriendsTab.FOCUS -> {
+            if(focusing.isEmpty()) NativeEmptyStatePlate(
+                motif=NativeEmptyMotif.FRIENDS_BRIDGE,
+                title=if(online)cloudText("此刻没人专注","No one is focusing right now")else cloudText("好友暂不可用","Friends are unavailable"),
+                compact=true,
+            )
+            for(item in focusing) key(accountId,item.getString("id")) { card(item, Modifier, false) }
+        }
+    }
+}
+
+@Composable private fun NativeFriendInvitations(controller:NativeCloudController,view:CloudView){
     val account=checkNotNull(view.account)
     val accountId=account.getString("id")
     val pending=view.friends.filter{it.optString("status")=="pending"}
-    val empty=view.friends.none{it.optString("status")=="accepted"}
     val clipboard=LocalClipboardManager.current
     val context=androidx.compose.ui.platform.LocalContext.current
     val focus=LocalFocusManager.current
     val keyboard=LocalSoftwareKeyboardController.current
     var invite by rememberSaveable(accountId){mutableStateOf("")}
     var pasteFailed by remember(accountId){mutableStateOf(false)}
-    var adding by rememberSaveable(accountId){mutableStateOf(empty)}
-    LaunchedEffect(accountId){
-        while(true){
-            controller.refreshFriends()
-            delay(10_000)
-        }
-    }
-    if(empty)NativeEmptyStatePlate(
-        motif=NativeEmptyMotif.FRIENDS_BRIDGE,
-        title=cloudText("还没有好友","No friends yet"),
-        caption=cloudText("交换 18 位好友码后，可在这里看彼此的专注节奏。","Share an 18-character code to follow each other's focus pace."),
-        compact=true,
-    )
-    NativeOrderedFriendList(accountId,view,{controller.saveFriendOrder(accountId,it)}){friend,modifier,dragging->
-        NativeFriendCard(
-            friend=friend,
-            defaultSharing=account.optJSONObject("sharing")?:JSONObject(),
-            enabled=!view.busy,
-            villageActions={
-                val grant=friend.optJSONObject("village")
-                if(grant!=null) NativeVillageActions(controller.community,accountId,friend.getString("id"),
-                    friend.optString("name"),com.blockcolc.preview.VillagePermit.read(grant),view.friendsError==null)
-            },
-            fetchHistory={controller.friendHistory(accountId,friend.getString("id"))},
-            changeSharing={controller.sharing(friend.getString("id"),it)},
-            remove={onRemove(friend.getString("id"))},
-            modifier=modifier,
-            dragging=dragging,
-        )
-    }
-
     if(pending.isNotEmpty()){
         NativeSection(cloudText("好友申请","Friend requests")){
             for((index,friend) in pending.withIndex()){
@@ -357,7 +452,7 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
         }
     }
 
-    NativeDisclosure(cloudText("添加好友","Add friend"),expanded=adding,onExpandedChange={adding=it}){
+    NativeSection(cloudText("添加好友","Add friend")){
         val code=account.optString("friendCode")
         if(code.isNotBlank()){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -539,12 +634,15 @@ private fun parseFriendToday(data: JSONObject): Long? {
     remove:()->Unit,
     modifier:Modifier=Modifier,
     dragging:Boolean=false,
+    initiallyExpanded:Boolean=false,
+    online:Boolean=true,
+    thumbnail:(@Composable ()->Unit)?=null,
     villageActions:@Composable ()->Unit={},
 ){
     val name=friend.optString("name")
     val readOnly=friend.optBoolean("readOnly")
-    val revision=friend.opt("historyRevision") as? String
-    var expanded by rememberSaveable{mutableStateOf(false)}
+    val revision=if(online)friend.opt("historyRevision") as? String else null
+    var expanded by rememberSaveable{mutableStateOf(initiallyExpanded)}
     var sharingOpen by rememberSaveable{mutableStateOf(false)}
     var history by remember{mutableStateOf<FriendCalendar?>(null)}
     var fetchedRevision by remember{mutableStateOf<String?>(null)}
@@ -568,17 +666,29 @@ private fun parseFriendToday(data: JSONObject): Long? {
     }
 
     val live=rememberFriendLiveStatus(friend)
-    val summary=friendStatus(friend,live)
-    val time=friendPeriod(friend,live)
-    val description=listOfNotNull(summary,time).joinToString("\n").ifEmpty{null}
-    Column(modifier.fillMaxWidth().then(if(dragging)Modifier.border(1.dp,MaterialTheme.colorScheme.primary).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.6f)).padding(horizontal=10.dp)else Modifier)){
+    val colors=MaterialTheme.colorScheme
+    val status=if(online)friendStatus(friend,live)else cloudText("等待同步","Waiting for sync")
+    val time=if(online)friendPeriod(friend,live)else null
+    val active=online && live.focusing
+    val hasTask=active && !(friend.opt("currentName") as? String).isNullOrBlank()
+    val today=if(revision==null)null else friend.optLong("todayActualFocusMs",-1).takeIf{it>=0}
+    val summary=when {
+        hasTask -> cloudText("专注中 · $status","Focusing · $status")
+        status!=null -> status
+        else -> null
+    }
+    val duration=today?.let { val d=formatDuration(it);cloudText("今日 $d","Today $d") }
+    val description=listOfNotNull(summary,time,duration).joinToString("\n").ifEmpty{null}
+    Column(modifier.fillMaxWidth().then(if(dragging)Modifier.border(1.dp,colors.primary).background(colors.surfaceVariant).padding(horizontal=12.dp)else Modifier)){
         NativeDisclosure(name,description,expanded,{expanded=it},
-            titleStyle=MaterialTheme.typography.titleMedium,descriptionStyle=MaterialTheme.typography.bodySmall,
+            titleStyle=MaterialTheme.typography.titleMedium,
+            descriptionStyle=MaterialTheme.typography.bodySmall.copy(color=if(active)colors.primary else colors.onSurfaceVariant),
+            rowHeight=80.dp,rowPadding=16.dp,indicatorSize=16.dp,
             leading={
                 val peer=friend.villagePeer()
-                if(peer!=null) {
-                    FriendHouse(peer,live.focusing)
-                } else Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                if(thumbnail!=null) thumbnail()
+                else if(peer!=null) FriendHouse(peer,active)
+                else PixelGlyph("friends",Modifier.size(20.dp),colors.onSurfaceVariant)
             }){
             Column(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 if(revision!=null){
@@ -591,10 +701,10 @@ private fun parseFriendToday(data: JSONObject): Long? {
                         if(data==null)NativeBusy(Modifier.padding(8.dp).size(18.dp))else NativeFriendHistory(data)
                     }
                 }
-                if(!readOnly)villageActions()
                 if(readOnly)Text(cloudText("Mutsumi Focus · 公开只读数据","Mutsumi Focus · public, read-only"),style=MaterialTheme.typography.bodySmall)
                 else NativeDisclosure(cloudText("对该好友可见","Visible to this friend"),expanded=sharingOpen,
                     onExpandedChange={sharingOpen=it},rowHeight=44.dp){
+                    villageActions()
                     CloudSharing(friend.optJSONObject("sharing")?:defaultSharing,enabled,onChange=changeSharing)
                     NativeAction(cloudText("使用默认设置","Use defaults"),{changeSharing(null)},Modifier.fillMaxWidth(),enabled=enabled,primary=false)
                 }

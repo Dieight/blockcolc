@@ -1,6 +1,20 @@
 package com.blockcolc.preview.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.blockcolc.preview.world.AlbumView
+import com.blockcolc.preview.world.SettlementAlbum
+import com.blockcolc.preview.world.SettlementBoard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,71 +37,96 @@ import kotlinx.coroutines.launch
 
 internal val LocalVisitLibrary=staticCompositionLocalOf { NativeBlueprintLibrary() }
 
-@Composable internal fun NativeVillageActions(client:CloudSocialClient,account:String,peer:String,
-                                              name:String,server:VillagePermit,online:Boolean) {
-    val ui=LocalNativeUi.current
-    val library=LocalVisitLibrary.current
-    val scope=rememberCoroutineScope()
-    var local by remember(account,peer,server){mutableStateOf<VillagePermit?>(null)}
-    val permit=local ?: server
-    var sharing by rememberSaveable(account,peer){mutableStateOf(false)}
-    var visiting by rememberSaveable(account,peer){mutableStateOf(false)}
-    var busy by remember(account,peer){mutableStateOf(false)}
-    var failed by remember(account,peer){mutableStateOf(false)}
-    fun change(visit:Boolean=permit.visit,build:Boolean=permit.build) {
-        if(busy)return
-        busy=true
-        failed=false
-        scope.launch {
-            try { local=client.configureVillage(account,peer,visit,build) }
-            catch(e:CancellationException){throw e}
-            catch(_:Exception){failed=true}
-            finally{busy=false}
+/** The image belongs only to a visible, authorized friend card. Neither a
+ * screenshot nor an entire friend's album is ever kept in a persistent cache. */
+private val thumbnailPainter = kotlinx.coroutines.sync.Semaphore(1)
+
+@Composable internal fun NativeVillageThumbnail(
+    account: String,
+    peer: String,
+    load: suspend () -> SettlementHistory,
+) = key(account, peer) {
+    val library = LocalVisitLibrary.current
+    val request by rememberUpdatedState(load)
+    var visible by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var image by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var empty by remember { mutableStateOf(false) }
+    LaunchedEffect(visible, attempt) {
+        if (!visible || image != null || empty || failed) return@LaunchedEffect
+        // Avoid fanning out to every row of a scrollable sheet during a fling.
+        delay(140)
+        try {
+            val snapshot = request()
+            if (snapshot.plots.isEmpty()) {
+                empty = true
+                return@LaunchedEffect
+            }
+            image = thumbnailPainter.withPermit {
+                withContext(Dispatchers.Default) {
+                    val catalog = NativeBlueprintLibrary(library.items.filter { it.original })
+                    val board = SettlementBoard.build(snapshot, catalog, cancelled = { !isActive })
+                    val album = SettlementAlbum.prepare(board) { !isActive }
+                    ensureActive()
+                    album.frame(AlbumView(snapshot.today), 224, 224).pixels.asImageBitmap()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
         }
     }
-    val progress=permit.progress
-    val status=when {
-        progress==10000->ui.text("共建灯塔已落成")
-        progress!=null->ui.text("共建灯塔 · {0}%",progress/100)
-        permit.invited->ui.text("邀请你一起建灯塔")
-        permit.build->ui.text("等待对方加入")
-        else->null
-    }
-    if(permit.canVisit){
-        FormalTextAction(ui.text("拜访聚落"),"map",{visiting=true},enabled=online&&!busy)
-    }
-    NativeDisclosure(ui.text("聚落与共建"),status,sharing,{sharing=it},trailing={
-        if(busy)NativeBusy(Modifier.size(18.dp))
-    }){
-        NativeToggle(ui.text("允许对方拜访"),value=permit.visit,enabled=!busy,trailing={
-            NativeInfoAction(ui.text("允许对方拜访"),ui.text("分享聚落环境、原生蓝图、位置和进度。自添加图纸显示问号。任务名和留言不会分享。"))
-        }) { change(visit=it) }
-        NativeToggle(ui.text(if(permit.invited && !permit.build)"接受共同建设" else "共同建设"),value=permit.build,enabled=!busy,
-            trailing={NativeInfoAction(ui.text("共同建设"),ui.text("双方开启后，每人专注 150 分钟建成灯塔。只共享合计进度，关闭会清空这次共建。"))}
-        ){ change(build=it) }
-        if(progress!=null) {
-            NativeText(ui.text("各自专注 150 分钟 · 合计 {0}%",progress/100),NativeTextRole.CAPTION,accent=true)
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier.size(80.dp).background(colors.surfaceVariant)
+            .onGloballyPositioned { visible = !it.boundsInWindow().isEmpty },
+        contentAlignment = Alignment.Center,
+    ) {
+        val shown = image
+        when {
+            shown != null -> Image(shown, cloudText("聚落缩略图", "Settlement thumbnail"),
+                Modifier.fillMaxSize().testTag("friend-thumbnail"))
+            failed -> NativeIconAction(cloudText("重新读取聚落", "Retry thumbnail"), "reset", {
+                failed = false
+                attempt++
+            })
+            empty -> NativeText(cloudText("暂无建筑", "No buildings"), NativeTextRole.CAPTION,
+                Modifier.padding(8.dp), color = colors.onSurfaceVariant)
+            else -> if (visible) NativeBusy(Modifier.size(18.dp))
         }
-        if(failed)NativeText(ui.text("未能更新，请重试。"),NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.error)
     }
-    // Clear even the closing animation's frame on revocation or a lost session.
-    if(!server.canVisit || !online){LaunchedEffect(Unit){visiting=false};return}
-    val hidden=ui.text("自添加建筑")
-    NativeSheet(Unit.takeIf { visiting },{name},{visiting=false},initiallyExpanded=true){
-        var snapshot by remember { mutableStateOf<SettlementHistory?>(null) }
-        var error by remember { mutableStateOf(false) }
-        var reload by remember { mutableIntStateOf(0) }
-        LaunchedEffect(reload,account,peer){
-            error=false
-            try { snapshot=client.visit(account,peer,library,hidden) }
-            catch(e:CancellationException){throw e}
-            catch(_:Exception){error=true}
+}
+
+@Composable internal fun NativeVillageAccess(
+    account: String, peer: String, server: VillagePermit, online: Boolean,
+    grant: suspend (String, Boolean) -> Boolean,
+) {
+    val ui = LocalNativeUi.current
+    val scope = rememberCoroutineScope()
+    var local by remember(account, peer, server.visit) { mutableStateOf<Boolean?>(null) }
+    var busy by remember(account, peer) { mutableStateOf(false) }
+    var failed by remember(account, peer) { mutableStateOf(false) }
+    NativeToggle(cloudText("分享聚落缩略图", "Share settlement thumbnail"),
+        value = local ?: server.visit, enabled = online && !busy, trailing = {
+            if (busy) NativeBusy(Modifier.size(18.dp))
+            else NativeInfoAction(cloudText("分享聚落缩略图", "Share settlement thumbnail"),
+                ui.text("分享聚落环境、原生蓝图、位置和进度。自添加图纸显示问号。任务名和留言不会分享。"))
+        }) { selected ->
+        if (!busy) {
+            busy = true
+            failed = false
+            scope.launch {
+                try { local = grant(peer, selected) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { failed = true }
+                finally { busy = false }
+            }
         }
-        val book=snapshot
-        if(error) NativeAction(ui.text("重新读取聚落"),{reload++},primary=false,icon="reset")
-        else if(book==null) NativeBusy(Modifier.size(24.dp))
-        else NativeAlbumPanel(book,library,visit=true)
     }
+    if (failed) NativeText(ui.text("未能更新，请重试。"), NativeTextRole.CAPTION,
+        color = MaterialTheme.colorScheme.error)
 }
 
 internal class DesignAccount(val client:CloudSocialClient,val account:String?,val login:()->Unit)

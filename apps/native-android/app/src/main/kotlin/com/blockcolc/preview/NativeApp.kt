@@ -457,7 +457,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     var friendsOpen by rememberSaveable { mutableStateOf(false) }
     val friendAccount = cloudView.account?.optString("id")
     var requestedFriend by rememberSaveable(friendAccount) { mutableStateOf<String?>(null) }
-    val showFriendHouses = cloudView.account?.optBoolean("friendsEnabled") == true
+    val showFriendHouses = cloudView.showFriendHouses
     val openFriendDetails: (String) -> Unit = { peer ->
         requestedFriend = peer
         friendsOpen = true
