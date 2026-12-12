@@ -12,7 +12,21 @@ import com.blockcolc.updates.*
 import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
-internal val releaseBrief: UpdateBrief? = null
+internal val releaseBrief: UpdateBrief? = UpdateBrief(
+    BriefBuild("3.3.0-beta.3", 150),
+    listOf(
+        BriefItem(
+            BriefKind.IMPROVED,
+            BriefCopy("聚落开场", "进入聚落时，镜头从全景向目标推近，减少远近视角之间的跳动。"),
+            BriefCopy("Opening view", "The camera moves in from a wide view of your settlement with fewer jumps in perspective."),
+        ),
+        BriefItem(
+            BriefKind.IMPROVED,
+            BriefCopy("读屏浏览建筑", "用读屏时，可在操作菜单中翻页选择大型聚落的建筑。"),
+            BriefCopy("Browse buildings by page", "Use the screen reader’s actions menu to page through buildings in a large settlement and select one."),
+        ),
+    ),
+)
 
 /**
  * Owned by NativeUpdateController, not by an account, workspace or Activity.
