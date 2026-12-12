@@ -7,14 +7,14 @@ export interface NightReadabilityState {
   exposure: number;
 }
 
-const NIGHT_SKY_FILL = 0x9fb4cc;
-const NIGHT_GROUND_FILL = 0x65768b;
-const NIGHT_HEMISPHERE_INTENSITY = 1.58;
-const NIGHT_EXPOSURE = 1.43;
+const NIGHT_SKY_FILL = 0x8197b8;
+const NIGHT_GROUND_FILL = 0x4f6178;
+const NIGHT_HEMISPHERE_INTENSITY = 1.28;
+const NIGHT_EXPOSURE = 1.12;
 
 /**
- * Lifts scene readability without changing the ephemeris, direct sun, or sky
- * gradient. `lunarInfluence` is already visibility * illuminated fraction,
+ * Keep cool detail in shaded walls without lifting the whole scene to daylight.
+ * `lunarInfluence` is already visibility * illuminated fraction,
  * so moon phase contributes only a small amount over the same no-moon floor.
  */
 export function applyNightReadability<T extends NightReadabilityState>(

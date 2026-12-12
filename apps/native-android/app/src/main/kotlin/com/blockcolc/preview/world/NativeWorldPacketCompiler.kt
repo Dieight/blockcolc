@@ -408,21 +408,21 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             }
             val moonHex=if(dark)0x8AA6CC else 0xB8CCE6
             val keyRgb=blend(rgb(weatherKeyHex),rgb(moonHex),night*0.65f)
-            val keyIntensity=(if(dark)1.62f else 1.88f)*weatherScale*(1f-night*0.34f)
+            val keyIntensity=(if(dark)1.62f else 1.88f)*weatherScale*(1f-night*0.50f)
             val hemiSkyBase=when{
                 weather.kind==NativeWeatherKind.RAIN->if(dark)0x7E96AE else 0xD8E2EC
                 weather.kind==NativeWeatherKind.SNOW->if(dark)0x9CB4CC else 0xEFF4FA
                 weather.kind in setOf(NativeWeatherKind.CLOUDY,NativeWeatherKind.MIST)->if(dark)0x8EA0AE else 0xE8EAE6
                 else->if(dark)0xA4B8CC else 0xFAF8F2
             }
-            val hemiSkyRgb=blend(rgb(hemiSkyBase),rgb(if(dark)0x5C7292 else 0xA8BAD0),night*0.55f)
+            val hemiSkyRgb=blend(rgb(hemiSkyBase),rgb(if(dark)0x5C7292 else 0xA8BAD0),night*0.68f)
             val hemiGround=rgb(if(dark)0x2B332F else 0xCFCBC1)
-            val hemiIntensity=(if(dark)1.32f else 1.24f)*(1f-night*0.24f)
+            val hemiIntensity=(if(dark)1.32f else 1.24f)*(1f-night*0.44f)
             val lights=listOf(
                 SourceLight("DirectionalLight",keyRgb,keyIntensity,keyDir,listOf(0f,0f,0f),true,listOf(0f,0f,0f),0f,0.012f),
                 SourceLight("HemisphereLight",hemiSkyRgb,hemiIntensity,listOf(0f,1f,0f),listOf(0f,0f,0f),false,hemiGround,0f,0f),
             )
-            val exposure=(if(dark)1.28f else 1.18f)*(1f-night*0.12f)*(if(weather.thunderstorm)0.92f else 1f)
+            val exposure=(if(dark)1.28f else 1.18f)*(1f-night*0.20f)*(if(weather.thunderstorm)0.92f else 1f)
             val lighting=SourceLighting(exposure=exposure,clearColor=rgb(clearHex),lights=lights,
                 shadowsEnabled=quality!=NativeLightingQuality.PAPER,pending=emptyList(),fog=null)
             val effects=SurfaceEffects(keyDir.map{-it},keyRgb,rgb(quality.coolColor),quality.faceContrast,0f)
