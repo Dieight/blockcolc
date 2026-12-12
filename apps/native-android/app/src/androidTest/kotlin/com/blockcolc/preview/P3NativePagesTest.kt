@@ -1075,6 +1075,7 @@ class P3NativePagesTest {
             }
             val account = JSONObject().put("id", "lamp-fixture").put("username", "lamp_fixture")
                 .put("sharing", JSONObject()).put("friendsEnabled", true)
+            val fixtureTime = java.time.Instant.now()
             val rows = (1..18).map { i ->
                 val name = "旅人" + i.toString().padStart(2, '0')
                 JSONObject().put("id", "visitor-$i").put("name", name).put("status", "accepted")
@@ -1083,8 +1084,8 @@ class P3NativePagesTest {
                     .apply {
                         if (i == 18) {
                             put("currentName", "阅读")
-                            put("startedAt", "2026-12-12T15:30:00Z")
-                            put("endsAt", "2026-12-12T16:15:00Z")
+                            put("startedAt", fixtureTime.minusSeconds(8 * 60L).toString())
+                            put("endsAt", fixtureTime.plusSeconds(17 * 60L).toString())
                             put("historyRevision", "fixture-day")
                             put("todayActualFocusMs", 2_100_000L)
                         }
@@ -1214,6 +1215,13 @@ class P3NativePagesTest {
                 val before = frame()
                 assertLampInPanel(minimal || focus)
                 screen("friends-$mode-hidden")
+                val density = context.resources.displayMetrics.density
+                if (mode == "single") {
+                    compose.onNodeWithTag("normal-hero-clock").performTouchInput {
+                        swipe(center, center - Offset(0f, 26 * density), durationMillis = 180)
+                    }
+                    compose.onNodeWithText("开始 2 轮").assertIsDisplayed()
+                }
                 val lampTag = if (minimal || focus) "minimal-friend-lantern" else "friend-lantern"
                 compose.onNodeWithTag(lampTag).assertIsDisplayed().performTouchInput { click() }
                 compose.waitUntilAtLeastOneExists(hasText("旅人18"), 10000)
@@ -1284,8 +1292,15 @@ class P3NativePagesTest {
                 compose.waitUntilDoesNotExist(hasTestTag(lampTag), 10000)
                 assertFalse(frame().has("houseTargets"))
                 if (mode == "single") {
+                    compose.onNodeWithText("开始 2 轮").assertIsDisplayed()
                     emit(data)
                     compose.waitUntilAtLeastOneExists(hasTestTag("friend-lantern"), 10000)
+                    compose.onNodeWithContentDescription("切换计时模式").performTouchInput { click() }
+                    compose.onNodeWithTag("normal-hero-clock").performTouchInput {
+                        swipe(center, center - Offset(0f, 20 * density), durationMillis = 180)
+                    }
+                    compose.onNodeWithText("开始专注至", substring = true).assertIsEnabled()
+                    screen("friends-single-adjusted")
                     nav("任务")
                     compose.waitUntilAtLeastOneExists(hasContentDescription("好友"), 10000)
                     screen("friends-task-entry-dark")
