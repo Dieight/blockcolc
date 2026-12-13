@@ -146,18 +146,21 @@ import org.json.JSONObject
 /** Stage changes and terminal clears are immediate. Within one stage the
  * conflated state supplies the newest sample after at most 100 ms, including
  * the tail of a burst followed by an idle network. No timer when unobserved. */
-@Composable private fun NativeCloudController.displayedProgress(): CloudSyncProgress? =
-    produceState(syncProgress.value, this) {
+@Composable private fun NativeCloudController.displayedProgress(): CloudSyncProgress? {
+    var shown by remember(this) { mutableStateOf<CloudSyncProgress?>(null) }
+    LaunchedEffect(this) {
         syncProgress.map { it?.stage }.distinctUntilChanged().collectLatest { stage ->
-            if (stage == null) value = null
+            if (stage == null) shown = null
             else syncProgress.collect { latest ->
                 if (latest?.stage == stage) {
-                    value = latest
+                    shown = latest
                     delay(100)
                 }
             }
         }
-    }.value
+    }
+    return shown
+}
 
 @Composable private fun CloudAccountSync(controller: NativeCloudController, view: CloudView, username: String) {
     val progress = controller.displayedProgress()

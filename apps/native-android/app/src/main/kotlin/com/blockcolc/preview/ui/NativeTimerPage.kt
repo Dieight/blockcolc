@@ -547,18 +547,24 @@ import kotlin.math.roundToInt
             ?: return@DisposableEffect onDispose {}
         val mask = WindowParams.SOFT_INPUT_MASK_ADJUST
         val previous = window.attributes.softInputMode and mask
-        fun adjust(mode: Int) {
-            window.attributes = window.attributes.apply { softInputMode = (softInputMode and mask.inv()) or mode }
-        }
         if (previous == WindowParams.SOFT_INPUT_ADJUST_NOTHING) return@DisposableEffect onDispose {}
-        adjust(WindowParams.SOFT_INPUT_ADJUST_NOTHING)
+        setWindowSoftInputAdjust(window, WindowParams.SOFT_INPUT_ADJUST_NOTHING)
         onDispose {
             if ((window.attributes.softInputMode and mask) == WindowParams.SOFT_INPUT_ADJUST_NOTHING) {
                 // ViewRootImpl keeps the last resolved mode when handed UNSPECIFIED.
                 // This Compose window has no platform scroll container: its default is PAN.
-                if (previous == WindowParams.SOFT_INPUT_ADJUST_UNSPECIFIED) adjust(WindowParams.SOFT_INPUT_ADJUST_PAN)
-                adjust(previous)
+                if (previous == WindowParams.SOFT_INPUT_ADJUST_UNSPECIFIED) {
+                    setWindowSoftInputAdjust(window, WindowParams.SOFT_INPUT_ADJUST_PAN)
+                }
+                setWindowSoftInputAdjust(window, previous)
             }
         }
+    }
+}
+
+@android.annotation.SuppressLint("WrongConstant") // Preserves state/nav bits while replacing SOFT_INPUT_MASK_ADJUST.
+private fun setWindowSoftInputAdjust(window: android.view.Window, adjustMode: Int) {
+    window.attributes = window.attributes.apply {
+        softInputMode = (softInputMode and WindowParams.SOFT_INPUT_MASK_ADJUST.inv()) or adjustMode
     }
 }
