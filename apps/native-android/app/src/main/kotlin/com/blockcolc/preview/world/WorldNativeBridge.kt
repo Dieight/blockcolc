@@ -101,8 +101,14 @@ internal class WorldNativeSheets {
     LaunchedEffect(updateView.notice, canPresent) {
         if (canPresent && updates.claimNotice(updateView.notice)) showAbout()
     }
-    updates.brief.issue?.let { issue ->
-        NativeBriefSheet(issue, canPresent && !s.preferencesReadFailed, brief,
-            updates.brief::claim, updates.brief::visible, updates.brief::closed)
+    val presentation = updates.brief.presentation
+    presentation.issue?.let { issue ->
+        val host = remember(presentation, issue) { Any() }
+        DisposableEffect(presentation, host) { onDispose { presentation.release(host) } }
+        NativeBriefSheet(issue, presentation.available && canPresent && !s.preferencesReadFailed, brief,
+            claim = { presentation.claim(host) },
+            onVisible = { presentation.visible(host) },
+            onClosed = { presentation.visible(host); presentation.release(host) },
+        )
     }
 }

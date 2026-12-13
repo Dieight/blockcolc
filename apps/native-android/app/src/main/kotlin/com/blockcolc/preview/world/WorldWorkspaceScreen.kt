@@ -82,7 +82,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val context=LocalContext.current
     val account = cloudView.account?.optString("id")
     val sheets = remember(runtime, account, s.generation) { WorldNativeSheets() }
-    val brief = rememberSaveable { mutableStateOf(false) }
+    val brief = remember(updates.brief.presentation) { mutableStateOf(false) }
     val construction = cloudView.duration?.visibleFor(account, runtime.committedWorld?.identity?.database, s.generation)
         ?: LocalDurationConstruction.current
     // Only the read-only tour sees these private buildings. The real reports,
