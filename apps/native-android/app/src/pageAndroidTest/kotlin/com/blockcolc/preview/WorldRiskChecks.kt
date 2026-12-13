@@ -133,6 +133,10 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         checkpoint("数据库", "fixture and visible scene matched")
         when (suite) {
             "flow-risk-end" -> controls()
+            "flow-risk-early" -> early()
+            "flow-risk-auto","flow-risk-rest" -> automatic(suite=="flow-risk-auto")
+            "flow-risk-overtime","flow-risk-overtime-long" -> overtime(suite.endsWith("-long"))
+            "flow-risk-cancel" -> preparedCancel()
             "flow-risk-building" -> structure()
             "flow-risk-map" -> planning()
             "flow-risk-locked" -> locked()
@@ -150,6 +154,7 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
                     "flow-risk-protection" -> protection()
                     "flow-risk-audio" -> audio()
                     "flow-risk-files" -> files()
+                    "flow-risk-restore" -> restore()
                     "flow-risk-advanced" -> advanced()
                     "flow-risk-catalog" -> catalog()
                     else -> error("Unknown risk group $suite")
@@ -354,6 +359,54 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         back()
         choose("白噪音", "自然白噪音") { !it.ambience.enabled }
     }
+    private fun restore() {
+        val initial = readWorldWorkspace(test)
+        val file=File.createTempFile("bcw-portable-", ".json", test.targetContext.cacheDir)
+        val uri=android.net.Uri.fromFile(file)
+        try {
+            runtime.export(uri)
+            await("export receipt") { file.length()>2 && latest.message=="备份已导出" && !latest.busy }
+            val exported=com.blockcolc.storage.BackupCodec.read(file.readBytes())
+            check(exported.domain.sha256==initial.domain.sha256)
+            choose("主题","深色") { it.themeMode=="dark" }
+            press("周三")
+            await("distinct state before restore") {
+                !latest.busy && readWorldWorkspace(test).domain.sha256!=initial.domain.sha256
+            }
+            val changed=readWorldWorkspace(test)
+            runtime.import(uri);show("确认恢复")
+            proof("restore-import")
+            press("确认恢复")
+            await("preferences and domain restored",50_000) {
+                latest.importSummary==null && !latest.busy && disk().themeMode=="light" &&
+                    readWorldWorkspace(test).domain.sha256==initial.domain.sha256
+            }
+            checkpoint("导入备份","domain and light theme restored from exported file")
+            if (test.find("搜索设置")==null) {
+                await("new workspace",60_000) {
+                    evidence.targetFor("overview/open")!=null || evidence.targetFor("nav/settings")!=null ||
+                        test.find("搜索设置")!=null
+                }
+                if (test.find("搜索设置")==null) {
+                    if(evidence.targetFor("nav/settings")==null)physical("overview/open")
+                    physical("nav/settings")
+                }
+            }
+            press("本地备份");press("操作回滚")
+            await("before import rollback",25_000) { latest.backupListingReady && latest.roots.any { it.reason=="before-import" } }
+            val rollback=latest.roots.first { it.reason=="before-import" }
+            press(rollback.date ?: rollback.id)
+            show("确认恢复");back()
+            check(readWorldWorkspace(test).domain.sha256==initial.domain.sha256)
+            press(rollback.date ?: rollback.id)
+            press("确认恢复")
+            await("rollback",50_000) {
+                !latest.busy && disk().themeMode=="dark" && readWorldWorkspace(test).domain.sha256==changed.domain.sha256
+            }
+            checkpoint("操作回滚","cancel changed nothing; confirmed rollback restored revised day and dark theme")
+        } finally {file.delete()}
+    }
+
     private fun files() {
         press("登录或创建账户");show("登录并同步");show("云服务条款与隐私说明")
         press("云服务条款与隐私说明");proof("offline-policy");back()
@@ -426,6 +479,114 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
             check(show(label).isVisibleToUser)
             checkpoint("设置目录/" + item.group, item.id)
         }
+    }
+
+    private fun early() {
+        physical("time/arm");physical("timer/start")
+        await("early start") { latest.phase=="FOCUS" }
+        physical("open/end");press("提前完成本轮")
+        show("将当前小任务标为完成，并结束本轮计划？")
+        proof("consequence")
+        press("确认")
+        await("typed completion",40_000) { latest.planId==null && !latest.busy }
+        val doc=readWorldWorkspace(test).domain.json()
+        val rows=doc.getJSONArray("focusHistory")
+        check(rows.length()==1 && rows.getJSONObject(0).getString("status")=="completed-early")
+        val reports=doc.getJSONArray("progressReports")
+        check(reports.length()==1 && reports.getJSONObject(0).getInt("progressBasisPoints")==10_000)
+        checkpoint("提前完成", "one early-finish session, one 100% report")
+    }
+
+    private fun preparedCancel() {
+        val original = readWorldWorkspace(test)
+        check(original.recovery.plan?.id=="cancel-test")
+        physical("cancel/prepared");show("确认")
+        back()
+        check(readWorldWorkspace(test).recovery.plan==original.recovery.plan)
+        physical("cancel/prepared");press("确认")
+        await("prepared plan cancelled") { latest.planId==null && !latest.busy }
+        val after=readWorldWorkspace(test)
+        check(after.recovery.plan==null && after.domain.sha256==original.domain.sha256)
+        checkpoint("取消待启动计划", "cancel prompt, Back, confirm: no fabricated history")
+    }
+
+    private fun automatic(auto: Boolean) {
+        evidence.tap(readyStart(evidence))
+        await("live habit") { latest.phase=="FOCUS" }
+        val first=readWorldWorkspace(test)
+        val session=checkNotNull(first.domain.activeFocusSession()).getString("id")
+        check((first.recovery.automatic!=null)==auto)
+        // A confirmation from the first focus must not control its rest or
+        // interrupt the second focus, even when automatic start is enabled.
+        physical("open/end");press("中断本轮");press("疲劳");show("确认")
+        deadlineTransition(test,evidence,"focus","rest") {
+            latest.phase=="REST" && !visible("确认") && evidence.targetFor("open/end")!=null
+        }
+        val rest=readWorldWorkspace(test)
+        check(rest.domain.activeFocusSession()==null && rest.recovery.plan?.completedSessionIds==listOf(session))
+        checkpoint("焦点过期","prior interruption closed on transition to rest")
+        physical("open/end");press("结束休息");show("确认")
+        if (auto) {
+            deadlineTransition(test,evidence,"rest","auto") {
+                latest.phase=="FOCUS" && !visible("确认") && evidence.targetFor("open/end")!=null
+            }
+        } else {
+            press("确认")
+            await("waiting after ending break",35_000) {
+                latest.timer?.surface==com.blockcolc.presentation.TimerSurface.WAITING
+            }
+            check(readWorldWorkspace(test).domain.activeFocusSession()==null)
+            evidence.tap(readyStart(evidence))
+        }
+        await("second distinct session",18_000) {
+            latest.phase=="FOCUS" && readWorldWorkspace(test).domain.activeFocusSession()?.let { it.getString("id")!=session } == true
+        }
+        checkpoint("连续专注",if(auto)"automatic after rest" else "manually ended rest; waited for user start")
+        physical("open/end");press("取消整个计划");press("其他");show("确认")
+        proof("retain")
+        press("确认")
+        await("cancel remaining habit plan") { latest.planId==null && !latest.busy }
+        val after=readWorldWorkspace(test)
+        val rows=after.domain.json().getJSONArray("focusHistory")
+        check(after.recovery.automatic==null && rows.length()==2 &&
+            rows.getJSONObject(0).getString("id")==session && rows.getJSONObject(0).getString("status")=="completed" &&
+            rows.getJSONObject(1).getString("status")=="interrupted" && rows.getJSONObject(1).getString("interruptionCategory")=="other")
+        checkpoint("取消整个计划","completed round retained; current interrupted once; continuation revoked")
+    }
+
+    private fun overtime(long: Boolean) {
+        evidence.tap(readyStart(evidence))
+        await("extension start") { latest.phase=="FOCUS" }
+        val first = readWorldWorkspace(test).recovery.plan
+        check(first?.extendAfterPlan==true)
+        physical("open/end");press("提前完成本轮");show("确认")
+        deadlineTransition(test,evidence,"scheduled","extension") {
+            latest.timer?.extensionStartedAt!=null && !visible("确认") && evidence.targetFor("open/end")!=null
+        }
+        val facts=readWorldWorkspace(test).domain
+        val current=checkNotNull(facts.activeFocusSession())
+        val start=com.blockcolc.domain.DomainTime.millis(current.getString("startedAt"))
+        val duration=current.getLong("plannedDurationMs")
+        check(facts.json().getJSONArray("focusHistory").length()==1)
+        physical("open/end");show("完成加时")
+        check(!visible("中断本轮") && !visible("取消整个计划") && noFrost())
+        proof("extension")
+        press("完成加时");show("确认")
+        if (long) {
+            val until = start+(duration+1)/2+1800-System.currentTimeMillis()
+            if (until>0) SystemClock.sleep(until)
+        }
+        check((System.currentTimeMillis()-start >= (duration+1)/2)==long)
+        press("确认")
+        await("finish extension",35_000) { latest.planId==null && !latest.busy }
+        val saved=readWorldWorkspace(test)
+        val rows=saved.domain.json().getJSONArray("focusHistory")
+        check(rows.length()==2 && saved.domain.activeFocusSession()==null)
+        check(rows.getJSONObject(0).getString("status")=="completed")
+        val tail=rows.getJSONObject(1)
+        check(tail.getString("id")==current.getString("id"))
+        check(tail.getString("status")==if(long)"completed" else "interrupted")
+        checkpoint("完成加时",tail.getString("status")+"; checked half-round threshold")
     }
 
     private fun controls() {
@@ -624,7 +785,15 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         show("重命名小任务");back();show("第一章")
         check(readWorldWorkspace(test).domain.sha256==before)
         press("新增小任务")
-        test.setText("新增小任务","第二章")
+        // The header and input have the same visible name. Only edit the
+        // accessible text field actually focused by the production editor.
+        await("new subtask editor") { test.nodes().any { it.isEditable && it.isVisibleToUser && it.isFocused } }
+        val editor = test.nodes().single { it.isEditable && it.isVisibleToUser && it.isFocused }
+        val value = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"第二章")
+        }
+        check(editor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value))
+        await("new subtask draft") { test.nodes().any { it.isEditable && it.text?.toString()=="第二章" } }
         test.worldUi {
             test.targetContext.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(
                 test.activity.window.decorView.windowToken, 0)

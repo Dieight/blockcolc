@@ -164,6 +164,12 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
                 check(!battery.contains("UPDATES STOPPED")) { "An existing simulated charging state is in use; use a fresh test device" }
                 shell("cmd battery unplug")
                 unpluggedByTest = true
+                // AVDs send the charging broadcast asynchronously. PowerManager
+                // ignores a saver request while it still considers AC connected.
+                await("emulator power service observed unplug") {
+                    shell("dumpsys power").contains("mIsPowered=false")
+                }
+                SystemClock.sleep(1000)
             }
             shell("cmd power set-mode 1")
         }

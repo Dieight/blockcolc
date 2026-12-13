@@ -99,10 +99,21 @@ internal fun prepareImmersiveWorkspace(test: ImmersivePageInstrumentation) {
     val preferences = ClientPreferences(interfaceStyle=style, reduceMotion=false, quickNotesEnabled=true,
         focusMinutes=if(minimal)2 else 25, breakMinutes=if(minimal)1 else 5,
         minimalMode=minimal, lightingQuality=if(cinematic)"cinematic"else"paper",
+        autoContinueFocus=suite=="flow-risk-auto",
+        autoExtendFocus=suite=="flow-risk-overtime" || suite=="flow-risk-overtime-long",
         fontStyle=if(cinematic)"mixed"else ClientPreferences().fontStyle, themeMode="light")
     initializePageWorkspace(test, document, preferences) { coordinator ->
-        if (suite == "flow-risk-completion")
-            coordinator.confirm("plan-seed", PlanRequest("finish-test", "work", "first", PlanMode.ROUNDS, 1, 45_000L, 0L), clock)
+        when (suite) {
+            "flow-risk-completion" ->
+                coordinator.confirm("plan-seed", PlanRequest("finish-test", "work", "first", PlanMode.ROUNDS, 1, 45_000L, 0L), clock)
+            "flow-risk-auto", "flow-risk-rest" ->
+                coordinator.confirm("plan-seed", PlanRequest("auto-test", "habit", null, PlanMode.ROUNDS, 2, 45_000L, 35_000L), clock)
+            "flow-risk-overtime","flow-risk-overtime-long" ->
+                coordinator.confirm("plan-seed", PlanRequest("extend-test", "habit", null, PlanMode.ROUNDS, 1, 45_000L, 0L, extendAfterPlan=true), clock)
+            "flow-risk-cancel" ->
+                coordinator.confirm("plan-seed", PlanRequest("cancel-test", "work", "first", PlanMode.MARATHON, 2, 45_000L, 30_000L,
+                    exactEndAt=com.blockcolc.domain.DomainTime.format(clock+180_000)), clock)
+        }
         if (suite !in setOf("flow-control","flow-draft","flow-input","flow-backup","flow-rotation","flow-friends") && suite?.startsWith("flow-risk-") != true) {
             val mode = when (suite) {
                 "flow-marathon", "flow-phase-switch" -> PlanMode.MARATHON
@@ -423,7 +434,7 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
             }
             if (haveSurface && firstOwnerAt != null && f?.optString("interfaceShot") == "FOCUS" &&
                 f.optBoolean("surfaceValid") && f.optBoolean("swapReady") &&
-                objects.any { it.id == "clock/focus" && it.action == "clock" }) {
+                objects.any { it.id == "clock/focus" && it.action == "open/end" }) {
                 physicalClock = true
                 break
             }

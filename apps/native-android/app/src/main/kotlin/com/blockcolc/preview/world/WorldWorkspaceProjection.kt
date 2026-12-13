@@ -13,6 +13,18 @@ import com.blockcolc.world.WorldInterfaceSite
 import java.time.LocalDate
 import java.util.Locale
 
+/** A question about this round cannot be answered on behalf of a later one. */
+internal data class WorldFocusBoundary(
+    val plan: String?, val phase: TimerSurface, val due: String?, val completed: Int, val extension: String?
+) {
+    constructor(timer: TimerPresentation): this(
+        timer.planId, timer.surface, timer.deadline, timer.completedRounds, timer.extensionStartedAt
+    )
+    fun matches(timer: TimerPresentation?) = timer != null && plan == timer.planId &&
+        phase == timer.surface && due == timer.deadline && completed == timer.completedRounds &&
+        extension == timer.extensionStartedAt
+}
+
 /** Ephemeral choices. The SQLite actor remains the sole owner of plans, notes and progress. */
 internal data class WorldWorkspaceDraft(
     val section:String="", val offset:Int=0, val project:String?=null, val task:String?=null,
@@ -24,7 +36,7 @@ internal data class WorldWorkspaceDraft(
     val quickMinutes:Int?=null, val previewMinutes:Int?=null, val armed:Boolean=false, val fromOverview:Boolean=false,
     val galleryBuilding:String?=null, val galleryPeriod:Boolean=false, val galleryOrigin:String?=null,
     val countdownName:String?=null, val startingQuick:Boolean=false,
-    val confirmOrigin:String="",
+    val confirmOrigin:String="", val focusBoundary:WorldFocusBoundary?=null,
     val editBlueprint:String="builtin-small-workshop", val createHabit:Boolean=false, val roomItem:String?=null,
 )
 
@@ -130,9 +142,9 @@ internal object WorldWorkspaceProjection {
                 if(timer?.surface==TimerSurface.REST)b.action("end/rest","结束休息","End break")
                 else {
                     b.action("end/complete",if(timer?.extensionStartedAt!=null)"完成加时"else"提前完成本轮",if(timer?.extensionStartedAt!=null)"Finish overtime"else"Finish round early")
-                    b.action("end/interrupt","中断本轮","Interrupt round")
+                    if(timer?.extensionStartedAt==null)b.action("end/interrupt","中断本轮","Interrupt round")
                 }
-                if(timer?.mayCancelRunning==true)b.action("end/cancel","取消整个计划","Cancel plan")
+                if(timer?.mayCancelRunning==true && timer.extensionStartedAt==null)b.action("end/cancel","取消整个计划","Cancel plan")
                 b.action("style/classic","经典界面","Classic");b.back()}
             section=="plan"->timer(b,now)
             section=="owner"->{b.display(b.tr("选择施工项目","Choose a project"));b.entries(s.choices){p,_->b.item("owner/"+p.id,p.title,if(p.habit)b.tr("习惯","Habit")else"",selected=p.id==selectedProject(s,draft)?.id)};b.back()}

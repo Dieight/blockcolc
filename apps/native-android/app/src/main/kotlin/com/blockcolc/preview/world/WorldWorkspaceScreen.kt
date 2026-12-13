@@ -181,7 +181,11 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     }
     val shared=memory.report.value.takeIf{it.planId.isNotEmpty() && it.planId==s.reportPool?.planId}
     val sharedTask=LocalSelectedFocusTask.current
-    val editing=memory.draft
+    val previousDraft=memory.draft
+    val editing=WorldWorkspaceActions.expireFocusQuestion(previousDraft,s.timer)
+    if (editing !== previousDraft) SideEffect {
+        if (memory.draft === previousDraft) memory.draft=editing
+    }
     val task=if(page=="timer"&&editing.section.isEmpty()&&(editing.project==null||editing.project==s.activeProject))
         sharedTask?.value?:editing.task else editing.task
     val currentDraft=editing.copy(report=shared?:editing.report,task=task)
@@ -226,12 +230,11 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val changingWorld=openingReleased&&!openingFailed&&(backdrop.replacingWorld||
         backdrop.requestedSettlement!=null||backdrop.requestedQuality!=null||
         backdrop.requestedNarrative!=null||backdrop.requestedBackdrop!=null)
-    val worldInput=unobstructed && !floating && openingReleased && frameReady && !changingWorld && !openingFailed && pageDepth==WorldPageDepth.WORLD &&
-        activeSheet==null
+    val worldInput=unobstructed && !floating && openingReleased && frameReady && !changingWorld && !openingFailed && pageDepth==WorldPageDepth.WORLD
     // A measured, local clock is already usable while the GPU is building the town.
     // World controls continue to require a presented frame. Never queue an early hit.
     val earlyClock = unobstructed && !openingReleased && s.ready && foreground && page == "timer" &&
-        !openingFailed && !floating && activeSheet == null && pageDepth == WorldPageDepth.WORLD
+        !openingFailed && !floating && pageDepth == WorldPageDepth.WORLD
     // A replacement surface or a modal can revoke input before Android sends CANCEL.
     LaunchedEffect(worldInput, earlyClock) {
         if (!worldInput && !earlyClock && memory.draft.previewMinutes != null) {
