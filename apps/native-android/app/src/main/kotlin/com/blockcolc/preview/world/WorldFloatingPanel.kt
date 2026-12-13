@@ -41,7 +41,7 @@ internal fun WorldInterfaceScene.isFloatingChoice(section: String): Boolean =
     val ui = LocalNativeUi.current
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
-    val safe = WindowInsets.safeDrawing.union(WindowInsets.ime)
+    val safe = WindowInsets.safeDrawing.union(WindowInsets.systemGestures).union(WindowInsets.ime)
     val roof = remember(controls) { mutableStateOf<WorldRoof?>(null) }
     DisposableEffect(controls) {
         val stop = controls?.observePanelAnchor { roof.value = it }

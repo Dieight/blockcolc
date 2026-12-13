@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -77,12 +78,15 @@ private class DrawnCaption {
     }
     val density = LocalDensity.current
     val insets = WindowInsets.safeDrawing
+    val gestures = WindowInsets.systemGestures
     val direction = LocalLayoutDirection.current
     val lettering = remember(font, density) { ScreenLettering(font, density.density, density.fontScale) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewport = WorldSafeArea(constraints.maxWidth, constraints.maxHeight, density.density,
             insets.getLeft(density, direction), insets.getTop(density),
-            insets.getRight(density, direction), insets.getBottom(density), density.fontScale)
+            insets.getRight(density, direction), insets.getBottom(density), density.fontScale,
+            WorldGestureEdges(gestures.getLeft(density, direction), gestures.getTop(density),
+                gestures.getRight(density, direction), gestures.getBottom(density)))
         val prior = remember(viewport, scene.shot, scene.buildingId) { DrawnCaption() }
         val layout = remember(scene, viewport, horizon) {
             WorldScreenLayout.arrange(scene, viewport, horizon, prior.target)

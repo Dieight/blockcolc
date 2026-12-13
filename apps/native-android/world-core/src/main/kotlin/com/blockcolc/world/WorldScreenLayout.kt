@@ -9,8 +9,13 @@ import kotlin.math.min
 data class WorldSafeArea(
     val width: Int, val height: Int, val density: Float,
     val left: Int = 0, val top: Int = 0, val right: Int = 0, val bottom: Int = 0,
-    val fontScale: Float = 1f
+    val fontScale: Float = 1f,
+    val gestures: WorldGestureEdges = WorldGestureEdges()
 )
+
+/** Coordinates are relative to the same viewport, NOT additional padding.
+ * A system back gesture can claim a strip wider than the visible system bars. */
+data class WorldGestureEdges(val left:Int=0, val top:Int=0, val right:Int=0, val bottom:Int=0)
 
 data class WorldRoof(
     val id: String, val left: Float, val top: Float, val right: Float, val bottom: Float,
@@ -99,9 +104,16 @@ data class WorldScreenLayout(
             val bright = scene.shot == WorldInterfaceShot.OVERVIEW || world.light
             if (width <= 0 || height <= 0) return WorldScreenLayout(scene, emptyList(), bright)
             val compact = height < 420f
-            val margin = min(width * .0625f, if (width >= 600f) 40f else 24f)
-            val top = if (compact) 4f else min(height * .034f, 32f)
-            val footer = height - if (compact) 8f else min(48f, height * .057f)
+            // Reuse the visual gutter before reserving extra pixels. Adding
+            // both in full would undersize the five overview actions on phones.
+            val gesture = area.gestures
+            fun guard(edge:Int, covered:Int) = if (edge > covered) (edge-covered)/d + 2f else 0f
+            val sideGuard = max(guard(gesture.left,area.left),guard(gesture.right,area.right))
+            val margin = max(sideGuard,min(width * .0625f, if (width >= 600f) 40f else 24f))
+                .coerceAtMost(width * .24f)
+            val top = max(guard(gesture.top,area.top),if (compact) 4f else min(height * .034f, 32f))
+            val footer = height - max(guard(gesture.bottom,area.bottom),
+                if (compact) 8f else min(48f, height * .057f))
             val available = width - margin * 2
             val textScale = area.fontScale.coerceIn(1f, 1.5f)
             var opacity = 1f
