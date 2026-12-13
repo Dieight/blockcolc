@@ -135,6 +135,10 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
             "flow-risk-end" -> controls()
             "flow-risk-building" -> structure()
             "flow-risk-map" -> planning()
+            "flow-risk-locked" -> locked()
+            "flow-risk-completion" -> completion()
+            "flow-risk-cycle" -> cycle()
+            "flow-risk-construction" -> constructionMenu()
             else -> {
                 settings()
                 when (suite) {
@@ -319,11 +323,16 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         checkpoint("日期倒计时", "date sheet save and remove")
         closePopup("目标日期")
         openPopup("生日祝福","启用生日祝福")
-        press("启用生日祝福");show("月份");proof("nested-date")
+        press("启用生日祝福")
+        await("birthday date or setup") { visible("月份") || visible("日期") }
+        if (visible("月份")) press("保存")
+        show("日期")
+        val saved = latest.workspace?.settings?.birthday
+        press("日期");show("月份");proof("nested-date")
         back()
         await("return to birthday popup") { visible("启用生日祝福") && noFrost() }
-        check(latest.workspace?.settings?.birthday?.enabled == false)
-        press("启用生日祝福");press("保存")
+        check(latest.workspace?.settings?.birthday == saved)
+        press("日期");show("月份");press("保存")
         await("birthday saved") { latest.workspace?.settings?.birthday?.enabled == true && visible("日期") }
         press("启用生日祝福")
         await("birthday disabled") { latest.workspace?.settings?.birthday?.enabled == false }
@@ -357,8 +366,10 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         for (key in listOf("操作回滚", "每日合并备份")) {
             press(key)
             await("backup list loaded", 25_000) { latest.backupListingReady }
-            show("暂无可恢复备份")
-            checkpoint(key, "empty listing")
+            val entries = latest.roots.filter { (it.kind == "daily") == (key == "每日合并备份") }
+            if (entries.isEmpty()) show("暂无可恢复备份")
+            else show(entries.first().let { it.date ?: it.id })
+            checkpoint(key, "visible list: " + entries.size)
             press(key)
         }
         openPopup("每日合并备份说明","每日合并备份")
@@ -478,6 +489,121 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         show("习惯周期")
         check(!visible("新增小任务"))
         checkpoint("建筑结构", "habit cycle; regular-only add hidden")
+    }
+
+    private fun locked() {
+        tasks()
+        await("recorded project locked") {
+            latest.workspace?.projects?.single { it.id == "work" }?.structureLocked == true
+        }
+        val before = readWorldWorkspace(test).domain.json()
+        val work = before.getJSONArray("projects").let { a -> List(a.length()) { a.getJSONObject(it) } }
+            .single { it.getString("id") == "work" }
+        check(work.getBoolean("subtaskStructureLocked"))
+        press("编辑施工清单")
+        show("重命名")
+        check(!visible("新增小任务") && !visible("删除小任务"))
+        proof("locked")
+        press("重命名")
+        test.setText("名称","第一章修订")
+        press("保存")
+        await("rename without changing progress") {
+            latest.projects.single { it.id == "work" }.tasks.single().let {
+                it.title == "第一章修订" && it.progress == 2500
+            } && !latest.busy
+        }
+        check(readWorldWorkspace(test).domain.json().getJSONArray("progressReports").toString() ==
+            before.getJSONArray("progressReports").toString())
+        checkpoint("锁定建筑", "25%; no add/delete, rename preserved progress and reports")
+    }
+    private fun completion() {
+        evidence.tap(readyStart(evidence))
+        await("live focus") { latest.phase == "FOCUS" }
+        val before = readWorldWorkspace(test)
+        check(before.recovery.plan?.projectId == "work")
+        deadlineTransition(test, evidence, "focus", "report") { visible("完成小任务") && latest.phase == "REPORT" }
+        press("完成小任务")
+        await("building completed", 40_000) {
+            latest.planId == null && !latest.busy && latest.projects.any { it.id=="work" && it.status=="monument" }
+        }
+        val saved = readWorldWorkspace(test).domain
+        val world = saved.json()
+        val projects = world.getJSONArray("projects")
+        val work = List(projects.length()) { projects.getJSONObject(it) }.single { it.getString("id")=="work" }
+        check(work.getString("status")=="monument" && work.getBoolean("subtaskStructureLocked"))
+        check(world.getJSONArray("focusHistory").length()==1 &&
+            world.getJSONArray("progressReports").getJSONObject(0).getInt("progressBasisPoints")==10000)
+        proof("monument")
+        test.stopActivity()
+        test.launch()
+        await("resumed after completion",90_000) {
+            latest.ready && evidence.worldInputReady() && readWorldFrame(test)?.let(::worldTravelSettled)==true
+        }
+        check(readWorldWorkspace(test).domain.sha256==saved.sha256)
+        checkpoint("建筑竣工", "one live round reached 100%; monument persisted across reopen")
+    }
+    private fun cycle() {
+        press("任务")
+        show("选择下一栋建筑")
+        val previous = readWorldWorkspace(test).domain.json()
+        check(previous.getJSONArray("habitBuildings").length()==1)
+        val report = previous.getJSONArray("habitBuildings").getJSONObject(0)
+        check(report.getJSONArray("focusSessionIds").length()==10)
+        press("选择下一栋建筑")
+        show("选择建筑蓝图")
+        val target = "builtin-small-workshop"
+        val item = latest.blueprints.items.first { it.id==target }
+        val label = latest.uiResources?.text("zh-CN", item.displayName) ?: item.displayName
+        if (!visible(label)) press("村史第一卷")
+        press(label)
+        press("自动选址")
+        show("在这里建造")
+        press("旋转 90°")
+        proof("cycle-placement")
+        back()
+        show("确认选择")
+        check(readWorldWorkspace(test).domain.json().getJSONArray("habitBuildings").length()==1)
+        press("确认选择")
+        await("cycle 2", 40_000) {
+            latest.workspace?.projects?.single { it.id == "habit" }?.let { it.habitCycle==2 && !it.awaitingBuilding } == true &&
+                !latest.busy
+        }
+        val after = readWorldWorkspace(test).domain.json()
+        val rows = after.getJSONArray("projects")
+        val habit = List(rows.length()) { rows.getJSONObject(it) }.single { it.getString("id")=="habit" }
+        check(habit.getString("blueprintId")==target)
+        check(after.getJSONArray("habitBuildings").toString()==previous.getJSONArray("habitBuildings").toString())
+        check(habit.getJSONObject("habit").getJSONArray("completedFocusSessionIds").length()==0)
+        checkpoint("习惯建筑", "10 completed session fixture; site cancellation, second blueprint and sealed first cycle")
+    }
+    private fun constructionMenu() {
+        physical("overview/open");physical("nav/tasks")
+        press("施工清单");press("写作工程")
+        press("施工清单")
+        await("subtasks anchored") { visible("第一章") && visible("新增小任务") && noFrost() }
+        proof("subtasks")
+        press("第一章")
+        await("task actions anchored") { visible("重命名小任务") && visible("删除小任务") && noFrost() }
+        val before = readWorldWorkspace(test).domain.sha256
+        press("删除小任务")
+        show("确认")
+        await("destructive confirmation on protected page") { !noFrost() }
+        press("取消")
+        await("task restored") { visible("重命名小任务") && noFrost() }
+        check(readWorldWorkspace(test).domain.sha256==before)
+        checkpoint("世界施工菜单", "compact actions anchored; guarded delete cancelled")
+        back();show("第一章")
+        press("新增小任务")
+        test.setText("新增小任务","第二章")
+        test.worldUi {
+            test.targetContext.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(
+                test.activity.window.decorView.windowToken, 0)
+        }
+        press("保存")
+        await("second task committed") {
+            latest.projects.single { it.id=="work" }.tasks.map { it.title }==listOf("第一章","第二章")
+        }
+        checkpoint("世界施工菜单", "added subtask through native editor")
     }
     private fun planning() {
         tasks()

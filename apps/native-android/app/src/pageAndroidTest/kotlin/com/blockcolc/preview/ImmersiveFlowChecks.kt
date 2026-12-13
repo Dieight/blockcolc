@@ -69,17 +69,40 @@ internal fun prepareImmersiveWorkspace(test: ImmersivePageInstrumentation) {
             "blueprintId" to "builtin-small-workshop","subtasks" to JSONArray().put(JSONObject().put("id","first").put("title","第一章"))),
     )
     for (command in cmds) {
-        val result = DomainEngine.execute(document, command, clock)
+        val result = DomainEngine.execute(document, command, if (suite in setOf("flow-risk-cycle","flow-risk-locked")) clock - 7_200_000L else clock)
         check(result.ok) { result.error.toString() }
         document = result.state
     }
-    val style = if (suite in setOf("flow-draft","flow-control","flow-risk-building","flow-risk-map")) "classic" else "immersive"
+    // Seed prior history via normal domain commands. The current round and
+    // every editing operation below still go through the production controls.
+    if (suite == "flow-risk-cycle" || suite == "flow-risk-locked") {
+        val cycle = suite == "flow-risk-cycle"
+        fun execute(at: Long, name: String, vararg args: Pair<String, Any>) {
+            val result = DomainEngine.execute(document, DomainEngine.command(name, *args), at)
+            check(result.ok) { result.error.toString() }
+            document = result.state
+        }
+        if (cycle) execute(clock - 7100_000L, "SwitchActiveProject", "projectId" to "habit")
+        repeat(if (cycle) 10 else 1) { i ->
+            val start = clock - 7000_000L + i * 65_000L
+            val id = "saved-session-$i"
+            execute(start, "StartFocus", "sessionId" to id, "subtaskId" to if (cycle) JSONObject.NULL else "first",
+                "plannedDurationMs" to 60_000)
+            execute(start + 60_000, "CompleteFocus")
+            if (!cycle) execute(start + 60_100, "ReportSubtaskProgress", "reportId" to "prior-report",
+                "focusSessionIds" to JSONArray(listOf(id)), "subtaskId" to "first", "progressBasisPoints" to 2500)
+        }
+    }
+    val style = if (suite in setOf("flow-draft","flow-control","flow-risk-building","flow-risk-map",
+        "flow-risk-cycle", "flow-risk-locked")) "classic" else "immersive"
     val cinematic = suite == "flow-friends" || suite == "flow-regular"
     val preferences = ClientPreferences(interfaceStyle=style, reduceMotion=false, quickNotesEnabled=true,
         focusMinutes=if(minimal)2 else 25, breakMinutes=if(minimal)1 else 5,
         minimalMode=minimal, lightingQuality=if(cinematic)"cinematic"else"paper",
         fontStyle=if(cinematic)"mixed"else ClientPreferences().fontStyle, themeMode="light")
     initializePageWorkspace(test, document, preferences) { coordinator ->
+        if (suite == "flow-risk-completion")
+            coordinator.confirm("plan-seed", PlanRequest("finish-test", "work", "first", PlanMode.ROUNDS, 1, 45_000L, 0L), clock)
         if (suite !in setOf("flow-control","flow-draft","flow-input","flow-backup","flow-rotation","flow-friends") && suite?.startsWith("flow-risk-") != true) {
             val mode = when (suite) {
                 "flow-marathon", "flow-phase-switch" -> PlanMode.MARATHON
