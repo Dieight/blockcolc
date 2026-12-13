@@ -36,6 +36,9 @@ import com.blockcolc.cloud.AccountPreferenceOutbox
 import com.blockcolc.cloud.CloudFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -67,18 +70,21 @@ import org.json.JSONObject
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).navigationBarsPadding()
         .padding(horizontal=16.dp).heightIn(min=68.dp),contentAlignment=Alignment.Center){
         val compact=maxWidth<(if(english)380.dp else 310.dp)||LocalDensity.current.fontScale>1.25f
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-            Row(Modifier.weight(1f).semantics{liveRegion=LiveRegionMode.Polite},verticalAlignment=Alignment.CenterVertically,
-                horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                if(!compact)NativeMotionGlyph("cloud",0,Modifier.size(20.dp),color.onError)
-                Text(cloudText("云同步未完成","Cloud sync incomplete"),color=color.onError,
-                    style=MaterialTheme.typography.bodyLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
+        Column(Modifier.fillMaxWidth()){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                Row(Modifier.weight(1f).semantics{liveRegion=LiveRegionMode.Polite},verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    if(!compact)NativeMotionGlyph("cloud",0,Modifier.size(20.dp),color.onError)
+                    Text(cloudText("云同步未完成","Cloud sync incomplete"),color=color.onError,
+                        style=MaterialTheme.typography.bodyLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
+                CompositionLocalProvider(LocalContentColor provides color.onError){
+                    FormalTextAction(retryLabel,if(compact)"" else "reset",controller::refresh,enabled=!view.busy,
+                        maxLines=1,pending=updating,disabledColor=color.onError.copy(alpha=.8f))
+                    FormalTextAction(cloudText("忽略","Ignore"),if(compact)"" else "close",controller::ignoreSyncIssue,maxLines=1)
+                }
             }
-            CompositionLocalProvider(LocalContentColor provides color.onError){
-                FormalTextAction(retryLabel,if(compact)"" else "reset",controller::refresh,enabled=!view.busy,
-                    maxLines=1,pending=updating,disabledColor=color.onError.copy(alpha=.8f))
-                FormalTextAction(cloudText("忽略","Ignore"),if(compact)"" else "close",controller::ignoreSyncIssue,maxLines=1)
-            }
+            if(updating)controller.displayedProgress()?.let{NativeCloudProgress(it,onError=true)}
         }
     }
 }
@@ -137,8 +143,34 @@ import org.json.JSONObject
     Text(message,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
 }
 
+/** Stage changes and terminal clears are immediate. Within one stage the
+ * conflated state supplies the newest sample after at most 100 ms, including
+ * the tail of a burst followed by an idle network. No timer when unobserved. */
+@Composable private fun NativeCloudController.displayedProgress(): CloudSyncProgress? =
+    produceState(syncProgress.value, this) {
+        syncProgress.map { it?.stage }.distinctUntilChanged().collectLatest { stage ->
+            if (stage == null) value = null
+            else syncProgress.collect { latest ->
+                if (latest?.stage == stage) {
+                    value = latest
+                    delay(100)
+                }
+            }
+        }
+    }.value
+
+@Composable private fun CloudAccountSync(controller: NativeCloudController, view: CloudView, username: String) {
+    val progress = controller.displayedProgress()
+    val choosing = view.choiceRequired && (view.working(CloudAction.USE_CLOUD) || view.working(CloudAction.REPLACE_CLOUD))
+    NativeInlineAction(username, controller::refresh, "reset", cloudText("立即同步", "Sync now"),
+        pending = view.working(CloudAction.SYNC) || (progress != null && view.receipt?.result != CloudResult.WORKING),
+        enabled = !view.busy && progress == null,
+        description = { if (progress == null) CloudWorkspaceFeedback(view) })
+    if (!choosing) progress?.let { NativeCloudProgress(it) }
+}
+
 @Composable private fun CloudWorkspaceFeedback(view:CloudView){
-    val receipt=view.receipt
+    val receipt=view.receipt?.takeUnless{it.result==CloudResult.COMPLETE&&view.error!=null}
     val label=when(receipt?.result){
         CloudResult.WORKING->when(receipt.action){
             CloudAction.USE_CLOUD,CloudAction.REPLACE_CLOUD->cloudText("正在替换工作区…","Replacing workspace…")
@@ -270,8 +302,7 @@ import org.json.JSONObject
             if(view.error=="LOCAL_CREDENTIALS_UNAVAILABLE")NativeAction(tr("退出本机账户","Sign out on this device"),controller::logout,Modifier.fillMaxWidth(),primary=false)
         }else{
             val account=view.account
-            NativeInlineAction(account.optString("username"),controller::refresh,"reset",tr("立即同步","Sync now"),
-                pending=view.working(CloudAction.SYNC),enabled=!view.busy,description={CloudWorkspaceFeedback(view)})
+            CloudAccountSync(controller,view,account.optString("username"))
             NativeSeparator()
             NativeSettingLink(tr("修改密码","Change password"),{passwordOpen=true})
             if(view.choiceRequired){
@@ -283,6 +314,7 @@ import org.json.JSONObject
                 for((strategy,action,label)in choices){
                     val working=view.working(action)
                     NativeInlineAction(label,{controller.choose(strategy)},"check",enabled=!view.busy,pending=working)
+                    if(working)controller.displayedProgress()?.let{NativeCloudProgress(it)}
                 }
             }
             NativeSeparator()

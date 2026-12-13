@@ -19,6 +19,7 @@ internal class CloudSyncEngine(
     private val context: Context,
     private val runtime: PreviewRuntime,
     private val assetCache: CloudAssetCache,
+    private val progress: CloudSyncTracker,
     private val resourceChoices: () -> CloudResourceChoices,
     private val api: (path: String, method: String, body: JSONObject?, timeoutMillis: Long?) -> JSONObject,
     private val fetchHead: () -> JSONObject,
@@ -66,12 +67,25 @@ internal class CloudSyncEngine(
         }
     }
 
+    private fun hashEntries(entries: Map<String, String>): Map<String, String> {
+        var done = 0
+        progress.stage(SyncStage.VERIFYING, done, entries.size)
+        return entries.mapValues { (_, wire) ->
+            val hash = StrictJson.sha(wire)
+            done++
+            if (done % 32 == 0 || done == entries.size) progress.stage(SyncStage.VERIFYING, done, entries.size)
+            hash
+        }
+    }
+
     fun sync(
         strategy: String? = null,
         takeover: Boolean = false,
         header: JSONObject? = null,
         profile: Boolean = true,
-    ): CloudResult {
+    ): CloudResult = progress.track { synchronize(strategy, takeover, header, profile) }
+
+    private fun synchronize(strategy: String?, takeover: Boolean, header: JSONObject?, profile: Boolean): CloudResult {
         val login = currentSession() ?: throw CloudFailure("UNAUTHORIZED")
         val dirtyAtStart = readLocalChanges()
         val focusAtStart = startFocusUpload()
@@ -87,6 +101,7 @@ internal class CloudSyncEngine(
             status = fetchHead()
             adoptHead(status)
         }
+        progress.stage(SyncStage.PREPARING)
         val local = runtime.cloudCapture(login.account).get()
         val encoded = localEntries(local)
         val previous = local.baseline
@@ -142,12 +157,12 @@ internal class CloudSyncEngine(
             }
         }
         applyDelta(incoming, remote)
-        var hashes = incoming.mapValues { StrictJson.sha(it.value) }
+        var hashes = hashEntries(incoming)
         if (!CloudWorkspace.matchesPackages(hashes, packageHeads(remote))) {
             remote = api("sync/pull", "POST", JSONObject().put("known", JSONObject()), null)
             incoming.clear()
             applyDelta(incoming, remote)
-            hashes = incoming.mapValues { StrictJson.sha(it.value) }
+            hashes = hashEntries(incoming)
             if (!CloudWorkspace.matchesPackages(hashes, packageHeads(remote))) throw CloudFailure("CLOUD_PACKAGE_DIGEST")
             preserveLocal = true
         }
@@ -164,7 +179,12 @@ internal class CloudSyncEngine(
             packageHeads(remote),
         )
         if (incoming != encoded.entries || takeover) {
-            val document = CloudWorkspace.join(incoming, assetCache::download)
+            progress.stage(SyncStage.ASSEMBLING)
+            val document = CloudWorkspace.joinWithAssetProgress(incoming) { key, completed, total ->
+                assetCache.download(key, completed, total).also {
+                    if (completed + 1 == total) progress.stage(SyncStage.ASSEMBLING)
+                }
+            }
             var recovery = CloudWorkspace.recovery(incoming, document)
             val replaced = previous != null && previous.epoch != baseline.epoch
             val targetGeneration = if (replaced) Math.addExact(local.token.replacementGeneration, 1) else local.token.replacementGeneration
@@ -186,6 +206,7 @@ internal class CloudSyncEngine(
             val preferences = if (local.preferences.lightingQuality == "paper" && synced.lightingQuality == "performance") {
                 synced.copy(lightingQuality = "paper")
             } else synced
+            progress.stage(SyncStage.APPLYING)
             runtime.cloudApply(
                 local,
                 document,
@@ -203,9 +224,11 @@ internal class CloudSyncEngine(
                 )
             }
         } else if (previous != baseline) {
+            progress.stage(SyncStage.APPLYING)
             runtime.cloudAcknowledge(local, baseline).get()
         }
 
+        progress.stage(SyncStage.FINISHING)
         remote.remove("delta")
         markSynced(remote, dirtyAtStart, focusAtStart)
         publish { current ->

@@ -107,7 +107,10 @@ internal class NativeCloudController private constructor(
     private var scheduledPoll: ScheduledFuture<*>? = null
 
     private val serverClock = CloudServerClock(context) { prefs }
+    private val progress = CloudSyncTracker()
+    val syncProgress = progress.state
     private val assetCache = CloudAssetCache(
+        progress = progress,
         assetsDir = File(directory, "cloud-assets"),
         transport = transport,
         token = { checkNotNull(session).token },
@@ -137,6 +140,7 @@ internal class NativeCloudController private constructor(
         publish = ::publish,
     )
     private val syncEngine = CloudSyncEngine(
+        progress = progress,
         context = context,
         runtime = runtime,
         assetCache = assetCache,
@@ -348,8 +352,13 @@ internal class NativeCloudController private constructor(
     private fun api(path: String, method: String = "GET", body: JSONObject? = null, timeoutMillis: Long? = null): JSONObject {
         check(runtime.cloudIoAllowed(isolatedTransport)) { "TEST_WORKSPACE" }
         val wire = body?.let(StrictJson::render)
-        return if (timeoutMillis == null) transport.request("/v1/$path", method, session?.token, wire)
-        else transport.request("/v1/$path", method, session?.token, wire, timeoutMillis)
+        val transfer = when (path) {
+            "sync/commit", "workspace/replace" -> progress.workspace(wire)
+            "sync/pull" -> progress.workspace(null)
+            else -> null
+        }
+        return if (timeoutMillis == null) transport.request("/v1/$path", method, session?.token, wire, transfer = transfer)
+        else transport.request("/v1/$path", method, session?.token, wire, timeoutMillis, transfer)
     }
 
     internal fun focusReservation(request: String): FocusReservation? = reservations.create(request)
