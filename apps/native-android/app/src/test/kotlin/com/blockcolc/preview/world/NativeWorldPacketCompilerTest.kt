@@ -91,7 +91,39 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
                 for((kind,tile)in assets.terrain.tiles)if(world.terrain.topIndices(kind).hasRemaining()){
                     assertTrue("$environment $kind",root.textures.any{it.samplingIdentity==tile.texture.samplingIdentity})
                 }
-                assertEquals(originalRoot.geometryKeys.take(terrainGroups),root.geometryKeys.take(terrainGroups))
+                if (environment == WorldEnvironment.OCEAN) {
+                    // Built-in ocean batches a single plane. With a pack installed, retain
+                    // source cell order for transparency, even if the water texture falls back.
+                    val water = TerrainMaterial.WATER
+                    val group = TerrainMaterial.entries.takeWhile { it != water }
+                        .count { world.terrain.topIndices(it).hasRemaining() }
+                    fun oceanKey(compact: Boolean): String {
+                        val mesh = NativePlanarGeometry.terrain(world.terrain, compactOpaqueTops = true,
+                            compactFlatOcean = compact)[water.ordinal]!!
+                        val matrix = java.nio.FloatBuffer.wrap(FloatArray(16) { BlockTransform.IDENTITY[it].toFloat() })
+                        return NativePacketBuilder("world").apply { add(mesh, NativeRenderMaterial(), matrix) }
+                            .build().geometryKeys.single()
+                    }
+                    val ocean = oceanKey(true)
+                    val ordered = oceanKey(false)
+                    assertNotEquals(ocean, ordered)
+                    assertEquals(ocean, originalRoot.geometryKeys[group])
+                    val expected = originalRoot.geometryKeys.take(terrainGroups).toMutableList()
+                    expected[group] = ordered
+                    assertEquals(expected, root.geometryKeys.take(terrainGroups))
+
+                    fun waterSampling(source: NativePacketSource): String {
+                        val packets = requireNotNull(source.world)
+                        val draw = packets.packets.single { it.geometry == group }
+                        val material = JSONObject(packets.materials[draw.material])
+                        assertTrue(material.getBoolean("transparent"))
+                        assertEquals(.7, material.getDouble("opacity"), .000001)
+                        return source.textures[material.getInt("texture")].samplingIdentity
+                    }
+                    assertEquals(waterSampling(originalRoot), waterSampling(root))
+                } else {
+                    assertEquals(originalRoot.geometryKeys.take(terrainGroups),root.geometryKeys.take(terrainGroups))
+                }
                 assertEquals(original.terrainKey,adopted.terrainKey);assertEquals(original.spatialKey,adopted.spatialKey)
                 val reused=render(assets);assertSame(root,reused.scene.sources.first{it.owner=="world"})
                 val restored=render(null).scene.sources.first{it.owner=="world"}
