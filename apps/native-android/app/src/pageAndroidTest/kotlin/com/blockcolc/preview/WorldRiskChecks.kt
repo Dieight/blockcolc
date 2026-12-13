@@ -156,6 +156,9 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
                     "flow-risk-protection" -> protection()
                     "flow-risk-audio" -> audio()
                     "flow-risk-files" -> files()
+                    "flow-risk-music" -> importedAudio()
+                    "flow-risk-textures" -> resources()
+                    "flow-risk-blueprints" -> blueprints()
                     "flow-risk-restore" -> restore()
                     "flow-risk-advanced" -> advanced()
                     "flow-risk-catalog" -> catalog()
@@ -361,6 +364,143 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         back()
         choose("白噪音", "自然白噪音") { !it.ambience.enabled }
     }
+    /** Select only the just-created synthetic file. No general storage access
+     * or service permission is needed, even for the invalid/cancel cases. */
+    private fun document(button:String, extension:String, mime:String, bytes:ByteArray,
+                         accept:Boolean=true, completion:(String)->Unit) {
+        ImmersiveOwnedDocuments.withDownload(test.targetContext,extension,mime,bytes) { filename ->
+            await("document publisher") { !latest.busy }
+            press(button)
+            fun picker()=test.uiAutomation.rootInActiveWindow?.packageName?.toString()?.endsWith(".documentsui")==true
+            await("Android document picker for $button") { picker() }
+            if (!accept) back() else {
+                val short=filename.substringBeforeLast(".")
+                fun match()=test.nodes().firstOrNull {
+                    it.isVisibleToUser && it.isEnabled &&
+                    (it.text?.toString() in listOf(filename,short) ||
+                        it.contentDescription?.toString()?.startsWith(filename)==true)
+                }
+                SystemClock.sleep(600)
+                if (match()==null) {
+                    val nav=listOf("Show roots","Show locations","显示根目录","显示位置","显示导航抽屉")
+                        .firstOrNull(::visible)
+                    if(nav!=null) {
+                        press(nav)
+                        val downloads=listOf("Downloads","Download","下载","下载内容").firstOrNull(::visible)
+                        if(downloads!=null) press(downloads) else back()
+                    }
+                }
+                await("owned fixture in system picker",20_000) { picker() && match()!=null }
+                val bounds=Rect().also(checkNotNull(match())::getBoundsInScreen)
+                check(!bounds.isEmpty)
+                test.tap(bounds.exactCenterX(),bounds.exactCenterY())
+            }
+            await("returned from picker",25_000) {
+                test.uiAutomation.rootInActiveWindow?.packageName==test.targetContext.packageName
+            }
+            completion(filename)
+            checkpoint("系统文档/$button", if (accept) "selected our $extension fixture" else "cancel left records intact")
+        }
+    }
+
+    private fun resources() {
+        val library=com.blockcolc.preview.resources.NativeResourceController.get(test.targetContext)
+        press("方块材质包");show("方块钟原创材质")
+        await("resource library ready") { library.snapshot().ready && !library.snapshot().busy }
+        val before=checkNotNull(library.snapshot().metadata)
+        check(before.items.isEmpty()) { "Use an empty disposable pack library" }
+        val pack=ImmersiveOwnedDocuments.pack()
+        document("导入材质包","zip","application/zip",pack,false) {
+            check(library.snapshot().metadata?.revision==before.revision)
+        }
+        document("导入材质包","zip","application/zip",byteArrayOf(1,2,3)) {
+            await("invalid zip refused") { library.snapshot().error!=null && !library.snapshot().busy }
+            check(library.snapshot().metadata?.items?.isEmpty()==true)
+        }
+        document("导入材质包","zip","application/zip",pack) {
+            await("archive indexed",45_000) { !library.snapshot().busy && library.snapshot().metadata?.items?.size==1 }
+        }
+        val item=checkNotNull(library.snapshot().metadata).items.single()
+        check(item.textures==1 && library.snapshot().metadata?.activeId==item.id)
+        press("设为基础")
+        await("same layer eligible as base") { library.snapshot().metadata?.baseId==item.id }
+        proof("zip")
+        press("取消基础")
+        await("released base only") { library.snapshot().metadata?.let { it.baseId==null && it.activeId==item.id }==true }
+        press("方块钟原创材质")
+        await("original restored") { library.snapshot().metadata?.activeId==null && !library.snapshot().busy }
+        press("删除资源包");show("删除这个资源包？");back()
+        check(library.snapshot().metadata?.items?.single()?.id==item.id)
+        press("删除资源包");show("删除这个资源包？");press("删除资源包")
+        await("pack removed") { library.snapshot().metadata?.items?.isEmpty()==true && !library.snapshot().busy }
+        checkpoint("材质包","one original texture; select, base, release, original, cancel and remove")
+    }
+
+    private fun importedAudio() {
+        val library=com.blockcolc.audio.NativeAudioController.get(test.targetContext)
+        press("白噪音")
+        choose("白噪音","自然白噪音") { it.ambience.enabled }
+        check(library.snapshot().items.isEmpty()) { "Use an empty disposable audio library" }
+        val old=disk().ambience.primary
+        document("导入音频","wav","audio/wav",byteArrayOf(1,2,3)) {
+            await("malformed audio refused") { !library.snapshot().busy && library.snapshot().error!=null }
+            check(library.snapshot().items.isEmpty() && disk().ambience.primary==old)
+        }
+        document("导入音频","wav","audio/wav",ImmersiveOwnedDocuments.wav()) {
+            await("audio copied and selected",35_000) {
+                library.snapshot().items.singleOrNull()?.let { it.durationMs in 2990L..3010L && disk().ambience.primary==it.id }==true
+            }
+        }
+        val selected=library.snapshot().items.single()
+        proof("wav")
+        press("删除音频："+selected.name);show("删除音频");back()
+        check(library.snapshot().items.single()==selected)
+        press("删除音频："+selected.name);show("删除音频");press("删除")
+        await("selected track disabled before removing its file") {
+            library.snapshot().items.isEmpty() && !disk().ambience.enabled && disk().ambience.primary=="forest-birds"
+        }
+        checkpoint("白噪音导入","3s WAV imported and selected, removal disabled playback and restored default id")
+    }
+
+    private fun blueprints() {
+        val importer=com.blockcolc.preview.blueprints.NativeBlueprintImport.get(test.targetContext)
+        val original=readWorldWorkspace(test).domain.sha256
+        press("蓝图库");show("自添加图纸")
+        val source=ImmersiveOwnedDocuments.blueprint()
+        fun chooseDocument()=document("导入 .litematic","litematic","application/octet-stream",source) {
+            show("保存到建筑蓝图库")
+            check(test.worldUi { importer.snapshot().candidate?.preview?.nonAirBlocks }?.toLong()==8L)
+        }
+        document("导入 .litematic","litematic","application/octet-stream",byteArrayOf(1,2,3)) {
+            await("malformed blueprint refused") { test.worldUi { importer.snapshot().error!=null } }
+            check(readWorldWorkspace(test).domain.sha256==original)
+        }
+        chooseDocument()
+        press("每日奖励装饰")
+        show("加入每日奖励装饰池")
+        back()
+        await("blueprint cancelled") { test.worldUi { importer.snapshot().candidate==null } }
+        check(readWorldWorkspace(test).domain.sha256==original)
+        chooseDocument()
+        proof("blueprint")
+        press("保存到建筑蓝图库")
+        await("one building blueprint",25_000) {
+            latest.blueprints.items.count { it.category=="user" }==1 && readWorldWorkspace(test).domain.sha256!=original
+        }
+        press("自添加图纸")
+        val item=latest.blueprints.items.single { it.category=="user" }
+        show(item.displayName)
+        press("重命名");show("保存蓝图名称")
+        test.setText("蓝图名称","BCW Glass")
+        press("保存蓝图名称")
+        await("renamed saved building") { latest.blueprints.items.any { it.id==item.id && it.displayName=="BCW Glass" } }
+        press("删除蓝图");show("从蓝图库删除？");back()
+        check(latest.blueprints.items.any { it.id==item.id })
+        press("删除蓝图");show("从蓝图库删除？");press("删除蓝图")
+        await("blueprint deleted") { latest.blueprints.items.none { it.id==item.id } && !latest.busy }
+        checkpoint("导入图纸","signed-axis 2×2×2 preview; cancel decoration, save building, rename, cancel and delete")
+    }
+
     private fun restore() {
         val initial = readWorldWorkspace(test)
         val file=File.createTempFile("bcw-portable-", ".json", test.targetContext.cacheDir)
@@ -965,9 +1105,9 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         press("道路")
         mapTap(.5f,.5f)
         show("位置被占用，请留出道路")
-        val fixed = plan().toString()
+        val fixed = checkNotNull(plan()).toString()
         press("调整道路")
-        check(plan().toString()==fixed && visible("位置被占用，请留出道路"))
+        check(checkNotNull(plan()).toString()==fixed && visible("位置被占用，请留出道路"))
         checkpoint("聚落规划/拒绝重叠", "junction inside a building refused")
         mapTap(.88f,.16f)
         save("调整道路","汇合点") { it?.optJSONObject("plaza") != null }
