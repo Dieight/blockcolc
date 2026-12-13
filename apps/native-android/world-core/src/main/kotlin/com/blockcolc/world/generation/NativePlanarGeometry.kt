@@ -24,7 +24,10 @@ object NativePlanarGeometry {
         override fun textureCoordinates()=uv.asReadOnlyBuffer()
         override fun indices()=ix.asReadOnlyBuffer()
     }
-    fun groups(input:DoubleBuffer,groups:List<IntBuffer>,unitsPerTile:Double=4.0,cancelled:()->Boolean={false}):List<BlockGeometry?> {
+    fun groups(input:DoubleBuffer,groups:List<IntBuffer>,unitsPerTile:Double=4.0,cancelled:()->Boolean={false}) =
+        prepare(input,groups,unitsPerTile,cancelled,0)
+
+    private fun prepare(input:DoubleBuffer,groups:List<IntBuffer>,unitsPerTile:Double,cancelled:()->Boolean,topCount:Int):List<BlockGeometry?> {
         fun checkpoint(){if(cancelled()||Thread.currentThread().isInterrupted)throw CancellationException("Planar geometry superseded")}
         checkpoint();require(input.remaining()%12==0&&input.remaining()<=12_000_000&&unitsPerTile.isFinite()&&unitsPerTile>0)
         val source=input.duplicate();val base=source.position();val count=source.remaining()/3
@@ -47,7 +50,12 @@ object NativePlanarGeometry {
             repeat(4){v->val at=(q+v)*3;uv.put((q+v)*2,(original(at+if(flat==0)2 else 0)/unitsPerTile).toFloat())
                 uv.put((q+v)*2+1,(original(at+if(flat==1)2 else 1)/unitsPerTile).toFloat())};q+=4
         }
-        for(raw in groups){val indices=raw.duplicate();require(indices.remaining()%3==0)
+        // A stitched top may refer to a cliff vertex at the very same position.
+        // Never share vertical normals or UVs across that hard edge.
+        fun horizontal(i:Int)=i<topCount&&i!=TerrainMaterial.WATER.ordinal
+        for((index,raw) in groups.withIndex()){
+            if(horizontal(index))continue
+            val indices=raw.duplicate();require(indices.remaining()%3==0)
             while(indices.hasRemaining()){if(indices.position()%3072==0)checkpoint();val a=indices.get();val b=indices.get();val c=indices.get()
                 require(a in 0 until count&&b in 0 until count&&c in 0 until count)
                 val ai=a*3;val bi=b*3;val ci=c*3
@@ -69,7 +77,8 @@ object NativePlanarGeometry {
         // rather than a HashMap node, two boxed Ints and a boxed order list.
         val remap=NativePacketBuffers.ints(count);val order=NativePacketBuffers.ints(count)
         for(i in 0 until count)remap.put(i,0)
-        return Collections.unmodifiableList(groups.map{raw->
+        return Collections.unmodifiableList(groups.mapIndexed{index,raw->
+            val top=horizontal(index)
             checkpoint();if(!raw.hasRemaining())null else {
                 val indices=raw.duplicate();var used=0;val target=NativePacketBuffers.ints(indices.remaining())
                 for(i in 0 until target.limit()){if(i%3072==0)checkpoint();val old=indices.get();var mapped=remap[old]
@@ -82,12 +91,15 @@ object NativePlanarGeometry {
                     if(i%1024==0)checkpoint()
                     val old=order[i];val from=old*3;val to=i*3
                     for(axis in 0..2){
-                        val value=positions[from+axis];val direction=normal[from+axis]
+                        val value=positions[from+axis]
+                        val direction=if(top){if(axis==1)1f else 0f}else normal[from+axis]
                         require(direction.isFinite())
                         p.put(to+axis,value);n.put(to+axis,direction)
                         low[axis]=minOf(low[axis],value.toDouble());high[axis]=maxOf(high[axis],value.toDouble())
                     }
-                    val u=uv[old*2];val v=uv[old*2+1];require(u.isFinite()&&v.isFinite())
+                    val u=if(top)(original(from)/unitsPerTile).toFloat()else uv[old*2]
+                    val v=if(top)(original(from+2)/unitsPerTile).toFloat()else uv[old*2+1]
+                    require(u.isFinite()&&v.isFinite())
                     tex.put(i*2,u);tex.put(i*2+1,v);remap.put(old,0)
                 }
                 Geometry(p,n,tex,target,BlockBox(BlockPoint(low[0],low[1],low[2]),BlockPoint(high[0],high[1],high[2])))
@@ -96,11 +108,17 @@ object NativePlanarGeometry {
     }
     fun terrain(input:TerrainMesh,cancelled:()->Boolean={false},compactOpaqueTops:Boolean=false):List<BlockGeometry?> {
         val points=input.positions()
-        val tops=TerrainMaterial.entries.map{material->
-            val indices=input.topIndices(material)
-            if(compactOpaqueTops&&material!=TerrainMaterial.WATER)mergeFlatTops(points,indices,cancelled)else indices
+        val tops=TerrainMaterial.entries.map(input::topIndices)
+        val sides=listOf(input.sideIndices(TerrainMaterial.DIRT),input.sideIndices(TerrainMaterial.STONE))
+        if(!compactOpaqueTops||(tops+sides).any{it.remaining()%6!=0})return groups(points,tops+sides,cancelled=cancelled)
+        val compact=tops.mapIndexed{i,indices->
+            if(i==TerrainMaterial.WATER.ordinal)indices else mergeFlatTops(points,indices,cancelled)
         }
-        return groups(points,tops+listOf(input.sideIndices(TerrainMaterial.DIRT),input.sideIndices(TerrainMaterial.STONE)),cancelled=cancelled)
+        val junctions=TerrainTopJunctions(points,tops,compact,sides,cancelled)
+        val stitched=compact.mapIndexed{i,indices->
+            if(i==TerrainMaterial.WATER.ordinal)indices else junctions.stitch(indices)
+        }
+        return prepare(points,stitched+sides,4.0,cancelled,stitched.size)
     }
 
     // Merge only exact shared edges of flat quads in a single material.

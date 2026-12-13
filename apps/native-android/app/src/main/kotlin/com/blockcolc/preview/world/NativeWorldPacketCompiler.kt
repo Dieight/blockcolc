@@ -115,9 +115,8 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val key=RootKey(world.input.spatial.key,world.cacheKey,world.sceneryKey,materialState,paper)
         val cachedRoot=root?.takeIf{it.first==key}?.second
         val cache=if(paper)paperWorldCache else staticWorldCache?.takeIf{options.resources==null}
-        // Keep the original cell edges in the fast pipeline. Merging flat
-        // tops introduces long/short edge junctions that can expose sky
-        // samples as the camera moves, especially on mobile rasterizers.
+        // Keep the fast pipeline's original cells. Higher tiers remove interior
+        // geometry only: adjacent top/side boundaries retain their segments.
         val compactTerrain=compactGeometry&&!paper&&options.quality!=NativeLightingQuality.LOW
         val diskKey=cache?.key(world,materialState.ambientOcclusion,compactTerrain)
         val rootTask=batch.submit{com.blockcolc.preview.NativeStartupTrace.measure("packets-root",benchmark=true){
