@@ -24,6 +24,7 @@ internal data class WorldWorkspaceDraft(
     val quickMinutes:Int?=null, val previewMinutes:Int?=null, val armed:Boolean=false, val fromOverview:Boolean=false,
     val galleryBuilding:String?=null, val galleryPeriod:Boolean=false, val galleryOrigin:String?=null,
     val countdownName:String?=null, val startingQuick:Boolean=false,
+    val confirmOrigin:String="",
     val editBlueprint:String="builtin-small-workshop", val createHabit:Boolean=false, val roomItem:String?=null,
 )
 

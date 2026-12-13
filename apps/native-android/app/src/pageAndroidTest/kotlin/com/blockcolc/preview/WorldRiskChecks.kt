@@ -375,31 +375,46 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         openPopup("每日合并备份说明","每日合并备份")
         back()
     }
+    private fun selected(label: String): Boolean {
+        var n: AccessibilityNodeInfo? = test.find(label)
+        while (n != null) {
+            if (n.isSelected) return true
+            n = n.parent
+        }
+        return false
+    }
     private fun advanced() {
         press("画面调试");show("指定时间")
+        val before = readWorldWorkspace(test).domain.sha256
+        for (label in listOf("晴","多云","小雨","雷雨","雪","雾","正常天气","春","夏","秋","冬","随日期")) {
+            press(label)
+            await("transient environment / $label") { selected(label) }
+            checkpoint("画面调试", label)
+        }
         press("指定时间");show("指定时间");press("指定时间")
         press("腐败");slider("世界调试腐败程度",.75f)
-        press("腐败");press("画面调试")
+        press("腐败")
+        for (label in listOf("播放落成彩纸","播放目标彩纸","播放成就礼花")) {
+            val version = runtime.celebrations.version
+            press(label)
+            await("preview / $label") { runtime.celebrations.version > version }
+            checkpoint("预览", label)
+        }
+        press("画面调试")
+        check(readWorldWorkspace(test).domain.sha256 == before)
         checkpoint("画面调试", "time, decay, slider")
         toggle("自动检查并下载更新") { it.autoCheckUpdates }
         for (label in listOf("Beta", "Iris Rendering", "正式版")) {
             press(label)
-            fun selected(): Boolean {
-                var n: AccessibilityNodeInfo? = test.find(label)
-                while (n != null) {
-                    if (n.isSelected) return true
-                    n = n.parent
-                }
-                return false
-            }
-            await("update feed / $label") { selected() }
+            await("update feed / $label") { selected(label) }
             checkpoint("更新渠道", label)
         }
         press("关于");press("项目许可 · Apache-2.0");show("返回关于")
         back();show("项目许可 · Apache-2.0");back()
         checkpoint("关于", "project licence and return")
         press("新手教程")
-        await("tutorial replaced settings") { !visible("新手教程") }
+        show("首次使用");show("下一页")
+        await("tutorial replaced settings") { !visible("搜索设置") && visible("新手教程") }
         proof("tutorial")
         checkpoint("新手教程", "opened")
     }
@@ -442,6 +457,18 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         show("离开原因")
         check(latest.timer?.deadline == deadline && readWorldWorkspace(test).domain.activeFocusSession()?.getString("id") == session)
         checkpoint("专注操作", "quick plan; arm; interrupt, reason, cancel kept session and deadline")
+        press("疲劳");show("确认");back();show("离开原因")
+        check(latest.timer?.deadline == deadline && readWorldWorkspace(test).domain.activeFocusSession()?.getString("id") == session)
+        press("任务受阻");press("确认")
+        await("confirmed interruption after system back", 30_000) {
+            !latest.busy && readWorldWorkspace(test).domain.activeFocusSession() == null
+        }
+        val rows = readWorldWorkspace(test).domain.json().getJSONArray("focusHistory")
+        check(rows.length()==1)
+        val history = rows.getJSONObject(0)
+        check(history.getString("id")==session && history.getString("status")=="interrupted" &&
+            history.getString("interruptionCategory")=="task-blocked")
+        checkpoint("专注中断", "system Back and reselect, single DB entry with second reason")
     }
     private fun tasks() {
         if (latest.preferences.interfaceStyle == "classic") press("任务")
@@ -592,7 +619,10 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         await("task restored") { visible("重命名小任务") && noFrost() }
         check(readWorldWorkspace(test).domain.sha256==before)
         checkpoint("世界施工菜单", "compact actions anchored; guarded delete cancelled")
-        back();show("第一章")
+        back();show("第一章");show("新增小任务")
+        press("第一章");press("删除小任务");show("确认");back()
+        show("重命名小任务");back();show("第一章")
+        check(readWorldWorkspace(test).domain.sha256==before)
         press("新增小任务")
         test.setText("新增小任务","第二章")
         test.worldUi {
@@ -639,13 +669,27 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         checkpoint("聚落规划/定位与旋转", "next, previous, zoom, unsaved draft discarded")
         planner()
         press("旋转 90°")
-        save("移动到这里", "旋转") { it?.getJSONArray("sites")?.length() == 1 }
+        save("移动到这里", "旋转") {
+            it?.getJSONArray("sites")?.let { sites ->
+                sites.length()==1 && sites.getJSONObject(0).getJSONObject("site").getInt("turns")==1
+            } == true
+        }
         planner()
         press("道路")
+        mapTap(.5f,.5f)
+        show("位置被占用，请留出道路")
+        val fixed = plan().toString()
+        press("调整道路")
+        check(plan().toString()==fixed && visible("位置被占用，请留出道路"))
+        checkpoint("聚落规划/拒绝重叠", "junction inside a building refused")
         mapTap(.88f,.16f)
         save("调整道路","汇合点") { it?.optJSONObject("plaza") != null }
         planner()
-        press("预留地");press("习惯任务");press("13×13")
+        press("预留地")
+        for (option in listOf("普通任务","不限","习惯任务","49×49","33×33","21×21","13×13")) {
+            press(option)
+            await("lot option $option") { selected(option) }
+        }
         proof("reservation")
         save("预留这块地","习惯预留地") {
             it?.optJSONArray("lots")?.optJSONObject(0)?.let { lot -> lot.getString("kind")=="habit" && lot.getInt("size")==13 } == true
@@ -655,5 +699,8 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         save("自动连接","自动连接") { it?.isNull("plaza")==true && it.getJSONArray("lots").length()==1 }
         planner()
         save("自动选址","自动选址") { it?.getJSONArray("sites")?.length()==0 && it.getJSONArray("lots").length()==1 }
+        planner()
+        press("预留地");press("预留地 1 · 13×13")
+        save("解除预留","移除最后的预留地") { it == null || it.getJSONArray("lots").length()==0 }
     }
 }

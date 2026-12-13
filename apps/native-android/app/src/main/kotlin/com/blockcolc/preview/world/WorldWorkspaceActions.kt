@@ -16,7 +16,7 @@ internal object WorldWorkspaceActions {
     private fun pending(s:WorkspaceUiState,d:WorldWorkspaceDraft)=s.busy||
         d.pending?.let{id->s.receipts.none{it.id==id}}==true
     private fun localized(s:WorkspaceUiState,zh:String,en:String)=if(s.preferences.language=="en")en else zh
-    private fun step(d:WorldWorkspaceDraft,section:String)=d.copy(section=section,offset=0,message="",confirm="")
+    private fun step(d:WorldWorkspaceDraft,section:String)=d.copy(section=section,offset=0,message="",confirm="",confirmOrigin="")
     private fun back(d:WorldWorkspaceDraft):WorldWorkspaceDraft{
         val previous=when(d.section){
             "note"->"notes"
@@ -29,12 +29,19 @@ internal object WorldWorkspaceActions {
             "setting"->"settings-group"
             "achievement"->"achievements"
             "reasons"->"end"
-            "confirm"->d.returnSection
+            "confirm"->d.confirmOrigin
             "plan","goal"->if(d.returnSection == "overview") d.returnSection else ""
             else->""
         }
         val next=step(d,previous).copy(setting=if(d.section=="setting")WorldSettingsObjects.groupOf(d.setting)else d.setting)
-        return if(d.section=="plan")next.copy(mode=PlanMode.ROUNDS,rounds=1,endAt=null)else next
+        // Confirmation is a separate navigation layer. It must neither consume
+        // the project -> subtask parent nor forget which focus action is being
+        // confirmed when Android Back returns to the list of reasons.
+        return when {
+            d.section=="confirm" && previous=="reasons" -> next.copy(confirm=d.confirm,reason=null)
+            d.section=="plan" -> next.copy(mode=PlanMode.ROUNDS,rounds=1,endAt=null)
+            else -> next
+        }
     }
     /** The editor and the write boundary use the same reason, including when the
      * selected minute expires between the last frame and a press on Confirm. */
@@ -104,7 +111,7 @@ internal object WorldWorkspaceActions {
             if(pending(s,d))return result()
             val id=requestId();run(id);return result(next.copy(pending=id))
         }
-        fun ask(command:String,zh:String,en:String)=result(d.copy(section="confirm",returnSection=d.section,confirm=command,message=localized(s,zh,en)))
+        fun ask(command:String,zh:String,en:String)=result(d.copy(section="confirm",confirmOrigin=d.section,confirm=command,message=localized(s,zh,en)))
         fun edit(id:String,zh:String,en:String,initial:String="")=result(host=WorldHostAction("text",id,localized(s,zh,en),initial))
         fun nav(key: String): WorldWorkspaceOutcome {
             val overview = d.section == "overview"
@@ -252,7 +259,7 @@ internal object WorldWorkspaceActions {
         if(action.startsWith("friend/"))return result(host=WorldHostAction("friend",value))
         if(action.startsWith("reason/")){
             val reason=FocusEndReason.entries.find{it.key==value}?:return result()
-            return result(d.copy(section="confirm",returnSection="reasons",reason=reason.key,message=localized(s,"结束当前专注？","End this focus session?")))
+            return result(d.copy(section="confirm",confirmOrigin="reasons",reason=reason.key,message=localized(s,"结束当前专注？","End this focus session?")))
         }
         return when(action){
             "back"->result(back(d))
@@ -310,7 +317,7 @@ internal object WorldWorkspaceActions {
             "end/rest"->ask(action,"结束当前休息？","End this break?")
             "end/interrupt","end/cancel"->result(d.copy(section="reasons",offset=0,confirm=action,reason=null))
             "cancel/prepared"->ask(action,"取消尚未开始的计划？","Cancel the unstarted plan?")
-            "confirm/no"->result(if(d.returnSection=="reasons")step(d,"reasons").copy(confirm=d.confirm)else back(d))
+            "confirm/no"->result(back(d))
             "confirm/yes"->{val command=d.confirm;val reason=FocusEndReason.entries.find{it.key==d.reason}
                 val next=step(d,if(command=="note/delete")"notes"else"").copy(reason=null)
                 when{
