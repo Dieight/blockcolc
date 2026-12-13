@@ -24,11 +24,19 @@ object NativePlanarGeometry {
         override fun textureCoordinates()=uv.asReadOnlyBuffer()
         override fun indices()=ix.asReadOnlyBuffer()
     }
+    data class TerrainChunk(val material:TerrainMaterial,val side:Boolean,val geometry:BlockGeometry)
+
     fun groups(input:DoubleBuffer,groups:List<IntBuffer>,unitsPerTile:Double=4.0,cancelled:()->Boolean={false}) =
         prepare(input,groups,unitsPerTile,cancelled,0)
 
     private fun prepare(input:DoubleBuffer,groups:List<IntBuffer>,unitsPerTile:Double,cancelled:()->Boolean,topCount:Int,
-        junctions:TerrainTopJunctions?=null):List<BlockGeometry?> {
+        junctions:TerrainTopJunctions?=null,chunkThreshold:Int=0,
+        chunkFilter:((Int)->Boolean)?=null):List<BlockGeometry?> =
+        prepareSplit(input,groups,unitsPerTile,cancelled,topCount,junctions,chunkThreshold,chunkFilter).map{it.second}
+
+    private fun prepareSplit(input:DoubleBuffer,groups:List<IntBuffer>,unitsPerTile:Double,cancelled:()->Boolean,topCount:Int,
+        junctions:TerrainTopJunctions?=null,chunkThreshold:Int=0,
+        chunkFilter:((Int)->Boolean)?=null):List<Pair<Int,BlockGeometry?>> {
         fun checkpoint(){if(cancelled()||Thread.currentThread().isInterrupted)throw CancellationException("Planar geometry superseded")}
         checkpoint();require(input.remaining()%12==0&&input.remaining()<=12_000_000&&unitsPerTile.isFinite()&&unitsPerTile>0)
         val source=input.duplicate();val base=source.position();val count=source.remaining()/3
@@ -87,12 +95,51 @@ object NativePlanarGeometry {
         val faces=if(junctions==null)groups else groups.mapIndexed{i,ids->
             if(horizontal(i))ids else junctions.stitchWalls(ids)
         }
+        val splitFaces=ArrayList<Triple<Int,Boolean,IntBuffer>>(faces.size)
+        for((index,raw)in faces.withIndex()){
+            val top=horizontal(index)
+            if(chunkThreshold>0&&chunkFilter?.invoke(index)==true&&raw.remaining()>chunkThreshold*3){
+                // Lean 2x2 quadrant split only for very large terrain materials
+                // (>12k tris): enables frustum culling on massive valleys/coasts
+                // without inflating wide-angle draw calls on medium islands.
+                val counts=IntArray(4)
+                val scan=raw.duplicate()
+                fun coordX(v:Int)=original((junctions?.point(v)?:v)*3)
+                fun coordZ(v:Int)=original((junctions?.point(v)?:v)*3+2)
+                fun bucket(a:Int,b:Int,c:Int):Int {
+                    val cx=coordX(a)+coordX(b)+coordX(c)
+                    val cz=coordZ(a)+coordZ(b)+coordZ(c)
+                    return (if(cz>=0.0)2 else 0)+(if(cx>=0.0)1 else 0)
+                }
+                var tri=0
+                while(scan.hasRemaining()){
+                    if(++tri%2048==0)checkpoint()
+                    counts[bucket(scan.get(),scan.get(),scan.get())]+=3
+                }
+                val nonEmpty=counts.count{it>0}
+                if(nonEmpty<=1){
+                    splitFaces.add(Triple(index,top,raw))
+                }else{
+                    val buckets=Array(4){b->if(counts[b]>0)NativePacketBuffers.ints(counts[b])else null}
+                    val fill=raw.duplicate()
+                    tri=0
+                    while(fill.hasRemaining()){
+                        if(++tri%2048==0)checkpoint()
+                        val a=fill.get();val b=fill.get();val c=fill.get()
+                        checkNotNull(buckets[bucket(a,b,c)]).put(a).put(b).put(c)
+                    }
+                    for(buf in buckets)if(buf!=null){buf.flip();splitFaces.add(Triple(index,top,buf))}
+                }
+            }else{
+                splitFaces.add(Triple(index,top,raw))
+            }
+        }
         val capacity=junctions?.vertexCount?:count
         val remap=NativePacketBuffers.ints(capacity);val order=NativePacketBuffers.ints(capacity)
         for(i in 0 until capacity)remap.put(i,0)
-        return Collections.unmodifiableList(faces.mapIndexed{index,raw->
-            val top=horizontal(index)
-            checkpoint();if(!raw.hasRemaining())null else {
+        return Collections.unmodifiableList(splitFaces.map{(groupIndex,top,raw)->
+            checkpoint()
+            val built=if(!raw.hasRemaining())null else {
                 val indices=raw.duplicate();var used=0;val target=NativePacketBuffers.ints(indices.remaining())
                 for(i in 0 until target.limit()){if(i%3072==0)checkpoint();val v=indices.get()
                     val old=if(top||junctions==null||remap[v]!=0)v else junctions.shareWall(v,normal)
@@ -131,6 +178,7 @@ object NativePlanarGeometry {
                 }
                 Geometry(p,n,tex,target,BlockBox(BlockPoint(low[0],low[1],low[2]),BlockPoint(high[0],high[1],high[2])))
             }
+            groupIndex to built
         }).also{checkpoint()}
     }
     fun terrain(input:TerrainMesh,cancelled:()->Boolean={false},compactOpaqueTops:Boolean=false,
@@ -144,7 +192,9 @@ object NativePlanarGeometry {
         val ocean=compactFlatOcean&&input.oceanMain!=null
         val compact=tops.mapIndexed{i,indices->
             when {
-                i!=TerrainMaterial.WATER.ordinal -> mergeFlatTops(points,indices,cancelled)
+                // Bound merged spans so T-junction stitching never creates
+                // long needle-triangle fans along stepped terrain borders.
+                i!=TerrainMaterial.WATER.ordinal -> mergeFlatTops(points,indices,cancelled,16.0)
                 ocean -> mergeFlatTops(points,indices,cancelled,128.0)
                 else -> indices
             }
@@ -152,6 +202,40 @@ object NativePlanarGeometry {
         val junctions=TerrainTopJunctions(points,tops,compact,sides,cancelled)
         val stitched=junctions.indexedTops.map(junctions::stitch)
         return prepare(points,stitched+sides,4.0,cancelled,stitched.size,junctions)
+    }
+
+    /** Same exact stitched topology as terrain(), partitioned after stitching
+     * into 2x2 quadrants only for large terrain materials (>chunkThreshold tris)
+     * so massive valleys/coasts gain frustum culling without inflating wide-angle
+     * draw calls on medium islands or altering transparent river/lake order. */
+    fun terrainChunks(input:TerrainMesh,cancelled:()->Boolean={false},compactOpaqueTops:Boolean=false,
+        compactFlatOcean:Boolean=false,chunkThreshold:Int=12000):List<TerrainChunk> {
+        val points=input.positions()
+        val tops=TerrainMaterial.entries.map(input::topIndices)
+        val sides=listOf(input.sideIndices(TerrainMaterial.DIRT),input.sideIndices(TerrainMaterial.STONE))
+        val topCount=TerrainMaterial.entries.size
+        fun toChunk(groupIndex:Int,geometry:BlockGeometry):TerrainChunk {
+            val side=groupIndex>=topCount
+            val material=if(side)if(groupIndex==topCount)TerrainMaterial.DIRT else TerrainMaterial.STONE else TerrainMaterial.entries[groupIndex]
+            return TerrainChunk(material,side,geometry)
+        }
+        if(!compactOpaqueTops||(tops+sides).any{it.remaining()%6!=0}){
+            return prepareSplit(points,tops+sides,4.0,cancelled,0).mapNotNull{(i,g)->g?.let{toChunk(i,it)}}
+        }
+        val ocean=compactFlatOcean&&input.oceanMain!=null
+        val compact=tops.mapIndexed{i,indices->
+            when {
+                i!=TerrainMaterial.WATER.ordinal -> mergeFlatTops(points,indices,cancelled,16.0)
+                ocean -> mergeFlatTops(points,indices,cancelled,128.0)
+                else -> indices
+            }
+        }
+        val junctions=TerrainTopJunctions(points,tops,compact,sides,cancelled)
+        val stitched=junctions.indexedTops.map(junctions::stitch)
+        val waterIndex=TerrainMaterial.WATER.ordinal
+        return prepareSplit(points,stitched+sides,4.0,cancelled,stitched.size,junctions,chunkThreshold) { i ->
+            i!=waterIndex||ocean
+        }.mapNotNull{(i,g)->g?.let{toChunk(i,it)}}
     }
 
     // Merge only exact shared edges of flat quads in a single material.

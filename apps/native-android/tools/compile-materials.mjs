@@ -53,11 +53,23 @@ for(const program of ['lit','unlit','lit-cached-shadow'])for(const blending of [
     .replaceAll('@SOURCE_COLOR@',sourceColor)
     .replaceAll('@SOURCE_NORMAL@','material.sourceNormal = float4(getCustom0().xyz, 0.0);')
     .replaceAll('@ALPHA@',['transparent','additive'].includes(blending)?'base.rgb *= base.a;':'')
-    .replaceAll('@NORMAL@',shading==='lit'?'material.worldNormal = normalize(transpose(inverse(mat3(transform))) * material.worldNormal) * materialParams.normalSign;':'')
+    .replaceAll('@NORMAL@',shading==='lit'?`
+        // Bit 8 = identity 3x3 (terrain, roads, unrotated batches);
+        // Bit 16 = orthonormal rotation (90-deg buildings/cohorts).
+        if ((materialParams.vertexFlags & 8) != 0) {
+            material.worldNormal = normalize(material.worldNormal) * materialParams.normalSign;
+        } else if ((materialParams.vertexFlags & 16) != 0) {
+            material.worldNormal = normalize(mat3(transform) * material.worldNormal) * materialParams.normalSign;
+        } else {
+            material.worldNormal = normalize(transpose(inverse(mat3(transform))) * material.worldNormal) * materialParams.normalSign;
+        }`:'')
     .replaceAll('@FOG_VARIANT_BEGIN@',shading==='lit'?'#if defined(VARIANT_HAS_DIRECTIONAL_LIGHTING) || defined(VARIANT_HAS_DYNAMIC_LIGHTING)':'')
     .replaceAll('@FOG_VARIANT_END@',shading==='lit'?'#endif':'')
     .replaceAll('@FOG_EVALUATION@',shading==='lit'?`
             float4 lit = evaluateMaterial(material);
+            #ifdef BLOCKCOLC_CACHED_SHADOW
+            bcFogEvaluated = true;
+            #endif
             float alpha = ${blending==='transparent'?'lit.a':'1.0'};
             float3 fogged = sourceFinish(lit.rgb * multiplier, alpha, fogFactor);
             // Make the outer engine evaluation emission-only, not a second

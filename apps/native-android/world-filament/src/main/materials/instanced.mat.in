@@ -114,7 +114,7 @@ vertex {
         }
         float2 fluid = float2(0.0);
         if (materialParams.fluidSurface) {
-            fluid = texelFetch(materialParams_instanceData, ivec2(5, row), 0).xy;
+            fluid = auxiliary.xy;
             float meta = fluid.x - 1000000.0;
             if (meta >= 0.0 && localPosition.y > 0.0) {
                 float nw = mod(fluid.y, 64.0) / 63.0;
@@ -168,7 +168,9 @@ vertex {
             if (gap < 19.0) {
                 material.worldPosition.xyz = mix(pivot.xyz, material.worldPosition.xyz, smoothstep(7.0, 19.0, gap));
             }
-            material.sourceNormal = float4(normalize(getWorldFromModelNormalMatrix() * transpose(inverse(mat3(transform))) * getCustom0().xyz), 0.0);
+            // Cloud transforms are strictly positive diagonal scales + translation.
+            material.sourceNormal = float4(normalize(getWorldFromModelNormalMatrix() *
+                (getCustom0().xyz / max(abs(vec3(transform[0].x, transform[1].y, transform[2].z)), vec3(1e-6)))), 0.0);
         }
         #ifndef BLOCKCOLC_CACHED_SHADOW
         if (materialParams.motionKind == 2 || materialParams.motionKind == 3) {
@@ -266,6 +268,7 @@ fragment {
     @CACHED_SHADOW_DEFINE@
     @DIRECTIONAL_SHADING@
     float3 sourceReflection(float roughness, float3 incident, float3 normal) {
+        if (materialParams.skyGain <= 0.001) return float3(0.0);
         float reflective = 1.0 - smoothstep(0.34, 0.6, roughness);
         if (reflective <= 0.001) return float3(0.0);
         float3 reflected = reflect(incident, normal);
@@ -291,10 +294,11 @@ fragment {
         float4 sampledBase = texture(materialParams_baseMap, getUV0());
         if (materialParams.motionKind == 6) sampledBase = mix(sampledBase, texture(materialParams_baseMap, variable_sourceAtlas.xy), variable_sourceAtlas.z);
         float4 base = materialParams.baseColor * getColor() * sampledBase;
+        float4 projection = texelFetch(materialParams_runtimeData, ivec2(1, 0), 0);
         if (materialParams.motionKind == 5) {
             // Exact source valley curtain patch. Its UV is the original
             // across / height pair, and visible time has its own 250ms cap.
-            float elapsed = materialParams.motionData[0].x + texelFetch(materialParams_runtimeData, ivec2(1, 0), 0).r;
+            float elapsed = materialParams.motionData[0].x + projection.r;
             float2 cell = floor(float2(getUV0().x * 5.0, (getUV0().y + elapsed * 3.8) * 3.0));
             float streak = fract(sin(dot(cell, float2(12.9898,78.233))) * 43758.5453);
             base.rgb *= mix(0.72, 1.42, step(0.68, streak));
@@ -350,7 +354,6 @@ fragment {
             * (1.0 - edge * materialParams.effectEdgeStrength);
         material.postLightingColor = float4(multiplier, 1.0);
         float fogDepth = -(getViewFromWorldMatrix() * float4(getWorldPosition(), 1.0)).z;
-        float4 projection = texelFetch(materialParams_runtimeData, ivec2(1, 0), 0);
         float2 fogRange = projection.a > 0.5 ? projection.gb : materialParams.fogRange;
         float fogFactor = materialParams.fogEnabled
             ? smoothstep(fogRange.x, fogRange.y, fogDepth) : 0.0;

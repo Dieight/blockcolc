@@ -92,8 +92,11 @@ internal object SettlementDraws {
 
         fun plan(sources: List<PacketSource>) {
             val buildings = sources.filter { it.nativeOwner?.startsWith("building:") == true && suitable(it) }
-            if (buildings.size < GROUP) return
-            cluster(buildings)
+            if (buildings.size >= GROUP) cluster(buildings)
+            // Keep reward decorations in their own independent cohorts so
+            // editing a building never forces reward batches to rebuild.
+            val rewards = sources.filter { it.nativeOwner?.startsWith("reward:") == true && suitable(it) }
+            if (rewards.size >= 2) cluster(rewards)
         }
 
         /** The transaction includes all members of each affected old cohort.

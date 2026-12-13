@@ -29,14 +29,13 @@ internal class NativeWorldRootCompiler {
     private fun build(world:WorldTerrainPlan,state:NativeSurfaceState,retainManifest:Boolean,
         compactTerrain:Boolean,cancelled:()->Boolean):NativePacketSource {
         val target=NativePacketBuilder("world",retainManifest=retainManifest);val coast=world.input.spatial.environment==WorldEnvironment.COAST
-        val geometries=NativePlanarGeometry.terrain(world.terrain,cancelled,compactOpaqueTops=compactTerrain,
+        val chunks=NativePlanarGeometry.terrainChunks(world.terrain,cancelled,compactOpaqueTops=compactTerrain,
             compactFlatOcean=resourceAssets==null&&world.input.spatial.environment==WorldEnvironment.OCEAN)
-        for((i,geometry)in geometries.withIndex()){check(cancelled);if(geometry==null)continue
-            val side=i>=TerrainMaterial.entries.size;val material=if(side)if(i==TerrainMaterial.entries.size)TerrainMaterial.DIRT else TerrainMaterial.STONE else TerrainMaterial.entries[i]
-            val surface=resourceAssets?.terrain?.material(material,state,side)
-                ?:materials.terrain(material,state,coast,world.input.spatial.environment!=WorldEnvironment.FLOATING,side)
-            target.add(geometry,surface,identity,
-                castShadow=material!=TerrainMaterial.WATER||world.input.spatial.environment==WorldEnvironment.FLOATING,receiveShadow=true)
+        for(chunk in chunks){check(cancelled)
+            val surface=resourceAssets?.terrain?.material(chunk.material,state,chunk.side)
+                ?:materials.terrain(chunk.material,state,coast,world.input.spatial.environment!=WorldEnvironment.FLOATING,chunk.side)
+            target.add(chunk.geometry,surface,identity,
+                castShadow=chunk.material!=TerrainMaterial.WATER||world.input.spatial.environment==WorldEnvironment.FLOATING,receiveShadow=true)
         }
         NativePlanarGeometry.roads(world.input.spatial.roadGeometry,cancelled)?.let{target.add(it,materials.path(state),identity,castShadow=false)}
         fun worldVoxels(object_:SceneryObject,voxels:List<RenderVoxel>)=voxels.map{it.copy(x=it.x+object_.x,y=it.y+object_.y,z=it.z+object_.z)}

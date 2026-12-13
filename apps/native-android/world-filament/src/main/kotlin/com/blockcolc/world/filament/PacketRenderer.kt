@@ -967,6 +967,7 @@ class PacketRenderer(
             entity = EntityManager.get().create(); engine.transformManager.create(entity)
             // One bounded staging buffer per packet, not an expanded world-sized array.
             val instanceRows = mergedRows ?: source.world.instanceRows(packet)
+            val normalFlag = if (shading == "lit" && animalKind == null) instanceNormalFlag(instanceRows) else 0
             val construction = source.constructionSlices[packet.id]
             construction?.bindInstanceRows(instanceRows)
             instance.setParameter("constructionHeights", 0f,0f,0f,0f)
@@ -995,7 +996,7 @@ class PacketRenderer(
                 !originalOptics.fluidSurface && m.getInt("side") == NativeFaceSide.FRONT.code && m.getInt("billboard") == 0
             // Keep in sync with instanced.mat.in. One uniform also saves a JNI call per packet.
             val vertexFlags = (if (m.getBoolean("flipY")) 1 else 0) or
-                (if (m.getBoolean("vertexColors")) 2 else 0) or (if (coverVoxelEdges) 4 else 0)
+                (if (m.getBoolean("vertexColors")) 2 else 0) or (if (coverVoxelEdges) 4 else 0) or normalFlag
             instance.setParameter("vertexFlags", vertexFlags)
             instance.setParameter("alphaCutoff", m.getDouble("alphaTest").toFloat())
             instance.setParameter("billboardMode", m.getInt("billboard"))
@@ -1208,5 +1209,38 @@ class PacketRenderer(
         gpu.closePrograms(::step)
         if (failure != null) throw failure!!
         check(errors == 0 && geometry.snapshot().isEmpty() && textures.snapshot().isEmpty()) { "Native world retirement incomplete: $errors" }
+    }
+
+    /** Inspect immutable 3x3 instance bases before handing instanceRows to JNI.
+     * Bit 8 = identity 3x3; bit 16 = orthonormal rotation; 0 = general inverse-transpose. */
+    private fun instanceNormalFlag(rows: java.nio.ByteBuffer): Int {
+        val count = rows.remaining() / 96
+        if (count <= 0) return 0
+        val base = rows.position()
+        var allIdentity = true
+        for (i in 0 until count) {
+            val at = base + i * 96
+            val m0 = rows.getFloat(at); val m1 = rows.getFloat(at + 4); val m2 = rows.getFloat(at + 8)
+            val m4 = rows.getFloat(at + 16); val m5 = rows.getFloat(at + 20); val m6 = rows.getFloat(at + 24)
+            val m8 = rows.getFloat(at + 32); val m9 = rows.getFloat(at + 36); val m10 = rows.getFloat(at + 40)
+            if (allIdentity && (
+                kotlin.math.abs(m0 - 1f) > 1e-5f || kotlin.math.abs(m1) > 1e-5f || kotlin.math.abs(m2) > 1e-5f ||
+                kotlin.math.abs(m4) > 1e-5f || kotlin.math.abs(m5 - 1f) > 1e-5f || kotlin.math.abs(m6) > 1e-5f ||
+                kotlin.math.abs(m8) > 1e-5f || kotlin.math.abs(m9) > 1e-5f || kotlin.math.abs(m10 - 1f) > 1e-5f
+            )) allIdentity = false
+            if (!allIdentity) {
+                val l0 = m0 * m0 + m1 * m1 + m2 * m2
+                val l1 = m4 * m4 + m5 * m5 + m6 * m6
+                val l2 = m8 * m8 + m9 * m9 + m10 * m10
+                val d01 = m0 * m4 + m1 * m5 + m2 * m6
+                val d12 = m4 * m8 + m5 * m9 + m6 * m10
+                val d20 = m8 * m0 + m9 * m1 + m10 * m2
+                if (kotlin.math.abs(l0 - 1f) > 1e-4f || kotlin.math.abs(l1 - 1f) > 1e-4f || kotlin.math.abs(l2 - 1f) > 1e-4f ||
+                    kotlin.math.abs(d01) > 1e-4f || kotlin.math.abs(d12) > 1e-4f || kotlin.math.abs(d20) > 1e-4f) {
+                    return 0
+                }
+            }
+        }
+        return if (allIdentity) 8 else 16
     }
 }

@@ -292,4 +292,56 @@ class NativePlanarCompactionTest {
         val corners = (0 until grass.vertexCount).map { p[it*3] to p[it*3+2] }.toSet()
         assertEquals(setOf(0f to 0f,0f to 1f,6f to 0f,6f to 1f,0f to 8f,0f to 9f,2f to 8f,2f to 9f),corners)
     }
+
+    @Test fun terrainChunksBoundTriangleSpansAndSplitLargeMeshesWithoutSeams() {
+        val builder = TerrainMeshBuilder {}
+        // 60x60 grid of 2-unit cells across [-60, +60] with stepped cliff borders
+        // (> 1500 triangles after maxSpan=16 compaction with cliff cuts, testing 3x3 chunking).
+        var cells = 0
+        for (ix in -30 until 30) for (iz in -30 until 30) {
+            val x = ix * 2.0
+            val z = iz * 2.0
+            val y = if ((ix + iz) and 7 == 0) 1.0 else 0.0
+            builder.top(doubleArrayOf(x,y,z, x,y,z+2, x+2,y,z+2, x+2,y,z), TerrainMaterial.GRASS)
+            cells++
+        }
+        val footprint = TerrainPlanBounds(-60.0,60.0,-60.0,60.0)
+        val mesh = builder.finish(cells, TerrainBounds(-60.0,60.0,0.0,1.0,-60.0,60.0), footprint, footprint,
+            emptyList(), TerrainLodCounts(cells,0,0),
+            TerrainWaterStats(0,0,0,0,0,0,0.0,0,0.0,cells*4.0), null, null)
+        val single = NativePlanarGeometry.terrain(mesh, compactOpaqueTops = true)
+        val singleGrass = single[TerrainMaterial.GRASS.ordinal]!!
+        val singleDirtSide = single[TerrainMaterial.entries.size]!!
+        val chunks = NativePlanarGeometry.terrainChunks(mesh, compactOpaqueTops = true, chunkThreshold = 1500)
+        val grassChunks = chunks.filter { !it.side && it.material == TerrainMaterial.GRASS }
+        val dirtSideChunks = chunks.filter { it.side && it.material == TerrainMaterial.DIRT }
+        assertEquals(4, grassChunks.size)
+        assertEquals(4, dirtSideChunks.size)
+        assertEquals(singleDirtSide.indices()!!.remaining() / 3, dirtSideChunks.sumOf { it.geometry.indices()!!.remaining() / 3 })
+        var chunkTris = 0
+        var chunkArea = 0.0
+        for (chunk in grassChunks) {
+            val g = chunk.geometry
+            // Every quadrant chunk must have tighter X/Z bounds than the full 120x120 terrain.
+            val bounds = checkNotNull(g.bounds)
+            assertTrue(bounds.max.x - bounds.min.x < 80.0 && bounds.max.z - bounds.min.z < 80.0)
+            val p = g.positions()
+            val ix = g.indices()!!
+            chunkTris += ix.remaining() / 3
+            while (ix.hasRemaining()) {
+                val a = ix.get(); val b = ix.get(); val c = ix.get()
+                val ax = p[3*a].toDouble(); val az = p[3*a+2].toDouble()
+                val bx = p[3*b].toDouble(); val bz = p[3*b+2].toDouble()
+                val cx = p[3*c].toDouble(); val cz = p[3*c+2].toDouble()
+                // Bounded maxSpan=16 keeps every merged edge <= sqrt(16^2+16^2) < 23.
+                assertTrue(maxOf(kotlin.math.abs(ax-bx), kotlin.math.abs(bx-cx), kotlin.math.abs(cx-ax)) <= 16.01)
+                assertTrue(maxOf(kotlin.math.abs(az-bz), kotlin.math.abs(bz-cz), kotlin.math.abs(cz-az)) <= 16.01)
+                val twice = (bz - az) * (cx - ax) - (bx - ax) * (cz - az)
+                assertTrue("Flipped or degenerate chunk triangle", twice > 0.0)
+                chunkArea += twice * 0.5
+            }
+        }
+        assertEquals(singleGrass.indices()!!.remaining() / 3, chunkTris)
+        assertEquals(cells * 4.0, chunkArea, 1e-3)
+    }
 }

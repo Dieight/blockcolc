@@ -13,17 +13,22 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.5", 152),
+    BriefBuild("3.3.0-beta.6", 153),
     listOf(
         BriefItem(
-            BriefKind.EXPERIENCE_FIX,
-            BriefCopy("聚落地面接缝", "转动视角时，地面、台阶和水边接缝处闪现的白点更少了。"),
-            BriefCopy("Ground seams", "Fewer bright specks flash along the ground, steps and shoreline as you turn the view."),
+            BriefKind.NEW,
+            BriefCopy("云同步进度", "手动同步与拉取云端存档时，可实时查看当前阶段与传输字节。"),
+            BriefCopy("Cloud sync progress", "Manual sync and cloud restores now show the current stage and transferred bytes."),
         ),
         BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("极简好友", "在极简好友页点按整行，可切换实时状态和今日专注时长。"),
-            BriefCopy("Friends in Minimal mode", "Tap a friend’s row to switch between live status and today’s focus time."),
+            BriefCopy("时光机与纪念建筑", "聚落时光机换用锐角日期刻度轨，外部专注建筑卡片同步统一折叠样式。"),
+            BriefCopy("Timeline and monuments", "The settlement timeline uses a sharp date rail and external monument cards match the gallery style."),
+        ),
+        BriefItem(
+            BriefKind.EXPERIENCE_FIX,
+            BriefCopy("大聚落流畅度与夜间留言", "减少大聚落旋转长帧与换地形内存峰值，修复极简夜间留言输入框可读性。"),
+            BriefCopy("Settlement fluency and night notes", "Large settlement rotation and terrain switches run steadier, and minimal night notes stay readable."),
         ),
     ),
 )

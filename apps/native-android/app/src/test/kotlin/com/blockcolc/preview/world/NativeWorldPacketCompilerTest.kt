@@ -86,8 +86,10 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
                 fun render(resources:NativeResourceWorldAssets?)=compiler.prepare(WorldRequestIdentity("terrain-pack.db",0,i.toLong()),world,options.copy(resources=resources))
                 val original=render(null);val originalRoot=original.scene.sources.first{it.owner=="world"}
                 val adopted=render(assets);val root=adopted.scene.sources.first{it.owner=="world"}
-                val terrainGroups=TerrainMaterial.entries.count{world.terrain.topIndices(it).hasRemaining()}+
-                    listOf(TerrainMaterial.DIRT,TerrainMaterial.STONE).count{world.terrain.sideIndices(it).hasRemaining()}
+                val originalChunks=NativePlanarGeometry.terrainChunks(world.terrain,compactOpaqueTops=true,
+                    compactFlatOcean=environment==WorldEnvironment.OCEAN)
+                val adoptedChunks=NativePlanarGeometry.terrainChunks(world.terrain,compactOpaqueTops=true,
+                    compactFlatOcean=false)
                 for((kind,tile)in assets.terrain.tiles)if(world.terrain.topIndices(kind).hasRemaining()){
                     assertTrue("$environment $kind",root.textures.any{it.samplingIdentity==tile.texture.samplingIdentity})
                 }
@@ -95,34 +97,38 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
                     // Built-in ocean batches a single plane. With a pack installed, retain
                     // source cell order for transparency, even if the water texture falls back.
                     val water = TerrainMaterial.WATER
-                    val group = TerrainMaterial.entries.takeWhile { it != water }
-                        .count { world.terrain.topIndices(it).hasRemaining() }
-                    fun oceanKey(compact: Boolean): String {
-                        val mesh = NativePlanarGeometry.terrain(world.terrain, compactOpaqueTops = true,
-                            compactFlatOcean = compact)[water.ordinal]!!
+                    fun chunkKeys(chunks: List<NativePlanarGeometry.TerrainChunk>): List<String> {
                         val matrix = java.nio.FloatBuffer.wrap(FloatArray(16) { BlockTransform.IDENTITY[it].toFloat() })
-                        return NativePacketBuilder("world").apply { add(mesh, NativeRenderMaterial(), matrix) }
-                            .build().geometryKeys.single()
+                        return NativePacketBuilder("world").apply {
+                            for (chunk in chunks) add(chunk.geometry, NativeRenderMaterial(), matrix)
+                        }.build().geometryKeys
                     }
-                    val ocean = oceanKey(true)
-                    val ordered = oceanKey(false)
-                    assertNotEquals(ocean, ordered)
-                    assertEquals(ocean, originalRoot.geometryKeys[group])
-                    val expected = originalRoot.geometryKeys.take(terrainGroups).toMutableList()
-                    expected[group] = ordered
-                    assertEquals(expected, root.geometryKeys.take(terrainGroups))
+                    val oceanKeys = chunkKeys(originalChunks)
+                    val orderedKeys = chunkKeys(adoptedChunks)
+                    assertEquals(oceanKeys, originalRoot.geometryKeys.take(oceanKeys.size))
+                    assertEquals(orderedKeys, root.geometryKeys.take(orderedKeys.size))
+                    val oceanWater = originalChunks.withIndex().filter { !it.value.side && it.value.material == water }.map { oceanKeys[it.index] }
+                    val orderedWater = adoptedChunks.withIndex().filter { !it.value.side && it.value.material == water }.map { orderedKeys[it.index] }
+                    assertTrue(oceanWater.isNotEmpty() && orderedWater.isNotEmpty())
+                    assertNotEquals(oceanWater, orderedWater)
+                    val oceanLand = originalChunks.withIndex().filter { it.value.side || it.value.material != water }.map { oceanKeys[it.index] }
+                    val orderedLand = adoptedChunks.withIndex().filter { it.value.side || it.value.material != water }.map { orderedKeys[it.index] }
+                    assertEquals(oceanLand, orderedLand)
 
-                    fun waterSampling(source: NativePacketSource): String {
+                    fun waterSampling(source: NativePacketSource, chunks: List<NativePlanarGeometry.TerrainChunk>): Set<String> {
                         val packets = requireNotNull(source.world)
-                        val draw = packets.packets.single { it.geometry == group }
-                        val material = JSONObject(packets.materials[draw.material])
-                        assertTrue(material.getBoolean("transparent"))
-                        assertEquals(.7, material.getDouble("opacity"), .000001)
-                        return source.textures[material.getInt("texture")].samplingIdentity
+                        val indices = chunks.withIndex().filter { !it.value.side && it.value.material == water }.map { it.index }.toSet()
+                        return indices.map { idx ->
+                            val draw = packets.packets.single { it.geometry == idx }
+                            val material = JSONObject(packets.materials[draw.material])
+                            assertTrue(material.getBoolean("transparent"))
+                            assertEquals(.7, material.getDouble("opacity"), .000001)
+                            source.textures[material.getInt("texture")].samplingIdentity
+                        }.toSet()
                     }
-                    assertEquals(waterSampling(originalRoot), waterSampling(root))
+                    assertEquals(waterSampling(originalRoot, originalChunks), waterSampling(root, adoptedChunks))
                 } else {
-                    assertEquals(originalRoot.geometryKeys.take(terrainGroups),root.geometryKeys.take(terrainGroups))
+                    assertEquals(originalRoot.geometryKeys.take(originalChunks.size),root.geometryKeys.take(adoptedChunks.size))
                 }
                 assertEquals(original.terrainKey,adopted.terrainKey);assertEquals(original.spatialKey,adopted.spatialKey)
                 val reused=render(assets);assertSame(root,reused.scene.sources.first{it.owner=="world"})
