@@ -704,7 +704,9 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
                 (config.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE)==(n==1 || n==3)
             }
             check(test.activity===originalActivity)
-            SystemClock.sleep(470)
+            // WindowManager's rotation animation outlives the orientation callback.
+            // Capture stable, unrotated pixels, not the interim compositor transform.
+            SystemClock.sleep(1200)
         }
         fun inspect(label:String, proofName:String) {
             val r=Rect().also(show(label)::getBoundsInScreen)
@@ -729,8 +731,17 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
             await("active focus") { latest.phase=="FOCUS" }
             val fingerprint=readWorldWorkspace(test)
             physical("open/end");press("中断本轮")
-            rotate(1);inspect("其他","reasons-landscape")
-            press("其他");show("确认");back();show("离开原因")
+            rotate(1)
+            val original=Rect().also(show("其他")::getBoundsInScreen)
+            val scrollable=test.nodes().firstOrNull { it.isScrollable && it.isVisibleToUser &&
+                Rect().also(it::getBoundsInScreen).contains(original.centerX(),original.centerY()) }
+            scrollable?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            SystemClock.sleep(600)
+            val last=Rect().also(show("其他")::getBoundsInScreen)
+            check(last.height() >= (16 * metrics.density).toInt()) { "Last option clipped: $last" }
+            inspect("其他","reasons-landscape")
+            test.tap(last.exactCenterX(),last.exactCenterY())
+            show("确认");back();show("离开原因")
             rotate(0);inspect("外部打扰","reasons-portrait")
             val restored=readWorldWorkspace(test)
             check(restored.recovery.plan==fingerprint.recovery.plan && restored.domain.sha256==fingerprint.domain.sha256)
