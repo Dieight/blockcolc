@@ -9,8 +9,8 @@ import java.util.concurrent.CancellationException
 import kotlin.math.sqrt
 
 /** Adopts the generated quad mesh, not a baked scene. UVs retain the original
- * world scale; normals are accumulated from the actual Float32 positions, as
- * at the source upload boundary. Unused vertices are removed per draw group. */
+ * world scale. Compact horizontal planes use their exact +Y normal; other
+ * faces keep source Float32 accumulation. Remove unused vertices per group. */
 object NativePlanarGeometry {
     /** These buffers are written only by this compiler. Android may map large
      * payloads outside ART, including temporary normal/remap workspaces. Fresh
@@ -39,10 +39,13 @@ object NativePlanarGeometry {
             if(i%3072==0)checkpoint()
             positions.put(i,original(i).also{v->require(v.isFinite())}.toFloat().also{v->require(v.isFinite())})
         }
-        val normal=NativePacketBuffers.floats(positions.limit());val uv=NativePacketBuffers.floats(count*2)
+        val normal=NativePacketBuffers.floats(positions.limit())
+        // A compact stepped mesh knows each plane already. Don't compute a
+        // UV for every original cell corner that compaction will discard.
+        val uv=if(topCount==0)NativePacketBuffers.floats(count*2) else null
         for(i in 0 until normal.limit())normal.put(i,0f)
         var q=0
-        while(q<count){if(q%1024==0)checkpoint()
+        while(uv!=null&&q<count){if(q%1024==0)checkpoint()
             var flat=0;var smallest=Double.POSITIVE_INFINITY
             for(axis in 0..2){var low=Double.POSITIVE_INFINITY;var high=Double.NEGATIVE_INFINITY
                 repeat(4){v->val value=original((q+v)*3+axis);low=minOf(low,value);high=maxOf(high,value)}
@@ -52,7 +55,7 @@ object NativePlanarGeometry {
         }
         // A stitched top may refer to a cliff vertex at the very same position.
         // Never share vertical normals or UVs across that hard edge.
-        fun horizontal(i:Int)=i<topCount&&i!=TerrainMaterial.WATER.ordinal
+        fun horizontal(i:Int)=i<topCount
         for((index,raw) in groups.withIndex()){
             if(horizontal(index))continue
             val indices=raw.duplicate();require(indices.remaining()%3==0)
@@ -97,8 +100,18 @@ object NativePlanarGeometry {
                         p.put(to+axis,value);n.put(to+axis,direction)
                         low[axis]=minOf(low[axis],value.toDouble());high[axis]=maxOf(high[axis],value.toDouble())
                     }
-                    val u=if(top)(original(from)/unitsPerTile).toFloat()else uv[old*2]
-                    val v=if(top)(original(from+2)/unitsPerTile).toFloat()else uv[old*2+1]
+                    val u:Float
+                    val v:Float
+                    if(uv!=null) {
+                        u=uv[old*2];v=uv[old*2+1]
+                    } else {
+                        // The four source corners of each vertical face are
+                        // consecutive. A constant-X cliff projects onto Z/Y.
+                        val quad=old/4*12
+                        val alongZ=!top&&original(quad)==original(quad+6)
+                        u=(original(from+if(alongZ)2 else 0)/unitsPerTile).toFloat()
+                        v=(original(from+if(top)2 else 1)/unitsPerTile).toFloat()
+                    }
                     require(u.isFinite()&&v.isFinite())
                     tex.put(i*2,u);tex.put(i*2+1,v);remap.put(old,0)
                 }
@@ -115,7 +128,7 @@ object NativePlanarGeometry {
             if(i==TerrainMaterial.WATER.ordinal)indices else mergeFlatTops(points,indices,cancelled)
         }
         val junctions=TerrainTopJunctions(points,tops,compact,sides,cancelled)
-        val stitched=compact.mapIndexed{i,indices->
+        val stitched=junctions.indexedTops.mapIndexed{i,indices->
             if(i==TerrainMaterial.WATER.ordinal)indices else junctions.stitch(indices)
         }
         return prepare(points,stitched+sides,4.0,cancelled,stitched.size)

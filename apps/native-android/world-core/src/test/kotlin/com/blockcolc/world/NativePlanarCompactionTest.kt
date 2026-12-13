@@ -144,4 +144,43 @@ class NativePlanarCompactionTest {
         val wall = geometry.last()!!
         repeat(wall.vertexCount) { i -> assertEquals(0f,wall.normals()[i*3+1],0f) }
     }
+
+    @Test fun horizontalDuplicatesReuseVerticesWithoutChangingWaterTrianglesOrCliffAttributes() {
+        val mesh = TerrainMeshBuilder {}
+        // Equal-position water corners may be shared, but the original
+        // two triangles per cell and both vertical UV directions must stay.
+        for (x in 0..1) {
+            val left = x.toDouble()
+            val right = left + 1
+            mesh.top(doubleArrayOf(left,.16,0.0, left,.16,1.0, right,.16,1.0, right,.16,0.0),
+                TerrainMaterial.WATER)
+        }
+        mesh.side(doubleArrayOf(0.0,-1.0,1.0, 0.0,.16,1.0, 0.0,.16,0.0, 0.0,-1.0,0.0),
+            TerrainMaterial.STONE)
+        mesh.side(doubleArrayOf(0.0,-1.0,0.0, 0.0,.16,0.0, 1.0,.16,0.0, 1.0,-1.0,0.0),
+            TerrainMaterial.STONE)
+        val footprint = TerrainPlanBounds(0.0,2.0,0.0,1.0)
+        val source = mesh.finish(2,TerrainBounds(0.0,2.0,-1.0,.16,0.0,1.0),footprint,footprint,emptyList(),
+            TerrainLodCounts(2,0,0),TerrainWaterStats(0,0,0,0,0,0,0.0,0,2.0,2.0),null,null)
+        val original = NativePlanarGeometry.terrain(source)
+        val compact = NativePlanarGeometry.terrain(source,compactOpaqueTops=true)
+        val water = TerrainMaterial.WATER.ordinal
+        assertEquals(8,original[water]!!.vertexCount)
+        assertEquals(6,compact[water]!!.vertexCount)
+        fun expanded(shape: BlockGeometry): List<Float> {
+            val p = shape.positions()
+            val n = shape.normals()
+            val uv = shape.textureCoordinates()!!
+            val ix = shape.indices()!!
+            return buildList {
+                while (ix.hasRemaining()) {
+                    val i = ix.get()
+                    repeat(3) { add(p[3*i+it]); add(n[3*i+it]) }
+                    add(uv[2*i]); add(uv[2*i+1])
+                }
+            }
+        }
+        assertEquals(expanded(original[water]!!),expanded(compact[water]!!))
+        assertEquals(expanded(original.last()!!),expanded(compact.last()!!))
+    }
 }

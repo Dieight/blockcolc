@@ -49,10 +49,16 @@ internal class TerrainTopJunctions(
         return i
     }
 
-    private fun slot(vertex: Int): Int {
+    private fun remember(vertex: Int): Int {
         val at = vertex * 3
-        return slot(points[at], points[at + 1], points[at + 2])
+        val i = slot(points[at], points[at + 1], points[at + 2])
+        val existing = table[i]
+        if (existing != 0) return existing - 1
+        table.put(i, vertex + 1)
+        return vertex
     }
+
+    val indexedTops: List<IntBuffer>
 
     init {
         for (i in 0 until size) {
@@ -69,13 +75,27 @@ internal class TerrainTopJunctions(
             // integer multiple of the finest source cell in this mesh.
             cell = minOf(cell, points[c] - points[a], points[c + 2] - points[a + 2])
         }
-        for (group in compact + sides) for (i in group.position() until group.limit() step 6) {
-            check()
-            for (j in corners) {
-                val vertex = group[i + j]
-                val index = slot(vertex)
-                if (table[index] == 0) table.put(index, vertex + 1)
+        // Reuse the exact-position lookup while registering the corners.
+        // A horizontal point has the same world UV and normal everywhere
+        // within a draw group. Even water can reuse equal vertices without
+        // moving, merging or reordering any of its original triangles.
+        indexedTops = compact.map { group ->
+            if (!group.hasRemaining()) return@map group
+            val result = NativePacketBuffers.ints(group.remaining())
+            for (i in group.position() until group.limit() step 6) {
+                check()
+                val a = remember(group[i])
+                val b = remember(group[i + 1])
+                val c = remember(group[i + 2])
+                val d = remember(group[i + 5])
+                result.put(a).put(b).put(c).put(a).put(c).put(d)
             }
+            result.flip()
+            result
+        }
+        for (group in sides) for (i in group.position() until group.limit() step 6) {
+            check()
+            for (j in corners) remember(group[i + j])
         }
     }
 
