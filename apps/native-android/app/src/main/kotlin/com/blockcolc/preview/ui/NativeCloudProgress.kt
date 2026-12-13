@@ -51,7 +51,7 @@ private fun byteLabel(value: Long) = when {
         if (progress.size == null) cloudText("已接收 ${byteLabel(n)}", "Received ${byteLabel(n)}")
         else "${byteLabel(n)} / ${byteLabel(progress.size)}"
     }
-    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Only announce stage changes; byte counters update up to ten times a second.
         Text(title, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyMedium, color = textColor)
