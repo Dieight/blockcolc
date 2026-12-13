@@ -32,6 +32,15 @@ internal data class WorldHostAction(val kind:String,val id:String="",val label:S
 internal data class WorldWorkspaceOutcome(val draft:WorldWorkspaceDraft,val host:WorldHostAction?=null)
 
 private const val PAGE_SIZE=4
+
+// A compact pane scrolls as one list. Splitting it before choosing a surface
+// would make the six exit reasons look like a long, paged collection.
+internal const val WORLD_CHOICE_LIMIT = 7
+internal fun isWorldChoiceSection(section: String) = when (section) {
+    "owner", "subtasks", "subtask", "end", "reasons", "setting", "settings-group",
+    "furniture", "blueprints" -> true
+    else -> false
+}
 internal fun worldTextPages(text:String):List<String>{
     if(text.isEmpty())return listOf("")
     val breaks=java.text.BreakIterator.getCharacterInstance(Locale.ROOT)
@@ -86,6 +95,10 @@ private class Objects(val s:WorkspaceUiState,val d:WorldWorkspaceDraft){
         item(id,tr(zh,en),value,WorldInterfaceRole.ACTION,enabled)
     fun back()=action("back","返回","Back")
     fun <T> entries(items:List<T>,draw:(T,Int)->Unit){
+        if (items.size <= WORLD_CHOICE_LIMIT && isWorldChoiceSection(d.section)) {
+            items.forEachIndexed { index, item -> draw(item, index) }
+            return
+        }
         val offset=d.offset.coerceIn(0,((items.size-1).coerceAtLeast(0)/PAGE_SIZE)*PAGE_SIZE)
         items.drop(offset).take(PAGE_SIZE).forEachIndexed{i,it->draw(it,offset+i)}
         if(offset>0)action("prev","上一处","Previous")

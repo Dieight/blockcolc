@@ -82,11 +82,20 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         }
     }
     private fun edit(label: String, text: String) {
-        show(label)
-        val field = test.nodes().firstOrNull { node ->
-            node.isEditable && node.isVisibleToUser &&
-                (node.contentDescription?.toString() == label || node.text?.toString() == label)
-        } ?: error("No editable field for $label")
+        // Compose omits the contentDescription while a field has an editable
+        // value. In that case locate the editor in the labelled row, not the
+        // first editor on the page (habit has two independent fields).
+        val row = Rect().also(show(label)::getBoundsInScreen)
+        fun editor(): AccessibilityNodeInfo? {
+            val fields = test.nodes().filter { it.isEditable && it.isVisibleToUser }
+            return fields.firstOrNull { it.contentDescription?.toString() == label }
+                ?: fields.singleOrNull { node ->
+                    val field = Rect().also(node::getBoundsInScreen)
+                    field.top < row.bottom && field.bottom > row.top
+                }
+        }
+        await("editable $label") { editor() != null }
+        val field = checkNotNull(editor())
         field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val data = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
         check(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, data))
@@ -190,10 +199,17 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         closePopup("饱和度")
         show("同步现实天气")
         check(!latest.preferences.realWeatherEnabled)
+        choose("同步现实天气","同步现实天气") { it.realWeatherEnabled }
+        // Test only the no-consent branch. The isolated APK has no INTERNET
+        // permission, and the emulator must not have location grants.
+        val denied = android.content.pm.PackageManager.PERMISSION_DENIED
+        check(test.targetContext.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == denied)
+        show("允许向和风发送粗略位置")
         openPopup("天气与天文数据来源说明", "天气与天文数据来源")
         proof("weather-sources")
         back()
-        checkpoint("同步现实天气", "offline source explanation; no location authorized")
+        choose("同步现实天气","同步现实天气") { !it.realWeatherEnabled }
+        checkpoint("同步现实天气", "offline source disclosure; location still denied")
         press("蓝图库"); show("导入 .litematic")
         checkpoint("蓝图库", "catalog expanded")
         press("蓝图库"); press("方块材质包"); show("方块钟原创材质")
@@ -255,7 +271,7 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         toggle("自动续专注时间") { it.autoExtendFocus }
     }
     private fun protection() {
-        press("计时闹钟")
+        openPopup("计时闹钟", "本轮结束")
         val alarms = test.targetContext.getSharedPreferences("focus-phase-alarms", 0)
         for ((index, phase) in listOf("FOCUS", "REST").withIndex()) {
             for ((mode, label) in listOf("VIBRATION" to "振动", "SOUND" to "铃声", "BOTH" to "铃声和振动", "OFF" to "关闭")) {
@@ -268,7 +284,7 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
                 checkpoint("计时闹钟/$phase", mode)
             }
         }
-        press("计时闹钟")
+        closePopup("本轮结束")
         openPopup("专注完整性","启用专注完整性")
         fun integrity() = checkNotNull(latest.workspace).settings.integrity
         if (!integrity().enabled) press("启用专注完整性")
@@ -288,20 +304,20 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         }
         checkpoint("计划专注日", "switch and restore")
         toggle("返回专注提醒") { it.returnToFocusReminders }
-        press("通知与后台");show("后台管理")
+        openPopup("通知与后台", "后台管理");closePopup("后台管理")
         checkpoint("通知与后台", "status; no system settings changed")
     }
     private fun life() {
         toggle("简易便签") { it.quickNotesEnabled }
         val date = test.targetContext.getSharedPreferences("date-countdown",0)
-        press("日期倒计时")
+        openPopup("日期倒计时", "目标日期")
         if (date.contains("date")) press("移除倒计时")
         press("目标日期");show("年份");press("保存")
         await("countdown") { date.contains("date") }
         press("移除倒计时")
         await("countdown removed") { !date.contains("date") }
         checkpoint("日期倒计时", "date sheet save and remove")
-        press("日期倒计时")
+        closePopup("目标日期")
         openPopup("生日祝福","启用生日祝福")
         press("启用生日祝福");show("月份");proof("nested-date")
         back()
@@ -318,6 +334,8 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         press("白噪音")
         choose("白噪音", "自然白噪音") { it.ambience.enabled }
         show("导入音频")
+        choose("白噪音", "贴岸小浪") { it.ambience.primary == "shore-waves" }
+        choose("白噪音", "清晨林中鸟鸣") { it.ambience.primary == "forest-birds" }
         toggle("随天气播放雨声") { it.ambience.rainEnabled }
         toggle("空间音效") { it.ambience.spatial }
         val volume = disk().ambience.volume
@@ -403,7 +421,7 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         await("native end, no page glass") { noFrost() }
         proof("focus-controls")
         press("中断本轮")
-        show("离开原因");show("外部打扰")
+        show("离开原因");show("外部打扰");show("其他");check(!visible("下一处"))
         await("native reasons, no page glass") { noFrost() }
         proof("reasons")
         press("外部打扰")
@@ -428,6 +446,7 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         tasks()
         fun tasksNow() = latest.projects.single { it.id == "work" }.tasks.map { it.title }
         check(tasksNow() == listOf("第一章"))
+        val original = latest.revision
         press("编辑施工清单")
         press("新增小任务")
         test.setText("名称","第二章")
@@ -444,7 +463,9 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         checkpoint("建筑结构", "reorder and rename")
         press("删除小任务")
         await("restored") { tasksNow() == listOf("第一章") && !latest.busy }
-        val before = readWorldWorkspace(test).domain.sha256
+        val saved = readWorldWorkspace(test)
+        check(saved.token.revision > original)
+        val before = saved.domain.sha256
         press("删除当前任务")
         show("确认删除")
         back()

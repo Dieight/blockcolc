@@ -472,7 +472,11 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
         NativeDisclosure(LocalNativeUi.current.text(key),description,expanded,{expanded=it},
             contentSpacing=0.dp,trailing=trailing,showTrailing=expanded||showTrailingWhenCollapsed,
             contentBottomSpacing=NativeOptionSpacing,
-            worldPopup=key in setOf("世界色彩","普通任务","习惯任务","专注完整性","生日祝福","导入与导出"),
+            worldPopup=when (key) {
+                "世界色彩", "普通任务", "习惯任务", "计时闹钟", "专注完整性",
+                "通知与后台", "日期倒计时", "生日祝福", "导入与导出" -> true
+                else -> false
+            },
             content=content)
     }
 }

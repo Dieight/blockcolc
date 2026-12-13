@@ -27,9 +27,9 @@ import com.blockcolc.world.*
 
 /** Only short, reversible lists. Long collections, input and confirmation stay on their own page. */
 internal fun WorldInterfaceScene.isFloatingChoice(section: String): Boolean =
-    section in setOf("owner", "subtasks", "end", "reasons", "setting", "settings-group", "furniture", "blueprints") &&
+    isWorldChoiceSection(section) &&
         objects.none { it.id == "prev" || it.id == "next" || it.role == WorldInterfaceRole.CELL } &&
-        objects.count { it.action != null && it.action != "back" } in 1..7
+        objects.count { it.action != null && it.action != "back" } in 1..WORLD_CHOICE_LIMIT
 
 /** The renderer supplies only a placement anchor. Contents live in one accessible
  * screen-aligned pane; no full-screen shade, world blur, screenshot or second window. */
