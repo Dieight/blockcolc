@@ -133,6 +133,8 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         checkpoint("数据库", "fixture and visible scene matched")
         when (suite) {
             "flow-risk-end" -> controls()
+            "flow-risk-lens" -> lens()
+            "flow-risk-panes" -> panes()
             "flow-risk-early" -> early()
             "flow-risk-auto","flow-risk-rest" -> automatic(suite=="flow-risk-auto")
             "flow-risk-overtime","flow-risk-overtime-long" -> overtime(suite.endsWith("-long"))
@@ -399,7 +401,21 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
             show("确认恢复");back()
             check(readWorldWorkspace(test).domain.sha256==initial.domain.sha256)
             press(rollback.date ?: rollback.id)
-            press("确认恢复")
+            // The sheet title is also 确认恢复. Locate the visible action below
+            // the disclaimer, rather than dispatching a click to that title.
+            val warning=Rect().also(show("恢复将替换当前记录，并保留操作回滚点。旧计划不会自动续轮。")::getBoundsInScreen)
+            var bottomButton: Rect? = null
+            await("enabled confirm button") {
+                bottomButton=test.nodes().filter { node ->
+                    node.isVisibleToUser && node.isEnabled &&
+                        (node.text?.toString()=="确认恢复" || node.contentDescription?.toString()=="确认恢复")
+                }.map { node -> Rect().also(node::getBoundsInScreen) }
+                    .firstOrNull { it.top > warning.bottom && !it.isEmpty }
+                bottomButton!=null && !latest.busy
+            }
+            val button=checkNotNull(bottomButton)
+            proof("rollback-action")
+            test.tap(button.exactCenterX(),button.exactCenterY())
             await("rollback",50_000) {
                 !latest.busy && disk().themeMode=="dark" && readWorldWorkspace(test).domain.sha256==changed.domain.sha256
             }
@@ -481,6 +497,108 @@ internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
         }
     }
 
+    private fun lens() {
+        val samples=JSONArray()
+        fun read() = checkNotNull(readWorldFrame(test))
+        fun measure(action:String, expected:String) {
+            await("ready lens input $action",90_000) {
+                evidence.worldInputReady() && evidence.targetFor(action)!=null && worldTravelSettled(read())
+            }
+            val target=checkNotNull(evidence.targetFor(action))
+            val initial=read()
+            val mark=SystemClock.elapsedRealtimeNanos()
+            test.tap(target.x,target.y)
+            val lifted=SystemClock.elapsedRealtimeNanos()
+            var started:Long?=null
+            var moving=false
+            var count=0
+            var gap=0L
+            var previous=lifted
+            var last=initial
+            while (SystemClock.elapsedRealtimeNanos()-mark<15_000_000_000L) {
+                last=read()
+                val now=SystemClock.elapsedRealtimeNanos()
+                gap=maxOf(gap,now-previous);previous=now
+                count++
+                val changed=last.optLong("frames")>initial.optLong("frames")
+                val transitioning=last.optJSONObject("navigation")?.optBoolean("transitionActive")==true
+                if (changed && transitioning && started==null) started=now
+                moving=moving||transitioning
+                if (changed && last.optString("interfaceShot")==expected && worldTravelSettled(last) &&
+                    (moving || latest.preferences.reduceMotion)) break
+                SystemClock.sleep(16)
+            }
+            check(!last.optBoolean("failed") && last.optString("interfaceShot")==expected && worldTravelSettled(last))
+            check(moving || latest.preferences.reduceMotion) { "No measured motion / $action" }
+            val record=JSONObject().put("action",action).put("destination",expected).put("polls",count)
+                .put("from",initial.optString("interfaceShot")).put("downToSettledMs",(previous-mark)/1e6)
+                .put("upToSettledMs",(previous-lifted)/1e6).put("maxPollGapMs",gap/1e6)
+                .put("firstMotionToSettledMs",started?.let { (previous-it)/1e6 })
+                .put("frames",last.optLong("frames")-initial.optLong("frames"))
+                .put("before",shotReceipt(initial)).put("after",shotReceipt(last))
+            samples.put(record)
+            evidence.observation("lens-"+samples.length(),record)
+            checkpoint("镜头/"+expected,record.getDouble("downToSettledMs").toString())
+            SystemClock.sleep(300)
+        }
+        repeat(3) {
+            measure("overview/open","OVERVIEW")
+            measure("overview/back","QUICK")
+        }
+        measure("time/arm","ARMED")
+        measure("timer/start","FOCUS")
+        check(latest.phase=="FOCUS" && readWorldWorkspace(test).domain.activeFocusSession()!=null)
+        File(out.parentFile,"bcw-$suite-measures.json").writeText(samples.toString(2))
+    }
+
+    @Suppress("DEPRECATION")
+    private fun panes() {
+        val initialRotation = test.activity.windowManager.defaultDisplay.rotation
+        val automatic = android.provider.Settings.System.getInt(test.targetContext.contentResolver,
+            android.provider.Settings.System.ACCELEROMETER_ROTATION,0)==1
+        val originalActivity = test.activity
+        fun rotate(n:Int) {
+            check(test.uiAutomation.setRotation(n))
+            await("panel rotation $n") {
+                val config=test.activity.resources.configuration
+                (config.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE)==(n==1 || n==3)
+            }
+            check(test.activity===originalActivity)
+            SystemClock.sleep(470)
+        }
+        fun inspect(label:String, proofName:String) {
+            val r=Rect().also(show(label)::getBoundsInScreen)
+            val close=Rect().also(show("返回")::getBoundsInScreen)
+            check(!r.isEmpty && !close.isEmpty && r.left>=0 && r.top>=0 && close.top>=0 &&
+                r.right<=metrics.widthPixels && r.bottom<=metrics.heightPixels && close.right<=metrics.widthPixels)
+            await("world remains live") { noFrost() && readWorldFrame(test)?.optBoolean("active")==true }
+            proof(proofName)
+            checkpoint("横竖悬浮/"+label,proofName+" close:"+close.flattenToString()+" text:"+r.flattenToString())
+        }
+        try {
+            rotate(0)
+            physical("open/plan")
+            press("按结束时间");check(!visible("计划轮数"))
+            rotate(1);inspect("按结束时间","plan-landscape")
+            check(!visible("计划轮数"))
+            rotate(0);inspect("按结束时间","plan-portrait")
+            check(!visible("计划轮数"))
+            press("返回")
+            await("closed-no-start") { !visible("按结束时间") && latest.planId==null }
+            physical("time/arm");physical("timer/start")
+            await("active focus") { latest.phase=="FOCUS" }
+            val fingerprint=readWorldWorkspace(test)
+            physical("open/end");press("中断本轮")
+            rotate(1);inspect("其他","reasons-landscape")
+            press("其他");show("确认");back();show("离开原因")
+            rotate(0);inspect("外部打扰","reasons-portrait")
+            val restored=readWorldWorkspace(test)
+            check(restored.recovery.plan==fingerprint.recovery.plan && restored.domain.sha256==fingerprint.domain.sha256)
+            checkpoint("横竖悬浮","preserved draft mode, focus history, plan and deadline")
+        } finally {
+            check(test.uiAutomation.setRotation(if(automatic)android.app.UiAutomation.ROTATION_UNFREEZE else initialRotation))
+        }
+    }
     private fun early() {
         physical("time/arm");physical("timer/start")
         await("early start") { latest.phase=="FOCUS" }

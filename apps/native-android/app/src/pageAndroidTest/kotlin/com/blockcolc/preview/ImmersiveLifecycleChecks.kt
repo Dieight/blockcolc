@@ -174,6 +174,16 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
             shell("cmd power set-mode 1")
         }
         await("system battery saver") { power.isPowerSaveMode }
+        // Battery Saver may also change uiMode on Android 15. The window and
+        // surface are then recreated. Verify the same project and live controls
+        // on the replacement surface before measuring a stationary scene clock.
+        val appliedAt=SystemClock.elapsedRealtime()
+        await("saver restored the interactive saved project", 90_000) {
+            SystemClock.elapsedRealtime()-appliedAt>=1_600 &&
+                runCatching { readyAtProject() && controlsVisible() && !frame().getBoolean("sceneMotionEnabled") }
+                    .getOrDefault(false)
+        }
+        receipt.put("afterSaverConfig",shotReceipt(frame()))
         verifyStill("systemSaver")
         rotate("manualInSaver")
         returnToClock("restoredInSaver")
