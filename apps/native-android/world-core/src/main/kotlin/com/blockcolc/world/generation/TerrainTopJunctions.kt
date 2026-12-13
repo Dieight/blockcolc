@@ -2,6 +2,7 @@ package com.blockcolc.world.generation
 
 import com.blockcolc.world.NativePacketBuffers
 import java.nio.DoubleBuffer
+import java.nio.FloatBuffer
 import java.nio.IntBuffer
 import java.util.concurrent.CancellationException
 import kotlin.math.abs
@@ -27,6 +28,9 @@ internal class TerrainTopJunctions(
     private val size = Integer.highestOneBit(maxOf(2, (compact + sides).sumOf { it.remaining() }) - 1) shl 1
     private val table = NativePacketBuffers.ints(size)
     private val mask = size - 1
+    private val sourceCount = points.remaining() / 3
+    var firstSide = sourceCount
+        private set
     private var cell = Double.POSITIVE_INFINITY
     private var checks = 0
 
@@ -45,12 +49,13 @@ internal class TerrainTopJunctions(
 
     private fun slot(x: Double, y: Double, z: Double): Int {
         var i = column(x, z)
-        while (table[i] != 0) {
-            val at = (table[i] - 1) * 3
-            if (points[at] == x && points[at + 1] == y && points[at + 2] == z) break
+        while (true) {
+            val id = table[i] - 1
+            if (id < 0) return i
+            val at = point(id) * 3
+            if (points[at] == x && points[at + 1] == y && points[at + 2] == z) return i
             i = (i + 1) and mask
         }
-        return i
     }
 
     private fun remember(vertex: Int): Int {
@@ -81,8 +86,8 @@ internal class TerrainTopJunctions(
         }
         // Reuse the exact-position lookup while registering the corners.
         // A horizontal point has the same world UV and normal everywhere
-        // within a draw group. Even water can reuse equal vertices without
-        // moving, merging or reordering any of its original triangles.
+        // within a draw group. Each material still gets an independent
+        // output stream, even if it references a shared source position.
         indexedTops = compact.map { group ->
             if (!group.hasRemaining()) return@map group
             val result = NativePacketBuffers.ints(group.remaining())
@@ -99,7 +104,11 @@ internal class TerrainTopJunctions(
         }
         for (group in sides) for (i in group.position() until group.limit() step 6) {
             check()
-            for (j in corners) remember(group[i + j])
+            for (j in corners) {
+                val id = group[i + j]
+                firstSide = minOf(firstSide, id)
+                remember(id)
+            }
         }
     }
 
@@ -173,11 +182,27 @@ internal class TerrainTopJunctions(
     // but its UV projection and normal come from this very wall. Keep those
     // two source indices separate, leaving the original side triangles in
     // charge of normal accumulation (including the two-sided corner fillers).
-    private val sourceCount = points.remaining() / 3
     private var cuts = NativePacketBuffers.ints(64)
     val vertexCount get() = sourceCount + cuts.position() / 2
-    fun cutPoint(id: Int) = cuts[(id - sourceCount) * 2]
-    fun cutFace(id: Int) = cuts[(id - sourceCount) * 2 + 1]
+    fun point(id: Int) = if (id < sourceCount) id else cuts[(id - sourceCount) * 2]
+    fun face(id: Int) = if (id < sourceCount) id else cuts[(id - sourceCount) * 2 + 1]
+
+    // Once all topology is fixed, reuse the same position index to share
+    // coplanar cliff endpoints. Faces meeting at hard corners keep separate
+    // attributes. A two-sided filler can have a zero normal; leave it alone.
+    fun shareWall(id: Int, normals: FloatBuffer): Int {
+        val pos = point(id) * 3
+        val key = slot(points[pos], points[pos + 1], points[pos + 2])
+        val prior = table[key] - 1
+        if (prior == id || prior < 0) return id
+        val a = (face(id) - firstSide) * 3
+        if (normals[a] == 0f && normals[a + 2] == 0f) return id
+        val b = (face(prior) - firstSide) * 3
+        if (b >= 0 && normals[a] == normals[b] && normals[a + 1] == normals[b + 1] &&
+            normals[a + 2] == normals[b + 2]) return prior
+        table.put(key, id + 1)
+        return id
+    }
 
     private fun nextHeight(from: Int, to: Int): Int {
         val x = points[from * 3]
@@ -187,8 +212,9 @@ internal class TerrainTopJunctions(
         val ascending = start < limit
         var i = column(x, z)
         var result = -1
-        while (table[i] != 0) {
+        while (true) {
             val vertex = table[i] - 1
+            if (vertex < 0) break
             val at = vertex * 3
             val y = points[at + 1]
             if (points[at] == x && points[at + 2] == z &&

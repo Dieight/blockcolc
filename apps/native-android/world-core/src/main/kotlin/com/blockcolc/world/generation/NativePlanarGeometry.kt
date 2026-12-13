@@ -35,10 +35,15 @@ object NativePlanarGeometry {
         fun original(index:Int)=source.get(base+index)
         // Borrow the immutable source doubles for UVs; keep only the narrowed
         // positions needed for source-identical normal accumulation.
-        val positions=NativePacketBuffers.floats(source.remaining())
+        // The V4 island stream writes every horizontal cell before its
+        // cliffs. Compaction discards most of these vertices. Only walls
+        // require the Float32 normal workspace; narrow other points on use.
+        val first=junctions?.firstSide?:0
+        val skip=first*3
+        val positions=NativePacketBuffers.floats(source.remaining()-skip)
         for(i in 0 until positions.limit()){
             if(i%3072==0)checkpoint()
-            positions.put(i,original(i).also{v->require(v.isFinite())}.toFloat().also{v->require(v.isFinite())})
+            positions.put(i,original(skip+i).also{v->require(v.isFinite())}.toFloat().also{v->require(v.isFinite())})
         }
         val normal=NativePacketBuffers.floats(positions.limit())
         // A compact stepped mesh knows each plane already. Don't compute a
@@ -62,16 +67,16 @@ object NativePlanarGeometry {
             val indices=raw.duplicate();require(indices.remaining()%3==0)
             while(indices.hasRemaining()){if(indices.position()%3072==0)checkpoint();val a=indices.get();val b=indices.get();val c=indices.get()
                 require(a in 0 until count&&b in 0 until count&&c in 0 until count)
-                val ai=a*3;val bi=b*3;val ci=c*3
+                val ai=(a-first)*3;val bi=(b-first)*3;val ci=(c-first)*3
                 val bx=positions[bi];val by=positions[bi+1];val bz=positions[bi+2]
                 val cbx=positions[ci].toDouble()-bx;val cby=positions[ci+1].toDouble()-by;val cbz=positions[ci+2].toDouble()-bz
                 val abx=positions[ai].toDouble()-bx;val aby=positions[ai+1].toDouble()-by;val abz=positions[ai+2].toDouble()-bz
                 val nx=cby*abz-cbz*aby;val ny=cbz*abx-cbx*abz;val nz=cbx*aby-cby*abx
-                for(slot in 0..2){val at=when(slot){0->a;1->b;else->c}*3
+                for(slot in 0..2){val at=when(slot){0->ai;1->bi;else->ci}
                     normal.put(at,(normal[at]+nx).toFloat());normal.put(at+1,(normal[at+1]+ny).toFloat());normal.put(at+2,(normal[at+2]+nz).toFloat())}
             }
         }
-        for(vertex in 0 until count){
+        for(vertex in 0 until count-first){
             if(vertex%1024==0)checkpoint()
             val at=vertex*3;val nx=normal[at].toDouble();val ny=normal[at+1].toDouble();val nz=normal[at+2].toDouble()
             val length=sqrt(nx*nx+ny*ny+nz*nz)
@@ -89,7 +94,9 @@ object NativePlanarGeometry {
             val top=horizontal(index)
             checkpoint();if(!raw.hasRemaining())null else {
                 val indices=raw.duplicate();var used=0;val target=NativePacketBuffers.ints(indices.remaining())
-                for(i in 0 until target.limit()){if(i%3072==0)checkpoint();val old=indices.get();var mapped=remap[old]
+                for(i in 0 until target.limit()){if(i%3072==0)checkpoint();val v=indices.get()
+                    val old=if(top||junctions==null||remap[v]!=0)v else junctions.shareWall(v,normal)
+                    var mapped=remap[old]
                     if(mapped==0){order.put(used,old);mapped=++used;remap.put(old,mapped)};target.put(i,mapped-1)}
                 val p=NativePacketBuffers.floats(used*3);val n=NativePacketBuffers.floats(used*3);val tex=NativePacketBuffers.floats(used*2)
                 val low=DoubleArray(3){Double.POSITIVE_INFINITY};val high=DoubleArray(3){Double.NEGATIVE_INFINITY}
@@ -98,12 +105,12 @@ object NativePlanarGeometry {
                 for(i in 0 until used){
                     if(i%1024==0)checkpoint()
                     val old=order[i];val to=i*3
-                    val from=(if(old<count)old else junctions!!.cutPoint(old))*3
-                    val face=(if(old<count)old else junctions!!.cutFace(old))*3
+                    val from=(junctions?.point(old)?:old)*3
+                    val face=(junctions?.face(old)?:old)*3
                     for(axis in 0..2){
-                        val value=positions[from+axis]
-                        val direction=if(top){if(axis==1)1f else 0f}else normal[face+axis]
-                        require(direction.isFinite())
+                        val value=if(from<skip)original(from+axis).toFloat() else positions[from+axis-skip]
+                        val direction=if(top){if(axis==1)1f else 0f}else normal[face+axis-skip]
+                        require(value.isFinite()&&direction.isFinite())
                         p.put(to+axis,value);n.put(to+axis,direction)
                         low[axis]=minOf(low[axis],value.toDouble());high[axis]=maxOf(high[axis],value.toDouble())
                     }
@@ -157,7 +164,12 @@ object NativePlanarGeometry {
         val count=indices.remaining()/6
         if(count<2||indices.remaining()%6!=0)return indices
         fun checkpoint(){if(cancelled()||Thread.currentThread().isInterrupted)throw CancellationException("Planar geometry superseded")}
-        val patches=ArrayList<FlatTop>(count)
+        // LOD squares emit one column at a time. Coalesce adjacent
+        // runs before allocating and sorting the rectangles. An occupied
+        // row bucket is just a hint: both endpoints must match exactly.
+        // Collisions or a later island patch fall through to the full sweep.
+        val rows=arrayOfNulls<FlatTop>(minOf(4096,Integer.highestOneBit(count)))
+        val patches=ArrayList<FlatTop>(minOf(8192,count))
         val read=indices.duplicate()
         for(i in 0 until count){
             if(i%1024==0)checkpoint()
@@ -169,7 +181,15 @@ object NativePlanarGeometry {
             val x1=points[at+6];val z1=points[at+8]
             if(x0>=x1||z0>=z1||points[at+3]!=x0||points[at+9]!=x1||points[at+5]!=z1||points[at+11]!=z0||
                 points[at+4]!=y||points[at+7]!=y||points[at+10]!=y)return indices
-            patches.add(FlatTop(y,x0,x1,z0,z1,a,b,c,d))
+            val row=z0.toInt() and (rows.size-1)
+            val prior=rows[row]
+            if(prior!=null&&prior.y==y&&prior.minZ==z0&&prior.maxZ==z1&&prior.maxX==x0&&x1-prior.minX<=maxSpan){
+                prior.maxX=x1;prior.c=c;prior.d=d
+            }else{
+                val patch=FlatTop(y,x0,x1,z0,z1,a,b,c,d)
+                rows[row]=patch
+                patches.add(patch)
+            }
         }
         fun sweep(alongX:Boolean) {
             checkpoint()

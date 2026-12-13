@@ -188,12 +188,13 @@ class NativePlanarCompactionTest {
         val mesh = TerrainMeshBuilder {}
         fun wall(z: Double, high: Double) =
             mesh.side(doubleArrayOf(1.0,0.0,z, 1.0,high,z, 1.0,high,z+1, 1.0,0.0,z+1),TerrainMaterial.DIRT)
+        // Emit water first, as on an island. Its fractional height has no
+        // matching side normal in the compact wall workspace.
+        mesh.top(doubleArrayOf(1.0,.66,-1.0, 1.0,.66,0.0, 2.0,.66,0.0, 2.0,.66,-1.0),TerrainMaterial.WATER)
         wall(0.0,3.0)
         wall(1.0,1.0)
         // z=1 gets a second intermediate height from a perpendicular face.
         mesh.side(doubleArrayOf(1.0,1.0,1.0, 1.0,2.0,1.0, 2.0,2.0,1.0, 2.0,1.0,1.0),TerrainMaterial.STONE)
-        // The opposite edge meets water, off the whole-block height grid.
-        mesh.top(doubleArrayOf(1.0,.66,-1.0, 1.0,.66,0.0, 2.0,.66,0.0, 2.0,.66,-1.0),TerrainMaterial.WATER)
         val footprint = TerrainPlanBounds(1.0,2.0,-1.0,2.0)
         val source = mesh.finish(1,TerrainBounds(1.0,2.0,0.0,3.0,-1.0,2.0),footprint,footprint,emptyList(),
             TerrainLodCounts(1,0,0),TerrainWaterStats(0,0,0,0,0,0,0.0,0,1.0,1.0),null,null)
@@ -207,6 +208,10 @@ class NativePlanarCompactionTest {
         fun add(a: Int,b: Int) {
             if (p[3*a+2]==p[3*b+2]) segments.add(Triple(p[3*a+2],p[3*a+1],p[3*b+1]))
         }
+        // The two dirt walls share z=1 at the foot and the added y=1
+        // junction. A stone face crossing that junction cannot lend its
+        // normal. Four + four corners, three cuts, two shared endpoints.
+        assertEquals(9,dirt.vertexCount)
         assertEquals(7,ix.remaining()/3)
         while (ix.hasRemaining()) {
             val a=ix.get(); val b=ix.get(); val c=ix.get()
@@ -266,5 +271,25 @@ class NativePlanarCompactionTest {
             assertTrue(minOf(area(a,b,56f,72f),area(b,c,56f,72f),area(c,a,56f,72f))<0f)
         }
         assertEquals(cells*512f,twiceArea,0f)
+    }
+
+    @Test fun earlyRowRunsAcceptGapsBackfilledLaterAndCollidingRowHints() {
+        val mesh = TerrainMeshBuilder {}
+        // Column generation can revisit a strip later when emitting an
+        // island patch. Rows 0 and 8 also occupy the same hint bucket.
+        val cells = listOf(2 to 0,3 to 0,0 to 8,0 to 0,1 to 0,1 to 8,5 to 0,4 to 0)
+        for ((col,row) in cells) {
+            val x = col.toDouble()
+            val z = row.toDouble()
+            mesh.top(doubleArrayOf(x,0.0,z, x,0.0,z+1, x+1,0.0,z+1, x+1,0.0,z),TerrainMaterial.GRASS)
+        }
+        val footprint = TerrainPlanBounds(0.0,6.0,0.0,9.0)
+        val source = mesh.finish(cells.size,TerrainBounds(0.0,6.0,0.0,0.0,0.0,9.0),footprint,footprint,emptyList(),
+            TerrainLodCounts(8,0,0),TerrainWaterStats(0,0,0,0,0,0,0.0,0,0.0,8.0),null,null)
+        val grass = NativePlanarGeometry.terrain(source,compactOpaqueTops=true)[TerrainMaterial.GRASS.ordinal]!!
+        assertEquals(12,grass.indices()!!.remaining())
+        val p = grass.positions()
+        val corners = (0 until grass.vertexCount).map { p[it*3] to p[it*3+2] }.toSet()
+        assertEquals(setOf(0f to 0f,0f to 1f,6f to 0f,6f to 1f,0f to 8f,0f to 9f,2f to 8f,2f to 9f),corners)
     }
 }
