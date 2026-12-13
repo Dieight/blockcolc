@@ -68,7 +68,7 @@ internal val NativeSettingActionGap = 2.dp
 internal val NativeSettingsRowHeight = 60.dp
 internal val NativeOptionSpacing = 8.dp
 
-@Composable fun NativeDisclosure(title:String,description:String?=null,expanded:Boolean,onExpandedChange:(Boolean)->Unit,valueLabel:String?=null,leading:(@Composable ()->Unit)?=null,rowHeight:androidx.compose.ui.unit.Dp=NativeSettingsRowHeight,titleStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.bodyLarge,indicator:(@Composable ()->Unit)?=null,valueStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.bodyLarge,rowPadding:androidx.compose.ui.unit.Dp=NativeOptionSpacing,contentSpacing:androidx.compose.ui.unit.Dp=NativeOptionSpacing,indicatorSize:androidx.compose.ui.unit.Dp=20.dp,trailing:(@Composable ()->Unit)?=null,descriptionStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.bodySmall,enabled:Boolean=true,showTrailing:Boolean=true,contentBottomSpacing:androidx.compose.ui.unit.Dp=0.dp,content:@Composable ColumnScope.()->Unit){
+@Composable fun NativeDisclosure(title:String,description:String?=null,expanded:Boolean,onExpandedChange:(Boolean)->Unit,valueLabel:String?=null,leading:(@Composable ()->Unit)?=null,rowHeight:androidx.compose.ui.unit.Dp=NativeSettingsRowHeight,titleStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.bodyLarge,indicator:(@Composable ()->Unit)?=null,valueStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.bodyLarge,rowPadding:androidx.compose.ui.unit.Dp=NativeOptionSpacing,contentSpacing:androidx.compose.ui.unit.Dp=NativeOptionSpacing,indicatorSize:androidx.compose.ui.unit.Dp=20.dp,trailing:(@Composable ()->Unit)?=null,descriptionStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.bodySmall,enabled:Boolean=true,showTrailing:Boolean=true,contentBottomSpacing:androidx.compose.ui.unit.Dp=0.dp,rowModifier:Modifier=Modifier,content:@Composable ColumnScope.()->Unit){
     val ui=LocalNativeUi.current
     val disclosure=updateTransition(expanded,label="disclosure")
     val reveal=disclosure.animateFloat(transitionSpec={if(ui.reduceMotion)snap()else tween(190)},label="arrow"){if(it)1f else 0f}
@@ -83,7 +83,7 @@ internal val NativeOptionSpacing = 8.dp
           valueWidth>with(density){maxWidth.toPx()}*.4f
       }
       Column(Modifier.fillMaxWidth()){
-        Row(Modifier.fillMaxWidth().heightIn(min=rowHeight).clickable(enabled=enabled,role=Role.Button,interactionSource=interaction,indication=null){onExpandedChange(!expanded)}
+        Row(rowModifier.fillMaxWidth().heightIn(min=rowHeight).clickable(enabled=enabled,role=Role.Button,interactionSource=interaction,indication=null){onExpandedChange(!expanded)}
             .nativePressMotion(interaction,enabled)
             .semantics{stateDescription=ui.text(if(expanded)"收起" else "展开")}.padding(vertical=rowPadding),verticalAlignment=Alignment.CenterVertically){
             if(leading!=null){leading();Spacer(Modifier.width(10.dp))}

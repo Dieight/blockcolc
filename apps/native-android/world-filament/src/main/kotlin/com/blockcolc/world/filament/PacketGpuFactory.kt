@@ -66,6 +66,13 @@ internal class PacketGpuFactory(
     private val fogEnabled: Boolean,
 ) {
     private val programs = mutableMapOf<String, Material>()
+    private val largeVertices = DriverStaging(NativeVertexUploads.STRIDE * NativeVertexUploads.CHUNK_VERTICES, 2)
+    var largeUploadChunks = 0L
+        private set
+    var stagingDrains = 0L
+        private set
+    fun retireStaging() = largeVertices.retire()
+
     var vertexUploadChunks = 0L
         private set
     var peakVertexUploadBytes = 0
@@ -91,13 +98,13 @@ internal class PacketGpuFactory(
                 peakVertexUploadBytes = maxOf(peakVertexUploadBytes, vertices.remaining())
                 vertexUploadChunks++
                 vb.setBufferAt(engine, 0, vertices)
-            } else NativeVertexUploads.each(source.world.section(g.vertex).asFloatBuffer(), g.vertexCount) { offset, data ->
+            } else NativeVertexUploads.upload(source.world.section(g.vertex).asFloatBuffer(), g.vertexCount,
+                largeVertices, { stagingDrains++; engine.flushAndWait() }) { offset, data, completion ->
+                if (completion != null) largeUploadChunks++
                 peakVertexUploadBytes = maxOf(peakVertexUploadBytes, data.remaining())
                 vertexUploadChunks++
-                vb.setBufferAt(engine, 0, data, offset, data.remaining(), null, null)
-                // The same bounded staging buffer is reused by the next chunk.
-                // Do not overwrite memory still owned by Filament's driver.
-                if (g.vertexCount > NativeVertexUploads.CHUNK_VERTICES) engine.flushAndWait()
+                vb.setBufferAt(engine, 0, data, offset, data.remaining(),
+                    if (completion == null) null else DriverStaging.onDriver, completion)
             }
             ib.setBuffer(engine, source.world.section(g.index))
             return GeometryGpu(vb, ib)

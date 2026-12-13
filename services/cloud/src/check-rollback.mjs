@@ -13,6 +13,7 @@ function needsSettlementReader(db, table) {
       db.prepare("SELECT 1 FROM blueprint_submissions WHERE state='pending' LIMIT 1").get()) return true;
   return ['sync_entries','backup_blocks'].some(name => table(name) && db.prepare(
     `SELECT 1 FROM ${name} WHERE json_type(canonical,'$.villagePlan') IS NOT NULL
+        OR json_type(canonical,'$.ambience.spatial') IS NOT NULL
         OR json_type(canonical,'$.value.nextStep') IS NOT NULL LIMIT 1`).get());
 }
 
@@ -32,6 +33,11 @@ function databaseMigration(path, formats) {
         throw new Error('Unrecognized workspace migration state');
       if (formats.versions.includes(versions.at(-1)) && !formats.settlements && needsSettlementReader(db,table))
         throw new Error('Target release cannot preserve settlement data or grants');
+      // Duration-only credit arrived after settlement extensions. A server that
+      // merely supports plans and notes can still lack its read-only endpoint.
+      if (formats.versions.includes(versions.at(-1)) && !formats.duration && table('duration_construction_v1') &&
+          db.prepare('SELECT 1 FROM duration_construction_v1 LIMIT 1').get())
+        throw new Error('Target release cannot serve duration construction data');
       return versions.at(-1);
     }
     if (table('sync_entries') && db.prepare('SELECT 1 FROM sync_entries LIMIT 1').get())
@@ -49,10 +55,10 @@ function supportedMigrations(release) {
     if (error.code === 'ENOENT') return { versions: [0], settlements: false };
     throw error;
   }
-  const { supportedMigrations: versions, settlementExtensions } = JSON.parse(declaration);
+  const { supportedMigrations: versions, settlementExtensions, durationConstruction } = JSON.parse(declaration);
   if (!Array.isArray(versions) || !versions.length || !versions.every(n => Number.isSafeInteger(n) && n >= 0))
     throw new Error('Invalid workspace format declaration');
-  return { versions, settlements: settlementExtensions === 1 };
+  return { versions, settlements: settlementExtensions === 1, duration: durationConstruction === 1 };
 }
 
 try {

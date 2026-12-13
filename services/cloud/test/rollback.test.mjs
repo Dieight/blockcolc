@@ -105,3 +105,56 @@ test('legacy V3 server can roll back before use, but never over new settlement r
     assert.equal(f.check(currentRelease).status,0);
   } finally { store.close(); }
 });
+
+test('spatial settings including false block a 3.2 rollback from live or backup data',async t=>{
+  const f=fixture(t);
+  const store=new CloudStore(f.dir);
+  try {
+    const formats=join(f.previous,'src/workspace-formats.json');
+    writeFileSync(formats,JSON.stringify({supportedMigrations:[0,2,3]}));
+    const login=await store.register({username:'audio',password:'fictional-local-login',name:'A',
+      deviceId:'rollback-device-02',deviceName:'Test',timeZone:'UTC'});
+    const s=store.authenticate(login.token);
+    const prefs = {
+      focusMinutes: 45, habitFocusMinutes: 25, habitTargetRounds: 12, breakMinutes: 5, focusGlassTransparency: 80,
+      lightingQuality: 'cinematic', constructionOutlineVisibility: 'current', themeMode: 'system', fontStyle: 'pixel', language: 'zh-CN',
+      showWorldCoordinates: false, returnToFocusReminders: true, autoContinueFocus: false, autoCheckUpdates: false,
+      realWeatherEnabled: false, minimalMode: false, quickNotesEnabled: false,
+      worldColorAdjustment: { saturation: 100, brightness: 100, contrast: 100 },
+      ambience: { enabled: false, primary: 'forest-birds', rainEnabled: false, volume: 30 },
+    };
+    const write=revision=>store.replace(s,{revision,requestId:'sound-save-'+revision,
+      entries:{...splitDomain(createInitialState('UTC')).entries,'@preferences':JSON.stringify(prefs)}});
+    write(0);
+    assert.equal(f.check().status,0);
+    prefs.ambience.spatial=false;
+    write(1);
+    assert.match(f.check().stderr,/cannot preserve settlement/);
+    prefs.ambience.spatial=true;
+    write(2);
+    store.backups.capture(s.user,'2026-12-12');
+    delete prefs.ambience.spatial;
+    write(3);
+    assert.match(f.check().stderr,/cannot preserve settlement/);
+    assert.equal(f.check(currentRelease).status,0);
+    writeFileSync(formats,JSON.stringify({supportedMigrations:[0,2,3],settlementExtensions:1}));
+    assert.equal(f.check().status,0);
+  } finally { store.close(); }
+});
+
+test('duration-only rows require a declaring reader, independently of settlement support',async t=>{
+  const f=fixture(t);
+  const store=new CloudStore(f.dir);
+  try {
+    const formats=join(f.previous,'src/workspace-formats.json');
+    writeFileSync(formats,JSON.stringify({supportedMigrations:[0,2,3],settlementExtensions:1}));
+    assert.equal(f.check().status,0);
+    const login=await store.register({username:'ledger',password:'fictional-local-login',name:'A',
+      deviceId:'rollback-device-03',deviceName:'Test',timeZone:'UTC'});
+    const {user}=store.authenticate(login.token);
+    store.db.prepare('INSERT INTO duration_construction_v1 VALUES(?,?,?,?,?,?)')
+      .run(user,store.head(user).epoch,1,'[]','null','tombstone');
+    assert.match(f.check().stderr,/duration/);
+    assert.equal(f.check(currentRelease).status,0);
+  } finally { store.close(); }
+});

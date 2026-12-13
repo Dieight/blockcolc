@@ -249,6 +249,10 @@ import org.json.JSONObject
     fun tr(zh:String,en:String)=if(english)en else zh
     var username by rememberSaveable{mutableStateOf("")};var password by remember{mutableStateOf("")};var registration by rememberSaveable{mutableStateOf(false)}
     var restoreConfirm by remember{mutableStateOf(false)};var logoutConfirm by remember{mutableStateOf(false)}
+    // The task badge and world windows also depend on the summary after the sheet closes.
+    if (view.account?.optBoolean("friendsEnabled") == true && view.friends.isNotEmpty()) {
+        FriendNetworkWatch(controller, view.account.getString("id"))
+    }
     var removing by remember(friendsOpen,view.account?.optString("id")){mutableStateOf<String?>(null)}
     var passwordOpen by remember{mutableStateOf(false)}
     var passwordPending by remember{mutableStateOf(false)}
@@ -373,7 +377,6 @@ import org.json.JSONObject
                 },Modifier.fillMaxWidth(),pending=view.accountPending,enabled=!view.busy&&!view.accountPending)
             }
             else->key(account.getString("id")){
-                if (view.friends.isNotEmpty()) FriendNetworkWatch(controller, account.getString("id"))
                 NativeFriendsPanel(controller,view,onRemove={removing=it})
             }
         }

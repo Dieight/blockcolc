@@ -58,15 +58,16 @@ class SettlementSoundField internal constructor(
                 forest.putIfAbsent(key,SoundPoint(item.x,item.z))
             }
             val water=mutableMapOf<Pair<Int,Int>,SoundPoint>()
-            val table=world.surfaces
-            val stride=max(1,table.length/2304)
-            for (i in 0 until table.length step stride) {
-                val row=table.at(i) ?: continue
-                if (!row.water) continue
-                val x=(row.minX+row.maxX)*.5
-                val z=(row.minZ+row.maxZ)*.5
-                val key=floor(x/16).toInt() to floor(z/16).toInt()
-                water.putIfAbsent(key,SoundPoint(x,z))
+            var lastX=Int.MIN_VALUE
+            var lastZ=Int.MIN_VALUE
+            world.surfaces.forEachWaterCenter { x,z ->
+                val cellX=floor(x/16).toInt()
+                val cellZ=floor(z/16).toInt()
+                if(cellX!=lastX || cellZ!=lastZ) {
+                    water.getOrPut(cellX to cellZ){SoundPoint(x,z)}
+                    lastX=cellX
+                    lastZ=cellZ
+                }
             }
             fun nearby(points: Collection<SoundPoint>) = points.sortedBy { hypot(it.x-origin.x,it.z-origin.z) }.take(64)
             return SettlementSoundField(nearby(forest.values),nearby(water.values))

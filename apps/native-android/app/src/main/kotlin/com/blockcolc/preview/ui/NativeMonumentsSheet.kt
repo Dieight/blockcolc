@@ -108,7 +108,7 @@ private data class MonumentEntry(
                 }
             },
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         if (inAlbum) {
             LaunchedEffect(replayId) { albumScroll.scrollTo(0) }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -381,10 +381,12 @@ private data class MonumentEntry(
         }
     }
 
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        // Left Pixel Stele Rail (24dp wide)
-        Box(Modifier.width(24.dp).fillMaxHeight()) {
-            Canvas(Modifier.fillMaxSize()) {
+    // Measure the plaque first, then lay the rail over its reserved gutter.
+    // An expanded log adapts with BoxWithConstraints, which cannot be queried
+    // for an intrinsic height.
+    Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.matchParentSize()) {
+            Canvas(Modifier.width(24.dp).fillMaxHeight()) {
                 val cx = size.width / 2f
                 val nodeY = 22.dp.toPx()
                 val lineColor = if (expanded) colors.primary.copy(alpha = 0.65f) else colors.outlineVariant
@@ -422,13 +424,11 @@ private data class MonumentEntry(
             }
         }
 
-        Spacer(Modifier.width(8.dp))
-
         // Right Monument Stele Plaque + Expandable 3D Monograph
         Column(
             Modifier
-                .weight(1f)
-                .padding(bottom = if (isLast) 4.dp else 14.dp)
+                .fillMaxWidth()
+                .padding(start = 32.dp, bottom = if (isLast) 4.dp else 16.dp)
                 .border(
                     width = 1.dp,
                     color = if (expanded) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant,
@@ -442,8 +442,8 @@ private data class MonumentEntry(
                     .fillMaxWidth()
                     .clickable(role = Role.Button, interactionSource = interaction, indication = null, onClick = onToggle)
                     .nativePressMotion(interaction)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // Ordinal + Completion Date + Blueprint Tag
                 Row(
@@ -503,7 +503,6 @@ private data class MonumentEntry(
                     )
                 }
 
-                ConstructionLog(journal, archive.id)
                 // Visual Subtask Proportion Ribbon (finite) OR Round-Brick Strip (habit)
                 val positiveTasks = remember(archive.tasks) { archive.tasks.filter { it.durationMs > 0L } }
                 if (!isHabit && positiveTasks.isNotEmpty()) {
@@ -543,7 +542,7 @@ private data class MonumentEntry(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     NativeSeparator()
@@ -556,7 +555,7 @@ private data class MonumentEntry(
                                 .border(1.dp, colors.outlineVariant)
                                 .testTag("monument-3d-preview"),
                         ) {
-                            NativeBlueprintPreview(item, Modifier.fillMaxWidth().height(216.dp))
+                            NativeBlueprintPreview(item, Modifier.fillMaxWidth(), previewHeight = 216.dp)
                             // Architectural corner brackets over the 3D frame
                             Canvas(Modifier.matchParentSize()) {
                                 val len = 6.dp.toPx()
@@ -645,6 +644,8 @@ private data class MonumentEntry(
                     if (archive.unknownRounds > 0) {
                         NativeText(ui.text("另有 {0} 条无法追溯，未分摊。", archive.unknownRounds), NativeTextRole.CAPTION, color = colors.onSurfaceVariant)
                     }
+
+                    ConstructionLog(journal, archive.id)
 
                     // Subtask Time Ledger (for finite buildings)
                     if (!isHabit) {

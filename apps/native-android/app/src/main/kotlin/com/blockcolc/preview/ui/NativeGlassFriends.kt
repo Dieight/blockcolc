@@ -1,9 +1,12 @@
 package com.blockcolc.preview.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -42,15 +45,20 @@ internal val LocalGlassFriends = compositionLocalOf<GlassFriends?> { null }
     }
     BackHandler(onBack = state::dismiss)
     val title = cloudText("好友资料", "Friend details")
-    Column(modifier.semantics { paneTitle = title }.testTag("minimal-friend-detail")) {
+    val lightInk = LocalNativeGlassLightInk.current
+    val paper = MaterialTheme.colorScheme.readingSurface(lightInk)
+    val shield = if (LocalNativeGlassLive.current) Modifier
+        .background(paper.surface.copy(alpha = if (lightInk == true) .60f else .72f))
+        .padding(horizontal = 12.dp) else Modifier
+    Column(modifier.then(shield).semantics { paneTitle = title }.testTag("minimal-friend-detail")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            NativeMinimalPanelLabel(title, "friends", Modifier.weight(1f))
             if (clock != null) Text(clock, style = MaterialTheme.typography.labelLarge,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             NativeIconAction(cloudText("关闭好友信息", "Close friends"), "close", state::dismiss)
         }
+        HorizontalDivider(color = LocalContentColor.current.copy(alpha = .18f))
         key(page.account, id) {
             Column(
                 Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),

@@ -552,7 +552,8 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     var manual by rememberSaveable { mutableStateOf(false) }
     var tutorial by rememberSaveable { mutableStateOf(false) }
     var about by rememberSaveable { mutableStateOf(false) }
-    val briefOpen = rememberSaveable(key = "native-brief-$NATIVE_UI_PROCESS") { mutableStateOf(false) }
+    val brief = updates.brief.presentation
+    val briefOpen = remember(brief) { mutableStateOf(false) }
     var tutorialReturnPage by rememberSaveable { mutableStateOf<String?>(null) }
     var tutorialReturnMinimal by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val context = LocalContext.current
@@ -833,7 +834,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                         awaitPointerEventScope {
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (pagesPrepared.size < 4 || updates.brief.issue != null) {
+                                if (pagesPrepared.size < 4 || brief.issue != null) {
                                     pageTouchActive = event.changes.any { it.pressed }
                                     lastPageInteraction = SystemClock.uptimeMillis()
                                 }
@@ -978,9 +979,10 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                             val timerVisible = projectEditor == null && (immersive || onRoute("timer"))
                             val timerActive = timerVisible && (page == "timer" || immersive) && startupOpen && foreground && !pageMoving
                             val hasRoom = s.workspace?.takeIf { it.details == WorkspaceDetails.READY }?.achievements != null
-                            val friendsFocusing = remember(cloudView.friends) {
-                                cloudView.friends.any { it.optString("status") == "accepted" && friendLiveStatus(it, runtime.focusNow()).focusing }
-                            }
+                            val friendsFocusing = rememberFriendWindows(
+                                cloudView, visible = foreground && page == "tasks" && !immersive,
+                                poll = !friendsOpen && !accountOpen, clock = runtime::focusNow, refresh = cloud::refreshFriends,
+                            ).any { it.lit }
                             Box(
                                 Modifier.fillMaxSize()
                                     .graphicsLayer { alpha = if (timerVisible) 1f else 0f; translationX = routeX("timer") }
@@ -1250,13 +1252,19 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     }
     NativeBackupConfirmation(s, onConfirmImport, onImport)
     NativeAboutSheet(about && !briefOpen.value, updateView, updates) { about = false }
-    updates.brief.issue?.let { issue ->
-        val eligible = achievementSafe && canPresentUpdate && corePresented && worldReady && !worldOpening &&
+    brief.issue?.let { issue ->
+        val host = remember(brief, issue) { Any() }
+        DisposableEffect(brief, host) { onDispose { brief.release(host) } }
+        val eligible = brief.available && achievementSafe && canPresentUpdate && corePresented && worldReady && !worldOpening &&
             page == "timer" && !pageMoving && !pageTouchActive && worldInteraction.memory == null &&
             !accountOpen && !friendsOpen && !cloudView.choiceRequired && !cloudView.busy &&
             s.backupOperation == null && requestedWidgetPage == null && !s.preferencesReadFailed &&
             runtime.celebrations.presenting == null && !runtime.celebrations.hasMilestone()
-        NativeBriefSheet(issue, eligible, briefOpen, updates.brief::claim, updates.brief::visible, updates.brief::closed)
+        NativeBriefSheet(issue, eligible, briefOpen,
+            claim = { brief.claim(host) },
+            onVisible = { brief.visible(host) },
+            onClosed = { brief.visible(host); brief.release(host) },
+        )
     }
     }
     }

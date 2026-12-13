@@ -95,9 +95,10 @@ private fun JSONObject.villagePeer():String? {
 @Composable internal fun FriendHouse(peer:String,lit:Boolean) {
     val roof=androidx.compose.ui.graphics.Color(
         com.blockcolc.preview.world.VisitorLight.colour(peer) or 0xff000000.toInt())
-    val frame=MaterialTheme.colorScheme.onSurface
-    val wall=MaterialTheme.colorScheme.surfaceContainerHigh
-    val light=if(lit)androidx.compose.ui.graphics.Color(0xffffbd41) else MaterialTheme.colorScheme.outline
+    val palette=MaterialTheme.colorScheme.readingSurface(LocalNativeGlassLightInk.current)
+    val frame=palette.onSurface
+    val wall=palette.surfaceContainerHigh
+    val light=if(lit)androidx.compose.ui.graphics.Color(0xffffbd41) else palette.onSurfaceVariant
     Canvas(Modifier.size(22.dp)) {
         val unit=kotlin.math.floor(size.minDimension/12f)
         val o=(size.minDimension-12*unit)*.5f
@@ -279,10 +280,9 @@ internal fun groupedFriendCode(code:String)=code.chunked(6).joinToString(" ")
         }
     }
     val library = LocalVisitLibrary.current
-    val hidden = LocalNativeUi.current.text("自添加建筑")
     NativeFriendDirectory(
         view = view, now = now,
-        loadThumbnail = { peer -> controller.community.visit(accountId,peer,library,hidden) },
+        loadThumbnail = { peer -> controller.community.visit(accountId,peer,library) },
         loadHistory = { peer -> controller.friendHistory(accountId,peer) },
         grantThumbnail = { peer,allowed -> controller.community.configureVillage(accountId,peer,allowed).visit },
         onOrder = { controller.saveFriendOrder(accountId,it) },
@@ -320,7 +320,7 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     val online = view.friendsError == null && view.error != "UNAUTHORIZED"
     // Retain at most 16 small bitmaps while switching tabs in this sheet.
     // A new account, a failed summary or a revoked grant drops the old image.
-    val previews = remember(accountId) { android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(16) }
+    val previews = remember(accountId) { android.util.LruCache<String, VillagePreview>(16) }
     val readers = remember(accepted, online) {
         if (!online) emptySet() else accepted.mapNotNull { row ->
             row.optString("id").takeIf {
@@ -347,7 +347,7 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
             remove={onRemove(peer)},
             modifier=modifier, dragging=dragging, initiallyExpanded=expanded, online=online,
             thumbnail = if (online && permit?.canVisit == true) {
-                { NativeVillageThumbnail(accountId,peer,previews) { loadThumbnail(peer) } }
+                { NativeVillageThumbnail(accountId,peer,previews,now) { loadThumbnail(peer) } }
             } else null,
             villageActions = { if (permit != null) NativeVillageAccess(accountId,peer,permit,online,grantThumbnail) },
         )
@@ -487,21 +487,17 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     }
     val divider=LocalContentColor.current.copy(alpha=.18f)
     Column(Modifier.fillMaxSize().testTag("minimal-friends")){
-        Box(Modifier.fillMaxWidth()){
-            NativeMinimalPanelLabel(cloudText("好友","Friends"),"friends")
-            if(unavailable){
-                Box(Modifier.matchParentSize(),contentAlignment=Alignment.CenterEnd){
-                    FormalTextAction(cloudText("刷新失败，重试","Refresh failed · Retry"),"refresh",refresh)
-                }
+        NativeMinimalPanelLabel(cloudText("好友","Friends"),"friends")
+        if(friends.isEmpty()){
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                NativeEmptyStatePlate(
+                    motif=NativeEmptyMotif.FRIENDS_BRIDGE,
+                    title=if(unavailable)cloudText("好友暂不可用","Friends are unavailable")else cloudText("还没有好友","No friends yet"),
+                    compact=true, onGlass=true,
+                )
+                if(unavailable) FormalTextAction(cloudText("刷新失败，重试","Refresh failed · Retry"),"reset",refresh)
             }
-        }
-        if(friends.isEmpty())Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center){
-            NativeEmptyStatePlate(
-                motif=NativeEmptyMotif.FRIENDS_BRIDGE,
-                title=if(unavailable)cloudText("好友暂不可用","Friends are unavailable")else cloudText("还没有好友","No friends yet"),
-                compact=true,
-                onGlass=true,
-            )
         }else Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())){
             for ((index, friend) in friends.withIndex()) key(account, friend.getString("id")) {
                 if (index > 0) HorizontalDivider(color = divider)
@@ -600,8 +596,8 @@ internal fun JSONObject.forMinimalFriend(): JSONObject {
             status != null -> status
             else -> cloudText("好友未共享专注状态", "Focus status isn't shared")
         }
-        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (friend.villagePeer() != null) FriendHouse(id, active)
                 else PixelGlyph("friends", Modifier.size(20.dp), LocalContentColor.current)
                 Text(friend.optString("name"), style = type.titleLarge)
@@ -611,7 +607,7 @@ internal fun JSONObject.forMinimalFriend(): JSONObject {
             HorizontalDivider(color = LocalContentColor.current.copy(alpha = .18f))
             Text(minimalFriendTodayLabel(revision, readOnly, today), style = type.bodyMedium)
             if (today?.isFailure == true && (today.exceptionOrNull() as? CloudFailure)?.code != "HISTORY_UNAVAILABLE") {
-                FormalTextAction(cloudText("重试", "Retry"), "refresh", { retry++ })
+                FormalTextAction(cloudText("重试", "Retry"), "reset", { retry++ })
             }
         }
         return
@@ -727,7 +723,9 @@ private fun parseFriendToday(data: JSONObject): Long? {
     val active=online && live.focusing
     val hasTask=active && !(friend.opt("currentName") as? String).isNullOrBlank()
     val today=if(revision==null)null else friend.optLong("todayActualFocusMs",-1).takeIf{it>=0}
+    val largeType=androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
     val summary=when {
+        hasTask && largeType -> cloudText("专注中","Focusing") + "\n" + status
         hasTask -> cloudText("专注中 · $status","Focusing · $status")
         status!=null -> status
         else -> null
@@ -738,14 +736,15 @@ private fun parseFriendToday(data: JSONObject): Long? {
         NativeDisclosure(name,description,expanded,{expanded=it},
             titleStyle=MaterialTheme.typography.titleMedium,
             descriptionStyle=MaterialTheme.typography.bodySmall.copy(color=if(active)colors.primary else colors.onSurfaceVariant),
-            rowHeight=80.dp,rowPadding=16.dp,indicatorSize=16.dp,
+            rowHeight=if(thumbnail==null)52.dp else if(largeType)64.dp else 80.dp,
+            rowPadding=if(thumbnail==null)8.dp else 12.dp,indicatorSize=16.dp,
             trailing=thumbnail,
             leading={
                 val peer=friend.villagePeer()
                 if(peer!=null) FriendHouse(peer,active)
                 else PixelGlyph("friends",Modifier.size(20.dp),colors.onSurfaceVariant)
             }){
-            Column(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            Column(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 if(revision!=null){
                     NativeSeparator()
                     if(error){
@@ -763,9 +762,8 @@ private fun parseFriendToday(data: JSONObject): Long? {
                     CloudSharing(friend.optJSONObject("sharing")?:defaultSharing,enabled,onChange=changeSharing)
                     NativeAction(cloudText("使用默认设置","Use defaults"),{changeSharing(null)},Modifier.fillMaxWidth(),enabled=enabled,primary=false)
                 }
-                // A quiet entry; the confirmation sheet states what removal does.
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
-                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant){
+                    CompositionLocalProvider(LocalContentColor provides colors.error){
                         FormalTextAction(cloudText("移除好友","Remove friend"),"close",remove,enabled=enabled)
                     }
                 }
@@ -887,12 +885,25 @@ private fun parseFriendCalendar(data:JSONObject):FriendCalendar{
     val earliest=data.earliest
     var total by rememberSaveable{mutableStateOf(false)}
     val duration=if(total)data.total else data.todayDuration
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        Column(Modifier.weight(1f)){
-            Text(if(total)cloudText("累计专注","Total focus")else cloudText("今日专注","Today's focus"),style=MaterialTheme.typography.bodySmall)
+    val options=listOf(false to cloudText("今日","Today"),true to cloudText("总计","Total"))
+    val summary:@Composable ()->Unit={
+        Column {
+            Text(if(total)cloudText("累计专注","Total focus")else cloudText("今日专注","Today's focus"),
+                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             Text(duration?.let{formatDuration(it)}?:cloudText("暂不可用","Unavailable"),style=MaterialTheme.typography.titleMedium)
         }
-        FormalTextAction(if(total)cloudText("今日","Today")else cloudText("总计","Total"),"",{total=!total})
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if(maxWidth<288.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale>=1.35f) {
+            Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                summary()
+                NativeSegments(options,total,{total=it})
+            }
+        } else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Box(Modifier.weight(1f)){summary()}
+            Box(Modifier.width(144.dp)){NativeSegments(options,total,{total=it})}
+        }
     }
     if(earliest==null){
         Text(cloudText("暂无专注记录","No focus history"),style=MaterialTheme.typography.bodyMedium)

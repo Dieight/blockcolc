@@ -1,6 +1,6 @@
 # Blockcolc Cloud Terms and Privacy Notice
 
-Updated December 12, 2026
+Updated December 13, 2026
 
 ## Using the cloud service
 
@@ -15,6 +15,8 @@ One device runs a focus plan. Another signed-in device can take over. Your local
 We store your username, display name, time zone, salted password verifier, and hashed session tokens. Device IDs, names, and last access times support session management and plan takeover. Connection addresses are used to rate-limit requests.
 
 Workspace sync covers tasks, focus history, notes, buildings and rewards, imported blueprints, and some preferences. The cloud keeps the current workspace and one merged recovery snapshot. Imported textures, original audio files, location, and date countdowns stay on your device.
+
+If you import external focus time without reliable start and end times, the service stores a separate credit ledger, total duration and commemorative buildings for your account. Only you can view the totals and buildings in the app. They are not part of the regular workspace, daily recovery snapshot or friend thumbnails. Replacing the workspace hides the old buildings. Contact the maintainers to delete these credits.
 
 When you enable Real weather, Blockcolc sends your location to QWeather for weather and astronomy. Turn it off to use local weather. Update checks request release information from GitHub without sending your Blockcolc account or focus history.
 

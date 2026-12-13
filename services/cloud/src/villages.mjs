@@ -1,7 +1,7 @@
 import { projectProgressBasisPoints, publicBlueprints } from '../build/domain.mjs';
 import { fail } from './wire.mjs';
 
-const allowed = new Set(publicBlueprints);
+const allowed = new Map(publicBlueprints);
 const perBuilder = 150 * 60000;
 const noGrant = { visit: 0, build: 0, started: 0 };
 
@@ -27,9 +27,11 @@ export class Villages {
     const { epoch, revision } = this.store.head(user);
     const cached = this.extended.get(user);
     if (cached?.epoch === epoch && cached.revision === revision) return cached.used;
-    const used = !!this.db.prepare(`SELECT 1 FROM sync_entries WHERE user=? AND
-        ((key='$/worldSettings' AND json_type(canonical,'$.villagePlan') IS NOT NULL)
-        OR (key LIKE 'focusHistory/%' AND json_type(canonical,'$.value.nextStep') IS NOT NULL)) LIMIT 1`).get(user);
+    const used = !!this.db.prepare(`SELECT 1 FROM sync_entries
+        WHERE user=? AND key='$/worldSettings' AND json_type(canonical,'$.villagePlan') IS NOT NULL
+        UNION ALL SELECT 1 FROM sync_entries
+        WHERE user=? AND key GLOB 'focusHistory/*' AND json_type(canonical,'$.value.nextStep') IS NOT NULL
+        LIMIT 1`).get(user,user);
     if (this.extended.size >= 512) this.extended.delete(this.extended.keys().next().value);
     this.extended.set(user, { epoch, revision, used });
     return used;
@@ -71,7 +73,7 @@ export class Villages {
     const cached = this.creditCache.get(key);
     if (cached?.revision === revision) return cached.value;
     let ms = 0;
-    for (const row of this.db.prepare("SELECT canonical FROM sync_entries WHERE user=? AND key LIKE 'focusHistory/%'").iterate(user)) {
+    for (const row of this.db.prepare("SELECT canonical FROM sync_entries WHERE user=? AND key GLOB 'focusHistory/*'").iterate(user)) {
       const { value } = JSON.parse(row.canonical);
       if ((value.status === 'completed' || value.status === 'completed-early') && Date.parse(value.startedAt) >= since &&
           Date.parse(value.completedAt) <= this.store.clock() + 60000) {
@@ -105,13 +107,16 @@ export class Villages {
     const pins = new Map((world.villagePlan?.sites ?? []).map(row => [row.index, row.site]));
     const plots = [];
     const query = this.db.prepare(`SELECT key,canonical FROM sync_entries WHERE user=?
-      AND (key LIKE 'projects/%' OR key LIKE 'habitBuildings/%')`);
-    for (const row of query.iterate(peer)) {
+      AND key GLOB 'projects/*'
+      UNION ALL SELECT key,canonical FROM sync_entries WHERE user=? AND key GLOB 'habitBuildings/*'`);
+    for (const row of query.iterate(peer,peer)) {
       const { value } = JSON.parse(row.canonical);
       if (value.status === 'deleted' || value.habit?.awaitingNextBuilding) continue;
       // Send catalog identifiers only. Custom files, unknown IDs, project names,
       // journal, task ids, reservation labels and timestamps never cross accounts.
-      const blueprint = !value.importedBlueprint && allowed.has(value.blueprintId) ? value.blueprintId : null;
+      const expected = allowed.get(value.blueprintId);
+      const blueprint = (expected === null ? value.importedBlueprint == null :
+        expected !== undefined && value.importedBlueprint?.$asset === expected) ? value.blueprintId : null;
       const pin = pins.get(value.settlementIndex);
       plots.push({
         index: value.settlementIndex,

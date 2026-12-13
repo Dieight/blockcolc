@@ -293,6 +293,12 @@ class PacketRenderer(
         )
     }
 
+    private fun uploadPlanned(plan: SettlementDraws.Plan, source: PacketSource, packet: DrawPacket): PacketGpu? {
+        if (plan.isFollower(packet)) return null
+        val batch = plan.batch(packet) ?: return createPacket(source, packet)
+        return createPacket(source, packet.copy(count = batch.rows, bounds = batch.bounds), batch.upload())
+    }
+
     private fun adopt(sources: List<PacketSource>, ownerNames: Set<String>, inputFootprint: GpuFootprint) {
         val source = sources.first()
         metadata = source.metadata
@@ -316,10 +322,8 @@ class PacketRenderer(
             for (current in sources) {
                 preparedAtlas += prepareAtlasRuntime(current)
                 for (packet in current.world.packets) {
-                    if (plan.isFollower(packet)) continue
-                    val batch = plan.batch(packet)
-                    staged += if (batch == null) createPacket(current, packet)
-                    else createPacket(current, packet.copy(count = batch.rows, bounds = batch.bounds), batch.upload())
+                    val draw = uploadPlanned(plan, current, packet) ?: continue
+                    staged += draw
                 }
             }
             drawGroups.putAll(plan.groups)
@@ -341,6 +345,8 @@ class PacketRenderer(
             for (a in preparedAtlas) a.close()
             for (draw in staged.asReversed()) try { destroyPacket(draw) } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
             throw error
+        } finally {
+            gpu.retireStaging()
         }
     }
 
@@ -738,6 +744,10 @@ class PacketRenderer(
             null
         }
         val prepared = sources.associate { it.owner to it.world?.let { _ -> generatedSource(it, environment.uniforms, environment.camera) } }
+        val plan = SettlementDraws.Plan()
+        if (batchSettlements && tickets.keys.any(drawGroups::containsKey)) {
+            plan.rebuild(drawGroups, prepared.values.filterNotNull())
+        }
         val preparedAtlas = mutableListOf<AtlasGpu>()
         var uploads = 0
         val result = try {
@@ -746,7 +756,8 @@ class PacketRenderer(
                 tickets,
                 { owner, staged ->
                     for (packet in prepared[owner]?.world?.packets.orEmpty()) {
-                        staged += createPacket(checkNotNull(prepared[owner]), packet)
+                        val draw = uploadPlanned(plan, checkNotNull(prepared[owner]), packet) ?: continue
+                        staged += draw
                         uploads++
                         if (failAfterPackets != null && uploads >= failAfterPackets) error("Injected staged-upload failure")
                     }
@@ -769,11 +780,14 @@ class PacketRenderer(
             for (a in preparedAtlas) a.close()
             refreshGeneratedRuntime()
             throw error
+        } finally {
+            gpu.retireStaging()
         }
         if (result.accepted) {
-            // Touched owners now have independent draws. Do not expand their
-            // next update, and retain group membership on failed uploads.
+            // Publish only after attachment succeeded. On rollback the old
+            // owner tokens and their coupling remain an exact match.
             for (owner in tickets.keys) drawGroups.remove(owner)
+            drawGroups.putAll(plan.groups)
             val replaced = atlasGpu.filter { it.owner in tickets.keys }
             atlasGpu = atlasGpu.filter { it.owner !in tickets.keys } + preparedAtlas
             for (a in replaced) a.close()
@@ -908,7 +922,8 @@ class PacketRenderer(
         vertexUploadChunks = gpu.vertexUploadChunks,
         peakVertexUploadBytes = gpu.peakVertexUploadBytes,
         loadedPackets = loadedPackets,
-    )
+    ).put("largeUploadChunks", gpu.largeUploadChunks)
+        .put("stagingDrains", gpu.stagingDrains)
 
     private fun createPacket(source: PacketSource, packet: DrawPacket, mergedRows: java.nio.ByteBuffer? = null): PacketGpu {
         val key = source.geometryKeys[packet.geometry]

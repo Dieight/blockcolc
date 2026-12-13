@@ -22,6 +22,21 @@ class ReportDraftTest {
         }
         return doc to RecoveryContext(SavedPlan("plan","first",null,PlanMode.MINIMAL,3,listOf("f0","f1","f2"),PlanPhase.REPORT,120000,0))
     }
+    @Test fun pastedBomIsNotARequiredNoteOrAnInvalidReport() {
+        val (doc, recovery) = state()
+        val pool = ReportPool.from(doc, recovery)!!
+        val blank = "\uFEFF\u00a0 \u3000\uFEFF"
+        val draft = ReportDraft("plan", listOf(TaskAllocation("second", "two", 0, 1)),
+            listOf(HabitAllocation("habit", 1)), nextSteps = mapOf(
+                "task:two" to "${blank}继续练习$blank", "habit:habit" to blank))
+        val command = draft.command(pool) { "report" }
+        assertEquals("继续练习", command.getJSONArray("entries").getJSONObject(0).getString("nextStep"))
+        assertFalse(command.getJSONArray("habitAllocations").getJSONObject(0).has("nextStep"))
+        val partial = draft.partialHabitCommand(pool, "habit", 1)
+        assertFalse(partial.getJSONArray("habitAllocations").getJSONObject(0).has("nextStep"))
+        val result = DomainEngine.execute(doc, command, now + 400000)
+        assertTrue(result.error, result.ok)
+    }
     @Test fun partiallyAllocatedReportAssignsFullRoundsFirstAndLeavesUnassignedShortRoundsUnknown(){
         val(doc,recovery)=state();val pool=ReportPool.from(doc,recovery)!!
         // Pool has f0=60s, f1=90s, f2=120s (nominal 120s). Ordered slots: [f2=120s, f0=60s, f1=90s].

@@ -24,6 +24,21 @@ class NativePaletteTest {
             }
         }
     }
+    @Test fun reportFieldAndFriendHouseUseMatchingSurfaceAndInkEvenOnLightThemeAtNight() {
+        for (theme in listOf(NativePalette.light, NativePalette.dark)) {
+            assertSame(theme, theme.readingSurface(null))
+            for (lightInk in listOf(true, false)) {
+                val glass = theme.withGlassInk(if (lightInk) Color.White else Color.Black)
+                val inset = glass.readingSurface(lightInk)
+                assertTrue(contrast(inset.onSurface, inset.surface) >= 4.5f)
+                assertTrue(contrast(inset.onSurfaceVariant, inset.surface) >= 4.5f)
+                assertTrue(contrast(inset.primary, inset.surface) >= 4.5f)
+                assertTrue(contrast(inset.primary, inset.surfaceVariant) >= 4.5f)
+                assertTrue(contrast(inset.onSurface, inset.surfaceContainerHigh) >= 4.5f)
+                assertEquals(lightInk, inset.onSurface.luminance() > inset.surface.luminance())
+            }
+        }
+    }
     @Test fun snappedClockUsesTheGlassInkWithoutChangingTheWorkbench() {
         // A light-theme night scene measured behind both the clock and caption.
         val night = Color(0xff192c47)

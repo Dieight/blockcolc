@@ -40,18 +40,52 @@ class TerrainSurfaceTable private constructor(private val coordinates:DoubleArra
         val bin=row.toInt()*width+column.toInt()
         return sampleRows(x,z,offsets[bin],offsets[bin+1],rows)
     }
-    fun query(bounds:TerrainPlanBounds):List<TerrainSurface> {
-        val b=bounds
-        if(!listOf(b.minX,b.maxX,b.minZ,b.maxZ).all{it.isFinite()}||b.minX>=b.maxX||b.minZ>=b.maxZ)return emptyList()
-        val found=ArrayList<TerrainSurface>();val seen=HashSet<Int>()
-        fun visit(row:Int){if(!seen.add(row))return;val s=at(row)!!;if(s.minX<b.maxX&&s.maxX>b.minX&&s.minZ<b.maxZ&&s.maxZ>b.minZ)found+=s}
-        if(offsets==null){for(row in 0 until length)visit(row);return found}
+    fun interface WaterCenter { fun visit(x:Double,z:Double) }
+    /** Filter on the material column before touching coordinates. No stride:
+     * a one-quad stream between large dry patches is a sound source too. */
+    fun forEachWaterCenter(consumer:WaterCenter) {
+        val water=TerrainMaterial.WATER.ordinal.toByte()
+        for(row in materials.indices)if(materials[row]==water) {
+            val i=row*5
+            consumer.visit((coordinates[i]+coordinates[i+1])*.5,(coordinates[i+2]+coordinates[i+3])*.5)
+        }
+    }
+    /** Candidate rows can repeat across bins; preserve their first-seen order. */
+    private inline fun overlap(b:TerrainPlanBounds,visit:(Int)->Unit){
+        if(!b.minX.isFinite()||!b.maxX.isFinite()||!b.minZ.isFinite()||!b.maxZ.isFinite()||
+            b.minX>=b.maxX||b.minZ>=b.maxZ)return
+        if(offsets==null){for(row in 0 until length)if(intersects(row,b))visit(row);return}
         val x0=max(0.0,floor(b.minX/8)-minBinX);val x1=min(width-1.0,floor(b.maxX/8)-minBinX)
         val z0=max(0.0,floor(b.minZ/8)-minBinZ);val z1=min(height-1.0,floor(b.maxZ/8)-minBinZ)
-        if(x0>x1||z0>z1)return found
+        if(x0>x1||z0>z1)return
         for(z in z0.toInt()..z1.toInt())for(x in x0.toInt()..x1.toInt()) {
-            val bin=z*width+x;for(i in offsets[bin] until offsets[bin+1])visit(rows!![i])
+            val bin=z*width+x
+            for(i in offsets[bin] until offsets[bin+1]) {
+                val row=rows!![i]
+                if(intersects(row,b))visit(row)
+            }
         }
+    }
+    private fun intersects(row:Int,b:TerrainPlanBounds):Boolean {
+        val p=row*5
+        return coordinates[p]<b.maxX&&coordinates[p+1]>b.minX&&coordinates[p+2]<b.maxZ&&coordinates[p+3]>b.minZ
+    }
+    /** Extrema and flags are idempotent across duplicate rows. Siting needs
+     * one result per footprint, not a list, a set and an object per cell. */
+    data class Footprint(val low:Double,val high:Double,val hasWater:Boolean,val hasLand:Boolean)
+    fun footprint(bounds:TerrainPlanBounds):Footprint? {
+        var low=Double.POSITIVE_INFINITY;var high=Double.NEGATIVE_INFINITY
+        var water=false;var land=false
+        overlap(bounds){row->
+            val y=coordinates[row*5+4]
+            low=min(low,y);high=max(high,y)
+            if(materials[row].toInt()==TerrainMaterial.WATER.ordinal)water=true else land=true
+        }
+        return if(water||land)Footprint(low,high,water,land)else null
+    }
+    fun query(bounds:TerrainPlanBounds):List<TerrainSurface> {
+        val found=ArrayList<TerrainSurface>();val seen=HashSet<Int>()
+        overlap(bounds){row->if(seen.add(row))found+=at(row)!!}
         return found
     }
     companion object {

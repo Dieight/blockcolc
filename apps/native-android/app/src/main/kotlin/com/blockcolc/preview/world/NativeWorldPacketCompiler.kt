@@ -136,6 +136,11 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val animalTask=batch.submit{com.blockcolc.preview.NativeStartupTrace.measure("packets-animals",benchmark=true){animals.prepare(world,paper,cancelled)}}
         val cachedGround=ground?.takeIf{it.first==world.cacheKey}?.second
         val groundTask=batch.submit{com.blockcolc.preview.NativeStartupTrace.measure("packets-rain-ground",benchmark=true){cachedGround?:NativePrecipitationGround.prepare(world.surfaces,cancelled)}}
+        val harbourTask=batch.submit {
+            com.blockcolc.preview.NativeStartupTrace.measure("packets-harbour",benchmark=true) {
+                Neighbourhood.locate(world,paper,cancelled)
+            }
+        }
         val inputs=ArrayList<NativePacketSource>()
         val entityPlans=if(paper)emptyMap() else com.blockcolc.preview.NativeStartupTrace.measure("packets-entities"){entities.prepare(world.input.buildings.map{entityRequest("building:${it.fact.id}",it.recipe,it.originalGeometry,cancelled)}+
             world.rewards.map{entityRequest("reward:${it.source.fact.rewardId}",it.source.recipe,it.source.originalGeometry,cancelled)},cancelled)}
@@ -189,6 +194,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val cloudContext=cloudContext(world)
         val cloud=com.blockcolc.preview.NativeStartupTrace.measure("packets-clouds"){clouds.prepare(cloudContext,sample.weather,options.quality.cloudDensity,cancelled,paper)};inputs+=cloud.source
         val ground=groundTask()
+        val harbour=harbourTask()
         val roofs=world.input.buildings.map{building->
             val p=building.placement
             NativePrecipitationShelter(building.recipe.key,building.recipe.intact,placement(p.worldPosition,p.rotationY,p.blueprintOffset))
@@ -219,7 +225,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         check(cancelled);root=key to rootSource;owners.clear();owners.putAll(adopted);this.ground=world.cacheKey to ground;preparedResources.clear()
         if(storeRoot&&diskKey!=null)cache?.write(diskKey,rootSource)
         return NativeWorldFrame(request,scene,sample,world.input.spatial.key,world.cacheKey,world.sceneryKey,pendingEntities,environmentContext,cloudContext,cloud,precipitationContext,rain,
-            Neighbourhood.locate(world,paper),SettlementSoundField.from(world))
+            harbour,SettlementSoundField.from(world))
     }
 
     /** Single-building narrative scene: renders only the active project's

@@ -57,6 +57,40 @@ class SettlementDrawsTest {
         assertNull(plan.batch(draws.last()))
     }
 
+    @Test fun refreshingARealFollowerRebuildsItsBatchFromFreshRowsWithoutRewritingTheOtherCohort() {
+        val originals = List(16) { building(it) }
+        val initial = SettlementDraws.Plan().apply { plan(originals.map(::input)) }
+        val edited = building(5,x = 19)
+        val all = originals.toMutableList().apply { set(5,edited) }
+        val next = SettlementDraws.expand(initial.groups,listOf(edited),all).map(::input)
+        val fresh = SettlementDraws.Plan().apply { rebuild(initial.groups,next) }
+        val draws = next.map { it.world.packets.single() }
+        val merged = checkNotNull(fresh.batch(draws.first()))
+        assertEquals(8,merged.rows)
+        assertEquals(19f,merged.upload().getFloat(5*96+48),0f)
+        assertTrue(fresh.isFollower(draws[5]))
+        assertEquals(all.take(8),SettlementDraws.expand(fresh.groups,listOf(edited),all))
+        assertFalse("Only staged memberships can replace the old ones",fresh.groups.containsKey("building:8"))
+        assertEquals(16,initial.groups.size)
+    }
+
+    @Test fun rebuildKeepsSmallCohortsSeparateAndDropsChangedAnimationOrMaterial() {
+        val original = List(16) { building(it) }
+        val initial = SettlementDraws.Plan().apply { plan(original.map(::input)) }
+        val updated = original.toMutableList().apply {
+            set(1,building(1,animated=true))
+            set(3,building(3,material=NativeRenderMaterial(transparent=true)))
+        }
+        val next = updated.map(::input)
+        val rebuilt = SettlementDraws.Plan().apply { rebuild(initial.groups,next) }
+        assertEquals(setOf("building:0","building:2","building:4","building:5","building:6","building:7"),rebuilt.groups["building:0"])
+        assertEquals(initial.groups["building:8"],rebuilt.groups["building:8"])
+        assertFalse(rebuilt.groups.containsKey("building:1"))
+        assertFalse(rebuilt.groups.containsKey("building:3"))
+        val first = next.first().world.packets.single()
+        assertEquals(6,checkNotNull(rebuilt.batch(first)).rows)
+    }
+
     @Test fun rowLimitAndAtomicBoundaries() {
         val sources = List(8) { input(building(it, count = 256)) }
         val plan = SettlementDraws.Plan().apply { plan(sources) }

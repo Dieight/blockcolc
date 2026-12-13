@@ -48,36 +48,46 @@ internal val LocalFriendHouses = compositionLocalOf<FriendHouses?> { null }
 ): FriendHouses? {
     val account = view.account?.optString("id")?.takeIf { it.isNotBlank() }
     val enabled = visible && showHouses && account != null && view.account?.optBoolean("friendsEnabled") == true
+    val detail by rememberUpdatedState(open)
+    val windows = rememberFriendWindows(view, enabled, poll, clock, refresh)
+    return remember(enabled, account, windows, focusing) {
+        if (!enabled) null
+        else FriendHouses(checkNotNull(account), windows, focusing) { detail(it) }
+    }
+}
+
+/** A task badge and a house window use identical grants, clock and expiry.
+ * The task badge is independent of the local switch for displaying houses. */
+@Composable internal fun rememberFriendWindows(
+    view: CloudView, visible: Boolean, poll: Boolean, clock: () -> Long, refresh: () -> Unit,
+): List<FriendWindow> {
+    val account = view.account?.optString("id")
+    if (!visible || account.isNullOrBlank() || view.account?.optBoolean("friendsEnabled") != true) return emptyList()
     val reload by rememberUpdatedState(refresh)
     val now by rememberUpdatedState(clock)
-    val detail by rememberUpdatedState(open)
     var tick by remember(account) { mutableLongStateOf(clock()) }
-    LaunchedEffect(enabled, poll, account) {
-        if (enabled && poll) while (true) {
+    LaunchedEffect(poll, account) {
+        if (poll) while (true) {
             reload()
             tick = now()
             delay(15_000L)
         }
     }
-    // Expiration is a local state transition, not an extra network request.
-    LaunchedEffect(enabled, account, view.friends) {
-        if (enabled) {
-            tick = now()
-            val endpoints = view.friends.mapNotNull { friend ->
-                val expires = friend.optString("statusExpiresAt").ifEmpty {
-                    if (friend.optBoolean("estimated")) friend.optString("endsAt") else ""
-                }
-                if (expires.isEmpty()) null else runCatching { java.time.Instant.parse(expires).toEpochMilli() }.getOrNull()
-            }.distinct().sorted()
-            for (until in endpoints) {
-                val wait = until - now()
-                if (wait > 0) delay(wait.coerceAtMost(24 * 60 * 60_000L))
-                tick = now()
+    LaunchedEffect(account, view.friends) {
+        tick = now()
+        val endpoints = view.friends.mapNotNull { friend ->
+            fun instant(key: String) = (friend.opt(key) as? String)?.let {
+                runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull()
             }
+            instant("statusExpiresAt") ?: if (friend.optBoolean("estimated"))
+                instant("endsAt") ?: instant("updatedAt")?.plus(3 * 60 * 60_000L + 90_000L) else null
+        }.distinct().sorted()
+        for (until in endpoints) {
+            while (until > now()) delay((until - now()).coerceIn(1L, 24 * 60 * 60_000L))
+            tick = now()
         }
     }
-    return remember(enabled, account, view.friends, view.friendOrder, view.friendsError, view.error, focusing, tick) {
-        if (!enabled) null
-        else FriendHouses(account, view.friendWindows(tick), focusing) { detail(it) }
+    return remember(account, view.friends, view.friendOrder, view.friendsError, view.error, tick) {
+        view.friendWindows(tick)
     }
 }

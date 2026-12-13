@@ -70,6 +70,8 @@ class NativeWorldView(
     private val optimizeRendering: Boolean = false,
     private val onCameraMoved: (() -> Unit)? = null,
     private val onWorldTap: (() -> Unit)? = null,
+    measuredWidth: Int = 720,
+    measuredHeight: Int = 960,
     private val status: (String) -> Unit,
 ) : FrameLayout(context), Choreographer.FrameCallback {
     companion object {
@@ -93,12 +95,14 @@ class NativeWorldView(
             onCameraMoved: (() -> Unit)? = null,
             onWorldTap: (() -> Unit)? = null,
             onHousePicked: ((Long, NativeHousePicks, Int) -> Unit)? = null,
+            measuredWidth: Int = 720,
+            measuredHeight: Int = 960,
         ) = NativeWorldView(
             context = context, fixture = "native-generated", projectionOnly = false, cullingEnabled = true, surfaceEffects = true, shadowsEnabled = true, colorProbe = false,
             surfaceOptics = true, nightReflections = true, fogEnabled = true, runtimeEnabled = true, weatherOnly = false, animalOnly = false, animalProbe = null, benchmarkRun = null,
             skyProbe = false, moonProbe = false, generatedInput = input, generatedFrame = onFrame, generatedSelection = onSelection, fixedGeneratedCamera = fixedCamera,
             optimizeRendering = optimizeRendering, onCameraMoved = onCameraMoved, onWorldTap = onWorldTap,
-            onHousePicked = onHousePicked, status = status,
+            onHousePicked = onHousePicked, measuredWidth = measuredWidth, measuredHeight = measuredHeight, status = status,
         )
     }
 
@@ -220,8 +224,10 @@ class NativeWorldView(
     private var pickFuture: java.util.concurrent.Future<*>? = null
     private var previousNavigation: NativeOrbitFrame? = null
     private var currentInterior: NativeInteriorScene? = null
-    private var viewportWidth = 720
-    private var viewportHeight = 960
+    // The Compose owner has measured the fillMaxSize AndroidView already.
+    // Keep UiHelper authoritative for physical projection and later resizes.
+    private var viewportWidth = measuredWidth.coerceIn(1, 4096)
+    private var viewportHeight = measuredHeight.coerceIn(1, 4096)
     private var physicalViewportReady = false
     private var frame = CameraFrame(.1, 10000.0, 360.0)
     private var presentationHeight = 0
@@ -538,7 +544,8 @@ class NativeWorldView(
         lightingRig.sourceLighting = lighting
         val post = generated?.post ?: SourcePost.read(metadata.getJSONObject("environment").getJSONObject("pipeline"))
         lightingRig.install(e, s, lighting, p.hasSkyBackdrop, shadowsEnabled, sceneDistance(), post.direct)
-        colorPipeline = NativeColorPipeline(e, context.assets, v, c, lighting.exposure, colorProbe, post, resources.displayMetrics.density).also { it.glassRegions(desiredGlassRegions) }
+        colorPipeline = NativeColorPipeline(e, context.assets, v, c, lighting.exposure, colorProbe, post,
+            resources.displayMetrics.density, viewportWidth, viewportHeight, desiredGlassRegions)
         syncRasterSize()
         if (generated != null) {
             generatedPost = post

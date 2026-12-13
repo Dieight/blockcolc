@@ -210,7 +210,7 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     }
 }
 
-@Composable fun NativeIconAction(title:String,icon:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,pending:Boolean=false){
+@Composable fun NativeIconAction(title:String,icon:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,pending:Boolean=false,iconRotation:Float=0f){
     var motion by remember{mutableIntStateOf(0)}
     val interaction=remember{MutableInteractionSource()}
     val target=if(LocalNativeSettingsActions.current)48.dp else 44.dp
@@ -218,7 +218,14 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
         motion++;onClick()
     }.semantics{contentDescription=title;if(pending)stateDescription=title}.nativePressMotion(interaction,enabled&&!pending).padding(10.dp),contentAlignment=Alignment.Center){
         val tint=if(enabled)LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.45f)
-        CompositionLocalProvider(LocalContentColor provides tint){if(pending&&icon=="reset")NativeRefreshingGlyph()else if(pending)NativeBusy(Modifier.size(20.dp))else NativeMotionGlyph(icon,motion,Modifier.size(20.dp),tint)}
+        CompositionLocalProvider(LocalContentColor provides tint) {
+            if(pending&&icon=="reset") NativeRefreshingGlyph()
+            else if(pending) NativeBusy(Modifier.size(20.dp))
+            else {
+                val glyph=Modifier.size(20.dp)
+                NativeMotionGlyph(icon,motion,if(iconRotation==0f) glyph else glyph.graphicsLayer { rotationZ=iconRotation },tint)
+            }
+        }
     }
 }
 

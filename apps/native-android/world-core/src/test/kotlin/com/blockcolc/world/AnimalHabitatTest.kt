@@ -1,5 +1,6 @@
 package com.blockcolc.world
 
+import com.blockcolc.world.generation.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.json.JSONObject
@@ -7,6 +8,36 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AnimalHabitatTest {
+    @Test fun aSingleWaterQuadBetweenStrideSamplesSurvivesTheSoundScan() {
+        val dry=intArrayOf(0,1,2,2,1,3)
+        val wet=intArrayOf(4,5,6,6,5,7)
+        val tops=Array(TerrainMaterial.entries.size){IntArray(0)}
+        tops[TerrainMaterial.GRASS.ordinal]=IntArray(4609*6){dry[it%6]}
+        tops[TerrainMaterial.WATER.ordinal]=wet
+        val extent=TerrainPlanBounds(0.0,10.0,0.0,1.0)
+        val mesh=TerrainMesh(doubleArrayOf(
+            0.0,0.0,0.0, 0.0,0.0,1.0, 1.0,0.0,0.0, 1.0,0.0,1.0,
+            9.0,0.0,0.0, 9.0,0.0,1.0, 10.0,0.0,0.0, 10.0,0.0,1.0),
+            tops,Array(2){IntArray(0)},4610,TerrainBounds(0.0,10.0,0.0,0.0,0.0,1.0),
+            extent,extent,emptyList(),TerrainLodCounts(4610,0,0),
+            TerrainWaterStats(1,0,1,0,1,1,0.0,0,1.0,4610.0),null,null)
+        val table=TerrainSurfaceTable.from(mesh)
+        assertFalse((0 until table.length step (table.length/2304)).any{table.at(it)!!.water})
+        val centers=mutableListOf<Pair<Double,Double>>()
+        table.forEachWaterCenter{x,z->centers+=x to z}
+        assertEquals(listOf(9.5 to .5),centers)
+        assertEquals(TerrainSurfaceTable.Footprint(.5,.5,true,true),table.footprint(extent))
+    }
+
+    @Test fun binsPreserveOverlappingRowsAndQueryRelativeGroundIds() {
+        val rows=List(70){AnimalSurface(-9.0,9.0,-9.0,9.0,it.toDouble(),false,true)}
+        val index=AnimalSurfaceIndex(rows)
+        for (bounds in listOf(AnimalBounds(.1,.2,.1,.2),AnimalBounds(-9.0,9.0,-9.0,9.0))) {
+            assertEquals(rows,index.query(bounds))
+        }
+        assertTrue(index.query(AnimalBounds(Double.NaN,2.0,1.0,2.0)).isEmpty())
+    }
+
     private fun fixture()=JSONObject(javaClass.getResource("/animal-habitat-oracle.json")!!.readText())
     private fun payload()=javaClass.getResource("/animal-habitat.bin")!!.readBytes()
     private fun owners()=fixture().getJSONArray("owners").let{a->List(a.length()){a.getString(it)}}

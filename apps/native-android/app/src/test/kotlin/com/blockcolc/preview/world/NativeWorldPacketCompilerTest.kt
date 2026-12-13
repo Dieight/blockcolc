@@ -195,6 +195,23 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
             for(i in 0..2)assertSame(first.scene.sources[i],restored.scene.sources[i])
         }finally{compiler.clear();builder.clear()}
     }
+    @Test fun visitorsAllowBirdsOntoTheLastChimneyButNeverOpenARouteForWalkers() {
+        val sites=List(16){BlockPoint(-160.0+it*10.0,0.0,0.0)}
+        for (paper in listOf(false,true)) {
+            val layer=GuestHouses.prepare(Neighbourhood(sites,paper),List(sites.size){ VisitorLight(0x557a96,false,false) })
+            assertTrue(layer.solids.all { !it.walkable })
+            val habitat=NativeAnimalHabitat(AnimalHabitatInput(emptyList(),layer.solids),
+                AnimalBounds(-180.0,10.0,-30.0,30.0),AnimalPoint(0.0,0.0,0.0),emptyList())
+            val bird=NativeAnimalAgent(1,"finch","bird",AnimalPoint(-4.0,2.0,-.74),0.0,"fly",0.0,1.0)
+            val perch=checkNotNull(habitat.dailyLife.perch(bird,listOf(bird),.1))
+            assertEquals(-10.0+1.18,perch.x,1e-6)
+            assertEquals(4.34,perch.y,1e-6)
+            assertEquals(-.74,perch.z,1e-6)
+            habitat.dailyLife.replace(PacketOwners.NEIGHBOURS,emptyList())
+            assertNull(habitat.dailyLife.perch(bird,listOf(bird),.1))
+        }
+    }
+
     @Test fun fourActualGeneratedEnvironmentsHaveTerrainRoadsSceneryAndIndependentBuildingOwners(){
         val builder=WorldPlanBuilder();val compiler=NativeWorldPacketCompiler();val base=initial()
         for((index,environment)in WorldEnvironment.entries.withIndex()){
@@ -204,6 +221,31 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
             val empty=frame.scene.sources.single{it.owner==PacketOwners.NEIGHBOURS}
             assertNull("An unauthorised visitor contributes no geometry",empty.world)
             val harbour=frame.neighbourhood
+            // The user may never enable visitors. A dormant host must not
+            // pin the previous terrain or a delayed search over its scenery.
+            assertFalse(harbour.paper)
+            assertNull(harbour.surfaces)
+            assertSame(NativeHousePicks.EMPTY, GuestHouses.prepare(harbour,emptyList()).picks)
+            assertFalse(Neighbourhood::class.java.declaredFields.any {
+                kotlin.Lazy::class.java.isAssignableFrom(it.type) ||
+                    kotlin.jvm.functions.Function0::class.java.isAssignableFrom(it.type)
+            })
+            val paperHarbour=Neighbourhood.locate(world,true)
+            assertSame(world.surfaces,paperHarbour.surfaces)
+            assertEquals(harbour.sites,paperHarbour.sites)
+            try {
+                Neighbourhood.locate(world,false){true}
+                fail("Superseded harbour search ran to completion")
+            } catch (_:CancellationException) { }
+            for (bounds in listOf(
+                TerrainPlanBounds(-9.5,10.0,-13.0,15.0), TerrainPlanBounds(1.0,3.0,8.0,10.0),
+                TerrainPlanBounds(99998.0,99999.0,99998.0,99999.0))) {
+                val cells=world.surfaces.query(bounds)
+                val expected=if (cells.isEmpty()) null else TerrainSurfaceTable.Footprint(
+                    cells.minOf { it.supportY },cells.maxOf { it.supportY },
+                    cells.any { it.water },cells.any { !it.water })
+                assertEquals(expected,world.surfaces.footprint(bounds))
+            }
             assertTrue("Missing visitor space in $environment",harbour.berths.isNotEmpty())
             assertTrue(harbour.sites.size in 2..16)
             val kinds = harbour.sites.map { it.land }.toSet()
@@ -229,6 +271,10 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
             }
             val visitors=listOf(VisitorLight(0x557a96,true,true),VisitorLight(0x988953,false,false))
             val layer=GuestHouses.prepare(harbour,visitors)
+            val paperLayer=GuestHouses.prepare(paperHarbour,visitors)
+            val first=harbour.berths.first()
+            val down=NativePickRay(BlockPoint(first.x,first.y+8,first.z),BlockPoint(0.0,-1.0,0.0))
+            assertEquals(0,paperLayer.picks.pick(down,frame.scene.picking,Double.POSITIVE_INFINITY))
             val lights=layer.source
             val idle=GuestHouses.prepare(harbour,visitors.map { it.copy(lit=false,together=false) })
             assertEquals(idle.solids,layer.solids)

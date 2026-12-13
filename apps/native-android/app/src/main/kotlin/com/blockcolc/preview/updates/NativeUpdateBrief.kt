@@ -40,10 +40,9 @@ internal class NativeUpdateBrief(
     private val main: Handler,
 ) {
     private var started = false
-    private var claimed = false
-    private var shownReceipt: String? = null
-    var issue by mutableStateOf<UpdateBrief?>(null)
-        private set
+    val presentation = BriefPresentation { receipt ->
+        preferences.edit().putString(KEY, receipt).apply()
+    }
 
     /** Called on the main thread once an actual workspace or first-use page exists. */
     fun start(existingWorkspace: Boolean) {
@@ -53,8 +52,7 @@ internal class NativeUpdateBrief(
             // Optional editorial UI must never prevent opening the timer.
             val result = runCatching { prepare(existingWorkspace) }.getOrNull()
             if (result != null) main.post {
-                shownReceipt = result.second
-                issue = result.first
+                presentation.offer(result.first, result.second)
             }
         }
     }
@@ -76,28 +74,41 @@ internal class NativeUpdateBrief(
         return brief to receipt.copy(pending = false).encode(info.firstInstallTime)
     }
 
-    /** Serialize two activities competing to present the same issue. */
-    fun claim(): Boolean {
-        if (claimed || issue == null) return false
-        claimed = true
+    private companion object {
+        const val KEY = "installed-brief-v1"
+    }
+}
+
+/** Ownership is a live host identity, never a saved Activity boolean. A
+ * replaced host may give back an unseen issue but cannot dismiss its successor. */
+internal class BriefPresentation(private val acknowledge: (String) -> Unit) {
+    var issue by mutableStateOf<UpdateBrief?>(null)
+        private set
+    private var owner by mutableStateOf<Any?>(null)
+    private var receipt: String? = null
+    val available get() = owner == null
+
+    fun offer(edition: UpdateBrief, pendingReceipt: String) {
+        receipt = pendingReceipt
+        issue = edition
+    }
+
+    fun claim(host: Any): Boolean {
+        if (!available || issue == null) return false
+        owner = host
         return true
     }
 
-    fun visible() {
-        if (!claimed) return
-        val receipt = shownReceipt ?: return
-        shownReceipt = null
-        // apply() updates memory now and schedules the write independently of
-        // any update check or download queued on the update worker.
-        preferences.edit().putString(KEY, receipt).apply()
+    fun visible(host: Any) {
+        if (owner !== host) return
+        val pending = receipt ?: return
+        receipt = null
+        acknowledge(pending)
     }
 
-    fun closed() {
-        visible()
-        issue = null
-    }
-
-    private companion object {
-        const val KEY = "installed-brief-v1"
+    fun release(host: Any) {
+        if (owner !== host) return
+        if (receipt == null) issue = null
+        owner = null
     }
 }

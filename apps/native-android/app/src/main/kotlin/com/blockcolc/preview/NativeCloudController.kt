@@ -129,6 +129,13 @@ internal class NativeCloudController private constructor(
         errorCode = ::errorCode,
         publish = ::publish,
     )
+    private val construction = DurationProjectionReader(
+        currentSession = { session },
+        world = { runtime.committedWorld?.identity?.takeIf { runtime.cloudIoAllowed(isolatedTransport) } },
+        read = { transport.text("/v1/duration-construction", "GET", it.token, null, 8000, 65536) },
+        view = { value },
+        publish = ::publish,
+    )
     private val syncEngine = CloudSyncEngine(
         context = context,
         runtime = runtime,
@@ -139,7 +146,7 @@ internal class NativeCloudController private constructor(
         adoptHead = ::adoptHead,
         refreshAccount = ::refreshAccount,
         refreshFriends = social::refreshFriends,
-        refreshConstruction = ::refreshConstruction,
+        refreshConstruction = construction::refresh,
         currentSession = { session },
         currentView = { value },
         currentExecution = { execution },
@@ -365,6 +372,7 @@ internal class NativeCloudController private constructor(
         val cloud = generateSequence(error) { it.cause }.filterIsInstance<CloudFailure>().firstOrNull()
         android.util.Log.w("BlockcolcCloud", "Request failed: " + error.javaClass.simpleName)
         val revoked = code == "UNAUTHORIZED"
+        if (revoked) construction.invalidate()
         if (revoked && session != null) runCatching { runtime.cloudPermission(false).get() }
         val keys = cloud?.details?.optJSONArray("keys")?.let { a -> List(a.length()) { a.optString(it) }.filter(String::isNotEmpty) }.orEmpty()
         val choice = action in setOf(CloudAction.REPLACE_CLOUD, CloudAction.RESTORE) &&
@@ -480,6 +488,7 @@ internal class NativeCloudController private constructor(
     }
 
     private fun resetSyncState() {
+        construction.invalidate()
         execution = 0
         remoteHead = null
         serverClock.clear()
@@ -517,36 +526,8 @@ internal class NativeCloudController private constructor(
         runAction(action) { syncEngine.sync(strategy) }
     }
 
-    private fun refreshConstruction(login:CloudSession, epoch:String, database:String) {
-        val scope = signedIn?.takeIf { it.session === login } ?: return
-        val world = runtime.committedWorld?.identity?.takeIf { it.database == database } ?: return
-        val generation = world.replacementGeneration
-        fun current():Boolean = signedIn === scope && remoteHead?.optString("epoch") == epoch &&
-            runtime.cloudIoAllowed(isolatedTransport) && runtime.committedWorld?.identity?.let {
-                it.database == database && it.replacementGeneration == generation
-            } == true
-        // A catalog check can be expensive. Never hold up the domain writer,
-        // execution claim or cloud sync completion on an optional projection.
-        worker.execute {
-            if (!current()) return@execute
-            val prior = value.duration?.snapshot
-            val next = try {
-                val raw = transport.text("/v1/duration-construction","GET",login.token,null,8000,65536)
-                DurationConstruction.read(raw,login.account,epoch,prior)
-            } catch (failure:CloudFailure) {
-                if (!failure.code.startsWith("DURATION_") && failure.code !in setOf("UNAUTHORIZED","NOT_FOUND")) return@execute
-                null
-            } catch (_:java.io.IOException) {
-                return@execute // a transient outage must not clear an already verified same-owner display
-            } catch (_:Exception) { null }
-            if (current()) publish { view ->
-                view.copy(duration=next?.takeIf { it.account == view.account?.optString("id") }
-                    ?.let { BoundConstruction(it,database,generation) })
-            }
-        }
-    }
-
     private fun adoptHead(remote: JSONObject) {
+        construction.adoptEpoch(remote.getString("epoch"))
         val control = remote.getJSONObject("execution")
         val owner = control.opt("owner") as? String
         val owned = owner == session?.device
@@ -672,10 +653,12 @@ internal class NativeCloudController private constructor(
             started = false
             worker.shutdownNow()
             social.shutdownNow()
+            construction.shutdownNow()
             reservations.shutdownNow()
         }
         worker.awaitTermination(5, TimeUnit.SECONDS)
         social.awaitTermination(5)
+        construction.awaitTermination(5)
         reservations.awaitTermination(5)
     }
 

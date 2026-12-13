@@ -8,8 +8,8 @@ import java.nio.ByteOrder
 /**
  * Draw small, identical opaque batches of neighbouring buildings together.
  * The pick/collision models still use the original, independent CPU packets.
- * A new presentation which edits any of these owners de-batches just that
- * neighbourhood in the existing transactional owner swap.
+ * On an edit we rebuild only the affected cohorts, atomically replacing
+ * their draw groups together with the corresponding GPU resources.
  */
 internal object SettlementDraws {
     // Don't trade away near culling on large models. The uploaded instance
@@ -77,7 +77,12 @@ internal object SettlementDraws {
         }
     }
 
-    /** Planning data is temporary. Only owner names survive the initial upload. */
+    // Changing one resident must not disband the remaining static houses.
+    // Keep different update/animation domains in independent cohorts.
+    private fun suitable(source: PacketSource): Boolean =
+        !source.nativePaper && source.constructionSlices.isEmpty() && source.atlasTimelines.isEmpty()
+
+    /** Planning data is temporary. Only owner names survive the upload. */
     class Plan {
         private val leaders = java.util.IdentityHashMap<DrawPacket, Batch>()
         private val followers = java.util.IdentityHashMap<DrawPacket, Boolean>()
@@ -86,12 +91,25 @@ internal object SettlementDraws {
         fun batch(draw: DrawPacket) = leaders[draw]
 
         fun plan(sources: List<PacketSource>) {
-            val buildings = sources.filter { source ->
-                source.nativeOwner?.startsWith("building:") == true && !source.nativePaper &&
-                    source.constructionSlices.isEmpty() && source.atlasTimelines.isEmpty()
-            }
+            val buildings = sources.filter { it.nativeOwner?.startsWith("building:") == true && suitable(it) }
             if (buildings.size < GROUP) return
-            for (neighbours in buildings.chunked(GROUP)) {
+            cluster(buildings)
+        }
+
+        /** The transaction includes all members of each affected old cohort.
+         * Do not couple unrelated edits or reintroduce a deleted/animated
+         * owner. Reuse the real new packet data, never an old upload buffer. */
+        fun rebuild(previous: Map<String, Set<String>>, sources: List<PacketSource>) {
+            if (previous.isEmpty()) return
+            val changed = sources.filter { it.nativeOwner?.let(previous::containsKey) == true && suitable(it) }
+            if (changed.size < 2) return
+            val groups = changed.groupBy { previous.getValue(checkNotNull(it.nativeOwner)) }
+            for (members in groups.values) cluster(members)
+        }
+
+        private fun cluster(sources: List<PacketSource>) {
+            if (sources.size < 2) return
+            for (neighbours in sources.chunked(GROUP)) {
                 val latest = mutableMapOf<Key, Batch>()
                 val owners = mutableSetOf<String>()
                 for (source in neighbours) for (draw in source.world.packets) {

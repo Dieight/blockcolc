@@ -23,7 +23,8 @@ interface PreparedColorConfiguration {
  * changes that only affect colour/strength reuse the existing attachments. */
 class NativeColorPipeline(private val engine:Engine,private val assets:AssetManager,
     private val world:com.google.android.filament.View,private val camera:Camera,
-    exposure:Float,private val probe:Boolean,post:SourcePost,private val displayDensity:Float=1f) {
+    exposure:Float,private val probe:Boolean,post:SourcePost,private val displayDensity:Float=1f,
+    initialWidth:Int=720,initialHeight:Int=960,initialRegions:List<NativeGlassRegion> = emptyList()) {
     private data class Pass(val scene:Scene,val view:com.google.android.filament.View,val instance:MaterialInstance,val entity:Int)
     private data class Attachment(val target:RenderTarget,val color:Texture,val depth:Texture?)
     private data class Shape(val width:Int,val height:Int,val bloom:Boolean,val hdr:Boolean,val glass:Boolean,val outputWidth:Int,val outputHeight:Int)
@@ -40,7 +41,7 @@ class NativeColorPipeline(private val engine:Engine,private val assets:AssetMana
     private lateinit var vertical:Pass
     private lateinit var glassHorizontal:Pass
     private lateinit var glassCompose:Pass
-    private var regions:List<NativeGlassRegion> = emptyList()
+    private var regions:List<NativeGlassRegion> = initialRegions.toList().also { require(it.size <= 4) }
     private var targetsCreated=0;private var targetsDestroyed=0
     private var injectedTargetLimit:Int?=null
     private val pool=ResourcePool<Shape,Targets>{destroy(it)}
@@ -92,7 +93,7 @@ class NativeColorPipeline(private val engine:Engine,private val assets:AssetMana
             glassHorizontal=pass("glass-blur");glassCompose=pass("glass-compose")
             terminal.instance.setParameter("exposure",exposure)
             world.setPostProcessingEnabled(false)
-            prepareConfiguration(post,720,960).also{it.commit();it.finish()}
+            prepareConfiguration(post,initialWidth,initialHeight).also{it.commit();it.finish()}
         }catch(error:Throwable){try{close()}catch(cleanup:Throwable){error.addSuppressed(cleanup)};throw error}
     }
     private fun attachment(w:Int,h:Int,depth:Boolean,hdr:Boolean):Attachment {

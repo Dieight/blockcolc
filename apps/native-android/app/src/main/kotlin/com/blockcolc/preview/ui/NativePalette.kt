@@ -1,5 +1,6 @@
 package com.blockcolc.preview.ui
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
@@ -53,4 +54,12 @@ internal object NativePalette {
         surfaceBright=Color(0xfffaf9f6),surfaceDim=Color(0xffe3e1d9),surfaceContainer=Color(0xffefede7),
         surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xfff6f5f1),surfaceContainerHigh=Color(0xffeae8e1),surfaceContainerHighest=Color(0xffe2e0d8)
     )
+}
+
+/** Glass can switch to white ink without changing a light app theme. An
+ * opaque inset needs both halves of the same palette, not just that ink. */
+internal fun ColorScheme.readingSurface(lightInk: Boolean?): ColorScheme = when (lightInk) {
+    true -> NativePalette.dark
+    false -> NativePalette.light
+    null -> this
 }

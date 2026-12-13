@@ -2,8 +2,11 @@ package com.blockcolc.preview.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.blockcolc.preview.world.AlbumView
@@ -21,6 +24,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.blockcolc.cloud.CloudFailure
@@ -41,37 +46,41 @@ internal val LocalVisitLibrary=staticCompositionLocalOf { NativeBlueprintLibrary
  * screenshot nor an entire friend's album is ever kept in a persistent cache. */
 private val thumbnailPainter = kotlinx.coroutines.sync.Semaphore(1)
 
+/** The friends summary has no village revision. Revalidate only visible
+ * grants on the existing summary clock, including previously empty plots. */
+internal class VillagePreview(val image: ImageBitmap?, private val loadedAt: Long) {
+    fun fresh(now: Long) = now - loadedAt in 0L until 60_000L
+}
+
 @Composable internal fun NativeVillageThumbnail(
     account: String,
     peer: String,
-    cache: android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>,
+    cache: android.util.LruCache<String, VillagePreview>,
+    now: Long,
     load: suspend () -> SettlementHistory,
 ) = key(account, peer) {
     val library = LocalVisitLibrary.current
     val request by rememberUpdatedState(load)
     var visible by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    var image by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var preview by remember { mutableStateOf<VillagePreview?>(null) }
     var failed by remember { mutableStateOf(false) }
-    var empty by remember { mutableStateOf(false) }
-    LaunchedEffect(visible, attempt) {
+    val expired = preview?.fresh(now) == false
+    val currentTime by rememberUpdatedState(now)
+    LaunchedEffect(visible, attempt, expired) {
         if (!visible) {
             // A long scroll may leave off-screen rows mounted. Let only the LRU
             // retain their bitmaps so memory remains bounded by the viewport.
-            image = null
+            preview = null
             return@LaunchedEffect
         }
-        if (image != null || empty || failed) return@LaunchedEffect
-        cache.get(peer)?.let { image = it; return@LaunchedEffect }
+        if (failed || preview?.fresh(now) == true) return@LaunchedEffect
+        cache.get(peer)?.takeIf { it.fresh(now) }?.let { preview = it; return@LaunchedEffect }
         // Avoid fanning out to every row of a scrollable sheet during a fling.
         delay(140)
         try {
             val snapshot = request()
-            if (snapshot.plots.isEmpty()) {
-                empty = true
-                return@LaunchedEffect
-            }
-            val rendered = thumbnailPainter.withPermit {
+            val rendered = if (snapshot.plots.isEmpty()) null else thumbnailPainter.withPermit {
                 withContext(Dispatchers.Default) {
                     val catalog = NativeBlueprintLibrary(library.items.filter { it.original })
                     val board = SettlementBoard.build(snapshot, catalog, cancelled = { !isActive })
@@ -81,21 +90,27 @@ private val thumbnailPainter = kotlinx.coroutines.sync.Semaphore(1)
                 }
             }
             ensureActive()
-            cache.put(peer,rendered)
-            image=rendered
+            val result = VillagePreview(rendered, currentTime)
+            cache.put(peer, result)
+            preview = result
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            ensureActive()
+            cache.remove(peer)
+            preview = null
             failed = true
         }
     }
     val colors = MaterialTheme.colorScheme
+    val largeType = LocalDensity.current.fontScale >= 1.5f
     Box(
-        Modifier.size(80.dp).background(colors.surfaceVariant)
+        Modifier.padding(horizontal = 8.dp).size(if (largeType) 64.dp else 80.dp)
+            .border(1.dp, colors.outlineVariant).background(colors.surfaceVariant)
             .onGloballyPositioned { visible = !it.boundsInWindow().isEmpty },
         contentAlignment = Alignment.Center,
     ) {
-        val shown = image
+        val shown = preview?.image
         when {
             shown != null -> Image(shown, cloudText("聚落缩略图", "Settlement thumbnail"),
                 Modifier.fillMaxSize().testTag("friend-thumbnail"))
@@ -103,8 +118,11 @@ private val thumbnailPainter = kotlinx.coroutines.sync.Semaphore(1)
                 failed = false
                 attempt++
             })
-            empty -> NativeText(cloudText("暂无建筑", "No buildings"), NativeTextRole.CAPTION,
-                Modifier.padding(8.dp), color = colors.onSurfaceVariant)
+            preview != null -> {
+                val empty = cloudText("暂无建筑", "No buildings")
+                if (largeType) PixelGlyph("cube", Modifier.size(20.dp).semantics { contentDescription = empty }, colors.onSurfaceVariant)
+                else NativeText(empty, NativeTextRole.CAPTION, Modifier.padding(8.dp), color = colors.onSurfaceVariant)
+            }
             else -> if (visible) NativeBusy(Modifier.size(18.dp))
         }
     }
@@ -145,6 +163,7 @@ internal val LocalDesignAccount=staticCompositionLocalOf<DesignAccount?>{null}
 
 @Composable internal fun NativeDesignDesk(library:NativeBlueprintLibrary,available:Boolean) {
     val ui=LocalNativeUi.current
+    val colors=MaterialTheme.colorScheme
     val auth=LocalDesignAccount.current ?: return
     val account=auth.account
     var open by rememberSaveable(account){mutableStateOf(false)}
@@ -186,7 +205,7 @@ internal val LocalDesignAccount=staticCompositionLocalOf<DesignAccount?>{null}
             finally{loading=false}
         }
         if(originals.isEmpty()){
-            NativeText(ui.text("先在蓝图库导入一张原创建筑图纸。"),NativeTextRole.BODY)
+            NativeEmptyStatePlate(NativeEmptyMotif.CLOUD_SKY,ui.text("先在蓝图库导入一张原创建筑图纸。"),compact=true)
         }else {
             NativeDisclosure(ui.text("选择自添加图纸"),item?.displayName,chooser,{chooser=it},enabled=!sending) {
                 for(entry in originals) {
@@ -197,9 +216,9 @@ internal val LocalDesignAccount=staticCompositionLocalOf<DesignAccount?>{null}
             if(item!=null) {
                 SubmissionPreview(item)
                 NativeTextEntry(ui.text("署名（留空则匿名）"),credit,{if(it.text.length<=48)credit=it},enabled=!sending)
-                NativeText(ui.text("只提交选中的建筑、图名和署名。告示牌文字和原始坐标会移除。作者可在收录前撤回。"),NativeTextRole.CAPTION)
+                NativeText(ui.text("只提交选中的建筑、图名和署名。告示牌文字和原始坐标会移除。作者可在收录前撤回。"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
                 NativeToggle(ui.text("我有权以 Apache-2.0 授权此作品"),value=consent,enabled=!sending){consent=it}
-                NativeText(ui.text("维护者审核后，入选作品将随版本在应用和公开仓库发布。"),NativeTextRole.CAPTION)
+                NativeText(ui.text("维护者审核后，入选作品将随版本在应用和公开仓库发布。"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
                 val oversized=item.voxelCount>CommunityWire.blockLimit
                 if(oversized)NativeText(ui.text("图纸超过 6 万方块或 8 MiB。"),NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.error)
                 NativeAction(ui.text("提交审核"),{
@@ -223,29 +242,33 @@ internal val LocalDesignAccount=staticCompositionLocalOf<DesignAccount?>{null}
         NativeSeparator()
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
             NativeText(ui.text("我的投稿"),NativeTextRole.SECTION,Modifier.weight(1f))
-            NativeIconAction(ui.text("刷新"),"reset",{message="";retry++},pending=loading,enabled=!loading&&!sending)
+            FormalTextAction(ui.text("刷新"),"reset",{message="";retry++},pending=loading,enabled=!loading&&!sending)
         }
         if(message.isNotEmpty())NativeText(ui.text(message),NativeTextRole.BODY,
             color=if(problem)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-        if(!loading&&receipts.isEmpty()&&!problem)NativeText(ui.text("还没有投稿"),NativeTextRole.CAPTION)
-        for(receipt in receipts){
+        if(!loading&&receipts.isEmpty()&&!problem&&originals.isNotEmpty())
+            NativeEmptyStatePlate(NativeEmptyMotif.NOTE_SHEET,ui.text("还没有投稿"),compact=true)
+        for((index,receipt) in receipts.withIndex()) key(receipt.id){
+            if(index>0)NativeSeparator()
             var confirm by remember(receipt.id){mutableStateOf(false)}
             val status=when(receipt.state){
-                "selected"->ui.text("已入选")+" · "+receipt.release.orEmpty()
+                "selected"->listOfNotNull(ui.text("已入选"),receipt.release?.takeIf{it.isNotBlank()}).joinToString(" · ")
                 "rejected"->ui.text("未入选")
                 "withdrawn"->ui.text("已撤回")
                 "expired"->ui.text("已过期")
                 else->ui.text("等待审核")
             }
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                Column(Modifier.weight(1f)){
+            Row(Modifier.fillMaxWidth().heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     NativeText(receipt.title,NativeTextRole.BODY,maxLines=2)
-                    NativeText(status+" · "+ui.text("{0} 个方块",receipt.blocks),NativeTextRole.CAPTION)
+                    NativeText(status+" · "+ui.text("{0} 个方块",receipt.blocks),NativeTextRole.CAPTION,
+                        color=if(receipt.state=="selected")colors.primary else colors.onSurfaceVariant)
                 }
                 if(receipt.state=="pending")FormalTextAction(ui.text("撤回"),"close",{confirm=!confirm},enabled=!loading&&!sending)
             }
             if(confirm && receipt.state=="pending"){
-                NativeText(ui.text("撤回后服务器将移除待审图纸，本机原件保留。"),NativeTextRole.CAPTION)
+                NativeText(ui.text("撤回后服务器将移除待审图纸，本机原件保留。"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
                 NativeAction(ui.text("确认撤回"),{
                     if(!sending) {
                         sending=true
@@ -265,6 +288,7 @@ internal val LocalDesignAccount=staticCompositionLocalOf<DesignAccount?>{null}
 }
 
 @Composable private fun SubmissionPreview(item:NativeBlueprintItem){
-    if(item.voxelCount<=CommunityWire.blockLimit)NativeBlueprintPreview(item)
+    if(item.voxelCount<=CommunityWire.blockLimit) NativeBlueprintPreview(
+        item, Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant), previewHeight=208.dp)
     NativeText(item.displayName+" · "+LocalNativeUi.current.text("{0} 个方块",item.voxelCount),NativeTextRole.BODY)
 }

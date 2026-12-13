@@ -4,6 +4,8 @@ import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import com.blockcolc.cloud.CloudSessionStorage
 import com.blockcolc.cloud.CloudTransport
+import com.blockcolc.domain.DomainTime
+import com.blockcolc.storage.BackupCodec
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -58,6 +60,19 @@ class DurationConstructionLoopbackTest {
             val display=checkNotNull(binding.visibleFor(account,runtime.committedWorld!!.identity.database,runtime.latest.generation))
             assertEquals(1000L,display.balances.single().remainderMs)
             assertEquals("builtin-small-workshop",display.buildings.single().blueprintId)
+            // An ordinary local backup import changes the local generation but not the cloud epoch.
+            val now=System.currentTimeMillis()
+            val oldGeneration=runtime.latest.generation
+            runtime.testOperation { coordinator ->
+                coordinator.importBackup("import-same-epoch",BackupCodec.read(BackupCodec.write(after.domain,DomainTime.format(now))),now)
+            }.get(30,TimeUnit.SECONDS)
+            assertNotEquals(oldGeneration,runtime.latest.generation)
+            assertNull(binding.visibleFor(account,runtime.committedWorld!!.identity.database,runtime.latest.generation))
+            client.changed() // isolated controller, not the application singleton
+            await("local generation rebound after non-profile sync") {
+                client.snapshot().duration?.visibleFor(account,runtime.committedWorld?.identity?.database,runtime.latest.generation)
+                    ?.buildings?.singleOrNull()?.blueprintId == "builtin-small-workshop"
+            }
             val token=CloudSessionStorage(context,directory).read()!!.token
             val remote=transport.request("/v1/workspace",token=token)
             assertEquals(head.revision,remote.getLong("revision"))

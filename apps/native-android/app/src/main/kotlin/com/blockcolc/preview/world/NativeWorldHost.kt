@@ -80,12 +80,15 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
     val narrative = WorldDisplayNarrative.fromWire(worldDisplayMode)
     val singleBackdrop = SingleBuildingBackdrop.fromWire(singleBuildingBackdrop)
     val owner = remember(context, interaction, cacheTag) { NativeWorldHostOwner(context, interaction, cacheTag) }
-    SideEffect { owner.audio(spatialSource) }
+    SideEffect { owner.audio(spatialSource.takeIf { visible }) }
     val houses = com.blockcolc.preview.ui.LocalFriendHouses.current
     val latestHouses by rememberUpdatedState(houses)
     val harbour = owner.harbour
-    LaunchedEffect(owner, harbour, houses?.account, houses?.residents, houses?.focusing, visible) {
-        if (visible) owner.showNeighbours(harbour.first, harbour.second, houses?.lights.orEmpty()) { slot ->
+    // Resident replacement invalidates the sun map. Do it after the camera
+    // settles; hiding a revoked layer is still immediate.
+    val revealHouses = visible && (!owner.opening || houses?.lights.isNullOrEmpty())
+    LaunchedEffect(owner, harbour, houses?.account, houses?.residents, houses?.focusing, revealHouses) {
+        if (revealHouses) owner.showNeighbours(harbour.first, harbour.second, houses?.lights.orEmpty()) { slot ->
             houses?.openHouse(slot, latestHouses)
         }
     }

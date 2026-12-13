@@ -1,5 +1,6 @@
 package com.blockcolc.preview.ui
 
+import android.view.WindowManager.LayoutParams as WindowParams
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -376,9 +377,14 @@ import kotlin.math.roundToInt
                 // Rendered below over the live 3D world as a dedicated liquid-glass picker.
                 Spacer(Modifier.size(0.dp))
             } else if (pool != null) {
+                if (active) ReportImeViewport(view)
                 NativeGlass(s.preferences.focusGlassTransparency, panel.then(if (wide) Modifier else Modifier.heightIn(max = reportMax)).onGloballyPositioned { onPanelTop(it.positionInRoot().y.roundToInt()) }) {
                     Column(
-                        Modifier.fillMaxWidth().windowInsetsPadding(focusInsets).then(panelMotion).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 16.dp),
+                        // NativeApp already consumes IME space outside this panel.
+                        Modifier.fillMaxWidth().windowInsetsPadding(focusInsets)
+                            .testTag("report-scroll-viewport")
+                            .then(panelMotion).verticalScroll(rememberScrollState())
+                            .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         NativeReportPanel(pool, reportPending, delivered, onSubmit, onPartialHabit = onPartialHabit, onNextBlueprint = onNextBlueprint, partialPending = partialHabitPending)
@@ -528,4 +534,31 @@ import kotlin.math.roundToInt
         onDismiss = { subtaskSheetOpen = false },
         onSelectTask = onSelectTask,
     )
+}
+
+/** On R+ Compose receives the IME insets directly. Android's implicit adjustPan
+ * otherwise shifts the entire window a second time toward the old caret.
+ * Keep pre-R's compatibility insets and every other screen's policy intact. */
+@Composable private fun ReportImeViewport(view: android.view.View) {
+    if (android.os.Build.VERSION.SDK_INT < 30) return
+    DisposableEffect(view) {
+        val window = generateSequence(view.context) { (it as? android.content.ContextWrapper)?.baseContext }
+            .filterIsInstance<android.app.Activity>().firstOrNull()?.window
+            ?: return@DisposableEffect onDispose {}
+        val mask = WindowParams.SOFT_INPUT_MASK_ADJUST
+        val previous = window.attributes.softInputMode and mask
+        fun adjust(mode: Int) {
+            window.attributes = window.attributes.apply { softInputMode = (softInputMode and mask.inv()) or mode }
+        }
+        if (previous == WindowParams.SOFT_INPUT_ADJUST_NOTHING) return@DisposableEffect onDispose {}
+        adjust(WindowParams.SOFT_INPUT_ADJUST_NOTHING)
+        onDispose {
+            if ((window.attributes.softInputMode and mask) == WindowParams.SOFT_INPUT_ADJUST_NOTHING) {
+                // ViewRootImpl keeps the last resolved mode when handed UNSPECIFIED.
+                // This Compose window has no platform scroll container: its default is PAN.
+                if (previous == WindowParams.SOFT_INPUT_ADJUST_UNSPECIFIED) adjust(WindowParams.SOFT_INPUT_ADJUST_PAN)
+                adjust(previous)
+            }
+        }
+    }
 }

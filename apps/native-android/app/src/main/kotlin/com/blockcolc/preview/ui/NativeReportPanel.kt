@@ -7,6 +7,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -14,6 +16,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -41,6 +45,7 @@ import com.blockcolc.storage.PlanMode
     partialPending:Boolean=false,
 ){
     val ui=LocalNativeUi.current
+    val reportColors=MaterialTheme.colorScheme.readingSurface(LocalNativeGlassLightInk.current)
     val busy=pending||partialPending
     val feedbackDraw = if (BuildConfig.BUILD_TYPE == "benchmark" && (pending || delivered)) {
         remember(pool.planId, pending, delivered) {
@@ -121,10 +126,10 @@ import com.blockcolc.storage.PlanMode
         var selected by rememberNativePageState<Int?>("report/active/selected"){null}
         if(selectedPlan!=pool.planId){selectedPlan=pool.planId;selected=null}
         Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)){
-            PixelGlyph("check",Modifier.size(32.dp),MaterialTheme.colorScheme.primary)
+            PixelGlyph("check",Modifier.size(32.dp),reportColors.primary)
             val rounds=if(pool.totalRounds==1)ui.text("本轮已记录")else "${pool.totalRounds} ${ui.text("轮专注已结束")}"
             val summary=if(pool.partialExtensionMs>0)"$rounds · ${formalClock(pool.totalDurationMs,countUp=true)}"else rounds
-            NativeText(summary,NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.primary)
+            NativeText(summary,NativeTextRole.CAPTION,color=reportColors.primary)
             Text(ui.text("这次工作推进到哪里？"),style=MaterialTheme.typography.titleLarge,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
             Column(Modifier.padding(vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally){NativeText(target.title,NativeTextRole.BODY);NativeText(ui.text("当前")+" ${target.progress/100}%",NativeTextRole.CAPTION)}
             stepEditor(target)
@@ -156,7 +161,7 @@ import com.blockcolc.storage.PlanMode
     }
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)){
         val rounds=if(pool.totalRounds==1)ui.text("本轮已记录")else "${pool.totalRounds} ${ui.text("轮专注已结束")}"
-        NativeText(rounds,NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.primary)
+        NativeText(rounds,NativeTextRole.CAPTION,color=reportColors.primary)
         val duration=if(pool.partialExtensionMs>0)formalClock(pool.totalDurationMs,countUp=true)else formatDuration(pool.totalDurationMs)
         NativeText(duration,NativeTextRole.NUMBER,accent=true)
     }
@@ -217,7 +222,6 @@ import com.blockcolc.storage.PlanMode
                     }else{
                         NativeSeparator();NativeText(target.title,NativeTextRole.BODY);NativeText(ui.text("当前")+" ${target.progress/100}%（"+ui.text(if(target.progress==0)"尚未推进"else"已有建筑进度")+"）",NativeTextRole.CAPTION)
                         val allocation=draft.tasks.find{it.taskId==target.taskId}
-                        val chipColors=MaterialTheme.colorScheme
                         FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp),maxItemsInEachRow=3){
                             for(value in listOf(target.progress,2500,5000,7500,10000).distinct().filter{it>=target.progress}){
                                 val label=if(value==target.progress)ui.text("保持 {0}%",value/100)else if(value==10000)ui.text("完成小任务")else ui.text("推进至 {0}%",value/100)
@@ -225,11 +229,11 @@ import com.blockcolc.storage.PlanMode
                                 val chosen=allocation?.progress==value
                                 Row(Modifier.heightIn(min=44.dp).clickable(enabled=!busy&&!delivered,role=Role.Button,interactionSource=interaction,indication=null){progress(target,value)}
                                     .nativePressMotion(interaction,!busy&&!delivered).semantics{selected=chosen}
-                                    .border(1.dp,if(chosen)chipColors.primary else chipColors.outlineVariant)
-                                    .background(if(chosen)chipColors.surfaceVariant else chipColors.surface.copy(alpha=.55f))
+                                    .border(1.dp,if(chosen)reportColors.primary else reportColors.outlineVariant)
+                                    .background(if(chosen)reportColors.surfaceVariant else reportColors.surface)
                                     .padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                    if(chosen)PixelGlyph("check",Modifier.size(16.dp),chipColors.primary)
-                                    Text(label,style=MaterialTheme.typography.bodyLarge,color=if(chosen)chipColors.primary else LocalContentColor.current)
+                                    if(chosen)PixelGlyph("check",Modifier.size(16.dp),reportColors.primary)
+                                    Text(label,style=MaterialTheme.typography.bodyLarge,color=if(chosen)reportColors.primary else reportColors.onSurface)
                                 }
                             }
                         }
@@ -251,7 +255,7 @@ import com.blockcolc.storage.PlanMode
     NativeSeparator()
     val allAssigned=valid&&draft.allocated==pool.totalRounds.toLong()
     val pipInk by animateColorAsState(
-        targetValue=if(allAssigned||delivered)MaterialTheme.colorScheme.primary else LocalContentColor.current,
+        targetValue=if(allAssigned||delivered)reportColors.primary else LocalContentColor.current,
         animationSpec=tween(if(ui.reduceMotion)0 else 200),
         label="report-pip-ink",
     )
@@ -293,18 +297,33 @@ private fun reportDraftSaver()=androidx.compose.runtime.saveable.mapSaver(
 
 private fun ReportTarget.noteKey() = if (taskId == null) "habit:$projectId" else "task:$taskId"
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable private fun ReportStepEditor(initial: String, enabled: Boolean, onChange: (String) -> Unit) {
     val ui = LocalNativeUi.current
     var open by remember { mutableStateOf(initial.isNotEmpty()) }
     var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial)) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     if (open) {
-        NativeTextEntry(ui.text("下次从哪里继续？"), field, {
-            if (it.text.length <= 160) {
-                field = it
-                onChange(it.text)
+        // BasicTextField reveals the caret, excluding the frame and its padding.
+        val frame = remember { BringIntoViewRequester() }
+        var focused by remember { mutableStateOf(false) }
+        if (focused) {
+            val imeHeight = WindowInsets.ime.getBottom(LocalDensity.current)
+            LaunchedEffect(imeHeight) {
+                if (imeHeight > 0) {
+                    withFrameNanos {}
+                    frame.bringIntoView()
+                }
             }
-        }, enabled = enabled, onDone = { focus.clearFocus() })
+        }
+        Box(Modifier.testTag("report-note-frame").bringIntoViewRequester(frame).onFocusChanged { focused = it.hasFocus }) {
+            NativeTextEntry(ui.text("下次从哪里继续？"), field, {
+                if (it.text.length <= 160) {
+                    field = it
+                    onChange(it.text)
+                }
+            }, enabled = enabled, onDone = { focus.clearFocus() })
+        }
     } else {
         FormalTextAction(ui.text("给下次留一句话"), "edit", { open = true },
             Modifier.testTag("report-leave-note"), enabled = enabled)
