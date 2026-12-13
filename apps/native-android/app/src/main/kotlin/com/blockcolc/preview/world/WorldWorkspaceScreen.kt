@@ -14,10 +14,8 @@ import com.blockcolc.presentation.TimerSurface
 import com.blockcolc.preview.*
 import com.blockcolc.preview.ui.NativeBackdrop
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.unit.dp
-import com.blockcolc.preview.ui.NativeFriendLantern
 import com.blockcolc.preview.ui.durationBuildingLabel
-import com.blockcolc.preview.ui.rememberFriendLanterns
+import com.blockcolc.preview.ui.rememberFriendHouses
 import com.blockcolc.preview.updates.NativeUpdateController
 import com.blockcolc.updates.UpdateView
 import com.blockcolc.preview.ui.NativePageMemory
@@ -444,7 +442,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     WorldUpdateSurfaces(s, updates, updateView, foreground,
         worldInput && resting && !movingClock && !cloudView.choiceRequired && !cloudView.busy &&
             presenting == null && !celebrations.hasMilestone(), brief, showAbout)
-    val lanterns = rememberFriendLanterns(cloudView,
+    val houses = rememberFriendHouses(cloudView,
         visible = foreground && openingReleased && page == "timer",
         showHouses = cloudView.showFriendHouses && s.preferences.worldDisplayMode == "settlement",
         focusing = s.timer?.surface == TimerSurface.FOCUS, poll = !sheets.visible,
@@ -452,7 +450,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     ) { id ->
         if (worldInput && !movingClock && s.reportPool == null && !s.busy) sheets.friends(id)
     }
-    sheets.Provide(s, runtime, cloud, cloudView, construction, lanterns) {
+    sheets.Provide(s, runtime, cloud, cloudView, construction, houses) {
     Box(Modifier.fillMaxSize()){
         val fullWorld=Modifier.fillMaxSize().onSizeChanged{size->backdrop.projectionHeight=size.height}
         val currentOutline=cachedOpening?.takeIf{!s.ready||it.view.matches(startupScene,openingQuality,openingLook)}
@@ -482,9 +480,6 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             WorldQuickPlan(s, currentDraft, runtime::focusNow, { action("gesture/back") }) { edited ->
                 apply(WorldWorkspaceProjection.activate("plan/save", page, s, edited, runtime, runtime.focusNow()))
             }
-        }
-        if (worldInput && resting && !s.busy && s.reportPool == null) {
-            NativeFriendLantern(wide = false, worldWidth = 0.dp, immersive = true)
         }
         val settingsPage = settings?.takeIf { s.ready && page == "settings" && currentDraft.section.isEmpty()
             && post.route.isEmpty() && request == null }

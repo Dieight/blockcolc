@@ -54,7 +54,7 @@ internal class WorldNativeSheets {
     @Composable fun Provide(
         s: WorkspaceUiState, runtime: PreviewRuntime,
         controller: NativeCloudController, view: CloudView,
-        construction: DurationConstruction?, lanterns: FriendLanterns?,
+        construction: DurationConstruction?, houses: FriendHouses?,
         content: @Composable () -> Unit,
     ) {
         val configuration = LocalConfiguration.current
@@ -73,7 +73,7 @@ internal class WorldNativeSheets {
         CompositionLocalProvider(
             LocalNativeWindowLayout provides layout, LocalVisitLibrary provides s.blueprints,
             LocalSettlementReader provides reader, LocalDesignAccount provides designs,
-            LocalDurationConstruction provides construction, LocalFriendLanterns provides lanterns,
+            LocalDurationConstruction provides construction, LocalFriendHouses provides houses,
             LocalFriendTarget provides peer, LocalOpenFriendCenter provides { friends() },
         ) {
             NativeCloudPanels(controller, view, account, directory, { account = false }, {
