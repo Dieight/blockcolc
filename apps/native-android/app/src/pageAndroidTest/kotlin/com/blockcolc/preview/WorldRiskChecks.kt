@@ -1,0 +1,512 @@
+package com.blockcolc.preview
+
+import android.graphics.Rect
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inputmethod.InputMethodManager
+import com.blockcolc.presentation.ClientPreferences
+import com.blockcolc.presentation.SettingsCatalog
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** Exercise the shipped controls in an isolated offline app. Read the receipt from
+ * SQLite or the on-disk preference wire, never from a second test UI.
+ */
+internal class WorldRiskChecks(private val test: ImmersivePageInstrumentation) {
+    private val runtime = PreviewRuntime.get(test.targetContext)
+    private val suite = checkNotNull(test.arguments.getString("suite"))
+    private val evidence = WorldVisualEvidence(test, suite)
+    private val checks = JSONArray()
+    private val out = File(test.targetContext.filesDir, "page-instrumentation/$suite-steps.json")
+    private val latest get() = runtime.latest
+    private val metrics get() = test.targetContext.resources.displayMetrics
+    private fun disk() = ClientPreferences.parseText(File(test.targetContext.filesDir, "client-preferences.json").readText())
+    private fun checkpoint(step: String, detail: String = "checked") {
+        checks.put(JSONObject().put("step", step).put("detail", detail).put("time", SystemClock.elapsedRealtime()))
+        out.writeText(checks.toString(2))
+    }
+    private fun await(label: String, ms: Long = 12_000, condition: () -> Boolean) {
+        waitForFact(label, ms, condition)
+    }
+    private fun visible(label: String) = test.find(label)?.isVisibleToUser == true
+    private fun show(label: String) = test.waitFor(22_000, label)
+    private fun press(label: String) {
+        show(label)
+        test.click(label)
+        SystemClock.sleep(210)
+    }
+    private fun back() {
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        SystemClock.sleep(370)
+    }
+    private fun proof(label: String) {
+        test.screenshot("bcw-$suite-$label")
+    }
+    private fun physical(action: String) {
+        await("world object $action", 100_000) {
+            evidence.worldInputReady() && evidence.targetFor(action) != null &&
+                readWorldFrame(test)?.let(::worldTravelSettled) == true
+        }
+        evidence.tap(action)
+    }
+    private fun noFrost() = readWorldFrame(test)?.optJSONObject("colorPipeline")?.optInt("glassRegions") == 0
+    private fun openPopup(title: String, witness: String) {
+        press(title)
+        await("world pane $title with $witness") {
+            visible(witness) && noFrost() && !visible("搜索设置")
+        }
+        checkpoint("浮框/$title", "content visible; glassRegions=0")
+    }
+    private fun closePopup(witness: String) {
+        back()
+        await("popup dismissal for $witness") { !visible(witness) }
+    }
+    private fun receipt(key: String, selected: String, valid: (ClientPreferences) -> Boolean) {
+        await("saved $key / $selected", 20_000) {
+            !latest.preferencesSaving && valid(latest.preferences) && runCatching { valid(disk()) }.getOrDefault(false)
+        }
+        checkpoint(key, selected)
+    }
+    private fun choose(key: String, label: String, valid: (ClientPreferences) -> Boolean) {
+        press(label)
+        receipt(key, label, valid)
+    }
+    private fun toggle(key: String, field: (ClientPreferences) -> Boolean) {
+        val before = field(latest.preferences)
+        for (expected in listOf(!before, before)) {
+            press(key)
+            receipt(key, expected.toString()) { field(it) == expected }
+        }
+    }
+    private fun edit(label: String, text: String) {
+        show(label)
+        val field = test.nodes().firstOrNull { node ->
+            node.isEditable && node.isVisibleToUser &&
+                (node.contentDescription?.toString() == label || node.text?.toString() == label)
+        } ?: error("No editable field for $label")
+        field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val data = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+        check(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, data))
+        SystemClock.sleep(180)
+        if (!field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id))
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+        val manager = checkNotNull(test.targetContext.getSystemService(InputMethodManager::class.java))
+        test.worldUi { manager.hideSoftInputFromWindow(test.activity.window.decorView.windowToken, 0) }
+        SystemClock.sleep(450)
+    }
+    private fun slider(label: String, fraction: Float) {
+        await("slider $label visible") { visible(label) }
+        val node = test.nodes().firstOrNull { n ->
+            n.isVisibleToUser && n.contentDescription?.toString() == label && n.rangeInfo != null
+        } ?: test.nodes().first { it.isVisibleToUser && it.rangeInfo != null }
+        val r = Rect().also(node::getBoundsInScreen)
+        check(!r.isEmpty)
+        test.tap(r.left + fraction * r.width(), r.exactCenterY())
+        SystemClock.sleep(800)
+    }
+    private fun settings() {
+        physical("overview/open")
+        physical("nav/settings")
+        show("界面风格")
+        await("settings opened", 25_000) { visible("界面风格说明") }
+    }
+    fun run() {
+        check(test.targetContext.packageName == "com.blockcolc.preview.pages")
+        out.parentFile?.mkdirs()
+        await("isolated workspace ready", 90_000) { latest.ready }
+        val database = test.targetContext.getSharedPreferences("p2-storage", 0).getString("database", null)
+        await("synthetic and visible workspace have the same database", 15_000) {
+            database?.startsWith("p2-flow-") == true && runtime.committedWorld?.identity?.database == database
+        }
+        checkpoint("数据库", "fixture and visible scene matched")
+        when (suite) {
+            "flow-risk-end" -> controls()
+            "flow-risk-building" -> structure()
+            "flow-risk-map" -> planning()
+            else -> {
+                settings()
+                when (suite) {
+                    "flow-risk-appearance" -> appearance()
+                    "flow-risk-colour" -> colours()
+                    "flow-risk-world" -> world()
+                    "flow-risk-timing" -> timing()
+                    "flow-risk-life" -> life()
+                    "flow-risk-protection" -> protection()
+                    "flow-risk-audio" -> audio()
+                    "flow-risk-files" -> files()
+                    "flow-risk-advanced" -> advanced()
+                    "flow-risk-catalog" -> catalog()
+                    else -> error("Unknown risk group $suite")
+                }
+            }
+        }
+        checkpoint("OK", suite)
+        evidence.finish()
+    }
+    private fun appearance() {
+        openPopup("界面风格说明", "界面风格")
+        proof("info")
+        test.tap(3f, (metrics.heightPixels * .4f))
+        await("outside tap returns to settings") { visible("界面风格说明") }
+        openPopup("液态玻璃", "液态玻璃")
+        val original = latest.preferences.focusGlassTransparency
+        slider("液态玻璃", .39f)
+        receipt("液态玻璃", "slider") { it.focusGlassTransparency != original }
+        proof("glass")
+        back()
+        await("settings back") { visible("界面风格说明") }
+        toggle("减少透明度") { it.reduceTransparency }
+        toggle("减少动态效果") { it.reduceMotion }
+        for ((setting, label) in listOf("dark" to "深色", "system" to "跟随系统", "light" to "浅色"))
+            choose("主题", label) { it.themeMode == setting }
+        choose("界面语言", "English") { it.language == "en" }
+        show("Reduce motion")
+        proof("english")
+        choose("界面语言", "简体中文") { it.language == "zh-CN" }
+        for ((setting, label) in listOf("mixed" to "混合字体", "system" to "系统字体", "pixel" to "像素字体"))
+            choose("字体", label) { it.fontStyle == setting }
+        toggle("极简模式") { it.minimalMode }
+        choose("界面风格", "经典界面") { it.interfaceStyle == "classic" }
+        choose("界面风格", "沉浸式界面") { it.interfaceStyle == "immersive" }
+        show("界面风格说明")
+    }
+    private fun colours() {
+        for ((setting,label) in listOf("off" to "关闭", "all" to "全部", "current" to "当前"))
+            choose("施工轮廓", label) { it.constructionOutlineVisibility == setting }
+        openPopup("世界色彩", "饱和度")
+        for ((key, select) in listOf<Pair<String, (ClientPreferences)->Int>>(
+            "饱和度" to { it.worldColorAdjustment.saturation },
+            "亮度" to { it.worldColorAdjustment.brightness },
+            "对比度" to { it.worldColorAdjustment.contrast })) {
+            slider(key, .30f)
+            receipt("世界色彩", key) { select(it) != 100 }
+        }
+        proof("colours")
+        press("恢复默认")
+        receipt("世界色彩", "恢复默认") { with(it.worldColorAdjustment) { saturation == 100 && brightness == 100 && contrast == 100 } }
+        closePopup("饱和度")
+        show("同步现实天气")
+        check(!latest.preferences.realWeatherEnabled)
+        openPopup("天气与天文数据来源说明", "天气与天文数据来源")
+        proof("weather-sources")
+        back()
+        checkpoint("同步现实天气", "offline source explanation; no location authorized")
+        press("蓝图库"); show("导入 .litematic")
+        checkpoint("蓝图库", "catalog expanded")
+        press("蓝图库"); press("方块材质包"); show("方块钟原创材质")
+        checkpoint("方块材质包", "built-in selection")
+    }
+    private fun world() {
+        fun settled() {
+            await("settled world geometry", 110_000) {
+                val frame = readWorldFrame(test)
+                frame != null && !frame.optBoolean("failed") && worldTravelSettled(frame) &&
+                    frame.optLong("gpuReadyFrames") > 0 && !visible("正在建造世界")
+            }
+            check(!visible("世界暂未准备好"))
+        }
+        for ((id,label) in listOf("natural-valley" to "山谷", "ocean-island" to "海岛", "mosaic-coast" to "海岸", "classic-island" to "空岛")) {
+            press(label)
+            await("confirmed $id environment", 85_000) {
+                latest.workspace?.settings?.environment == id && !latest.busy &&
+                    readWorldWorkspace(test).domain.json().getJSONObject("worldSettings").getString("environmentStyle") == id
+            }
+            settled(); checkpoint("聚落环境", id)
+        }
+        choose("世界叙事模式", "单体") { it.worldDisplayMode == "single" };settled()
+        choose("单体画面背景", "天光") { it.singleBuildingBackdrop == "sky" };settled()
+        choose("单体画面背景", "展台") { it.singleBuildingBackdrop == "maquette" };settled()
+        choose("世界叙事模式", "大世界") { it.worldDisplayMode == "settlement" };settled()
+        for ((id, label) in listOf("performance" to "流畅", "balanced" to "均衡", "cinematic" to "精致", "auto" to "自动", "paper" to "纸雕")) {
+            choose("光影质量", label) { it.lightingQuality == id }
+            settled()
+        }
+        proof("world")
+        back()
+        await("interactive overview restored", 65_000) { evidence.targetFor("overview/back") != null }
+    }
+
+    private fun timing() {
+        val focus = "专注时长（分钟）"
+        openPopup("普通任务", focus)
+        edit(focus, "181")
+        check(disk().focusMinutes == 25)
+        checkpoint("普通任务", "181 rejected")
+        edit(focus, "1")
+        receipt("普通任务", "1") { it.focusMinutes == 1 }
+        edit(focus, "180")
+        receipt("普通任务", "180") { it.focusMinutes == 180 }
+        proof("number")
+        closePopup(focus)
+        openPopup("习惯任务", "建筑轮次")
+        edit(focus, "20")
+        receipt("习惯任务", "20") { it.habitFocusMinutes == 20 }
+        edit("建筑轮次", "30")
+        receipt("建筑轮次", "30") { it.habitTargetRounds == 30 }
+        closePopup(focus)
+        edit("休息时长（分钟）", "0")
+        receipt("休息时长", "0") { it.breakMinutes == 0 }
+        edit("休息时长（分钟）", "60")
+        receipt("休息时长", "60") { it.breakMinutes == 60 }
+        toggle("自动连续专注") { it.autoContinueFocus }
+        toggle("自动续专注时间") { it.autoExtendFocus }
+    }
+    private fun protection() {
+        press("计时闹钟")
+        val alarms = test.targetContext.getSharedPreferences("focus-phase-alarms", 0)
+        for ((index, phase) in listOf("FOCUS", "REST").withIndex()) {
+            for ((mode, label) in listOf("VIBRATION" to "振动", "SOUND" to "铃声", "BOTH" to "铃声和振动", "OFF" to "关闭")) {
+                show("本轮结束"); show("休息结束")
+                val nodes = test.nodes().filter { it.isVisibleToUser && it.text?.toString() == label }
+                    .sortedBy { Rect().also(it::getBoundsInScreen).top }
+                val rect = Rect().also(nodes[index]::getBoundsInScreen)
+                test.tap(rect.exactCenterX(), rect.exactCenterY())
+                await("alarm preference $mode") { alarms.getString(phase, "") == mode }
+                checkpoint("计时闹钟/$phase", mode)
+            }
+        }
+        press("计时闹钟")
+        openPopup("专注完整性","启用专注完整性")
+        fun integrity() = checkNotNull(latest.workspace).settings.integrity
+        if (!integrity().enabled) press("启用专注完整性")
+        await("integrity enabled") { integrity().enabled && !latest.busy }
+        edit("有效离开次数","5")
+        await("integrity excursions") { integrity().excursions == 5 && !latest.busy }
+        edit("离开阈值（秒）","60")
+        await("integrity threshold") { integrity().thresholdSeconds == 60 && !latest.busy }
+        press("启用专注完整性")
+        await("integrity disabled") { !integrity().enabled && !latest.busy }
+        checkpoint("专注完整性", "5/60 and disabled")
+        closePopup("启用专注完整性")
+        val original = checkNotNull(latest.workspace).settings.restWeekdays
+        repeat(2) { n ->
+            press("周三")
+            await("check day") { (latest.workspace?.settings?.restWeekdays == original) == (n == 1) && !latest.busy }
+        }
+        checkpoint("计划专注日", "switch and restore")
+        toggle("返回专注提醒") { it.returnToFocusReminders }
+        press("通知与后台");show("后台管理")
+        checkpoint("通知与后台", "status; no system settings changed")
+    }
+    private fun life() {
+        toggle("简易便签") { it.quickNotesEnabled }
+        val date = test.targetContext.getSharedPreferences("date-countdown",0)
+        press("日期倒计时")
+        if (date.contains("date")) press("移除倒计时")
+        press("目标日期");show("年份");press("保存")
+        await("countdown") { date.contains("date") }
+        press("移除倒计时")
+        await("countdown removed") { !date.contains("date") }
+        checkpoint("日期倒计时", "date sheet save and remove")
+        press("日期倒计时")
+        openPopup("生日祝福","启用生日祝福")
+        press("启用生日祝福");show("月份");proof("nested-date")
+        back()
+        await("return to birthday popup") { visible("启用生日祝福") && noFrost() }
+        check(latest.workspace?.settings?.birthday?.enabled == false)
+        press("启用生日祝福");press("保存")
+        await("birthday saved") { latest.workspace?.settings?.birthday?.enabled == true && visible("日期") }
+        press("启用生日祝福")
+        await("birthday disabled") { latest.workspace?.settings?.birthday?.enabled == false }
+        checkpoint("生日祝福", "nested sheet cancellation, save, disable")
+        closePopup("启用生日祝福")
+    }
+    private fun audio() {
+        press("白噪音")
+        choose("白噪音", "自然白噪音") { it.ambience.enabled }
+        show("导入音频")
+        toggle("随天气播放雨声") { it.ambience.rainEnabled }
+        toggle("空间音效") { it.ambience.spatial }
+        val volume = disk().ambience.volume
+        openPopup("白噪音音量","白噪音音量")
+        slider("白噪音音量", .70f)
+        receipt("白噪音音量", "slider") { it.ambience.volume != volume }
+        back()
+        choose("白噪音", "自然白噪音") { !it.ambience.enabled }
+    }
+    private fun files() {
+        press("登录或创建账户");show("登录并同步");show("云服务条款与隐私说明")
+        press("云服务条款与隐私说明");proof("offline-policy");back()
+        show("登录并同步");back()
+        checkpoint("账户与云同步", "offline policy and login form, no account submitted")
+        press("本地备份")
+        openPopup("导入与导出","导出 JSON")
+        show("导入备份");proof("files")
+        closePopup("导出 JSON")
+        for (key in listOf("操作回滚", "每日合并备份")) {
+            press(key)
+            await("backup list loaded", 25_000) { latest.backupListingReady }
+            show("暂无可恢复备份")
+            checkpoint(key, "empty listing")
+            press(key)
+        }
+        openPopup("每日合并备份说明","每日合并备份")
+        back()
+    }
+    private fun advanced() {
+        press("画面调试");show("指定时间")
+        press("指定时间");show("指定时间");press("指定时间")
+        press("腐败");slider("世界调试腐败程度",.75f)
+        press("腐败");press("画面调试")
+        checkpoint("画面调试", "time, decay, slider")
+        toggle("自动检查并下载更新") { it.autoCheckUpdates }
+        for (label in listOf("Beta", "Iris Rendering", "正式版")) {
+            press(label)
+            fun selected(): Boolean {
+                var n: AccessibilityNodeInfo? = test.find(label)
+                while (n != null) {
+                    if (n.isSelected) return true
+                    n = n.parent
+                }
+                return false
+            }
+            await("update feed / $label") { selected() }
+            checkpoint("更新渠道", label)
+        }
+        press("关于");press("项目许可 · Apache-2.0");show("返回关于")
+        back();show("项目许可 · Apache-2.0");back()
+        checkpoint("关于", "project licence and return")
+        press("新手教程")
+        await("tutorial replaced settings") { !visible("新手教程") }
+        proof("tutorial")
+        checkpoint("新手教程", "opened")
+    }
+    private fun catalog() {
+        val names = mapOf("账户与云同步" to "登录或创建账户", "休息时长" to "休息时长（分钟）")
+        for (item in SettingsCatalog.entries) {
+            if (item.id == "每日合并备份") press("本地备份")
+            val label = names[item.id] ?: item.title
+            check(show(label).isVisibleToUser)
+            checkpoint("设置目录/" + item.group, item.id)
+        }
+    }
+
+    private fun controls() {
+        physical("open/plan");show("确认计划")
+        check(noFrost())
+        proof("quick")
+        press("按结束时间")
+        await("end picker") { !visible("计划轮数") }
+        press("固定轮次");show("计划轮数")
+        back()
+        check(latest.planId == null)
+        physical("time/arm")
+        physical("timer/start")
+        await("running") { latest.phase == "FOCUS" && latest.planId != null }
+        val deadline = latest.timer!!.deadline
+        val session = readWorldWorkspace(test).domain.activeFocusSession()!!.getString("id")
+        physical("open/end")
+        show("提前完成本轮")
+        await("native end, no page glass") { noFrost() }
+        proof("focus-controls")
+        press("中断本轮")
+        show("离开原因");show("外部打扰")
+        await("native reasons, no page glass") { noFrost() }
+        proof("reasons")
+        press("外部打扰")
+        show("确认");show("取消")
+        proof("confirm")
+        press("取消")
+        show("离开原因")
+        check(latest.timer?.deadline == deadline && readWorldWorkspace(test).domain.activeFocusSession()?.getString("id") == session)
+        checkpoint("专注操作", "quick plan; arm; interrupt, reason, cancel kept session and deadline")
+    }
+    private fun tasks() {
+        if (latest.preferences.interfaceStyle == "classic") press("任务")
+        else { physical("overview/open"); physical("nav/tasks") }
+        show("聚落规划")
+        if (latest.activeProject != "work") {
+            press("下一个任务")
+            await("active project changed") { latest.activeProject == "work" && !latest.busy }
+        }
+        show("写作工程")
+    }
+    private fun structure() {
+        tasks()
+        fun tasksNow() = latest.projects.single { it.id == "work" }.tasks.map { it.title }
+        check(tasksNow() == listOf("第一章"))
+        press("编辑施工清单")
+        press("新增小任务")
+        test.setText("名称","第二章")
+        press("保存")
+        await("task appended") { tasksNow() == listOf("第一章","第二章") && !latest.busy }
+        checkpoint("建筑结构", "append subtask")
+        press("下移")
+        await("reordered") { tasksNow() == listOf("第二章","第一章") && !latest.busy }
+        press("重命名")
+        test.setText("名称","序章")
+        press("保存")
+        await("renamed") { tasksNow() == listOf("序章","第一章") && !latest.busy }
+        proof("structure")
+        checkpoint("建筑结构", "reorder and rename")
+        press("删除小任务")
+        await("restored") { tasksNow() == listOf("第一章") && !latest.busy }
+        val before = readWorldWorkspace(test).domain.sha256
+        press("删除当前任务")
+        show("确认删除")
+        back()
+        show("结束编辑施工清单")
+        check(readWorldWorkspace(test).domain.sha256 == before)
+        checkpoint("建筑结构", "remove added subtask, destructive project action cancelled")
+        press("结束编辑施工清单")
+        press("下一个任务")
+        await("habit") { latest.activeProject == "habit" && !latest.busy }
+        show("习惯周期")
+        check(!visible("新增小任务"))
+        checkpoint("建筑结构", "habit cycle; regular-only add hidden")
+    }
+    private fun planning() {
+        tasks()
+        fun plan() = readWorldWorkspace(test).domain.json().getJSONObject("worldSettings").optJSONObject("villagePlan")
+        fun planner() {
+            press("聚落规划")
+            show("旋转 90°")
+            show("下一栋")
+        }
+        fun save(button: String, label: String, valid: (JSONObject?) -> Boolean) {
+            val version = latest.revision
+            press(button)
+            await(button, 40_000) { latest.revision > version && !latest.busy && !visible(button) }
+            val saved = plan()
+            check(valid(saved)) { "Unexpected village after $button: $saved" }
+            checkpoint("聚落规划/$label", saved?.toString() ?: "automatic")
+        }
+        fun mapTap(x: Float,y: Float) {
+            val node = test.nodes().first { it.isVisibleToUser && it.contentDescription?.startsWith("选址地图") == true }
+            val bounds = Rect().also(node::getBoundsInScreen)
+            test.tap(bounds.left + bounds.width()*x, bounds.top + bounds.height()*y)
+            SystemClock.sleep(650)
+        }
+        check(plan()==null)
+        planner()
+        press("下一栋");press("上一栋")
+        press("放大地图");press("缩小地图")
+        press("旋转 90°")
+        proof("rotated")
+        back()
+        await("unsaved draft dismissed") { !visible("旋转 90°") }
+        check(plan()==null)
+        checkpoint("聚落规划/定位与旋转", "next, previous, zoom, unsaved draft discarded")
+        planner()
+        press("旋转 90°")
+        save("移动到这里", "旋转") { it?.getJSONArray("sites")?.length() == 1 }
+        planner()
+        press("道路")
+        mapTap(.88f,.16f)
+        save("调整道路","汇合点") { it?.optJSONObject("plaza") != null }
+        planner()
+        press("预留地");press("习惯任务");press("13×13")
+        proof("reservation")
+        save("预留这块地","习惯预留地") {
+            it?.optJSONArray("lots")?.optJSONObject(0)?.let { lot -> lot.getString("kind")=="habit" && lot.getInt("size")==13 } == true
+        }
+        planner()
+        press("道路")
+        save("自动连接","自动连接") { it?.isNull("plaza")==true && it.getJSONArray("lots").length()==1 }
+        planner()
+        save("自动选址","自动选址") { it?.getJSONArray("sites")?.length()==0 && it.getJSONArray("lots").length()==1 }
+    }
+}

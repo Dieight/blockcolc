@@ -73,14 +73,14 @@ internal fun prepareImmersiveWorkspace(test: ImmersivePageInstrumentation) {
         check(result.ok) { result.error.toString() }
         document = result.state
     }
-    val style = if (suite in setOf("flow-draft","flow-control")) "classic" else "immersive"
+    val style = if (suite in setOf("flow-draft","flow-control","flow-risk-building","flow-risk-map")) "classic" else "immersive"
     val cinematic = suite == "flow-friends" || suite == "flow-regular"
     val preferences = ClientPreferences(interfaceStyle=style, reduceMotion=false, quickNotesEnabled=true,
         focusMinutes=if(minimal)2 else 25, breakMinutes=if(minimal)1 else 5,
         minimalMode=minimal, lightingQuality=if(cinematic)"cinematic"else"paper",
         fontStyle=if(cinematic)"mixed"else ClientPreferences().fontStyle, themeMode="light")
     initializePageWorkspace(test, document, preferences) { coordinator ->
-        if (suite !in setOf("flow-control","flow-draft","flow-input","flow-backup","flow-rotation","flow-friends")) {
+        if (suite !in setOf("flow-control","flow-draft","flow-input","flow-backup","flow-rotation","flow-friends") && suite?.startsWith("flow-risk-") != true) {
             val mode = when (suite) {
                 "flow-marathon", "flow-phase-switch" -> PlanMode.MARATHON
                 "flow-minimal" -> PlanMode.MINIMAL
@@ -286,6 +286,10 @@ internal fun deadlineTransition(test: ImmersivePageInstrumentation, evidence: Wo
 
 internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
     val suite=checkNotNull(test.arguments.getString("suite"))
+    if(suite.startsWith("flow-risk-")) {
+        WorldRiskChecks(test).run()
+        return
+    }
     val runtime=PreviewRuntime.get(test.targetContext)
     waitForFact("interactive workspace",90000){runtime.latest.ready}
     val evidence=WorldVisualEvidence(test,suite)
@@ -415,7 +419,7 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
         evidence.database("immersive-focus")
         check(runtime.latest.phase=="FOCUS"&&runtime.latest.planId==id&&runtime.latest.timer!!.deadline==deadline)
         check(facts(test).activeFocusSession()!!.getString("id")==sessionId)
-        evidence.tapObject("open/end");evidence.tapObject("style/classic")
+        evidence.tapObject("open/end");test.click("经典界面")
         waitForFact("classic focusing"){runtime.latest.preferences.interfaceStyle=="classic"&&!runtime.latest.preferencesSaving}
         var nativeClock: AccessibilityNodeInfo? = null
         waitForFact("classic timer face and native focus controls", 60_000) {
