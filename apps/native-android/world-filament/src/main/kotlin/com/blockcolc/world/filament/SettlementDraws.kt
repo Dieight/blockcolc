@@ -26,7 +26,7 @@ internal object SettlementDraws {
         val auxChannels: List<String>,
     )
 
-    private fun key(source: PacketSource, draw: DrawPacket): Key? {
+    private fun key(source: PacketSource, draw: DrawPacket, panorama: Boolean = false): Key? {
         if (draw.count > MAX_MEMBER_ROWS || draw.lod != null || draw.layer != "static" ||
             source.world.geometries[draw.geometry].vertexPreparation != null) return null
         val surface = source.surfaceCoverage[draw.material]
@@ -44,7 +44,15 @@ internal object SettlementDraws {
             if (image.dynamicIdentity != null) return null
             image.samplingIdentity
         }
-        return Key(source.geometryKeys[draw.geometry], material, texture, surface, binding,
+        val state = if (panorama) {
+            if (m.getInt("side") != 0 || m.getBoolean("unlit") || m.getInt("depthFunc") !in 2..3) return null
+            // Owner-local ordinals are not renderer state. Pixels + sampling
+            // are still checked by samplingIdentity, including filter and wrap.
+            m.remove("id")
+            m.remove("texture")
+            m.toString()
+        } else material
+        return Key(source.geometryKeys[draw.geometry], state, texture, surface, binding,
             draw.castShadow, draw.receiveShadow, draw.priority, draw.auxChannels)
     }
 
@@ -57,12 +65,12 @@ internal object SettlementDraws {
         var bounds = first.draw.bounds
             private set
 
-        fun append(part: Part): Boolean {
+        fun append(part: Part, panorama: Boolean = false): Boolean {
             val box = part.draw.bounds
             if (rows + part.draw.count > MAX_ROWS) return false
             val low = Point3(minOf(bounds.min.x, box.min.x), minOf(bounds.min.y, box.min.y), minOf(bounds.min.z, box.min.z))
             val high = Point3(maxOf(bounds.max.x, box.max.x), maxOf(bounds.max.y, box.max.y), maxOf(bounds.max.z, box.max.z))
-            if (high.x - low.x > 64f || high.z - low.z > 64f) return false
+            if (!panorama && (high.x - low.x > 64f || high.z - low.z > 64f)) return false
             bounds = Bounds(low, high)
             rows += part.draw.count
             parts += part
@@ -132,6 +140,66 @@ internal object SettlementDraws {
                 if (owners.size > 1) for (owner in owners) groups[owner] = owners
             }
         }
+    }
+
+    const val NEAR = 2
+    const val WIDE = 4
+    const val BANDS = NEAR or WIDE
+    const val MAX_PANORAMA_BYTES = 2 * 1024 * 1024
+    const val MAX_PANORAMA_PACKETS = 224
+
+    // Projected coverage is a performance gate, not a clipping plane.
+    // Keep a margin between engaging and leaving the optional far layer.
+    // Offscreen members retain identical transforms; the original GPU
+    // frustum still clips their triangles. Near views use the local boxes.
+    internal class PanoramaBounds(boxes: List<Bounds>) {
+        private val low = DoubleArray(3) { i -> boxes.minOf { it.min[i] }.toDouble() }
+        private val high = DoubleArray(3) { i -> boxes.maxOf { it.max[i] }.toDouble() }
+
+        fun fits(target: DoubleArray, distance: Double, fov: Double, aspect: Double, near: Double, far: Double, active: Boolean): Boolean {
+            val tangent = kotlin.math.tan(fov * kotlin.math.PI / 360.0) * minOf(1.0, aspect)
+            val side = distance * tangent / kotlin.math.sqrt(1.0 + tangent * tangent)
+            val margin = minOf(distance - near, far - distance, side)
+            if (margin <= 0.0) return false
+            var squared = 0.0
+            for (axis in 0..2) {
+                val span = maxOf(high[axis] - target[axis], target[axis] - low[axis])
+                squared += span * span
+            }
+            val threshold = if (active) .55 else .62
+            return squared * threshold * threshold < margin * margin
+        }
+    }
+
+    /** Entirely supplemental; never rewrites near grouping, upload or picks.
+     * Keep the same normal branch as each original packet and leave all old
+     * cohorts alone. Keep tiny batches only when the result is worth storing. */
+    fun panorama(plan: Plan, sources: List<PacketSource>, normalMode: (ByteBuffer) -> Int): List<Batch> {
+        val buildings = sources.filter { it.nativeOwner?.startsWith("building:") == true && suitable(it) }
+        if (buildings.size < GROUP || buildings.sumOf { it.world.packets.size } < 512) return emptyList()
+        val current = linkedMapOf<Pair<Key, Int>, Batch>()
+        val all = mutableListOf<Batch>()
+        for (source in buildings) for (draw in source.world.packets) {
+            if (draw.count > 128 || draw.priority != 4 || !draw.castShadow || !draw.receiveShadow ||
+                plan.isFollower(draw) || plan.batch(draw) != null) continue
+            val base = key(source, draw, panorama = true) ?: continue
+            val id = base to normalMode(source.world.instanceRows(draw))
+            val part = Part(source, draw)
+            val batch = current[id]
+            if (batch == null || !batch.append(part, panorama = true)) {
+                current[id] = Batch(part).also { all += it }
+            }
+        }
+        var budget = MAX_PANORAMA_BYTES / 96
+        val selected = mutableListOf<Batch>()
+        for (batch in all.filter { it.parts.size >= 3 }.sortedByDescending { (it.parts.size - 1.0) / (it.rows + 192) }) {
+            if (selected.size >= MAX_PANORAMA_PACKETS) break
+            if (batch.rows <= budget) {
+                budget -= batch.rows
+                selected += batch
+            }
+        }
+        return selected.takeIf { it.sumOf { b -> b.parts.size - 1 } >= 64 }.orEmpty()
     }
 
     fun expand(groups: Map<String, Set<String>>, changed: List<NativePacketSource>, all: List<NativePacketSource>): List<NativePacketSource> {

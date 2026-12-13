@@ -16,6 +16,8 @@ let field=await readFile(path.join(root,'world-filament/src/main/materials/night
 field=field.replace(/^uniform .*;\r?\n/gm,'');
 for(const [source,target] of Object.entries({bcSkyStars:'skyStars',bcSkyGalaxy:'skyGalaxy',bcSkyAurora:'skyAurora',bcSkyDensity:'skyDensity',bcSkyColdDirection:'skyColdDirection',bcSkyGalaxyNormal:'skyGalaxyNormal'}))
   field=field.replaceAll(source,'materialParams.'+target);
+field=field.replace(/\bmaterialParams\.(skyStars|skyGalaxy|skyAurora)\b/g,(_,name)=>
+  'bcFrameStars().'+({skyStars:'x',skyGalaxy:'y',skyAurora:'z'})[name]);
 field=field.replaceAll('bcSkyTime','sourceSkyTime()').replaceAll('bcSkyMeteor','sourceSkyMeteor()');
 await mkdir(output,{recursive:true});
 for(const program of ['lit','unlit','lit-cached-shadow'])for(const blending of ['opaque','masked','transparent','additive']) {
@@ -27,13 +29,13 @@ for(const program of ['lit','unlit','lit-cached-shadow'])for(const blending of [
   // bounded pigment curve precedes lighting/shadows, not the whole display.
   // It is absent from sky, glass, additives and unlit material variants.
   const nightDetail=shading==='lit' && blending!=='transparent' ? `
-        if (materialParams.nativeSkyData[0].w == 0.0 && materialParams.nativeSkyData[0].z > 0.0
+        if (materialParams.nativeSkyData[0].w == 0.0 && bcFrameNight() > 0.0
                 && !materialParams.fluidSurface && all(equal(materialParams.emissive, float3(0.0)))) {
             highp float3 pigment = material.baseColor.rgb;
             highp float peak = max(pigment.r, max(pigment.g, pigment.b));
             highp float luma = dot(pigment, float3(0.2126, 0.7152, 0.0722));
             highp float toe = max(0.0, 1.0 - max(peak, 8.0 * luma));
-            material.baseColor.rgb *= 1.0 + 1.6 * materialParams.nativeSkyData[0].z * toe * toe;
+            material.baseColor.rgb *= 1.0 + 1.6 * bcFrameNight() * toe * toe;
         }` : '';
   // Three NormalBlending attenuates diffuse, specular and emissive by alpha.
   // Filament transparent leaves specular unattenuated; fade matches that source.
@@ -43,8 +45,7 @@ for(const program of ['lit','unlit','lit-cached-shadow'])for(const blending of [
     .replaceAll('@DIRECTIONAL_SHADING@',cachedShadow?directionalShading:'')
     .replaceAll('@SURFACE_WEATHER@',surfaceWeather)
     .replaceAll('@LIGHT_PARAMETERS@',cachedShadow?`
-        ,{ type : sampler2d, name : directionalDepth, precision : high }
-        ,{ type : mat4, name : directionalProjection, precision : high }`:`
+        ,{ type : sampler2d, name : directionalDepth, precision : high }`:`
         ,{ type : mat4, name : lambertHemisphere, precision : high }
         ,{ type : float3, name : lambertDirection, precision : high }
         ,{ type : float3, name : lambertDirect, precision : high }`)

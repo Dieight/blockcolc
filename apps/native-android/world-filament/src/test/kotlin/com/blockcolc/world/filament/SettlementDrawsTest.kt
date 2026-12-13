@@ -193,4 +193,53 @@ class SettlementDrawsTest {
             assertEquals(1, batch.parts.map { it.draw.auxChannels }.distinct().size)
         }
     }
+
+    @Test fun panoramaPreservesNearRowsUsesSeparateNormalModesAndHonoursBudget() {
+        val all = List(560) { i ->
+            input(building(i, x = i * 80, count = if (i == 554) 129 else 96,
+                animated = i == 555, receive = i != 556, cast = i != 557,
+                material = NativeRenderMaterial(transparent = i == 558, flipY = i == 559)))
+        }
+        val plan = SettlementDraws.Plan().apply { plan(all) }
+        val selected = SettlementDraws.panorama(plan, all) { rows -> rows.getFloat(80).toInt() % 2 }
+        assertTrue(selected.isNotEmpty())
+        assertTrue(selected.size <= SettlementDraws.MAX_PANORAMA_PACKETS)
+        assertTrue(selected.sumOf { it.rows * 96 } <= SettlementDraws.MAX_PANORAMA_BYTES)
+        val seen = mutableSetOf<String>()
+        for (batch in selected) {
+            assertTrue(batch.rows <= 1024)
+            val joined = batch.upload()
+            val mode = joined.getFloat(80).toInt() % 2
+            for ((source, draw) in batch.parts) {
+                assertFalse(plan.isFollower(draw))
+                assertNull(plan.batch(draw))
+                assertTrue(seen.add(draw.owner))
+                assertTrue(draw.owner.removePrefix("building:").toInt() < 554)
+                val individual = source.world.instanceRows(draw)
+                assertEquals(mode, individual.getFloat(80).toInt() % 2)
+                while (individual.hasRemaining()) assertEquals(individual.get(), joined.get())
+            }
+            assertFalse(joined.hasRemaining())
+        }
+        assertTrue(seen.size < 554)
+        assertTrue(plan.groups.isEmpty())
+        val camera = SettlementDraws.PanoramaBounds(selected.map { it.bounds })
+        assertTrue(camera.fits(doubleArrayOf(22000.0,0.0,0.0), 80000.0, 40.0, 1.0, .1, 160000.0, false))
+        assertFalse(camera.fits(doubleArrayOf(22000.0,0.0,0.0), 100.0, 40.0, 1.0, .1, 160000.0, true))
+        assertFalse(camera.fits(doubleArrayOf(22000.0,0.0,0.0), 80000.0, 40.0, .3, .1, 160000.0, true))
+        assertFalse(camera.fits(doubleArrayOf(22000.0,0.0,0.0), 80000.0, 40.0, 1.0, 70000.0, 160000.0, true))
+    }
+
+    @Test fun farGroupingUsesHysteresisWithoutMovingTheCamera() {
+        val bounds = SettlementDraws.PanoramaBounds(listOf(
+            Bounds(Point3(-100f, 0f, 0f), Point3(100f, 0f, 0f))))
+        val target = doubleArrayOf(0.0, 0.0, 0.0)
+        fun eligible(distance: Double, active: Boolean) = bounds.fits(target, distance, 60.0, 1.0, .1, 500.0, active)
+        assertTrue(eligible(140.0, false))
+        assertTrue(eligible(117.0, true))
+        assertFalse(eligible(117.0, false))
+        assertFalse(eligible(100.0, true))
+        assertFalse(eligible(450.0, true))
+        assertArrayEquals(doubleArrayOf(0.0, 0.0, 0.0), target, 0.0)
+    }
 }

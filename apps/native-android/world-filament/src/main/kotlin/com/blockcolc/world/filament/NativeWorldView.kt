@@ -194,6 +194,7 @@ class NativeWorldView(
     private val clock = WorldRuntimeClock()
     private var lastDrawNs = 0L
     private var cameraDirty = true
+    private var settlementBand = 0
     private var logicalHeight = 960.0
     @Volatile private var focused = false
     private var orbit: OrbitMeasurement? = null
@@ -489,14 +490,14 @@ class NativeWorldView(
         val e = Engine.create(Engine.Backend.OPENGL); engine = e
         val r = e.createRenderer(); renderer = r
         val s = e.createScene(); scene = s
-        val v = e.createView(); view = v
+        val v = e.createView(); view = v; settlementBand = 0
         cameraEntity = EntityManager.get().create()
         val c = e.createCamera(cameraEntity); camera = c
         c.setExposure(1f); v.camera = c; v.scene = s; v.setSampleCount(1)
         v.antiAliasing = com.google.android.filament.View.AntiAliasing.NONE
         v.dithering = com.google.android.filament.View.Dithering.NONE
         val generated = pendingGenerated
-        val p = PacketRenderer(e, s, context.assets, cullingEnabled, surfaceEffects, surfaceOptics, nightReflections, fogEnabled, initialCloudSeconds = clock.cloudSeconds, initialWeatherElapsedMs = clock.weatherElapsedMs.toFloat())
+        val p = PacketRenderer(e, s, context.assets, cullingEnabled, surfaceEffects, surfaceOptics, nightReflections, fogEnabled, initialCloudSeconds = clock.cloudSeconds, initialWeatherElapsedMs = clock.weatherElapsedMs.toFloat(), environmentView = view)
         packets = p
         p.batchSettlements = limitHiddenRows
         if (generated != null && cacheDirectionalShadows(generated)) {
@@ -699,7 +700,7 @@ class NativeWorldView(
                 }
             } else {
                 val e = checkNotNull(engine); val s = checkNotNull(scene)
-                val next = PacketRenderer(e, s, context.assets, cullingEnabled, surfaceEffects, surfaceOptics, nightReflections, fogEnabled, initialCloudSeconds = clock.cloudSeconds, initialWeatherElapsedMs = clock.weatherElapsedMs.toFloat())
+                val next = PacketRenderer(e, s, context.assets, cullingEnabled, surfaceEffects, surfaceOptics, nightReflections, fogEnabled, initialCloudSeconds = clock.cloudSeconds, initialWeatherElapsedMs = clock.weatherElapsedMs.toFloat(), environmentView = view)
                 val previousShadows = lightingRig.directionalShadows
                 val wantsCache = cacheDirectionalShadows(input)
                 if (wantsCache && previousShadows == null) stagedShadows = DirectionalShadowCache.create(e)
@@ -1119,6 +1120,16 @@ class NativeWorldView(
             c.lookAt(target[0] + horizontal * sin(azimuth), target[1] + viewRadius * sin(pitch), target[2] + horizontal * cos(azimuth), target[0], target[1], target[2], 0.0, 1.0, 0.0)
             packets?.moveSky(target[0] + horizontal * sin(azimuth), target[1] + viewRadius * sin(pitch), target[2] + horizontal * cos(azimuth), frame.skyRadius)
             val cached = lightingRig.prepareDirectionalShadows(e, currentInterior != null, generatedPost?.bloom == true)
+            // Only the active generation may publish to the world view.
+            packets?.publishFrameEnvironment()
+            if (limitHiddenRows) {
+                val band = packets?.panoramaBand(cached && currentInterior == null, target,
+                    radius, fov, visibleAspect, frame.near, frame.far) ?: SettlementDraws.NEAR
+                if (settlementBand != band) {
+                    v.setVisibleLayers(SettlementDraws.BANDS, band)
+                    settlementBand = band
+                }
+            }
             // Preserve interactive admission. Allow the primed camera glide
             // to use the same bounded queue even without a cached sun.
             val moving = (cached && gestureChangedCamera) ||

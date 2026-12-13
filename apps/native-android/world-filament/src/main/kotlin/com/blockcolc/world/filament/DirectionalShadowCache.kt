@@ -37,7 +37,10 @@ internal class DirectionalShadowCache private constructor(
     private val forceDepthWrite = mutableMapOf<Int, MaterialInstance>()
     private var sourceCamera: NativeSceneCamera? = null
     private var sourceLight: SourceLight? = null
-    private var projection = DISABLED
+    // Immutable after publication. A replacement is the dirty token for the
+    // shared runtime upload; consumers must never mutate these coefficients.
+    var projection = DISABLED
+        private set
     private var dirty = true
 
     val needsLiveShadows: Boolean get() = liveCasters.isNotEmpty()
@@ -46,7 +49,6 @@ internal class DirectionalShadowCache private constructor(
         // This sampler is bound once and has its own slot. Filament 1.56 can
         // retain an earlier mutable texture when rebinding a sampler slot.
         material.setParameter("directionalDepth", depth, sampler)
-        bindProjection(material)
         receivers.add(material)
     }
 
@@ -78,14 +80,13 @@ internal class DirectionalShadowCache private constructor(
         renderables.setCastShadows(renderables.getInstance(entity), enabled)
     }
 
-    /** Call before beginFrame, which commits the receiver uniforms. */
+    /** Call before the world publishes its shared runtime texture. */
     fun prepare(camera: NativeSceneCamera?, light: SourceLight?): Boolean {
         val sun = light?.takeIf { camera != null && casters.isNotEmpty() && it.intensity > 0f }
         if (sun == null) {
             if (projection !== DISABLED) {
                 projection = DISABLED
                 for (entity in casters) setLiveCaster(entity, true)
-                for (receiver in receivers) bindProjection(receiver)
             }
             sourceLight = null
             return false
@@ -100,14 +101,10 @@ internal class DirectionalShadowCache private constructor(
             sourceCamera = next
             sourceLight = sun
             if (enabling) for (entity in casters) setLiveCaster(entity, false)
-            for (receiver in receivers) bindProjection(receiver)
             dirty = true
         }
         return true
     }
-
-    private fun bindProjection(material: MaterialInstance) =
-        material.setParameter("directionalProjection", MaterialInstance.FloatElement.MAT4, projection, 0, 1)
 
     private fun fit(source: NativeSceneCamera, light: SourceLight): FloatArray {
         fun dot(a: BlockPoint, b: BlockPoint) = a.x * b.x + a.y * b.y + a.z * b.z
@@ -213,6 +210,9 @@ internal class DirectionalShadowCache private constructor(
                 target = RenderTarget.Builder().texture(RenderTarget.AttachmentPoint.DEPTH, depth).build(engine)
                 view = engine.createView()
                 view.setName("blockcolc-sun-depth")
+                // The cache always renders the near caster set. Main camera
+                // visibility and batch changes never alter light membership.
+                view.setVisibleLayers(SettlementDraws.BANDS, SettlementDraws.NEAR)
                 view.scene = scene
                 view.camera = camera
                 view.viewport = Viewport(0, 0, SIZE, SIZE)

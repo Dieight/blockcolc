@@ -19,6 +19,7 @@ class PacketRenderer(
     private val fogEnabled: Boolean = true,
     initialCloudSeconds: Float = 0f,
     initialWeatherElapsedMs: Float = 0f,
+    private val environmentView: View? = null,
 ) {
     internal var directionalShadows: DirectionalShadowCache? = null
     private val fixtures = FixtureWorldReader(assets, fogEnabled)
@@ -32,6 +33,32 @@ class PacketRenderer(
     private var owners: OwnerResources<PacketGpu>? = null
     internal var batchSettlements = false
     private val drawGroups = mutableMapOf<String, Set<String>>()
+    private val panoramas = mutableListOf<PacketGpu>()
+    private val panoramaOwners = mutableSetOf<String>()
+    private var panoramaBounds: SettlementDraws.PanoramaBounds? = null
+    private var panoramaBytes = 0L
+    private var panoramaVisible = false
+
+    /** No re-upload or shadow invalidation on zoom. The original scene is
+     * still the only source for picking, construction and sun-depth casters. */
+    internal fun panoramaBand(cachedSun: Boolean, target: DoubleArray, distance: Double,
+                             fov: Double, aspect: Double, near: Double, far: Double): Int {
+        panoramaVisible = cachedSun && panoramaBounds?.fits(target, distance, fov, aspect, near, far, panoramaVisible) == true
+        return if (panoramaVisible) SettlementDraws.WIDE else SettlementDraws.NEAR
+    }
+
+    private fun retirePanorama() {
+        panoramaBounds = null
+        panoramaVisible = false
+        panoramaOwners.clear()
+        panoramaBytes = 0L
+        var failed: Throwable? = null
+        for (draw in panoramas) try { destroyPacket(draw) } catch (error: Throwable) {
+            if (failed == null) failed = error else failed.addSuppressed(error)
+        }
+        panoramas.clear()
+        failed?.let { throw it }
+    }
 
     internal fun coupledOwners(changed: List<NativePacketSource>, all: List<NativePacketSource>) =
         SettlementDraws.expand(drawGroups, changed, all)
@@ -48,6 +75,9 @@ class PacketRenderer(
     private var lodSelector: ScenerySelector? = null
     private var runtimeData: Texture? = null
     private val runtimeUniforms = WorldRuntimeUniforms()
+    private val shareSurfaceLighting = environmentView != null && surfaceEffectsEnabled && surfaceOpticsEnabled
+    private var publishedEnvironment: NativeSceneEnvironment? = null
+    private var publishedProjection: FloatArray? = null
     private var pendingClock = false
     private var cameraDistance = 1.0
     private var cameraDepthOffset = 0.0
@@ -99,7 +129,7 @@ class PacketRenderer(
     private var sourceSkyRadius = 1.0
     val hasSkyBackdrop get() = coverage.any { it.optics.sky }
     private val skyTransform = FloatArray(16).apply { this[0] = 1f; this[5] = 1f; this[10] = 1f; this[15] = 1f }
-    val loadedPackets: Int get() = owners?.snapshot()?.values?.sumOf { it.size } ?: 0
+    val loadedPackets: Int get() = (owners?.snapshot()?.values?.sumOf { it.size } ?: 0) + panoramas.size
 
     fun load(fixture: String, allowProjectionOnly: Boolean = false) {
         check(!closed && owners == null)
@@ -152,7 +182,7 @@ class PacketRenderer(
         // Identical clock receipts still complete the host handshake. No
         // need to rebind every material while the arrival is in flight.
         if (camera == null && current.uniforms.sameUniforms(uniforms)) return current
-        val draws = owners?.snapshot().orEmpty().values.flatten()
+        val draws = owners?.snapshot().orEmpty().values.flatten() + panoramas
         require(!uniforms.directColor || draws.none { it.lit } || uniforms.lighting.lights.any { it.type == "DirectionalLight" }) {
             "Native direct lit colour requires the generated directional-light contract"
         }
@@ -163,8 +193,15 @@ class PacketRenderer(
         // Validate unsupported point-light influence before touching any GPU
         // uniform; its finite support must not intersect a wrapping cloud.
         for (draw in draws) if (draw.environment?.cloud == true) SourceLambert.read(uniforms.lighting, draw.packet.bounds)
+        val shared = shareSurfaceLighting && camera == null && NativeFrameLighting.canShare(current.uniforms, uniforms)
+        val lampChange = current.uniforms.surfaceState?.nightFactor != uniforms.surfaceState?.nightFactor
         try {
-            for (draw in draws) applyGeneratedUniforms(draw, uniforms)
+            for (draw in draws) {
+                val binding = draw.environment
+                val viewOnly = shared && !draw.paper && binding?.surface != null &&
+                    (!lampChange || binding.nightEmissionMaximum == null)
+                applyGeneratedUniforms(draw, uniforms, viewOnly)
+            }
             applyProjectedFog(uniforms.fogProjection)
         } catch (error: Throwable) {
             for (draw in draws) try { applyGeneratedUniforms(draw, current.uniforms) } catch (rollback: Throwable) { error.addSuppressed(rollback) }
@@ -193,7 +230,7 @@ class PacketRenderer(
         material.setParameter("season", kind, s.summer, s.autumn, s.winter)
     }
 
-    private fun applyGeneratedUniforms(draw: PacketGpu, uniforms: NativeSceneEnvironment) {
+    private fun applyGeneratedUniforms(draw: PacketGpu, uniforms: NativeSceneEnvironment, viewOnly: Boolean = false) {
         if (draw.paper) {
             if (draw.packet.owner == "world") bindSeason(draw.material, uniforms.surfaceState?.season, !draw.receivesWeather)
             if (draw.receivesWeather) bindPaperWeather(draw.material, uniforms.surfaceState?.weather)
@@ -204,6 +241,12 @@ class PacketRenderer(
         val projected = if (state != null) draw.environment?.surface?.resolve(state) ?: draw.coverage else draw.coverage
         val surface = projected.copy(optics = projected.optics.copy(atlas = draw.coverage.optics.atlas))
         val coverage = if (draw.environment?.sky == NativeSkyRole.DOME) surface.copy(optics = surface.optics.copy(night = checkNotNull(uniforms.sky).night.copy(gain = 1f))) else surface
+        if (viewOnly) {
+            // Preserve coverage diagnostics and animation decisions without
+            // dirtying a distinct GPU uniform buffer for each packet.
+            draw.coverage = coverage
+            return
+        }
         gpu.applySurfaceUniforms(draw.material, coverage)
         val weatherField = weatherSurfaceField?.takeIf { draw.receivesWeather }
         if (draw.receivesWeather) draw.material.setParameter("weatherGround", weatherField?.texture ?: runtimeTexture(), weatherSurfaceSampler)
@@ -253,7 +296,7 @@ class PacketRenderer(
         weatherSurfaceField = if (key == null) null else WeatherSurfaceField(key, checkNotNull(bounds),
             textures.acquire(key) { error("Missing particle height texture") })
         nativeEnvironment?.uniforms?.let { uniforms ->
-            for (draw in owners?.snapshot().orEmpty().values.flatten()) {
+            for (draw in owners?.snapshot().orEmpty().values.flatten() + panoramas) {
                 if (draw.receivesWeather) applyGeneratedUniforms(draw, uniforms)
             }
         }
@@ -319,12 +362,33 @@ class PacketRenderer(
         try {
             val plan = SettlementDraws.Plan()
             if (batchSettlements) plan.plan(sources)
+            val alternatives = if (batchSettlements && directionalShadows != null &&
+                inputFootprint.instanceBytes + SettlementDraws.MAX_PANORAMA_BYTES <= 64L * 1024 * 1024 &&
+                sources.sumOf { it.world.packets.size } <= 30_000 - SettlementDraws.MAX_PANORAMA_PACKETS)
+                SettlementDraws.panorama(plan, sources, ::instanceNormalFlag) else emptyList()
+            val nearOnly = java.util.IdentityHashMap<DrawPacket, Boolean>()
+            for (batch in alternatives) for (part in batch.parts) {
+                nearOnly[part.draw] = true
+                panoramaOwners += part.draw.owner
+            }
             for (current in sources) {
                 preparedAtlas += prepareAtlasRuntime(current)
                 for (packet in current.world.packets) {
-                    val draw = uploadPlanned(plan, current, packet) ?: continue
+                    val draw = if (nearOnly.containsKey(packet)) createPacket(current, packet, layer = SettlementDraws.NEAR)
+                        else uploadPlanned(plan, current, packet) ?: continue
                     staged += draw
                 }
+            }
+            if (alternatives.isNotEmpty()) {
+                panoramaBounds = SettlementDraws.PanoramaBounds(alternatives.map { it.bounds })
+                for (batch in alternatives) {
+                    val (input, leader) = batch.parts.first()
+                    val packet = leader.copy(count = batch.rows, bounds = batch.bounds, castShadow = false)
+                    panoramas += createPacket(input, packet, batch.upload(), SettlementDraws.WIDE)
+                    panoramaBytes += batch.rows * 96L
+                }
+                for (draw in panoramas) attach(draw, true)
+                footprint = inputFootprint.copy(instanceBytes = inputFootprint.instanceBytes + panoramaBytes)
             }
             drawGroups.putAll(plan.groups)
             for (draw in staged) attach(draw, true)
@@ -343,6 +407,7 @@ class PacketRenderer(
             atlasGpu = preparedAtlas
         } catch (error: Throwable) {
             for (a in preparedAtlas) a.close()
+            try { retirePanorama() } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
             for (draw in staged.asReversed()) try { destroyPacket(draw) } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
             throw error
         } finally {
@@ -466,7 +531,7 @@ class PacketRenderer(
 
     private fun runtimeTexture(): Texture {
         runtimeData?.let { return it }
-        val texture = Texture.Builder().width(2).height(1).levels(1).sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.RGBA32F).build(engine)
+        val texture = Texture.Builder().width(WorldRuntimeUniforms.texels(directionalShadows != null)).height(1).levels(1).sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.RGBA32F).build(engine)
         runtimeData = texture
         setRuntime(0f, false, cloudSeconds = runtimeCloudSeconds, weatherElapsedMs = runtimeWeatherElapsedMs)
         return texture
@@ -512,8 +577,23 @@ class PacketRenderer(
         }
     }
 
+    /** Staged scenes can share the underlying View. Publish after adoption,
+     * before the first draw, including rollback and interior shadow changes. */
+    internal fun publishFrameEnvironment() {
+        val environment = nativeEnvironment?.uniforms
+        if (shareSurfaceLighting && environment?.surfaceState != null && environment !== publishedEnvironment) {
+            NativeFrameLighting.vectors(environment).forEachIndexed { slot, vector ->
+                checkNotNull(environmentView).setMaterialGlobal(slot, vector)
+            }
+            publishedEnvironment = environment
+        }
+        if (directionalShadows?.projection !== publishedProjection) runtimeData?.let(::uploadRuntime)
+    }
+
     private fun uploadRuntime(texture: Texture) {
-        texture.setImage(engine, 0, Texture.PixelBufferDescriptor(runtimeUniforms.bytes(), Texture.Format.RGBA, Texture.Type.FLOAT))
+        val projection = directionalShadows?.projection
+        texture.setImage(engine, 0, Texture.PixelBufferDescriptor(runtimeUniforms.bytes(projection), Texture.Format.RGBA, Texture.Type.FLOAT))
+        publishedProjection = projection
         pendingClock = false
     }
 
@@ -663,7 +743,7 @@ class PacketRenderer(
 
     fun resize(width: Int, height: Int) {
         require(width > 0 && height > 0)
-        for (draw in owners?.snapshot().orEmpty().values.flatten()) if (!draw.paper) {
+        for (draw in owners?.snapshot().orEmpty().values.flatten() + panoramas) if (!draw.paper) {
             draw.material.setParameter("viewportSize", width.toFloat(), height.toFloat())
         }
     }
@@ -786,6 +866,12 @@ class PacketRenderer(
         if (result.accepted) {
             // Publish only after attachment succeeded. On rollback the old
             // owner tokens and their coupling remain an exact match.
+            // Any changed member retires the optional far draws as a single
+            // operation. The old near packets were always retained; current
+            // owner replacements and a failed swap need no second upload.
+            if (panoramas.isNotEmpty() && (tickets.keys.any(panoramaOwners::contains) ||
+                    inventory.footprint.instanceBytes + panoramaBytes > 64L * 1024 * 1024 ||
+                    loadedPackets > 30_000)) retirePanorama()
             for (owner in tickets.keys) drawGroups.remove(owner)
             drawGroups.putAll(plan.groups)
             val replaced = atlasGpu.filter { it.owner in tickets.keys }
@@ -804,7 +890,7 @@ class PacketRenderer(
                 stormPose = -1L; stormScale = Double.NaN; stormOpacity = Float.NaN; stormVisible = false
             }
             nativeInventory = inventory
-            footprint = inventory.footprint
+            footprint = inventory.footprint.copy(instanceBytes = inventory.footprint.instanceBytes + panoramaBytes)
             payloadBytes = inventory.payloadBytes.toInt()
         } else {
             for (a in preparedAtlas) a.close()
@@ -813,7 +899,7 @@ class PacketRenderer(
     }
 
     private fun refreshGeneratedRuntime() {
-        val draws = owners?.snapshot().orEmpty().values.flatten()
+        val draws = owners?.snapshot().orEmpty().values.flatten() + panoramas
         coverage = draws.map { it.coverage }.distinct()
         weatherPackets = draws.filter { it.weather != null }
         skyPackets = draws.filter { it.packet.layer == "sky" }
@@ -925,7 +1011,7 @@ class PacketRenderer(
     ).put("largeUploadChunks", gpu.largeUploadChunks)
         .put("stagingDrains", gpu.stagingDrains)
 
-    private fun createPacket(source: PacketSource, packet: DrawPacket, mergedRows: java.nio.ByteBuffer? = null): PacketGpu {
+    private fun createPacket(source: PacketSource, packet: DrawPacket, mergedRows: java.nio.ByteBuffer? = null, layer: Int = 1): PacketGpu {
         val key = source.geometryKeys[packet.geometry]
         val m = JSONObject(source.world.materials[packet.material])
         if (source.world.geometries[packet.geometry].paper) return createPaperPacket(source, packet, key, m)
@@ -996,7 +1082,8 @@ class PacketRenderer(
                 !originalOptics.fluidSurface && m.getInt("side") == NativeFaceSide.FRONT.code && m.getInt("billboard") == 0
             // Keep in sync with instanced.mat.in. One uniform also saves a JNI call per packet.
             val vertexFlags = (if (m.getBoolean("flipY")) 1 else 0) or
-                (if (m.getBoolean("vertexColors")) 2 else 0) or (if (coverVoxelEdges) 4 else 0) or normalFlag
+                (if (m.getBoolean("vertexColors")) 2 else 0) or (if (coverVoxelEdges) 4 else 0) or normalFlag or
+                (if (shareSurfaceLighting && environmentBinding?.surface != null) NativeFrameLighting.SURFACE_FLAG else 0)
             instance.setParameter("vertexFlags", vertexFlags)
             instance.setParameter("alphaCutoff", m.getDouble("alphaTest").toFloat())
             instance.setParameter("billboardMode", m.getInt("billboard"))
@@ -1063,7 +1150,7 @@ class PacketRenderer(
             val half = FloatArray(3) { max(.001f, (b.max[it] - b.min[it]) * .5f) }
             RenderableManager.Builder(1).geometry(0, RenderableManager.PrimitiveType.TRIANGLES, g.vertex, g.index).material(0, instance)
                 .boundingBox(Box(center, half)).culling(cullingEnabled && packet.layer !in setOf("sky", "clouds", "precipitation", "animals") && m.getInt("billboard") == 0)
-                .priority(packet.priority).instances(packet.count).castShadows(packet.castShadow).receiveShadows(packet.receiveShadow).build(engine, entity)
+                .apply { if (layer != 1) layerMask(SettlementDraws.BANDS or 1, layer) }.priority(packet.priority).instances(packet.count).castShadows(packet.castShadow).receiveShadows(packet.receiveShadow).build(engine, entity)
             val minimum = if (weather != null) source.world.section(packet.aux!!).let { a -> (0 until packet.count).minOf { a.getFloat(it * 16 + 12).toInt() } } else 0
             if (animalKind != null) {
                 val aux = source.world.section(packet.aux!!)
@@ -1181,6 +1268,7 @@ class PacketRenderer(
             try { work() } catch (error: Throwable) { if (failure == null) failure = error else failure!!.addSuppressed(error) }
         }
         step { clearConstruction() }
+        step { retirePanorama() }
         var errors = 0
         step { errors = owners?.close() ?: 0 }; owners = null
         weatherSurfaceField?.let { field -> step { textures.release(field.key) } }; weatherSurfaceField = null
