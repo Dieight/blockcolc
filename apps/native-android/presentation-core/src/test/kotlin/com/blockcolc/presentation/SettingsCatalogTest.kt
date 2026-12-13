@@ -5,6 +5,9 @@ import org.junit.Test
 
 class SettingsCatalogTest {
     @Test fun bothLanguagesSearchTheSameControls(){
+        for(query in listOf("immersive","经典","全屏"))assertEquals("界面风格",SettingsCatalog.search(query).single().id)
+        assertEquals("减少透明度",SettingsCatalog.search("reduce transparency").single().id)
+        assertEquals("减少动态效果",SettingsCatalog.search("reduce motion").single().id)
         assertEquals(listOf("字体"),SettingsCatalog.search("mixed").map{it.id})
         assertEquals(listOf("同步现实天气"),SettingsCatalog.search("天文").map{it.id})
         assertTrue(SettingsCatalog.search("导入").any{it.id=="蓝图库"})

@@ -46,6 +46,25 @@ object NativeSky {
     }
     fun altitude(state:NativeSunState):Double=state.sun?.altitudeDeg?:asin((state.sunPosition.y/
         max(.001,sqrt((0..2).sumOf{state.sunPosition[it]*state.sunPosition[it]}))).coerceIn(-1.0,1.0))*180/PI
+
+    fun forArchitecturalView(facts: NativeAtmosphereFacts): NativeAtmosphereFacts {
+        if (facts.weather.kind != NativeWeatherKind.CLEAR || facts.weather.thunderstorm) return facts
+        val sun = facts.sun
+        val elevation = altitude(sun)
+        val daylight = smooth(-3.0, 6.0, elevation)
+        if (daylight == 0.0) return facts
+        val lowSun = 1.0 - smooth(10.0, 42.0, elevation)
+        val horizon = blend(0xafd1df, 0xe6bf9d, lowSun)
+        return facts.copy(sun = sun.copy(
+            skyZenithColor = blend(sun.skyZenithColor, 0x557fa6, .66 * daylight),
+            skyHorizonColor = blend(sun.skyHorizonColor, horizon, .62 * daylight),
+            skyLowerColor = blend(sun.skyLowerColor, horizon, .30 * daylight),
+            fogColor = blend(sun.fogColor, horizon, .28 * daylight),
+            hemisphereSkyColor = blend(sun.hemisphereSkyColor, 0xb6cddd, .22 * daylight * lowSun),
+            hemisphereGroundColor = blend(sun.hemisphereGroundColor, 0xb39476, .30 * daylight * lowSun),
+            hemisphereIntensity = sun.hemisphereIntensity * (1.0 + .41 * daylight * lowSun)
+        ))
+    }
     fun twilight(state:NativeSunState,time:Long,zone:TimeZone):NativeSunState {
         val year=Calendar.getInstance(zone,Locale.ROOT).apply{timeInMillis=time}.get(Calendar.YEAR)
         val variant=NativeCloudLayout.Generator(year*400L+floor(time/86_400_000.0).toLong()).next()

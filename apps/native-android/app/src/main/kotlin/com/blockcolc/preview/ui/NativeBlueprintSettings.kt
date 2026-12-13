@@ -68,7 +68,7 @@ import com.blockcolc.world.importing.NativeLitematicLimits
         Text(ui.text(item.description),style=MaterialTheme.typography.bodySmall)
     }
     val importSheet=state.takeIf{it.busy||it.candidate!=null}
-    NativeSheet(importSheet,{it.candidate?.preview?.name?:ui.text("正在读取蓝图")},{if(!request.busy)importer.clear()},!request.busy,blurBackground=false){view->
+    NativeSheet(importSheet,{it.candidate?.preview?.name?:ui.text("正在读取蓝图")},{if(!request.busy)importer.clear()},!request.busy,blurBackground=false,editing=true){view->
         if(view.busy){NativeBusy();Text(ui.text("正在读取蓝图"));NativeAction(ui.text("取消"),importer::clear,primary=false)}
         view.candidate?.let{candidate->
             val metadata=candidate.preview
@@ -91,13 +91,13 @@ import com.blockcolc.world.importing.NativeLitematicLimits
             },Modifier.fillMaxWidth(),pending=request.busy,enabled=!s.busy&&(if(decoration)fits else !full))
         }
     }
-    NativeSheet(renaming,{ui.text("蓝图名称")},{renaming=null},!request.busy){id->
+    NativeSheet(renaming,{ui.text("蓝图名称")},{renaming=null},!request.busy,editing=true){id->
         NativeTextEntry(ui.text("蓝图名称"),renameValue,{if(it.text.length<=80)renameValue=it},!request.busy)
         NativeRequestError(request)
         NativeAction(ui.text("保存蓝图名称"),{if(renameValue.composition==null)request.submit{runtime.dispatch(WorkspaceMutation.RenameBlueprint(id,renameValue.text),it)}},
             Modifier.fillMaxWidth(),pending=request.busy,enabled=renameValue.text.isNotBlank()&&!s.busy)
     }
-    NativeSheet(deleting,{ui.text("从蓝图库删除？")},{deleting=null},!request.busy){id->
+    NativeSheet(deleting,{ui.text("从蓝图库删除？")},{deleting=null},!request.busy,editing=true){id->
         Text(ui.text("不会改变使用这份蓝图创建的已有大型任务。"),style=MaterialTheme.typography.bodySmall)
         NativeRequestError(request)
         NativeAction(ui.text("删除蓝图"),{request.submit{runtime.dispatch(WorkspaceMutation.DeleteBlueprint(id),it)}},Modifier.fillMaxWidth(),pending=request.busy,enabled=!s.busy,danger=true)

@@ -17,7 +17,9 @@ data class IntegritySettings(val enabled:Boolean,val excursions:Int,val threshol
 data class BirthdaySettings(val enabled:Boolean,val month:Int?,val day:Int?)
 data class WorkspaceSettings(val timeZone:String,val restWeekdays:List<Int>,val integrity:IntegritySettings,val birthday:BirthdaySettings,val environment:String)
 data class ProjectDetails(val id:String,val structureLocked:Boolean,val habitTarget:Int?,val habitApplied:Int,val habitCycle:Int?,val awaitingBuilding:Boolean)
-data class TimeTarget(val key:String,val projectId:String?,val taskId:String?,val projectTitle:String,val title:String?,val durationMs:Long,val unknown:Boolean)
+data class TimeTarget(val key:String,val projectId:String?,val taskId:String?,val projectTitle:String,val title:String?,val durationMs:Long,val unknown:Boolean,
+    /** Exact installed instance. An archived habit cycle never belongs to the new house. */
+    val buildingId:String?=null)
 data class DayStatistics(val date:String,val durationMs:Long,val completed:Int,val interrupted:Int,val goal:Int,val targets:List<TimeTarget>)
 data class StatisticsRange(val start:String,val end:String,val durationMs:Long,val completed:Int,val interrupted:Int,val goal:Long,val activeDays:Int,val targets:List<TimeTarget>)
 enum class WorkspaceDetails { PREPARING, READY, FAILED }
@@ -112,7 +114,12 @@ class WorkspacePreparation internal constructor(val summary:WorkspaceProjection,
             val targets=byDate[day.date].orEmpty().groupBy{(a,_)->if(a.getString("kind")=="unallocated")"unknown" else a.getString("kind")+":"+a.getString("targetId")}.map{(key,items)->
                 val first=items.first().first;val unknown=first.getString("kind")=="unallocated"
                 TimeTarget(key,if(first.isNull("projectId"))null else first.getString("projectId"),if(first.isNull("subtaskId"))null else first.getString("subtaskId"),
-                    first.getString("projectTitle"),if(first.isNull("targetTitle"))null else first.getString("targetTitle"),items.sumOf{it.second},unknown)
+                    first.getString("projectTitle"),if(first.isNull("targetTitle"))null else first.getString("targetTitle"),items.sumOf{it.second},unknown,
+                    when (first.getString("kind")) {
+                        "habit-building" -> first.getString("targetId")
+                        "finite-subtask", "habit-project" -> first.getString("projectId")
+                        else -> null
+                    })
             }.sortedByDescending{it.durationMs}
             day.copy(targets=targets)
         }

@@ -40,12 +40,17 @@ internal class CloudSyncEngine(
 ) {
     fun packageHeads(state: JSONObject) = CloudPackageHead.readAll(state.getJSONObject("packages"))
 
-    private fun localEntries(local: CloudLocal): CloudWorkspace {
+    private fun localEntries(local: CloudLocal, interfacePreferences: Boolean): CloudWorkspace {
         val facts = CloudWorkspace.split(local.domain)
         val recovery = JSONObject(local.recovery.canonical())
         val plan = JSONObject().put("plan", recovery.get("plan")).put("automaticEnabled", local.recovery.automatic != null)
         val planWire = if (!isFocusEditable()) getRemotePlanHint() ?: StrictJson.render(plan) else StrictJson.render(plan)
-        val preferences = JSONObject(local.preferences.canonical())
+        // Older services reject the entire commit for any unknown preference.
+        // Project before hashing, so the acknowledged wire stays stable on retries.
+        val portable = if (interfacePreferences) local.preferences else local.preferences.copy(
+            interfaceStyle = "classic", reduceMotion = false, reduceTransparency = false,
+        )
+        val preferences = JSONObject(portable.canonical())
         resourceChoices().read()?.let { preferences.put("resourceSelection", it) }
         // Keep the preview usable with older versions of the cloud service.
         if (local.preferences.lightingQuality == "paper") preferences.put("lightingQuality", "performance")
@@ -103,7 +108,8 @@ internal class CloudSyncEngine(
         }
         progress.stage(SyncStage.PREPARING)
         val local = runtime.cloudCapture(login.account).get()
-        val encoded = localEntries(local)
+        val interfacePreferences = status.optInt("interfacePreferences", 0) == 1
+        val encoded = localEntries(local, interfacePreferences)
         val previous = local.baseline
         val epoch = status.getString("epoch")
         val reset = previous != null && previous.epoch != epoch
@@ -202,7 +208,13 @@ internal class CloudSyncEngine(
                     returnReminder = local.recovery.returnReminder.takeIf { !replaced && plan == local.recovery.plan },
                 )
             }
-            val synced = incoming["@preferences"]?.let(ClientPreferences::parseText) ?: local.preferences
+            val remotePreferences = incoming["@preferences"]?.let(ClientPreferences::parseText) ?: local.preferences
+            // A legacy server has no opinion on this device's interface or accessibility.
+            val synced = if (interfacePreferences) remotePreferences else remotePreferences.copy(
+                interfaceStyle = local.preferences.interfaceStyle,
+                reduceMotion = local.preferences.reduceMotion,
+                reduceTransparency = local.preferences.reduceTransparency,
+            )
             val preferences = if (local.preferences.lightingQuality == "paper" && synced.lightingQuality == "performance") {
                 synced.copy(lightingQuality = "paper")
             } else synced

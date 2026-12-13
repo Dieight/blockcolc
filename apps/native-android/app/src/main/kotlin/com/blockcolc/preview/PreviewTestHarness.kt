@@ -127,12 +127,14 @@ internal class PreviewTestHarness(
     }
 
     fun cloud(begin: Boolean, reservation: ((String) -> FocusReservation?)? = null): Future<Unit> {
-        check(BuildConfig.NATIVE_DIAGNOSTICS)
+        check(BuildConfig.NATIVE_DIAGNOSTICS || BuildConfig.NATIVE_PAGES_TEST)
         return actor.submit<Unit> {
+            if (BuildConfig.NATIVE_PAGES_TEST && begin) setRecordingTest(true)
             check(getRecordingTest())
             testFocusReservation = reservation.takeIf { begin }
             setCloudTesting(begin)
             setCloudGate(if (begin) CloudExecutionGate(context, "cloud-execution-isolated") else deviceCloudGate)
+            if (BuildConfig.NATIVE_PAGES_TEST && !begin) setRecordingTest(false)
             Unit
         }
     }

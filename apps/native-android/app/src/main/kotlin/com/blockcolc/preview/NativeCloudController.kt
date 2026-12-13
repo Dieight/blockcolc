@@ -334,6 +334,7 @@ internal class NativeCloudController private constructor(
             known.optLong("revision") == head.optLong("revision") &&
             syncEngine.packageHeads(known) == syncEngine.packageHeads(head) &&
             known.getJSONObject("execution").optLong("generation") == head.getJSONObject("execution").optLong("generation") &&
+            known.optInt("interfacePreferences", 0) == head.optInt("interfacePreferences", 0) &&
             known.optBoolean("focusLocked") == head.optBoolean("focusLocked")
         if (same && localChanges.get() == acknowledgedChanges) {
             remoteHead = head
@@ -657,7 +658,7 @@ internal class NativeCloudController private constructor(
     }
 
     internal fun testClose() {
-        check(BuildConfig.NATIVE_DIAGNOSTICS)
+        check(BuildConfig.NATIVE_DIAGNOSTICS || BuildConfig.NATIVE_PAGES_TEST)
         synchronized(this) {
             started = false
             worker.shutdownNow()
@@ -677,8 +678,13 @@ internal class NativeCloudController private constructor(
             instance ?: NativeCloudController(context.applicationContext, runtime).also { instance = it }
         }
         fun peek() = instance
+        @Synchronized internal fun installPageTestController(context: Context, controller: NativeCloudController?) {
+            check(BuildConfig.NATIVE_PAGES_TEST && context.packageName == "com.blockcolc.preview.pages")
+            if (controller != null) check(instance == null && controller.isolatedTransport)
+            instance = controller
+        }
         internal fun isolated(context: Context, runtime: PreviewRuntime, transport: CloudTransport, directory: File): NativeCloudController {
-            check(BuildConfig.NATIVE_DIAGNOSTICS)
+            check(BuildConfig.NATIVE_DIAGNOSTICS || BuildConfig.NATIVE_PAGES_TEST)
             require(directory.parentFile == context.noBackupFilesDir && directory.name.startsWith("cloud-test-"))
             check(directory.mkdir())
             return NativeCloudController(context.applicationContext, runtime, transport, directory, "cloud-device-isolated")

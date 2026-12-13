@@ -64,6 +64,10 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
         sql.execute("DELETE FROM restored_preferences WHERE id=1 AND canonical=?", listOf(wire))
     }
     fun load(): StoredState? = db.transaction { read(it) }
+    /** Presentation may match a disposable preview before the full document is read. */
+    fun openingStamp(): Pair<Long, String>? = db.transaction { sql ->
+        meta(sql)?.let { it.token.replacementGeneration to it.sha }
+    }
     private fun cloudTable(sql:SqlSession){sql.execute("CREATE TABLE IF NOT EXISTS cloud_baseline(account TEXT PRIMARY KEY NOT NULL,canonical TEXT NOT NULL)")}
     fun cloudBaseline(account:String):CloudBaseline?=db.transaction{sql->cloudTable(sql);sql.query("SELECT canonical FROM cloud_baseline WHERE account=?",listOf(account)).singleOrNull()?.let{CloudBaseline.parse(it[0] as String)}}
     fun acknowledgeCloud(baseline:CloudBaseline,restoredPreferences:String?=null)=db.transaction{sql->
