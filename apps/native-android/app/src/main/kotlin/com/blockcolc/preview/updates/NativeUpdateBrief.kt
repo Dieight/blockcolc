@@ -13,22 +13,17 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.4", 151),
+    BriefBuild("3.3.0-beta.5", 152),
     listOf(
         BriefItem(
-            BriefKind.IMPROVED,
-            BriefCopy("聚落开场与旋转", "大聚落开场和旋转时减少了重复绘制，切换地形也更省内存。"),
-            BriefCopy("Moving around large settlements", "Nearby buildings now render together as you turn the view, and switching terrain uses less memory."),
+            BriefKind.EXPERIENCE_FIX,
+            BriefCopy("聚落地面接缝", "转动视角时，地面、台阶和水边接缝处闪现的白点更少了。"),
+            BriefCopy("Ground seams", "Fewer bright specks flash along the ground, steps and shoreline as you turn the view."),
         ),
         BriefItem(
             BriefKind.IMPROVED,
             BriefCopy("极简好友", "在极简好友页点按整行，可切换实时状态和今日专注时长。"),
             BriefCopy("Friends in Minimal mode", "Tap a friend’s row to switch between live status and today’s focus time."),
-        ),
-        BriefItem(
-            BriefKind.IMPROVED,
-            BriefCopy("夜景与建筑接缝", "夜色更暗，旋转视角时建筑和地标接缝处的白点更少。"),
-            BriefCopy("Night scenes and seams", "Nights are darker, and fewer bright specks show between blocks as you rotate the view."),
         ),
     ),
 )
