@@ -27,7 +27,8 @@ object NativePlanarGeometry {
     fun groups(input:DoubleBuffer,groups:List<IntBuffer>,unitsPerTile:Double=4.0,cancelled:()->Boolean={false}) =
         prepare(input,groups,unitsPerTile,cancelled,0)
 
-    private fun prepare(input:DoubleBuffer,groups:List<IntBuffer>,unitsPerTile:Double,cancelled:()->Boolean,topCount:Int):List<BlockGeometry?> {
+    private fun prepare(input:DoubleBuffer,groups:List<IntBuffer>,unitsPerTile:Double,cancelled:()->Boolean,topCount:Int,
+        junctions:TerrainTopJunctions?=null):List<BlockGeometry?> {
         fun checkpoint(){if(cancelled()||Thread.currentThread().isInterrupted)throw CancellationException("Planar geometry superseded")}
         checkpoint();require(input.remaining()%12==0&&input.remaining()<=12_000_000&&unitsPerTile.isFinite()&&unitsPerTile>0)
         val source=input.duplicate();val base=source.position();val count=source.remaining()/3
@@ -78,9 +79,13 @@ object NativePlanarGeometry {
         }
         // Stable first-reference order, with eight bytes per source vertex
         // rather than a HashMap node, two boxed Ints and a boxed order list.
-        val remap=NativePacketBuffers.ints(count);val order=NativePacketBuffers.ints(count)
-        for(i in 0 until count)remap.put(i,0)
-        return Collections.unmodifiableList(groups.mapIndexed{index,raw->
+        val faces=if(junctions==null)groups else groups.mapIndexed{i,ids->
+            if(horizontal(i))ids else junctions.stitchWalls(ids)
+        }
+        val capacity=junctions?.vertexCount?:count
+        val remap=NativePacketBuffers.ints(capacity);val order=NativePacketBuffers.ints(capacity)
+        for(i in 0 until capacity)remap.put(i,0)
+        return Collections.unmodifiableList(faces.mapIndexed{index,raw->
             val top=horizontal(index)
             checkpoint();if(!raw.hasRemaining())null else {
                 val indices=raw.duplicate();var used=0;val target=NativePacketBuffers.ints(indices.remaining())
@@ -92,10 +97,12 @@ object NativePlanarGeometry {
                 // bounds while transferring, rather than rereading the new buffers.
                 for(i in 0 until used){
                     if(i%1024==0)checkpoint()
-                    val old=order[i];val from=old*3;val to=i*3
+                    val old=order[i];val to=i*3
+                    val from=(if(old<count)old else junctions!!.cutPoint(old))*3
+                    val face=(if(old<count)old else junctions!!.cutFace(old))*3
                     for(axis in 0..2){
                         val value=positions[from+axis]
-                        val direction=if(top){if(axis==1)1f else 0f}else normal[from+axis]
+                        val direction=if(top){if(axis==1)1f else 0f}else normal[face+axis]
                         require(direction.isFinite())
                         p.put(to+axis,value);n.put(to+axis,direction)
                         low[axis]=minOf(low[axis],value.toDouble());high[axis]=maxOf(high[axis],value.toDouble())
@@ -107,7 +114,7 @@ object NativePlanarGeometry {
                     } else {
                         // The four source corners of each vertical face are
                         // consecutive. A constant-X cliff projects onto Z/Y.
-                        val quad=old/4*12
+                        val quad=face/12*12
                         val alongZ=!top&&original(quad)==original(quad+6)
                         u=(original(from+if(alongZ)2 else 0)/unitsPerTile).toFloat()
                         v=(original(from+if(top)2 else 1)/unitsPerTile).toFloat()
@@ -119,19 +126,25 @@ object NativePlanarGeometry {
             }
         }).also{checkpoint()}
     }
-    fun terrain(input:TerrainMesh,cancelled:()->Boolean={false},compactOpaqueTops:Boolean=false):List<BlockGeometry?> {
+    fun terrain(input:TerrainMesh,cancelled:()->Boolean={false},compactOpaqueTops:Boolean=false,
+        compactFlatOcean:Boolean=false):List<BlockGeometry?> {
         val points=input.positions()
         val tops=TerrainMaterial.entries.map(input::topIndices)
         val sides=listOf(input.sideIndices(TerrainMaterial.DIRT),input.sideIndices(TerrainMaterial.STONE))
         if(!compactOpaqueTops||(tops+sides).any{it.remaining()%6!=0})return groups(points,tops+sides,cancelled=cancelled)
+        // Only the built-in ocean is one non-overlapping plane. Keep rivers,
+        // lakes and resource-pack water in their original transparent order.
+        val ocean=compactFlatOcean&&input.oceanMain!=null
         val compact=tops.mapIndexed{i,indices->
-            if(i==TerrainMaterial.WATER.ordinal)indices else mergeFlatTops(points,indices,cancelled)
+            when {
+                i!=TerrainMaterial.WATER.ordinal -> mergeFlatTops(points,indices,cancelled)
+                ocean -> mergeFlatTops(points,indices,cancelled,128.0)
+                else -> indices
+            }
         }
         val junctions=TerrainTopJunctions(points,tops,compact,sides,cancelled)
-        val stitched=junctions.indexedTops.mapIndexed{i,indices->
-            if(i==TerrainMaterial.WATER.ordinal)indices else junctions.stitch(indices)
-        }
-        return prepare(points,stitched+sides,4.0,cancelled,stitched.size)
+        val stitched=junctions.indexedTops.map(junctions::stitch)
+        return prepare(points,stitched+sides,4.0,cancelled,stitched.size,junctions)
     }
 
     // Merge only exact shared edges of flat quads in a single material.
@@ -139,7 +152,8 @@ object NativePlanarGeometry {
     private class FlatTop(val y:Double,val minX:Double,var maxX:Double,val minZ:Double,var maxZ:Double,
         val a:Int,var b:Int,var c:Int,var d:Int)
 
-    private fun mergeFlatTops(points:DoubleBuffer,indices:IntBuffer,cancelled:()->Boolean):IntBuffer {
+    private fun mergeFlatTops(points:DoubleBuffer,indices:IntBuffer,cancelled:()->Boolean,
+        maxSpan:Double=Double.POSITIVE_INFINITY):IntBuffer {
         val count=indices.remaining()/6
         if(count<2||indices.remaining()%6!=0)return indices
         fun checkpoint(){if(cancelled()||Thread.currentThread().isInterrupted)throw CancellationException("Planar geometry superseded")}
@@ -179,11 +193,11 @@ object NativePlanarGeometry {
                 val next=patches[i]
                 val last=if(used==0)null else patches[used-1]
                 if(last!=null&&last.y==next.y){
-                    if(alongX&&last.minZ==next.minZ&&last.maxZ==next.maxZ&&last.maxX==next.minX){
+                    if(alongX&&last.minZ==next.minZ&&last.maxZ==next.maxZ&&last.maxX==next.minX&&next.maxX-last.minX<=maxSpan){
                         last.maxX=next.maxX;last.c=next.c;last.d=next.d
                         continue
                     }
-                    if(!alongX&&last.minX==next.minX&&last.maxX==next.maxX&&last.maxZ==next.minZ){
+                    if(!alongX&&last.minX==next.minX&&last.maxX==next.maxX&&last.maxZ==next.minZ&&next.maxZ-last.minZ<=maxSpan){
                         last.maxZ=next.maxZ;last.b=next.b;last.c=next.c
                         continue
                     }

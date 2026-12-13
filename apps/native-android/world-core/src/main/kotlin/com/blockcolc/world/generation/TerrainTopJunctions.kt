@@ -35,12 +35,16 @@ internal class TerrainTopJunctions(
             throw CancellationException("Planar geometry superseded")
     }
 
+    // Heights at the same column share a short probe chain. This lets a
+    // vertical edge find its intermediate endpoints, including water levels
+    // off the integer lattice, without a second grid or rounded equality.
+    private fun column(x: Double, z: Double): Int {
+        val hash = (x * 2).toInt() * 73856093 xor (z * 2).toInt() * 83492791
+        return (hash xor (hash ushr 16)) and mask
+    }
+
     private fun slot(x: Double, y: Double, z: Double): Int {
-        // The table only accelerates lookup. Never decide a weld from rounded
-        // coordinates, especially at the waterline or at a split cliff.
-        val hash = (x * 2).toInt() * 73856093 xor (y * 100).toInt() * 19349663 xor
-            (z * 2).toInt() * 83492791
-        var i = (hash xor (hash ushr 16)) and mask
+        var i = column(x, z)
         while (table[i] != 0) {
             val at = (table[i] - 1) * 3
             if (points[at] == x && points[at + 1] == y && points[at + 2] == z) break
@@ -99,18 +103,30 @@ internal class TerrainTopJunctions(
         }
     }
 
-    fun stitch(indices: IntBuffer): IntBuffer {
-        if (!indices.hasRemaining() || !cell.isFinite() || cell <= 0) return indices
-        var out = NativePacketBuffers.ints(indices.remaining() + indices.remaining() / 2)
-        fun triangle(a: Int, b: Int, c: Int) {
-            if (out.remaining() < 3) {
-                val larger = NativePacketBuffers.ints(out.capacity() + maxOf(24, out.capacity() / 2))
-                out.flip()
-                larger.put(out)
-                out = larger
-            }
+    private class Triangles(capacity: Int) {
+        private var out = NativePacketBuffers.ints(capacity)
+        fun add(a: Int, b: Int, c: Int) {
+            if (out.remaining() < 3) out = grow(out)
             out.put(a).put(b).put(c)
         }
+        fun finish(): IntBuffer {
+            out.flip()
+            return out
+        }
+    }
+
+    private companion object {
+        fun grow(out: IntBuffer): IntBuffer {
+            val larger = NativePacketBuffers.ints(out.capacity() + maxOf(24, out.capacity() / 2))
+            out.flip()
+            larger.put(out)
+            return larger
+        }
+    }
+
+    fun stitch(indices: IntBuffer): IntBuffer {
+        if (!indices.hasRemaining() || !cell.isFinite() || cell <= 0) return indices
+        val out = Triangles(indices.remaining() + indices.remaining() / 2)
         // The diagonal a-c is shared, the two outside legs can have cuts.
         // Fan the first leg towards c and the second towards the last vertex
         // before b. This keeps every triangle non-degenerate and facing up.
@@ -134,23 +150,92 @@ internal class TerrainTopJunctions(
                     val v = table[slot(x + sx * n, y, z + sz * n)] - 1
                     if (v < 0) continue
                     if (leg == 0) {
-                        triangle(pivot, v, c)
+                        out.add(pivot, v, c)
                         pivot = v
                     } else {
-                        triangle(pivot, start, v)
+                        out.add(pivot, start, v)
                         start = v
                     }
                 }
             }
             // Preserve the original a,b,c / a,c,d order on uncut faces.
-            if (second) triangle(c, pivot, start) else triangle(pivot, start, c)
+            if (second) out.add(c, pivot, start) else out.add(pivot, start, c)
         }
         for (i in indices.position() until indices.limit() step 6) {
             check()
             half(indices[i], indices[i + 1], indices[i + 2], false)
             half(indices[i + 2], indices[i + 5], indices[i], true)
         }
-        out.flip()
-        return out
+        return out.finish()
+    }
+
+    // A cut on a vertical face borrows a neighbouring point's coordinates,
+    // but its UV projection and normal come from this very wall. Keep those
+    // two source indices separate, leaving the original side triangles in
+    // charge of normal accumulation (including the two-sided corner fillers).
+    private val sourceCount = points.remaining() / 3
+    private var cuts = NativePacketBuffers.ints(64)
+    val vertexCount get() = sourceCount + cuts.position() / 2
+    fun cutPoint(id: Int) = cuts[(id - sourceCount) * 2]
+    fun cutFace(id: Int) = cuts[(id - sourceCount) * 2 + 1]
+
+    private fun nextHeight(from: Int, to: Int): Int {
+        val x = points[from * 3]
+        val z = points[from * 3 + 2]
+        val start = points[from * 3 + 1]
+        var limit = points[to * 3 + 1]
+        val ascending = start < limit
+        var i = column(x, z)
+        var result = -1
+        while (table[i] != 0) {
+            val vertex = table[i] - 1
+            val at = vertex * 3
+            val y = points[at + 1]
+            if (points[at] == x && points[at + 2] == z &&
+                (if (ascending) y > start && y < limit else y < start && y > limit)) {
+                limit = y
+                result = vertex
+            }
+            i = (i + 1) and mask
+        }
+        return result
+    }
+
+    fun stitchWalls(indices: IntBuffer): IntBuffer {
+        if (!indices.hasRemaining()) return indices
+        val out = Triangles(indices.remaining() + indices.remaining() / 8)
+        fun vertical(a: Int, b: Int) =
+            points[a * 3] == points[b * 3] && points[a * 3 + 2] == points[b * 3 + 2]
+        fun split(a: Int, b: Int, opposite: Int): Boolean {
+            var point = nextHeight(a, b)
+            if (point < 0) return false
+            var previous = a
+            do {
+                if (cuts.remaining() < 2) cuts = grow(cuts)
+                val id = vertexCount
+                cuts.put(point).put(a)
+                out.add(previous, id, opposite)
+                previous = id
+                point = nextHeight(point, b)
+            } while (point >= 0)
+            out.add(previous, b, opposite)
+            return true
+        }
+        // Each triangle on a stepped cliff has one vertical leg. Rotate
+        // the indices cyclically to keep its winding when cutting that leg.
+        for (i in indices.position() until indices.limit() step 3) {
+            check()
+            val a = indices[i]
+            val b = indices[i + 1]
+            val c = indices[i + 2]
+            val changed = when {
+                vertical(a, b) -> split(a, b, c)
+                vertical(b, c) -> split(b, c, a)
+                vertical(c, a) -> split(c, a, b)
+                else -> false
+            }
+            if (!changed) out.add(a, b, c)
+        }
+        return out.finish()
     }
 }

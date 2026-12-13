@@ -29,7 +29,8 @@ internal class NativeWorldRootCompiler {
     private fun build(world:WorldTerrainPlan,state:NativeSurfaceState,retainManifest:Boolean,
         compactTerrain:Boolean,cancelled:()->Boolean):NativePacketSource {
         val target=NativePacketBuilder("world",retainManifest=retainManifest);val coast=world.input.spatial.environment==WorldEnvironment.COAST
-        val geometries=NativePlanarGeometry.terrain(world.terrain,cancelled,compactOpaqueTops=compactTerrain)
+        val geometries=NativePlanarGeometry.terrain(world.terrain,cancelled,compactOpaqueTops=compactTerrain,
+            compactFlatOcean=resourceAssets==null&&world.input.spatial.environment==WorldEnvironment.OCEAN)
         for((i,geometry)in geometries.withIndex()){check(cancelled);if(geometry==null)continue
             val side=i>=TerrainMaterial.entries.size;val material=if(side)if(i==TerrainMaterial.entries.size)TerrainMaterial.DIRT else TerrainMaterial.STONE else TerrainMaterial.entries[i]
             val surface=resourceAssets?.terrain?.material(material,state,side)

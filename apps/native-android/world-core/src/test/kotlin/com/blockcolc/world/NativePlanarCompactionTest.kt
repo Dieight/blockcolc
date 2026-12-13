@@ -183,4 +183,88 @@ class NativePlanarCompactionTest {
         assertEquals(expanded(original[water]!!),expanded(compact[water]!!))
         assertEquals(expanded(original.last()!!),expanded(compact.last()!!))
     }
+
+    @Test fun cliffEdgesSplitAtAllNeighbourHeightsWithTheirOwnShading() {
+        val mesh = TerrainMeshBuilder {}
+        fun wall(z: Double, high: Double) =
+            mesh.side(doubleArrayOf(1.0,0.0,z, 1.0,high,z, 1.0,high,z+1, 1.0,0.0,z+1),TerrainMaterial.DIRT)
+        wall(0.0,3.0)
+        wall(1.0,1.0)
+        // z=1 gets a second intermediate height from a perpendicular face.
+        mesh.side(doubleArrayOf(1.0,1.0,1.0, 1.0,2.0,1.0, 2.0,2.0,1.0, 2.0,1.0,1.0),TerrainMaterial.STONE)
+        // The opposite edge meets water, off the whole-block height grid.
+        mesh.top(doubleArrayOf(1.0,.66,-1.0, 1.0,.66,0.0, 2.0,.66,0.0, 2.0,.66,-1.0),TerrainMaterial.WATER)
+        val footprint = TerrainPlanBounds(1.0,2.0,-1.0,2.0)
+        val source = mesh.finish(1,TerrainBounds(1.0,2.0,0.0,3.0,-1.0,2.0),footprint,footprint,emptyList(),
+            TerrainLodCounts(1,0,0),TerrainWaterStats(0,0,0,0,0,0,0.0,0,1.0,1.0),null,null)
+        val result = NativePlanarGeometry.terrain(source,compactOpaqueTops=true)
+        val dirt = result[TerrainMaterial.entries.size]!!
+        val ix = dirt.indices()!!
+        val p = dirt.positions()
+        val uv = dirt.textureCoordinates()!!
+        val n = dirt.normals()
+        val segments = mutableSetOf<Triple<Float,Float,Float>>()
+        fun add(a: Int,b: Int) {
+            if (p[3*a+2]==p[3*b+2]) segments.add(Triple(p[3*a+2],p[3*a+1],p[3*b+1]))
+        }
+        assertEquals(7,ix.remaining()/3)
+        while (ix.hasRemaining()) {
+            val a=ix.get(); val b=ix.get(); val c=ix.get()
+            add(a,b); add(b,c); add(c,a)
+        }
+        assertTrue(Triple(0f,0f,.66f) in segments && Triple(0f,.66f,3f) in segments)
+        for (h in 3 downTo 1) assertTrue(Triple(1f,h.toFloat(),h-1f) in segments)
+        repeat(dirt.vertexCount) { i ->
+            assertEquals(1f,n[3*i],0f)
+            assertEquals(0f,n[3*i+1],0f)
+            assertEquals(0f,n[3*i+2],0f)
+            assertEquals(p[3*i+2]/4,uv[2*i],0f)
+            assertEquals(p[3*i+1]/4,uv[2*i+1],0f)
+        }
+    }
+
+    @Test fun flatOceanMergesOnlyWhenOptedInAndRetainsIslandOutlineAndUVs() {
+        val builder = TerrainMeshBuilder {}
+        val cells = 18*12-1
+        for (ix in 0 until 18) for (iz in 0 until 12) {
+            if (ix==3 && iz==4) continue
+            val x = 16.0*ix
+            val z = 16.0*iz
+            builder.top(doubleArrayOf(x,-.34,z, x,-.34,z+16, x+16,-.34,z+16, x+16,-.34,z),TerrainMaterial.WATER)
+        }
+        val footprint = TerrainPlanBounds(0.0,288.0,0.0,192.0)
+        val mesh = builder.finish(cells,TerrainBounds(0.0,288.0,-.34,-.34,0.0,192.0),footprint,footprint,emptyList(),
+            TerrainLodCounts(0,0,cells),TerrainWaterStats(0,0,0,0,0,0,0.0,0,256.0*cells,256.0*cells),
+            emptyList(),OceanMain(48.0,8.0))
+        val water = TerrainMaterial.WATER.ordinal
+        val regular = NativePlanarGeometry.terrain(mesh,compactOpaqueTops=true)[water]!!
+        val ocean = NativePlanarGeometry.terrain(mesh,compactOpaqueTops=true,compactFlatOcean=true)[water]!!
+        assertEquals(cells*6,regular.indices()!!.remaining())
+        assertTrue(ocean.indices()!!.remaining() < cells*6/3)
+        val p = ocean.positions()
+        val uv = ocean.textureCoordinates()!!
+        val n = ocean.normals()
+        repeat(ocean.vertexCount) { i ->
+            assertEquals(-.34f,p[3*i+1],0f)
+            assertEquals(1f,n[3*i+1],0f)
+            assertEquals(p[3*i]/4,uv[2*i],0f)
+            assertEquals(p[3*i+2]/4,uv[2*i+1],0f)
+        }
+        val ids = ocean.indices()!!
+        var twiceArea = 0f
+        fun x(i: Int) = p[3*i]
+        fun z(i: Int) = p[3*i+2]
+        fun area(a: Int,b: Int,u: Float,v: Float) = (z(b)-z(a))*(u-x(a))-(x(b)-x(a))*(v-z(a))
+        while (ids.hasRemaining()) {
+            val a=ids.get(); val b=ids.get(); val c=ids.get()
+            val signed = area(a,b,x(c),z(c))
+            assertTrue(signed>0f)
+            twiceArea += signed
+            assertTrue(maxOf(x(a),x(b),x(c))-minOf(x(a),x(b),x(c))<=128f)
+            assertTrue(maxOf(z(a),z(b),z(c))-minOf(z(a),z(b),z(c))<=128f)
+            // The missing cell's center must still lie outside every triangle.
+            assertTrue(minOf(area(a,b,56f,72f),area(b,c,56f,72f),area(c,a,56f,72f))<0f)
+        }
+        assertEquals(cells*512f,twiceArea,0f)
+    }
 }
