@@ -39,7 +39,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private var roomCrossing:RoomCrossing?=null
     private data class RoomCrossing(val start:NativeOrbitFrame,val window:BlockPoint,val entering:Boolean,
         var previous:Long?=null,var elapsed:Long=0){
-        val fraction get()=(elapsed/1_050_000_000.0).coerceIn(0.0,1.0)
+        val fraction get()=(elapsed/ROOM_CROSSING_NS.toDouble()).coerceIn(0.0,1.0)
     }
     private var interiorAzimuth=PI/2
     private var interiorPitch=0.0
@@ -91,7 +91,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             userBearing=returnTo.bearing;manualComposition=returnTo.manual
             selected=home.selected;fitted=home.fitted;minimum=home.minimum;maximum=home.maximum
             val flight=CameraTransition(target,home.target,distance,home.distance,pitch,home.pitch,azimuth,nearestBearing(azimuth,home.azimuth),
-                920_000_000L,arcLift=(distance*.035).coerceIn(.8,3.4),cinematic=true,gallery=true)
+                620_000_000L,arcLift=(distance*.035).coerceIn(.8,3.4),cinematic=true,gallery=true)
             startFlight(flight)
             if(reduceCameraMotion || camera.preview){flight.elapsed=flight.durationNs;applyOpening(flight)}
         }else if (!manualComposition && !touching) cue?.let { composeShot(it, false) }
@@ -110,7 +110,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         coastGain = if (nearShot) {
             val fine = fineYaw()
             fine + (SWEEP_GAIN - fine) * ((abs(dragSpan) - FINE_SPAN) / RAMP_SPAN).coerceIn(0.0, 1.0)
-        } else .011
+        } else orbitGain
         coastAt=if(hypot(coastX,coastY)>20.0)now else 0L
     }
     fun advanceCoast(now:Long):Boolean{
@@ -368,7 +368,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         require(timestamp>=0)
         val passage=roomCrossing
         if(passage!=null){
-            passage.previous?.let{passage.elapsed+=(timestamp-it).coerceIn(0,1_050_000_000L)}
+            passage.previous?.let{passage.elapsed+=(timestamp-it).coerceIn(0,ROOM_CROSSING_NS)}
             passage.previous=timestamp
             if(passage.fraction>=1.0)roomCrossing=null
         }
@@ -386,7 +386,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val x=eye.x-point.x;val y=eye.y-point.y;val z=eye.z-point.z
         val bearing=nearestBearing(interiorAzimuth,atan2(z,x))
         val seatPitch=atan2(y,hypot(x,z)).coerceIn(-65*PI/180,68*PI/180)
-        val arc=CameraTransition(target,target,interiorFov,49.0,interiorPitch,seatPitch,interiorAzimuth,bearing,650_000_000L,cinematic=true,room=true)
+        val arc=CameraTransition(target,target,interiorFov,49.0,interiorPitch,seatPitch,interiorAzimuth,bearing,460_000_000L,cinematic=true,room=true)
         manualComposition=true;opening=arc
         if(stationary){arc.elapsed=arc.durationNs;applyOpening(arc)}
     }
@@ -486,12 +486,12 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val shot = next.shot
         val detail = next.detailOpen
         val duration = when (district?.shot) {
-            WorldInterfaceShot.OVERVIEW -> 1_760_000_000L
-            WorldInterfaceShot.GALLERY -> 1_050_000_000L
-            WorldInterfaceShot.ARMED -> 510_000_000L
-            WorldInterfaceShot.FOCUS -> 920_000_000L
-            else -> 860_000_000L
-        }.let { if (celebrate) 640_000_000L else if (detail) 520_000_000L else it }
+            WorldInterfaceShot.OVERVIEW -> 1_200_000_000L
+            WorldInterfaceShot.GALLERY -> 720_000_000L
+            WorldInterfaceShot.ARMED -> 350_000_000L
+            WorldInterfaceShot.FOCUS -> 620_000_000L
+            else -> 580_000_000L
+        }.let { if (celebrate) 480_000_000L else if (detail) 360_000_000L else it }
         val room = interior
         val transition = if (room != null) {
             val desk=district?.takeIf{it.anchor.indoors}
@@ -669,6 +669,8 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         else -> false
     }
 
+    private val orbitGain get() = if (district == null) .011 else .0132
+
     private fun fineYaw(): Double {
         val horizontalFov = 2 * atan(tan(camera.fov * PI / 360) * aspect)
         val closeLensScale = (camera.fov / outdoorFov).coerceAtMost(1.0)
@@ -691,7 +693,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
             dragSpan = before + dx
             val fine = fineYaw()
             nearYaw(dragSpan, fine) - nearYaw(before, fine)
-        } else dx * .011
+        } else dx * orbitGain
         rotate(dx, dy, yaw)
     }
 
@@ -699,7 +701,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         heldFlight = null
         opening = null
         if (interior != null) {
-            interiorAzimuth += dx * .006
+            interiorAzimuth += dx * if (district == null) .006 else .0075
             if (district != null) roomBearing = interiorAzimuth
             interiorPitch = (interiorPitch + dy * .0045).coerceIn(-65 * PI / 180, 68 * PI / 180)
             return
@@ -741,9 +743,12 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     fun ray(x:Double,y:Double,width:Int,height:Int)=projection(width,height).ray(x,y)
     fun screen(point:BlockPoint,width:Int,height:Int)=projection(width,height).screen(point)
     companion object {
+        private const val ROOM_CROSSING_NS = 720_000_000L
+        // A long sweep traverses the town faster, without multiplying touch slop,
+        // the fine aiming band, or the velocity sampled when a finger lifts.
         private const val FINE_SPAN = 9.0
-        private const val RAMP_SPAN = 31.0
-        private const val SWEEP_GAIN = .0095
+        private const val RAMP_SPAN = 48.0
+        private const val SWEEP_GAIN = .0125
         private fun owned(targets:List<NativeOrbitTarget>)=Collections.unmodifiableList(targets.toList()).also{require(it.size<=4095&&it.map{t->t.id}.distinct().size==it.size)}
         internal fun sub(a:BlockPoint,b:BlockPoint)=BlockPoint(a.x-b.x,a.y-b.y,a.z-b.z)
         internal fun dot(a:BlockPoint,b:BlockPoint)=a.x*b.x+a.y*b.y+a.z*b.z
