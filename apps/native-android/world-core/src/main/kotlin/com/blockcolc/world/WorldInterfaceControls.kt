@@ -6,6 +6,8 @@ interface WorldInterfaceControls {
     fun interfaceTargets(): List<WorldInterfaceTarget>
     fun presentScreen(layout: WorldScreenLayout?) {}
     fun observeHorizon(listener: ((WorldHorizon) -> Unit)?) {}
+    /** An opt-in observation, active only while a short world menu is open. */
+    fun observePanelAnchor(observer: (WorldRoof?) -> Unit): () -> Unit = {}
     fun reframeInterface()
     fun focusFurniture(id: String)
 }

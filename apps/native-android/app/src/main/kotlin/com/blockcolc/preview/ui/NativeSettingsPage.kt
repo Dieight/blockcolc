@@ -471,7 +471,9 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
     NativeSettingAnchor(key){
         NativeDisclosure(LocalNativeUi.current.text(key),description,expanded,{expanded=it},
             contentSpacing=0.dp,trailing=trailing,showTrailing=expanded||showTrailingWhenCollapsed,
-            contentBottomSpacing=NativeOptionSpacing,content=content)
+            contentBottomSpacing=NativeOptionSpacing,
+            worldPopup=key in setOf("世界色彩","普通任务","习惯任务","专注完整性","生日祝福","导入与导出"),
+            content=content)
     }
 }
 
@@ -491,7 +493,11 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
             onFlightValue={flight=it},onCommit={held=it;savingSeen=false;onCommit(it)})
     }
     NativeSettingAnchor(key){
-        if(collapsible)NativeDisclosure(label,null,open,{open=it},valueLabel=percentage,rowHeight=60.dp,contentBottomSpacing=NativeOptionSpacing){slider()}
+        if(collapsible)NativeDisclosure(label,null,open,{open=it},valueLabel=percentage,rowHeight=60.dp,
+            worldPopup=true,contentBottomSpacing=NativeOptionSpacing){
+            if (LocalNativeSheetPortal.current != null) Text(percentage, style=MaterialTheme.typography.labelLarge)
+            slider()
+        }
         else Column(Modifier.fillMaxWidth().padding(vertical=8.dp)){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 NativeText(label,NativeTextRole.BODY,Modifier.weight(1f))

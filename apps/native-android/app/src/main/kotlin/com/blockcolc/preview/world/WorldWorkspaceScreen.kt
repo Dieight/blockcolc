@@ -208,7 +208,9 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val scene=if(burst==null)content else content.copy(objects=content.objects+burst)
     val quickPlan = page == "timer" && currentDraft.section == "plan" && request == null &&
         scene.shot in setOf(WorldInterfaceShot.QUICK, WorldInterfaceShot.ARMED)
-    val pageDepth = if (quickPlan) WorldPageDepth.WORLD
+    val choice = request == null && post.route.isEmpty() && scene.isFloatingChoice(currentDraft.section)
+    val floating = choice || quickPlan
+    val pageDepth = if (floating) WorldPageDepth.WORLD
         else WorldPageDepth.from(scene,currentDraft.section,request!=null,post.route.isNotEmpty())
     val activeSheet=com.blockcolc.preview.ui.LocalNativeSheetPortal.current?.top
     val unobstructed = activeSheet == null && !interrupted && !sheets.visible && !brief.value
@@ -216,17 +218,20 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val rememberedOpening=remember(s,now){WorldWorkspaceProjection.scene("timer",s,WorldWorkspaceDraft(),now)}
     val startupScene = if (!openingReleased && page != "timer") rememberedOpening else scene
     val worldScene=if(openingReleased)scene else startupScene
-    val renderScene=if(pageDepth==WorldPageDepth.WORLD&&activeSheet==null)worldScene
+    // Opening a choice must not fly the focus camera back to the generic list shot.
+    val renderScene=if (choice && page == "timer" && activeSheet == null)
+        WorldWorkspaceProjection.scene(page, tourState, currentDraft.copy(section = ""), now)
+    else if(pageDepth==WorldPageDepth.WORLD&&activeSheet==null&&!choice)worldScene
         else worldScene.copy(objects=emptyList(),timeScale=null)
     val changingWorld=openingReleased&&!openingFailed&&(backdrop.replacingWorld||
         backdrop.requestedSettlement!=null||backdrop.requestedQuality!=null||
         backdrop.requestedNarrative!=null||backdrop.requestedBackdrop!=null)
-    val worldInput=unobstructed && !quickPlan && openingReleased && frameReady && !changingWorld && !openingFailed && pageDepth==WorldPageDepth.WORLD &&
+    val worldInput=unobstructed && !floating && openingReleased && frameReady && !changingWorld && !openingFailed && pageDepth==WorldPageDepth.WORLD &&
         activeSheet==null
     // A measured, local clock is already usable while the GPU is building the town.
     // World controls continue to require a presented frame. Never queue an early hit.
     val earlyClock = unobstructed && !openingReleased && s.ready && foreground && page == "timer" &&
-        !openingFailed && !quickPlan && activeSheet == null && pageDepth == WorldPageDepth.WORLD
+        !openingFailed && !floating && activeSheet == null && pageDepth == WorldPageDepth.WORLD
     // A replacement surface or a modal can revoke input before Android sends CANCEL.
     LaunchedEffect(worldInput, earlyClock) {
         if (!worldInput && !earlyClock && memory.draft.previewMinutes != null) {
@@ -463,7 +468,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             geometryReady=geometryReady&&!openingFailed,frameReady=frameReady&&s.ready&&!openingFailed,
             foreground=foreground,reduceMotion=LocalNativeUi.current.reduceMotion,
             english=english,onSettings = if (s.ready && page == "timer" && pageDepth == WorldPageDepth.WORLD &&
-                activeSheet == null && !quickPlan && (openingFailed || startupScene.shot != WorldInterfaceShot.REPORT &&
+                activeSheet == null && !floating && (openingFailed || startupScene.shot != WorldInterfaceShot.REPORT &&
                     startupScene.objects.none { it.id == "cancel/prepared" })) {
                 { travel("settings") }
             } else null,
@@ -471,13 +476,16 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             onRetry=if(openingFailed)::retryWorld else null,
             onHandoff={openingReleased=true})
         if (s.ready && pageDepth == WorldPageDepth.WORLD && activeSheet == null &&
-            !quickPlan && !openingFailed && !changingWorld && !holdGalleryExit) {
+            !floating && !openingFailed && !changingWorld && !holdGalleryExit) {
             WorldScreenInk(worldScene, surface?.controls, s.preferences.fontStyle, !openingReleased, worldInput, earlyClock) {
                 if (earlyClock || worldInput || page == "study" && it == "gesture/back") action(it)
             }
         }
+        if (choice && activeSheet == null) key(routeKey) {
+            WorldFloatingChoices(scene, surface?.controls, ::action)
+        }
         if (quickPlan && activeSheet == null) {
-            WorldQuickPlan(s, currentDraft, runtime::focusNow, { action("gesture/back") }) { edited ->
+            WorldQuickPlan(s, currentDraft, runtime::focusNow, surface?.controls, { action("gesture/back") }) { edited ->
                 apply(WorldWorkspaceProjection.activate("plan/save", page, s, edited, runtime, runtime.focusNow()))
             }
         }
@@ -527,7 +535,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             else -> null
         }
         WorldFrostedPage(if(holdGalleryExit)WorldPageDepth.WORLD else pageDepth,routeKey,scene,backdrop,request,memory.text,memory::updateText,::action,
-            changingWorld=changingWorld,
+            changingWorld=changingWorld, controls=surface?.controls,
             retryWorld=if(openingReleased&&openingFailed)::retryWorld else null,
             clarity=s.preferences.focusGlassTransparency,
             editIssue = if (request?.kind == "text") currentDraft.message else "",

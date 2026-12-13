@@ -75,7 +75,7 @@ internal enum class WorldPageDepth(val frost: Float) {
     text: String,
     onText: (String) -> Unit,
     onAction: (String) -> Unit,
-    changingWorld: Boolean,
+    changingWorld: Boolean, controls: com.blockcolc.world.WorldInterfaceControls?,
     retryWorld: (() -> Unit)?,
     clarity: Int,
     editIssue: String,
@@ -86,6 +86,7 @@ internal enum class WorldPageDepth(val frost: Float) {
     val topSheet = portal?.top
     val effectiveDepth = when {
         topSheet == null -> depth
+        topSheet.floating -> WorldPageDepth.WORLD
         portal?.entries.orEmpty().any { it.editing() } -> WorldPageDepth.EDITOR
         else -> maxOf(depth, WorldPageDepth.DETAIL)
     }
@@ -112,7 +113,7 @@ internal enum class WorldPageDepth(val frost: Float) {
         backdrop.requested = samplesWorld
         if (samplesWorld) backdrop.panel(region, null, material) else backdrop.remove(region)
     }
-    if (effectiveDepth == WorldPageDepth.WORLD && transitionFrost == 0f && frost < .005f) return
+    if (topSheet == null && effectiveDepth == WorldPageDepth.WORLD && transitionFrost == 0f && frost < .005f) return
     val arrival = remember(route, depth, topSheet?.key, ui.reduceMotion) {
         Animatable(if (ui.reduceMotion) 1f else 0f)
     }
@@ -184,7 +185,19 @@ internal enum class WorldPageDepth(val frost: Float) {
                     BackHandler { if (topSheet.dismissible()) topSheet.dismiss() }
                     for (entry in portal?.entries.orEmpty()) key(entry.key) {
                         val active = entry === topSheet
-                        Column(
+                        if (entry.floating) {
+                            // A nested editor must not dispose its parent (e.g. birthday → date).
+                            Box(Modifier.fillMaxSize().then(if (active) Modifier
+                                else Modifier.alpha(0f).clearAndSetSemantics {})) {
+                                WorldFloatingPanel(controls.takeIf { active }, entry.title(), entry.dismiss,
+                                    heading = entry.heading.takeIf { entry.customHeading() }) {
+                                    Column(Modifier.fillMaxWidth().weight(1f, fill = false)
+                                        .verticalScroll(entry.contentScroll() ?: rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(entry.contentSpacing())
+                                    ) { entry.content(this) }
+                                }
+                            }
+                        } else Column(
                             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
                                 .then(if (active) arrivingInk.pointerInput(Unit) {
                                     awaitPointerEventScope { while (true) awaitPointerEvent() }
@@ -252,7 +265,7 @@ internal enum class WorldPageDepth(val frost: Float) {
     }
 }
 
-@Composable private fun WorldPageRow(item: WorldInterfaceObject, onAction: (String) -> Unit) {
+@Composable internal fun WorldPageRow(item: WorldInterfaceObject, onAction: (String) -> Unit) {
     val action = item.action
     val foreground = Color.White.copy(alpha = if (item.selected) 1f else .91f)
     Row(

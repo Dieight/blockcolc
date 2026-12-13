@@ -261,6 +261,23 @@ class NativeWorldView(
         }
     }
     @Volatile private var visibleWorld: WorldHit? = null
+    @Volatile private var panelObserver: ((WorldRoof?) -> Unit)? = null
+
+    private fun WorldHit.panelAnchor(): WorldRoof? {
+        val framing = packets.layout.framing
+        framing.anchor.subject?.let { home ->
+            WorldRoof.project(projection, home, top)?.let { return it }
+        }
+        // Interior and empty plots still have a real target, not an invented roof.
+        val (x, y) = projection.screen(framing.pivot) ?: return null
+        val px = x.toFloat(); val py = y.toFloat() + top
+        return WorldRoof("", px, py, px, py, px, py)
+    }
+    override fun observePanelAnchor(observer: (WorldRoof?) -> Unit): () -> Unit {
+        panelObserver = observer
+        observer(visibleWorld?.panelAnchor())
+        return { if (panelObserver === observer) panelObserver = null }
+    }
     private var orbitTouch: WorldOrbitTouch? = null
     private var installedInterface=listOf<Long>()
     @Volatile private var screen: WorldScreenLayout? = null
@@ -460,7 +477,12 @@ class NativeWorldView(
         interfaceProjectionDirty = false
         val projection = orbit.projection(viewportWidth, window.height)
         val current = checkNotNull(interfacePackets)
-        visibleWorld = WorldHit(projection, presentationTop, current, pickIndex)
+        val hit = WorldHit(projection, presentationTop, current, pickIndex)
+        visibleWorld = hit
+        panelObserver?.let { observer ->
+            val anchor = hit.panelAnchor()
+            main.post { if (!closed && panelObserver === observer) observer(anchor) }
+        }
         // Keep picking and the rail live throughout the flight. Wait for this
         // building's own landing frame before exposing its projected roof.
         val roofs = if (galleryId != null && !travelling) presentRoofs().mapNotNull {
@@ -1906,7 +1928,7 @@ class NativeWorldView(
         check(Looper.myLooper() == main.looper) { "World views are closed by their UI owner" }
         if (closed) return
         closed = true
-        screen = null; horizonListener = null
+        screen = null; horizonListener = null; panelObserver = null
         surface.holder.removeCallback(holderEvents)
         helper.detach()
         render.post {

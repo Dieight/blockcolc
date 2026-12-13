@@ -315,8 +315,9 @@ private fun checkFrostedSettings(test: ImmersivePageInstrumentation,evidence: Wo
     waitForVisual("native settings within one world glass region") { test.find("界面风格", "Interface style") != null && glassRegions() == 1 }
     evidence.still("settings-index")
     press("界面风格说明", "About Interface style")
-    waitForVisual("settings explanatory page reuses the same glass region") {
-        test.labelsOnScreen().any { it.startsWith("点时间调整计划") || it.startsWith("Tap") } && glassRegions() == 1
+    waitForVisual("settings explanation floats over the unblurred world") {
+        test.labelsOnScreen().any { it.startsWith("点时间调整计划") || it.startsWith("Tap") } &&
+            test.find("界面风格说明", "About Interface style")?.isVisibleToUser != true && glassRegions() == 0
     }
     evidence.still("settings-detail")
     back()
