@@ -13,22 +13,22 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.6", 153),
+    BriefBuild("3.3.0-beta.7", 154),
     listOf(
         BriefItem(
             BriefKind.NEW,
-            BriefCopy("云同步进度", "手动同步与拉取云端存档时，可实时查看当前阶段与传输字节。"),
-            BriefCopy("Cloud sync progress", "Manual sync and cloud restores now show the current stage and transferred bytes."),
+            BriefCopy("聚落沙盒规划", "在三维预览里塑造地形、安排道路和地块，再应用到聚落。"),
+            BriefCopy("Settlement sandbox", "Shape terrain and place roads and plots in a 3D preview before applying to the settlement."),
         ),
         BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("时光机与纪念建筑", "聚落时光机换用锐角日期刻度轨，外部专注建筑卡片同步统一折叠样式。"),
-            BriefCopy("Timeline and monuments", "The settlement timeline uses a sharp date rail and external monument cards match the gallery style."),
+            BriefCopy("好友小屋显示", "在好友页为每位好友单独设置小屋是否显示。"),
+            BriefCopy("Friend houses", "Choose which friends are shown in the settlement from the friends page."),
         ),
         BriefItem(
-            BriefKind.EXPERIENCE_FIX,
-            BriefCopy("大聚落流畅度与夜间留言", "减少大聚落旋转长帧与换地形内存峰值，修复极简夜间留言输入框可读性。"),
-            BriefCopy("Settlement fluency and night notes", "Large settlement rotation and terrain switches run steadier, and minimal night notes stay readable."),
+            BriefKind.IMPROVED,
+            BriefCopy("大聚落渲染", "改善支持 Vulkan 的设备上聚落地图切换与广角旋转的流畅度。"),
+            BriefCopy("Large settlements", "Switching to the map and rotating wide views are smoother on supported Vulkan devices."),
         ),
     ),
 )

@@ -1,9 +1,12 @@
 package com.blockcolc.world.filament
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.util.Log
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.Surface
@@ -490,8 +493,24 @@ class NativeWorldView(
         longestWindowRetirementNs = max(longestWindowRetirementNs, System.nanoTime() - started)
     }
 
+    private fun createRenderingEngine(): Engine {
+        // API 23 and devices that do not advertise Vulkan 1.1 retain the established GL path.
+        val vulkan11 = (1 shl 22) or (1 shl 12)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, vulkan11)
+        ) {
+            try {
+                return Engine.create(Engine.Backend.VULKAN)
+            } catch (error: IllegalStateException) {
+                // Filament reports Engine creation failure as IllegalStateException.
+                Log.w("BlockcolcP3", "Vulkan engine creation failed; using OpenGL", error)
+            }
+        }
+        return Engine.create(Engine.Backend.OPENGL)
+    }
+
     private fun initialize() {
-        val e = Engine.create(Engine.Backend.OPENGL); engine = e
+        val e = createRenderingEngine(); engine = e
         val r = e.createRenderer(); renderer = r
         val s = e.createScene(); scene = s
         val v = e.createView(); view = v; settlementBand = 0
