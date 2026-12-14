@@ -22,8 +22,8 @@ internal val releaseBrief: UpdateBrief? = UpdateBrief(
         ),
         BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("好友小屋显示", "在好友页为每位好友单独设置小屋是否显示。"),
-            BriefCopy("Friend houses", "Choose which friends are shown in the settlement from the friends page."),
+            BriefCopy("好友小屋状态", "极简模式点击可见的好友小屋即可查看好友状态，专注期间不会弹出。"),
+            BriefCopy("Friend houses", "In minimal mode, tap a visible friend house to see their status outside focus sessions."),
         ),
         BriefItem(
             BriefKind.IMPROVED,
