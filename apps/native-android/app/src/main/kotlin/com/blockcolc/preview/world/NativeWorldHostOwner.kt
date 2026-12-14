@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import com.blockcolc.domain.SettlementPlan
 import com.blockcolc.preview.BuildConfig
 import com.blockcolc.preview.CommittedWorldInput
 import com.blockcolc.preview.resources.ResourceWorldSelection
@@ -20,6 +21,7 @@ import com.blockcolc.world.NativeInteriorItem
 import com.blockcolc.world.NativeLightingQuality
 import com.blockcolc.world.SourceWorldColor
 import com.blockcolc.world.filament.NativeWorldView
+import com.blockcolc.world.generation.TerrainSurfaceTable
 
 /** UI-thread controller; immutable facts cross to the worker, GPU ownership
  * stays in NativeWorldView. A failed build keeps the prior rendered world. */
@@ -67,6 +69,8 @@ internal class NativeWorldHostOwner(
     private var singleBackdrop = SingleBuildingBackdrop.MAQUETTE
     private var singleOwnerId: String? = null
     private var darkTheme = false
+    private var planOverride: SettlementPlan? = null
+    private var retainSurfaces = false
 
     private var width = 0
     private var height = 0
@@ -108,15 +112,49 @@ internal class NativeWorldHostOwner(
     var harbour by mutableStateOf(-1L to Neighbourhood.EMPTY)
         private set
     private var houseSelection: Pair<NativeHousePicks, (Int) -> Unit>? = null
+    private var nextPlannerSurfaces: TerrainSurfaceTable? = null
+    private var plannerSurfaces: TerrainSurfaceTable? = null
+    private var plannerEnabled = false
+    private var plannerPanMode = false
+    private var plannerTapCallback: ((Int, Int, String?) -> Unit)? = null
 
-    suspend fun showNeighbours(id: Long, layout: Neighbourhood, lights: List<VisitorLight>, open: (Int) -> Unit) {
+    fun setPlannerMode(enabled: Boolean, panMode: Boolean, onTap: ((Int, Int, String?) -> Unit)?) {
+        plannerEnabled = enabled
+        plannerPanMode = panMode
+        plannerTapCallback = if (enabled) onTap else null
+        if (!enabled) {
+            plannerSurfaces = null
+            nextPlannerSurfaces = null
+        }
+        view?.setPlannerMode(enabled, panMode, 0.5, plannerTapCallback)
+    }
+
+    suspend fun showPlannerOverlay(id: Long, spec: PlannerOverlaySpec?) {
+        if (closed || id < 0L) return
+        val surfaces = plannerSurfaces
+        val source = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            PlannerOverlay.prepare(spec, surfaces)
+        }
+        if (!closed && id == pendingPresentation && id == harbour.first) {
+            view?.plannerOverlay(id, source)
+        }
+    }
+
+    suspend fun showNeighbours(
+        id: Long,
+        layout: Neighbourhood,
+        lights: List<VisitorLight>,
+        interactive: Boolean = true,
+        open: (Int) -> Unit,
+    ) {
         if (layout === Neighbourhood.EMPTY || lights.isEmpty() && houseSelection == null) return
         val next = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             GuestHouses.prepare(layout, lights)
         }
         if (!closed && id == pendingPresentation && id == harbour.first) {
-            houseSelection = if (next.picks === NativeHousePicks.EMPTY) null else next.picks to open
-            view?.neighbours(id, next.source, next.solids, next.picks)
+            val activePicks = if (interactive) next.picks else NativeHousePicks.EMPTY
+            houseSelection = if (activePicks === NativeHousePicks.EMPTY) null else activePicks to open
+            view?.neighbours(id, next.source, next.solids, activePicks)
         }
     }
 
@@ -162,6 +200,8 @@ internal class NativeWorldHostOwner(
         val singleOwnerId: String? = null,
         val darkSurface: Boolean = false,
         val durationDigest: String? = null,
+        val planOverrideDigest: String? = null,
+        val retainSurfaces: Boolean = false,
     )
 
     private var queued by mutableStateOf<PreparationKey?>(null)
@@ -193,6 +233,8 @@ internal class NativeWorldHostOwner(
         singleBackdrop: SingleBuildingBackdrop = SingleBuildingBackdrop.MAQUETTE,
         singleOwnerId: String? = null,
         darkSurface: Boolean = false,
+        planOverride: SettlementPlan? = null,
+        retainSurfaces: Boolean = false,
     ): Boolean = input != null && hasScene && !loading && !error && !roomLoading && !roomError && residentKey == queued &&
         (if (quality == "paper") paperResources else resources)?.let {
             residentKey == PreparationKey(
@@ -207,6 +249,8 @@ internal class NativeWorldHostOwner(
                 singleOwnerId,
                 if (narrative == WorldDisplayNarrative.SINGLE && singleBackdrop == SingleBuildingBackdrop.MAQUETTE) darkSurface else false,
                 input.duration?.digest,
+                planOverride?.let { p -> com.blockcolc.domain.StrictJson.sha(com.blockcolc.domain.StrictJson.render(p.wire())) },
+                retainSurfaces,
             )
         } == true
 
@@ -296,6 +340,7 @@ internal class NativeWorldHostOwner(
                 ) {
                     residentKey = pendingKey
                     harbour = presentation to nextNeighbourhood
+                    plannerSurfaces = nextPlannerSurfaces
                     soundField=nextSoundField
                     attachListener()
                     backdrop?.presentedWorld = pendingKey?.request
@@ -371,6 +416,7 @@ internal class NativeWorldHostOwner(
         next.navigate(selected)
         if (!openingConsumed) next.prepareOpening(openingTarget)
         next.worldColor(worldColor)
+        if (plannerEnabled) next.setPlannerMode(true, plannerPanMode, 0.5, plannerTapCallback)
         if (active) next.resume()
         return next
     }
@@ -425,6 +471,8 @@ internal class NativeWorldHostOwner(
         singleBackdrop: SingleBuildingBackdrop = this.singleBackdrop,
         singleOwnerId: String? = this.singleOwnerId,
         darkSurface: Boolean = this.darkTheme,
+        planOverride: SettlementPlan? = this.planOverride,
+        retainSurfaces: Boolean = this.retainSurfaces,
     ) {
         check(Looper.myLooper() == Looper.getMainLooper())
         require(buildingCondition == null || buildingCondition in 0..10000)
@@ -457,6 +505,8 @@ internal class NativeWorldHostOwner(
         this.singleBackdrop = singleBackdrop
         this.singleOwnerId = singleOwnerId
         this.darkTheme = darkSurface
+        this.planOverride = planOverride
+        this.retainSurfaces = retainSurfaces
         val wasActive = active
         val wasVisible = this.visible
         this.visible = visible
@@ -501,6 +551,7 @@ internal class NativeWorldHostOwner(
             return
         }
         val effectiveDark = narrative == WorldDisplayNarrative.SINGLE && singleBackdrop == SingleBuildingBackdrop.MAQUETTE && darkSurface
+        val planOverrideDigest = planOverride?.let { p -> com.blockcolc.domain.StrictJson.sha(com.blockcolc.domain.StrictJson.render(p.wire())) }
         val key = PreparationKey(
             input.sceneIdentity,
             input.environmentStyle,
@@ -513,6 +564,8 @@ internal class NativeWorldHostOwner(
             singleOwnerId,
             effectiveDark,
             input.duration?.digest,
+            planOverrideDigest,
+            retainSurfaces,
         )
         if (queued == key) return
         if (hasScene && view != null && !recreateNeeded && !error && residentKey == key && pendingKey == key) {
@@ -561,10 +614,12 @@ internal class NativeWorldHostOwner(
                     singleBackdrop = singleBackdrop,
                     singleOwnerId = singleOwnerId,
                     darkSurface = effectiveDark,
+                    retainSurfaces = retainSurfaces,
                 ),
                 buildingCondition = buildingCondition,
                 resourceSelection = selectedResources,
                 duration = input.duration,
+                planOverride = planOverride,
             ),
             onReady = { prepared ->
                 if (!closed && active && queued == key && target?.sceneIdentity == prepared.identity) {
@@ -572,12 +627,13 @@ internal class NativeWorldHostOwner(
                     val changedDatabase = database != prepared.identity.database
                     pendingKey = key
                     nextNeighbourhood=frame.neighbourhood
+                    nextPlannerSurfaces = frame.plannerSurfaces
                     nextSoundField=frame.soundField
                     pendingPresentation = frame.scene.presentationIdentity
                     targetIds = frame.scene.orbitTargets.map { it.id }
                     study.onSceneCameraUpdated(frame.scene.camera, frame.scene.orbitTargets)
                     environment.adoptFrame(frame)
-                    if (changedDatabase || narrative == WorldDisplayNarrative.SETTLEMENT && spatial != frame.spatialKey) loading = true
+                    if (changedDatabase || !plannerEnabled && narrative == WorldDisplayNarrative.SETTLEMENT && spatial != frame.spatialKey) loading = true
                     val animateSingleArrival = narrative == WorldDisplayNarrative.SINGLE &&
                         priorSpatial != null && priorSpatial.startsWith("single:") && priorSpatial != frame.spatialKey
                     if (view == null || changedDatabase || recreateNeeded) {
@@ -593,7 +649,7 @@ internal class NativeWorldHostOwner(
                         recreateNeeded = false
                         viewKey = ++epoch
                     } else {
-                        view!!.updateGenerated(frame.scene, spatial != frame.spatialKey, animateSingleArrival = animateSingleArrival)
+                        view!!.updateGenerated(frame.scene, !plannerEnabled && spatial != frame.spatialKey, animateSingleArrival = animateSingleArrival)
                         view!!.worldColor(worldColor)
                     }
                     spatial = frame.spatialKey
@@ -625,6 +681,9 @@ internal class NativeWorldHostOwner(
         houseSelection = null
         nextNeighbourhood = Neighbourhood.EMPTY
         harbour = -1L to Neighbourhood.EMPTY
+        plannerSurfaces = null
+        nextPlannerSurfaces = null
+        plannerTapCallback = null
         study.close()
         environment.close()
         session.close()

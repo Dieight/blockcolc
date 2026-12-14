@@ -6,7 +6,12 @@ import com.blockcolc.preview.world.Neighbourhood
 import com.blockcolc.preview.world.VisitorLight
 import kotlinx.coroutines.delay
 
-internal data class FriendWindow(val id: String, val lit: Boolean)
+internal data class FriendWindow(
+    val id: String,
+    val lit: Boolean,
+    val variant: Int = 0,
+    val goalReached: Boolean = false,
+)
 
 /** Only the UI knows whose window this is. The camera, scene, and animal
  * engine get an anonymous slot and its render facts. Never infer a live
@@ -16,8 +21,17 @@ internal fun CloudView.friendWindows(now: Long): List<FriendWindow> {
     return orderedFriends().mapNotNull { peer ->
         val allowed = peer.optJSONObject("visible")?.optBoolean("status") ?: (peer.opt("focusing") is Boolean)
         if (!allowed) return@mapNotNull null
+        val id = peer.getString("id")
         val live = friendLiveStatus(peer, now)
-        FriendWindow(peer.getString("id"), !live.stale && live.focusing)
+        val env = peer.optJSONObject("village")?.optString("environment")?.takeIf(String::isNotBlank)
+        val todayMs = peer.optLong("todayDurationMs", -1L).takeIf { it >= 0L }
+            ?: peer.optLong("todayMs", -1L).takeIf { it >= 0L }
+        FriendWindow(
+            id = id,
+            lit = !live.stale && live.focusing,
+            variant = VisitorLight.variantFor(id, env),
+            goalReached = (todayMs ?: 0L) >= 60 * 60_000L,
+        )
     }
 }
 
@@ -30,9 +44,19 @@ internal class FriendHouses(
     // Keep the same neighbours in the same places when somebody starts or
     // pauses a timer. Their chosen order controls which 16 have a physical home.
     val residents = friends.take(Neighbourhood.LIMIT)
-    val lights = residents.map { VisitorLight(VisitorLight.colour(it.id), it.lit, it.lit && focusing) }
+    val lights = residents.map {
+        VisitorLight(
+            roof = VisitorLight.colour(it.id),
+            lit = it.lit,
+            together = it.lit && focusing,
+            variant = it.variant,
+            goalReached = it.goalReached,
+        )
+    }
 
     fun openHouse(slot: Int, current: FriendHouses?) {
+        // Never open any friend card during active focus in any world mode.
+        if (focusing || current?.focusing == true) return
         val peer = residents.getOrNull(slot)?.id ?: return
         if (current != null && account == current.account && current.residents.getOrNull(slot)?.id == peer) {
             current.open(peer)

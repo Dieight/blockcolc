@@ -275,10 +275,35 @@ export interface FocusIntegrityPolicy {
 
 export type WorldEnvironmentStyle = "natural-valley" | "classic-island" | "ocean-island" | 'mosaic-coast';
 
+export type VillageLayoutPreset = "spiral" | "waterfront" | "courtyard";
+export type VillageRoadStyle = "cobble" | "dirt" | "boardwalk" | "slate";
+export type VillageTerrainStampKind = "flatten" | "raise" | "lower" | "water" | "paint" | "clear";
+export type VillageTerrainMaterial = "grass" | "stone" | "sand" | "snow" | "terracotta" | "dirt";
+
+export interface VillageRoadNode {
+  x: number;
+  z: number;
+  kind: "plaza" | "junction";
+}
+
+export interface VillageTerrainStamp {
+  kind: VillageTerrainStampKind;
+  x: number;
+  z: number;
+  radius: number;
+  delta?: number;
+  material?: VillageTerrainMaterial;
+  points?: Array<{ x: number; z: number }>;
+}
+
 export interface VillagePlan {
-  sites: Array<{ index: number; site: { x: number; z: number; turns: number } }>;
+  sites: Array<{ index: number; site: { x: number; z: number; turns: number; elevation?: number } }>;
   lots: Array<{ x: number; z: number; size: number; kind: "any" | "finite" | "habit"; name: string }>;
   plaza: { x: number; z: number } | null;
+  layoutPreset?: VillageLayoutPreset;
+  roadStyle?: VillageRoadStyle;
+  roadNodes?: VillageRoadNode[];
+  terrainEdits?: VillageTerrainStamp[];
 }
 
 export interface WorldSettings {

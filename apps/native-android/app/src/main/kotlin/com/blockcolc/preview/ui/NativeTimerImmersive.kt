@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
     val glassGildedPhase = rememberGildedPhase(goalComplete && active)
     val currentClock by rememberUpdatedState(clockNow)
 
-    val page = LocalGlassFriends.current?.takeIf { it.state.visible }
+    val page = LocalGlassFriends.current?.takeIf { it.state.visible && timer.surface != TimerSurface.FOCUS }
     val surface = Modifier.fillMaxSize().windowInsetsPadding(focusInsets).then(panelMotion)
         .padding(horizontal = 20.dp, vertical = 16.dp)
     // Keep the actual clock draft, pager and scroll position alive. Unplaced

@@ -81,14 +81,16 @@ class FriendHousesTest {
         val opened = mutableListOf<String>()
         val first = FriendWindow("Aa", true)
         val second = first.copy(id = "BB")
-        val original = FriendHouses("first", listOf(first, second), true) { opened += it }
+        val original = FriendHouses("first", listOf(first, second), false) { opened += it }
         assertEquals(original.lights[0], original.lights[1])
         original.openHouse(0, original)
         assertEquals(listOf(first.id), opened)
         original.openHouse(0, null)
-        original.openHouse(0, FriendHouses("second", listOf(first), true) { fail() })
-        original.openHouse(0, FriendHouses("first", listOf(second), true) { fail() })
-        original.openHouse(0, FriendHouses("first", emptyList(), true) { fail() })
+        original.openHouse(0, FriendHouses("second", listOf(first), false) { fail() })
+        original.openHouse(0, FriendHouses("first", listOf(second), false) { fail() })
+        original.openHouse(0, FriendHouses("first", emptyList(), false) { fail() })
+        original.openHouse(0, FriendHouses("first", listOf(first, second), true) { fail() })
+        FriendHouses("first", listOf(first, second), true) { fail() }.openHouse(0, original)
         original.openHouse(2, original)
         assertEquals(listOf(first.id), opened)
     }

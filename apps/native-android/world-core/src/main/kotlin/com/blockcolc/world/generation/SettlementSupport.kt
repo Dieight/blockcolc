@@ -95,8 +95,9 @@ object SettlementSupport {
         checkpoint(cancelled)
         val aligned=placements.map { p ->
             val initially=if(environment==WorldEnvironment.OCEAN&&p.worldPosition.y<4)p.copy(worldPosition=p.worldPosition.copy(y=4.0))else p
-            val y=placementHeight(initially,environment,cancelled)
-            if(y>initially.worldPosition.y)initially.copy(worldPosition=initially.worldPosition.copy(y=y))else initially
+            val baseY=placementHeight(initially,environment,cancelled)
+            val y=if(p.elevationOffset==0) baseY else (baseY+p.elevationOffset).coerceAtLeast(if(environment==WorldEnvironment.OCEAN)2.0 else 0.0)
+            if(y!=initially.worldPosition.y)initially.copy(worldPosition=initially.worldPosition.copy(y=y))else initially
         }
         val pads=aligned.map{TerrainPad(it.worldPosition.x,it.worldPosition.z,it.footprint.width,it.footprint.depth,it.worldPosition.y)}
         checkpoint(cancelled)
@@ -121,5 +122,10 @@ object SettlementSupport {
         }
         checkpoint(cancelled)
         return RoadGeometry(positions,indices,roads.size)
+    }
+
+    fun customRoads(coordinates:DoubleArray,indices:IntArray,cellCount:Int):RoadGeometry {
+        require(coordinates.size==cellCount*12 && indices.size==cellCount*6)
+        return RoadGeometry(coordinates,indices,cellCount)
     }
 }

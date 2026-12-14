@@ -3,13 +3,27 @@ package com.blockcolc.preview.world
 import com.blockcolc.world.*
 import com.blockcolc.world.generation.*
 import java.nio.FloatBuffer
+import kotlin.math.*
 
 /** Only visual state reaches the renderer. No names, tokens, task data or
  * record identifiers are packed into a world, disk cache or backup. */
-internal data class VisitorLight(val roof: Int, val lit: Boolean, val together: Boolean) {
+internal data class VisitorLight(
+    val roof: Int,
+    val lit: Boolean,
+    val together: Boolean,
+    val variant: Int = 0,
+    val goalReached: Boolean = false,
+) {
     companion object {
         private val palette = intArrayOf(0xc9573c, 0x427e9d, 0xb57b36, 0x5b8d62, 0x8c6893, 0x378481, 0xa75866, 0x576cad)
         fun colour(id: String) = palette[id.hashCode().mod(palette.size)]
+        fun variantFor(id: String, environment: String? = null): Int = when (environment) {
+            "ocean-island" -> 1
+            "natural-valley" -> 2
+            "classic-island" -> 3
+            "mosaic-coast" -> 0
+            else -> id.hashCode().mod(4)
+        }
     }
 }
 
@@ -19,8 +33,8 @@ internal data class HouseLayer(
     val picks: NativeHousePicks,
 )
 
-/** One dynamic owner shared by the four environments. A status change only
- * changes its materials and glints, never the world or the camera. */
+/** One dynamic owner shared by Settlement and Single-Building modes. A status
+ * change only changes its materials and glints, never the world or camera. */
 internal object GuestHouses {
     val empty by lazy { NativePacketBuilder(PacketOwners.NEIGHBOURS).build() }
     private val hidden by lazy { HouseLayer(empty, emptyList(), NativeHousePicks.EMPTY) }
@@ -30,38 +44,72 @@ internal object GuestHouses {
     private const val LAMP = 0xffde75
     private const val EMBER = 0xff944d
     private const val STAR = 0x92fff3
+    private const val GOLD = 0xffc857
     private const val STONE = 0x626c6a
+    private const val MAQUETTE_LIGHT = 0xdcd9cf
+    private const val MAQUETTE_DARK = 0x2c3330
+    private const val MAQUETTE_IDLE = 0x798486
     private const val TURF = 0x81a759
     private const val BEACH = 0xdfbf83
 
     fun prepare(layout: Neighbourhood, lights: List<VisitorLight>): HouseLayer {
         if (lights.isEmpty() || layout.sites.isEmpty()) return hidden
         val batches = linkedMapOf<Int, MutableList<BlockTransform>>()
+        val emissiveBatches = linkedMapOf<Int, MutableList<BlockTransform>>()
         val solids = ArrayList<AnimalSolid>()
         val picks = NativeHousePicks.Builder()
+
         for ((index, guest) in lights.take(layout.sites.size).withIndex()) {
             val site = layout.sites[index]
             val p = site.point
-            fun box(x: Double, y: Double, z: Double, w: Double, h: Double, d: Double, color: Int, clickable: Boolean = true) {
+            val scale = if (site.land == HouseLand.SINGLE_SKY) 0.56 else 1.0
+            fun box(
+                x: Double, y: Double, z: Double,
+                w: Double, h: Double, d: Double,
+                color: Int, clickable: Boolean = true, glow: Boolean = false,
+            ) {
+                val sw = w * scale; val sh = h * scale; val sd = d * scale
+                val px = p.x + x * scale; val py = p.y + y * scale; val pz = p.z + z * scale
                 val transform = BlockTransform.fromElements(doubleArrayOf(
-                    w, 0.0, 0.0, 0.0, 0.0, h, 0.0, 0.0, 0.0, 0.0, d, 0.0,
-                    p.x + x, p.y + y, p.z + z, 1.0,
+                    sw, 0.0, 0.0, 0.0, 0.0, sh, 0.0, 0.0, 0.0, 0.0, sd, 0.0,
+                    px, py, pz, 1.0,
                 ))
-                batches.getOrPut(color) { ArrayList() } += transform
-                if (clickable) picks.box(index, p.x + x, p.y + y, p.z + z, w, h, d)
+                (if (glow) emissiveBatches else batches).getOrPut(color) { ArrayList() } += transform
+                if (clickable) picks.box(index, px, py, pz, sw, sh, sd)
             }
             fun solid(tag: String, half: Double, bottom: Double, top: Double, x: Double = 0.0, z: Double = 0.0) {
+                if (site.land == HouseLand.MAQUETTE || site.land == HouseLand.SINGLE_SKY) return
                 val owner = PacketOwners.NEIGHBOURS
                 solids += AnimalSolid("$owner:$index:$tag", owner,
                     p.x + x - half, p.x + x + half, p.y + bottom, p.y + top,
                     p.z + z - half, p.z + z + half, walkable = false)
             }
 
+            if (site.land == HouseLand.MAQUETTE) {
+                // Museum gallery plinth-edge companion study beacon: ultra-clean
+                // architectural stone pedestal that lights up cleanly when focusing.
+                val plinthColor = if (layout.darkSurface) MAQUETTE_DARK else MAQUETTE_LIGHT
+                box(0.0, 0.24, 0.0, 1.08, 0.48, 1.08, plinthColor)
+                box(0.0, 0.54, 0.0, 1.14, 0.14, 1.14, guest.roof, glow = guest.lit)
+                if (guest.lit) {
+                    // Luminous vertical study beacon + warm lantern crown — unmistakable at a glance.
+                    box(0.0, 1.14, 0.0, 0.54, 1.06, 0.54, LAMP, glow = true)
+                    box(0.0, 1.76, 0.0, 0.72, 0.18, 0.72, guest.roof)
+                    box(0.0, 2.28, 0.0, 0.28, 0.28, 0.28, if (guest.together) STAR else GOLD, clickable = false, glow = true)
+                    if (guest.together) {
+                        box(-0.34, 2.38, 0.0, 0.20, 0.20, 0.20, EMBER, clickable = false, glow = true)
+                        box(0.34, 2.38, 0.0, 0.20, 0.20, 0.20, STAR, clickable = false, glow = true)
+                    }
+                } else {
+                    // Quiet low-profile matte stone cap when idle.
+                    box(0.0, 0.76, 0.0, 0.58, 0.30, 0.58, MAQUETTE_IDLE)
+                }
+                continue
+            }
+
             when (site.land) {
-                HouseLand.SKY, HouseLand.SEA -> {
-                    val sky = site.land == HouseLand.SKY
-                    // Staggered ledges, with a sandy tideline or a broken rock
-                    // keel. Each foundation is isolated from the main island.
+                HouseLand.SKY, HouseLand.SEA, HouseLand.SINGLE_SKY -> {
+                    val sky = site.land != HouseLand.SEA
                     box(0.0, -.21, 0.0, 7.0, .42, 7.0, TURF)
                     val rim = if (sky) TIMBER else BEACH
                     box(0.0, -.72, 0.0, 7.0, .6, 7.0, rim)
@@ -87,36 +135,105 @@ internal object GuestHouses {
                         TerrainMaterial.STONE -> STONE
                         else -> TURF
                     }
-                    // Extend the masonry into the actual low side of the slope.
-                    // A flat wooden pier on a steep hillside would float.
                     val depth = site.drop + .32
                     box(0.0, -depth / 2, 0.0, 5.6, depth, 5.6, STONE)
                     box(0.0, .045, 0.0, 5.9, .09, 5.9, top)
                     solid("ledge", 2.95, -depth, .09)
                 }
+                HouseLand.MAQUETTE -> Unit
             }
 
             val pane = if (guest.lit) LAMP else GLASS
+            val glowPane = guest.lit
             box(0.0, .18, 0.0, 4.9, .36, 4.9, TIMBER)
-            box(0.0, 1.4, 0.0, 3.6, 2.2, 3.3, WALL)
+            val wallColor = when (guest.variant.mod(4)) {
+                1 -> 0xf4efe6 // coastal lime plaster
+                2 -> 0xe6d5b8 // valley stone-timber
+                else -> WALL
+            }
+            box(0.0, 1.4, 0.0, 3.6, 2.2, 3.3, wallColor)
             for (side in listOf(-1, 1)) {
-                box(side * 1.8, 1.6, 0.0, .11, 1.05, 1.52, pane)
-                box(0.0, 1.6, side * 1.67, 2.52, .95, .11, pane)
+                box(side * 1.8, 1.6, 0.0, .11, 1.05, 1.52, pane, glow = glowPane)
+                box(0.0, 1.6, side * 1.67, 2.52, .95, .11, pane, glow = glowPane)
                 box(0.0, 1.16, side * 1.74, .73, 1.73, .1, TIMBER)
             }
-            for (i in 0..2) box(0.0, 2.67 + i * .52, 0.0, 4.48 - 1.24 * i, .56, 4.22, guest.roof)
-            box(1.18, 3.57, -.74, .73, 1.3, .76, STONE)
-            box(1.18, 4.24, -.74, .92, .2, .92, pane)
-            box(0.0, 3.25, 1.83, 1.36, 1.05, .74, TIMBER)
-            box(0.0, 3.25, 2.22, .92, .75, .12, pane)
+            // Architectural roof silhouettes by environment variant
+            when (guest.variant.mod(4)) {
+                1 -> {
+                    // Coastal mini lighthouse turret + cottage roof
+                    for (i in 0..1) box(0.0, 2.67 + i * .52, 0.0, 4.35 - 1.15 * i, .54, 4.05, guest.roof)
+                    box(1.15, 3.65, -0.70, 1.15, 1.75, 1.15, 0xf4efe6)
+                    box(1.15, 4.72, -0.70, 0.92, 0.62, 0.92, pane, glow = glowPane)
+                    box(1.15, 5.18, -0.70, 1.24, 0.34, 1.24, guest.roof)
+                }
+                2 -> {
+                    // Valley steep stone chalet + timber porch beam
+                    for (i in 0..2) box(0.0, 2.62 + i * .58, 0.0, 4.66 - 1.28 * i, .60, 4.36, guest.roof)
+                    box(0.0, 1.05, 1.98, 2.8, 0.24, 0.65, TIMBER)
+                    box(1.22, 3.65, -0.74, .82, 1.45, .82, STONE)
+                    box(1.22, 4.44, -0.74, .98, .22, .98, pane, glow = glowPane)
+                }
+                3 -> {
+                    // Floating wind-chime pavilion with upturned eaves + lantern pole
+                    box(0.0, 2.65, 0.0, 4.95, .36, 4.65, guest.roof)
+                    box(0.0, 3.22, 0.0, 3.45, .48, 3.25, guest.roof)
+                    box(0.0, 3.74, 0.0, 1.65, .44, 1.65, guest.roof)
+                    box(-2.0, 1.95, 1.85, 0.22, 2.1, 0.22, TIMBER)
+                    box(-2.0, 3.15, 1.85, 0.56, 0.56, 0.56, pane, glow = glowPane)
+                }
+                else -> {
+                    for (i in 0..2) box(0.0, 2.67 + i * .52, 0.0, 4.48 - 1.24 * i, .56, 4.22, guest.roof)
+                    box(1.18, 3.57, -.74, .73, 1.3, .76, STONE)
+                    box(1.18, 4.24, -.74, .92, .2, .92, pane, glow = glowPane)
+                    box(0.0, 3.25, 1.83, 1.36, 1.05, .74, TIMBER)
+                    box(0.0, 3.25, 2.22, .92, .75, .12, pane, glow = glowPane)
+                }
+            }
+            if (guest.goalReached) {
+                for (dx in listOf(-1.6, 0.0, 1.6)) {
+                    box(dx, 2.42, 2.15, 0.28, 0.28, 0.28, GOLD, clickable = false, glow = true)
+                }
+            }
             solid("body", 2.45, .08, 3.99)
             solid("chimney", .46, 2.9, 4.34, 1.18, -.74)
+
+            // Daytime-readable overhead focus lantern signal so focusing friends stand out immediately.
+            if (guest.lit && !guest.together) {
+                box(0.0, 5.18, 0.0, 0.62, 0.96, 0.62, LAMP, clickable = false, glow = true)
+                box(0.0, 5.76, 0.0, 0.84, 0.22, 0.84, guest.roof, clickable = false, glow = true)
+            }
             if (guest.together) for (side in listOf(-1, 1)) {
                 val ink = if (side < 0) EMBER else STAR
                 val x = side * .81
-                box(x, 5.44, 0.0, 1.24, .34, .34, ink, false)
-                box(x, 5.44, 0.0, .34, 1.66, .34, ink, false)
-                box(x, 5.44, 0.0, .34, .34, 1.24, ink, false)
+                box(x, 5.44, 0.0, 1.24, .34, .34, ink, clickable = false, glow = true)
+                box(x, 5.44, 0.0, .34, 1.66, .34, ink, clickable = false, glow = true)
+                box(x, 5.44, 0.0, .34, .34, 1.24, ink, clickable = false, glow = true)
+            }
+        }
+
+        // Near-view ambient companion lanterns around the user's active building in Settlement mode
+        // so focusing friends remain visible even when zoomed tight onto your current construction.
+        val anchor = layout.companionAnchor
+        val focusingFriends = lights.filter { it.lit }.take(4)
+        if (anchor != null && focusingFriends.isNotEmpty()) {
+            val r = layout.companionSpan
+            for ((i, friend) in focusingFriends.withIndex()) {
+                val angle = i * (PI / 2.0) + PI / 5.0
+                val lx = anchor.x + cos(angle) * r
+                val lz = anchor.z + sin(angle) * r
+                val ly = anchor.y + (if (i % 2 == 0) 0.8 else -0.4)
+                fun addGlow(x: Double, y: Double, z: Double, w: Double, h: Double, d: Double, color: Int) {
+                    emissiveBatches.getOrPut(color) { ArrayList() } += BlockTransform.fromElements(doubleArrayOf(
+                        w, 0.0, 0.0, 0.0, 0.0, h, 0.0, 0.0, 0.0, 0.0, d, 0.0,
+                        x, y, z, 1.0,
+                    ))
+                }
+                // Warm floating study lantern + roof-color cap + subtle companion star spark
+                addGlow(lx, ly, lz, 0.42, 0.56, 0.42, LAMP)
+                addGlow(lx, ly + 0.36, lz, 0.54, 0.16, 0.54, friend.roof)
+                if (friend.together) {
+                    addGlow(lx, ly + 0.72, lz, 0.22, 0.22, 0.22, STAR)
+                }
             }
         }
 
@@ -124,13 +241,27 @@ internal object GuestHouses {
         val builder = NativePacketBuilder(PacketOwners.NEIGHBOURS)
         for ((ink, instances) in batches) {
             val rgb = LinearRgb.fromSrgb(ink)
-            val lit = ink == LAMP || ink == EMBER || ink == STAR
-            val material = NativeRenderMaterial(color = rgb, emission = rgb,
-                emissionStrength = if (lit) 2.9f else if (layout.paper) .35f else .09f)
+            val material = NativeRenderMaterial(
+                color = rgb,
+                emission = rgb,
+                emissionStrength = if (layout.paper) .35f else .09f,
+            )
             val transforms = FloatArray(instances.size * 16)
             instances.forEachIndexed { i, m -> repeat(16) { transforms[i * 16 + it] = m[it].toFloat() } }
-            builder.add(cube, material, FloatBuffer.wrap(transforms), castShadow = !lit && !layout.paper,
+            builder.add(cube, material, FloatBuffer.wrap(transforms), castShadow = !layout.paper,
                 receiveShadow = !layout.paper, priority = 4)
+        }
+        for ((ink, instances) in emissiveBatches) {
+            val rgb = LinearRgb.fromSrgb(ink)
+            val material = NativeRenderMaterial(
+                color = rgb,
+                emission = rgb,
+                emissionStrength = 3.0f,
+            )
+            val transforms = FloatArray(instances.size * 16)
+            instances.forEachIndexed { i, m -> repeat(16) { transforms[i * 16 + it] = m[it].toFloat() } }
+            builder.add(cube, material, FloatBuffer.wrap(transforms), castShadow = false,
+                receiveShadow = false, priority = 4)
         }
         return HouseLayer(builder.build(), solids, picks.build(layout.surfaces, layout.highestGround))
     }

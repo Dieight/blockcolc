@@ -23,6 +23,10 @@ object TerrainInputKey {
             if(minimumRadius==null)append("null")else{append('[');number(minimumRadius.x);number(minimumRadius.z);append(']')}
             append('\n');append(options.environment.wireValue);append('\n');append(SourceNumbers.quoted(options.worldSeed));append('\n')
             append(options.generation);append('\n');append(options.refinedFar?.toString()?:"null")
+            if(options.stamps.isNotEmpty()){
+                append("\nstamps:")
+                for(stamp in options.stamps){append(stamp.signature());append('|')}
+            }
         }
         return MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 255)}
     }

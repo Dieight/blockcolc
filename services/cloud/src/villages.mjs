@@ -121,7 +121,7 @@ export class Villages {
       plots.push({
         index: value.settlementIndex,
         blueprint, progress: row.key.startsWith('habitBuildings/') ? 10000 : projectProgressBasisPoints(value),
-        ...(pin ? { site: { x: pin.x, z: pin.z, turns: pin.turns } } : {}),
+        ...(pin ? { site: { x: pin.x, z: pin.z, turns: pin.turns, ...(pin.elevation ? { elevation: pin.elevation } : {}) } } : {}),
       });
     }
     plots.sort((a, b) => a.index - b.index);

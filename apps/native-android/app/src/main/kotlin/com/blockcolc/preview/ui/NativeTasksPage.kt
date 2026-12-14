@@ -87,7 +87,8 @@ import kotlin.math.*
                         }
                     }
                 }
-                if(settlement)NativeIconAction(ui.text("聚落规划"),"map",{planning=true},enabled=!s.busy&&s.planId==null)
+                val openSandbox = LocalOpenSandboxPlanner.current
+                if(settlement)NativeIconAction(ui.text("聚落规划"),"map",{ if(openSandbox!=null) openSandbox() else planning=true },enabled=!s.busy&&s.planId==null)
                 NativeIconAction(ui.text("新增任务"),"plus",onCreate,enabled=!s.busy&&s.planId==null)
                 if(current!=null){
                     val details=workspace?.projects?.find{it.id==current.id}

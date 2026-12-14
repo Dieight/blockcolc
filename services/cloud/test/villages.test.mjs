@@ -131,6 +131,32 @@ test('a shared village identifies only the exact bundled snapshot, never a custo
   await b.api(path,null,403);
 });
 
+test('extended villagePlan with elevation, roadNodes, presets and terrainEdits commits cleanly',async t=>{
+  const {store,a,b}=await setup(t);
+  const start=store.clock()-60001;
+  const domain=structuredClone(putHistory(store,a.s,start,1,'secret lot name'));
+  domain.worldSettings.villagePlan={
+    sites:[{index:domain.projects[0].settlementIndex,site:{x:18,z:22,turns:2,elevation:4}}],
+    lots:[{name:'secret lot name',x:44,z:-24,size:21,kind:'any'}],
+    plaza:{x:0,z:0},
+    layoutPreset:'courtyard',
+    roadStyle:'boardwalk',
+    roadNodes:[{x:20,z:-12,kind:'plaza'},{x:-16,z:18,kind:'junction'}],
+    terrainEdits:[
+      {kind:'raise',x:14,z:14,radius:8,delta:4},
+      {kind:'water',x:-10,z:-10,radius:6,delta:-3,points:[{x:-10,z:-10},{x:4,z:-12}]},
+      {kind:'paint',x:0,z:18,radius:6,material:'sand'},
+    ],
+  };
+  const {entries}=splitDomain(domain);
+  const h=store.head(a.id);
+  store.replace(a.s,{revision:h.revision,entries,requestId:crypto.randomUUID()});
+  await a.api('friends/village',{id:b.id,visit:true,build:false});
+  const snapshot=await b.api('friends/village/'+a.id);
+  assert.deepEqual(snapshot.plots[0].site,{x:18,z:22,turns:2,elevation:4});
+  assert.doesNotMatch(JSON.stringify(snapshot),/secret lot name/);
+});
+
 test('preview-only client changes a single pair without touching unrelated grants or default sharing',async t=>{
   const {store,a,b,user}=await setup(t);
   const c=await user('coast');

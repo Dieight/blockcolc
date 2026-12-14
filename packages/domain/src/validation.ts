@@ -608,7 +608,12 @@ function parseHolidayReward(raw:unknown,path:string):HolidayReward {
 }
 
 function parseVillagePlan(raw: unknown, path: string): NonNullable<DomainState["worldSettings"]["villagePlan"]> {
-  const plan = object(raw, path, ["sites", "lots", "plaza"]);
+  const plan = objectWithOptional(
+    raw,
+    path,
+    ["sites", "lots", "plaza", "layoutPreset", "roadStyle", "roadNodes", "terrainEdits"],
+    ["layoutPreset", "roadStyle", "roadNodes", "terrainEdits"],
+  );
   const indices = new Set<number>();
   const centers = new Set<string>();
   function point(row: Record<string, unknown>, p: string, reserve = true) {
@@ -629,8 +634,16 @@ function parseVillagePlan(raw: unknown, path: string): NonNullable<DomainState["
     const index = integer(pin.index, p + ".index", 0);
     if (indices.has(index)) invalid(p, "duplicate index");
     indices.add(index);
-    const site = object(pin.site, p + ".site", ["x","z","turns"]);
-    return { index, site: { ...point(site, p), turns: integer(site.turns, p + ".turns", 0, 3) } };
+    const site = objectWithOptional(pin.site, p + ".site", ["x","z","turns","elevation"], ["elevation"]);
+    const elevation = site.elevation === undefined ? undefined : integer(site.elevation, p + ".site.elevation", -2, 8);
+    return {
+      index,
+      site: {
+        ...point(site, p),
+        turns: integer(site.turns, p + ".turns", 0, 3),
+        ...(elevation === undefined ? {} : { elevation }),
+      },
+    };
   });
   const lots = array(plan.lots, path + ".lots", (row, p) => {
     const lot = object(row, p, ["x","z","size","kind","name"]);
@@ -639,7 +652,63 @@ function parseVillagePlan(raw: unknown, path: string): NonNullable<DomainState["
       kind: enumeration(lot.kind, p + ".kind", ["any","finite","habit"] as const), name: lot.name };
   });
   const plaza = plan.plaza === null ? null : point(object(plan.plaza, path + ".plaza", ["x","z"]), path + ".plaza", false);
-  return { sites, lots, plaza };
+  const layoutPreset = plan.layoutPreset === undefined
+    ? undefined
+    : enumeration(plan.layoutPreset, path + ".layoutPreset", ["spiral", "waterfront", "courtyard"] as const);
+  const roadStyle = plan.roadStyle === undefined
+    ? undefined
+    : enumeration(plan.roadStyle, path + ".roadStyle", ["cobble", "dirt", "boardwalk", "slate"] as const);
+  let roadNodes: NonNullable<DomainState["worldSettings"]["villagePlan"]>["roadNodes"];
+  if (plan.roadNodes !== undefined) {
+    if (!Array.isArray(plan.roadNodes) || plan.roadNodes.length > 6) invalid(path + ".roadNodes", "too many road nodes");
+    const nodeKeys = new Set<string>();
+    roadNodes = array(plan.roadNodes, path + ".roadNodes", (row, p) => {
+      const node = object(row, p, ["x", "z", "kind"]);
+      const pt = point(node, p, false);
+      const key = pt.x + "," + pt.z;
+      if (nodeKeys.has(key)) invalid(p, "duplicate road node");
+      nodeKeys.add(key);
+      return { ...pt, kind: enumeration(node.kind, p + ".kind", ["plaza", "junction"] as const) };
+    });
+  }
+  let terrainEdits: NonNullable<DomainState["worldSettings"]["villagePlan"]>["terrainEdits"];
+  if (plan.terrainEdits !== undefined) {
+    if (!Array.isArray(plan.terrainEdits) || plan.terrainEdits.length > 32) invalid(path + ".terrainEdits", "too many terrain edits");
+    terrainEdits = array(plan.terrainEdits, path + ".terrainEdits", (row, p) => {
+      const stamp = objectWithOptional(row, p, ["kind", "x", "z", "radius", "delta", "material", "points"], ["delta", "material", "points"]);
+      const kind = enumeration(stamp.kind, p + ".kind", ["flatten", "raise", "lower", "water", "paint", "clear"] as const);
+      const pt = point(stamp, p, false);
+      const radius = integer(stamp.radius, p + ".radius", 2, 28);
+      const delta = stamp.delta === undefined ? undefined : integer(stamp.delta, p + ".delta", -6, 14);
+      const material = stamp.material === undefined
+        ? undefined
+        : enumeration(stamp.material, p + ".material", ["grass", "stone", "sand", "snow", "terracotta", "dirt"] as const);
+      if (kind === "paint" && material === undefined) invalid(p + ".material", "paint stamp requires material");
+      if (kind !== "paint" && material !== undefined) invalid(p + ".material", "material only valid for paint stamp");
+      let points: Array<{ x: number; z: number }> | undefined;
+      if (stamp.points !== undefined) {
+        if (!Array.isArray(stamp.points) || stamp.points.length < 2 || stamp.points.length > 6) invalid(p + ".points", "must contain 2..6 points");
+        points = array(stamp.points, p + ".points", (pr, pp) => point(object(pr, pp, ["x", "z"]), pp, false));
+      }
+      return {
+        kind,
+        ...pt,
+        radius,
+        ...(delta === undefined ? {} : { delta }),
+        ...(material === undefined ? {} : { material }),
+        ...(points === undefined ? {} : { points }),
+      };
+    });
+  }
+  return {
+    sites,
+    lots,
+    plaza,
+    ...(layoutPreset === undefined ? {} : { layoutPreset }),
+    ...(roadStyle === undefined ? {} : { roadStyle }),
+    ...(roadNodes === undefined ? {} : { roadNodes }),
+    ...(terrainEdits === undefined ? {} : { terrainEdits }),
+  };
 }
 
 function parseWorldSettings(raw: unknown, path: string): DomainState["worldSettings"] {

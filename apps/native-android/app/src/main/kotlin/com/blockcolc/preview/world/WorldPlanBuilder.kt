@@ -11,8 +11,24 @@ import java.util.Collections
 import java.util.concurrent.CancellationException
 
 internal fun com.blockcolc.domain.SettlementPlan.gridPlan() = GridPlan(
-    sites.mapValues { (_,p) -> GridSite(p.x, p.z, p.turns) },
-    lots.map { GridLot(it.x,it.z,it.size) }, plaza?.let { RoadCell(it.first,it.second) })
+    sites.mapValues { (_, p) -> GridSite(p.x, p.z, p.turns, p.elevation) },
+    lots.map { GridLot(it.x, it.z, it.size) },
+    plaza?.let { RoadCell(it.first, it.second) },
+    layoutPreset = layoutPreset,
+    roadStyle = roadStyle,
+    roadNodes = roadNodes.map { GridRoadNode(it.x, it.z, it.kind) },
+    terrainEdits = terrainEdits.map { stamp ->
+        TerrainStampSpec(
+            kind = TerrainStampKind.fromWire(stamp.kind),
+            x = stamp.x,
+            z = stamp.z,
+            radius = stamp.radius,
+            delta = stamp.delta,
+            material = stamp.material?.let { m -> TerrainMaterial.entries.first { it.wireValue == m } },
+            points = stamp.points.map { RoadCell(it.first, it.second) },
+        )
+    },
+)
 
 data class PreparedBuilding(val fact:WorldBuildingFact,val blueprint:BlueprintSnapshot,val placement:VillagePlacement,val recipe:BuildingInputRecipe,
     private val standardGeometry:OriginalStructure?) {
@@ -29,7 +45,15 @@ data class RewardBeforeTerrain(val fact:WorldRewardFact,val blueprint:BlueprintS
     val originalGeometry get()=checkNotNull(standardGeometry)
 }
 
-class WorldSpatialPlan internal constructor(val key:String,val environment:WorldEnvironment,val village:SupportedVillage,roads:List<RoadCell>,val roadGeometry:RoadGeometry) {
+class WorldSpatialPlan internal constructor(
+    val key:String,
+    val environment:WorldEnvironment,
+    val village:SupportedVillage,
+    roads:List<RoadCell>,
+    val roadGeometry:RoadGeometry,
+    val roadNetwork:StyledRoadNetwork = StyledRoadNetwork(roads, roads.toSet(), emptyList(), "cobble"),
+    val terrainEdits:List<TerrainStampSpec> = emptyList(),
+) {
     val roads:List<RoadCell> = Collections.unmodifiableList(roads.toList())
 }
 
@@ -41,7 +65,8 @@ class WorldCpuPlan internal constructor(val facts:WorldFacts,val spatial:WorldSp
 
 data class WorldTerrainOptions(val minimumRadius:Position2?=null,val refinedFar:Boolean?=null,val rendering:WorldRenderOptions?=null,val buildingCondition:Int?=null,
     val resourceSelection:com.blockcolc.preview.resources.ResourceWorldSelection?=null,
-    val duration:com.blockcolc.preview.DurationConstruction?=null) {
+    val duration:com.blockcolc.preview.DurationConstruction?=null,
+    val planOverride:com.blockcolc.domain.SettlementPlan?=null) {
     init {require(buildingCondition==null||buildingCondition in 0..10000)}
 }
 data class PreparedReward(val source:RewardBeforeTerrain,val support:SupportedDecoration)
@@ -102,8 +127,9 @@ class WorldPlanBuilder(private val sources:BlueprintSources=NativeBlueprintSourc
                 ordered.map{VillageInput(it.settlementIndex,blueprints.getValue(it.id).bounds.footprint)},
                 grid,ordered.count { it.kind=="duration-credit" },cancelled)
             val supported=SettlementSupport.align(placements,environment,cancelled)
-            val roads=VillageLayout.plannedRoads(supported.placements,grid,cancelled)
-            WorldSpatialPlan(key,environment,supported,roads,SettlementSupport.roads(roads,supported.placements,supported.pads,environment,cancelled))
+            val styled=VillageLayout.styledRoads(supported.placements,grid,cancelled)
+            val roads=styled.cells
+            WorldSpatialPlan(key,environment,supported,roads,SettlementSupport.roads(roads,supported.placements,supported.pads,environment,cancelled),styled,grid.terrainEdits)
         }
         val byIndex=spatial.village.placements.associateBy{it.settlementIndex}
         val owners=linkedSetOf<String>()
@@ -140,7 +166,7 @@ class WorldPlanBuilder(private val sources:BlueprintSources=NativeBlueprintSourc
     fun terrain(input:WorldCpuPlan,options:WorldTerrainOptions=WorldTerrainOptions(),cancelled:()->Boolean={false}):WorldTerrainPlan {
         checkpoint(cancelled)
         val p=input.spatial.village
-        val generatorOptions=TerrainOptions(input.spatial.environment,input.facts.seed,input.facts.terrainVersion,options.refinedFar)
+        val generatorOptions=TerrainOptions(input.spatial.environment,input.facts.seed,input.facts.terrainVersion,options.refinedFar,input.spatial.terrainEdits)
         val minimum=if(input.spatial.environment==WorldEnvironment.FLOATING)
             SteppedTerrain.floatingMinimumRadius(p.placements,input.spatial.roads,p.pads,options.minimumRadius,input.rewards.map{it.horizontalPlacement})
         else options.minimumRadius
@@ -161,7 +187,8 @@ class WorldPlanBuilder(private val sources:BlueprintSources=NativeBlueprintSourc
         val rewards=input.rewards.map{reward->checkpoint(cancelled);PreparedReward(reward,DecorationSupport.place(reward.horizontalPlacement,reward.blueprint,cached.surfaces,cancelled))}
         val protected=input.buildings.map{it.placement.let{p->SceneryRect(p.worldPosition.x,p.worldPosition.z,p.footprint.width+5,p.footprint.depth+5)}}+
             rewards.map{it.support.placement.let{p->SceneryRect(p.worldPosition.x,p.worldPosition.z,p.footprint.width+5,p.footprint.depth+5)}} +
-            input.facts.plan.lots.map { SceneryRect(it.x.toDouble(),it.z.toDouble(),it.size+3.0,it.size+3.0) }
+            input.facts.plan.lots.map { SceneryRect(it.x.toDouble(),it.z.toDouble(),it.size+3.0,it.size+3.0) } +
+            TerrainStampField.sceneryExclusions(input.spatial.terrainEdits)
         val sceneryInput=WorldSceneryInput(input.spatial.environment,input.facts.seed,cached.surfaces,protected,input.spatial.roads,cached.terrain.naturalTrees,cached.terrain.nearDetailBounds,
             maxOf(kotlin.math.abs(cached.terrain.framingBounds.minX),kotlin.math.abs(cached.terrain.framingBounds.maxX)))
         val sceneryKey=SceneryInputKey.key(key,sceneryInput);var sceneryReuse=SceneryReuse.MEMORY

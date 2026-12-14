@@ -3,16 +3,21 @@ package com.blockcolc.world.generation
 import kotlin.math.*
 
 internal class RegionalTerrainField(private val coreRadius:Double,private val seed:Int,private val profile:TerrainProfile.Regional,
-    private val support:TerrainSupportField,roads:List<RoadCell>,private val mosaic:Boolean,private val checkpoint:()->Unit) {
+    private val support:TerrainSupportField,roads:List<RoadCell>,private val mosaic:Boolean,
+    placements:List<VillagePlacement> = emptyList(),stamps:List<TerrainStampSpec> = emptyList(),private val checkpoint:()->Unit) {
     private data class CellKey(val coordinate:TerrainCoordinate,val size:Int)
     private val samples=HashMap<TerrainCoordinate,TerrainSample>();private val lands=HashMap<TerrainCoordinate,TerrainSample>();private val cells=HashMap<CellKey,TerrainSample>()
     val hydrology=if(mosaic)null else TerrainHydrology(seed,min(profile.far,560.0),support,checkpoint)
     private val coast=if(mosaic)MosaicTerrain(seed,coreRadius)else null
     private var cascadeSites:List<ValleyCascadeSite> = emptyList()
+    private val stampField:TerrainStampField?
     private var calls=0
     init {
         if(!mosaic)support.bench=ValleyBench(support.rects,roads,support::roadHeightAt)
         if(!mosaic)cascadeSites=TerrainLandforms.cascades(coreRadius,seed){x,z->distantRelief(natural(x,z,false),x,z).height}
+        stampField=if(stamps.isEmpty())null else TerrainStampField(stamps,placements,if(mosaic)WorldEnvironment.COAST else WorldEnvironment.VALLEY) { x, z ->
+            TerrainLandforms.cascade(distantRelief(if(mosaic)mosaicAt(x,z)else natural(x,z),x,z),x,z,cascadeSites).height
+        }
     }
     private fun check(){if(calls++%256==0)checkpoint()}
     private fun distantRelief(sample:TerrainSample,x:Double,z:Double):TerrainSample {
@@ -42,7 +47,10 @@ internal class RegionalTerrainField(private val coreRadius:Double,private val se
     }
     fun at(x:Double,z:Double):TerrainSample {
         check();val key=TerrainCoordinate.at(x,z)
-        return samples.getOrPut(key){TerrainLandforms.cascade(distantRelief(if(mosaic)mosaicAt(x,z)else natural(x,z),x,z),x,z,cascadeSites)}
+        return samples.getOrPut(key){
+            val base=TerrainLandforms.cascade(distantRelief(if(mosaic)mosaicAt(x,z)else natural(x,z),x,z),x,z,cascadeSites)
+            stampField?.apply(x,z,base)?:base
+        }
     }
     private fun landAt(x:Double,z:Double):TerrainSample {
         val key=TerrainCoordinate.at(x,z)

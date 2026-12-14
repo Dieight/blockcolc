@@ -215,6 +215,10 @@ class NativeWorldView(
     private var navigation: NativeWorldNavigation? = null
     private var pickIndex = NativeWorldPickIndex.EMPTY
     private var housePicks = NativeHousePicks.EMPTY
+    @Volatile private var plannerMode = false
+    @Volatile private var plannerPanMode = false
+    private var plannerGroundY = 0.5
+    private var onPlannerTap: ((Int, Int, String?) -> Unit)? = null
     private var orbitTargets = emptyList<NativeOrbitTarget>()
     private var lastPickMs = 0.0
     private var pickCount = 0L
@@ -813,6 +817,43 @@ class NativeWorldView(
         }
     }
 
+    fun plannerOverlay(presentation: Long, source: NativePacketSource) {
+        require(source.owner == PacketOwners.PLANNER)
+        render.post {
+            if (closed || failed || !generatedMode || generatedPresentation != presentation) return@post
+            val renderer = packets ?: return@post
+            val token = renderer.ownerToken(PacketOwners.PLANNER) ?: return@post
+            try {
+                if (renderer.replacePlanner(source, token).accepted) requestFrame()
+            } catch (_: Exception) {
+                android.util.Log.w("Blockcolc", "Planner overlay update deferred")
+            }
+        }
+    }
+
+    fun setPlannerMode(
+        enabled: Boolean,
+        panMode: Boolean = false,
+        groundY: Double = 0.5,
+        onTap: ((Int, Int, String?) -> Unit)? = null,
+    ) {
+        plannerPanMode = panMode
+        render.post {
+            if (closed || failed || !generatedMode) return@post
+            val toggled = plannerMode != enabled
+            plannerMode = enabled
+            plannerGroundY = groundY
+            onPlannerTap = if (enabled) onTap else null
+            if (toggled) {
+                navigation?.setPlannerOverview(enabled, !platformMotionAllowed())
+                invalidatePicks()
+                project()
+                cameraDirty = true
+                requestFrame()
+            }
+        }
+    }
+
     /** Lightweight display preference, independent of generation and time. */
     fun interior(input: NativeInteriorScene?, reset: Boolean = false, onPresented: (() -> Unit)? = null) {
         render.post {
@@ -1233,7 +1274,7 @@ class NativeWorldView(
                 onResetGestureFlag = { if (optimizeRendering) render.post { gestureChangedCamera = false } },
                 onCameraMoved = { onCameraMoved?.invoke() },
                 onPinch = { before, current, delta -> render.post { moveCamera { pinch(before, current, delta) } } },
-                onDrag = { dx, dy -> render.post { moveCamera { drag(dx, dy) } } },
+                onDrag = { dx, dy -> render.post { moveCamera { if (plannerMode && plannerPanMode) panGround(dx, dy) else drag(dx, dy) } } },
                 onTap = { x, y -> onWorldTap?.invoke(); render.post { if (!closed && active && !failed) queryPick(x, y) } },
                 onPerformClick = { performClick() },
             )
@@ -1273,6 +1314,30 @@ class NativeWorldView(
         val ticket = pickGate.issue()
         val window = NativeViewportWindow.clamped(viewportHeight, presentationTop, if (presentationHeight > 0) presentationHeight else viewportHeight)
         val ray = orbit.ray(x, window.localY(y), viewportWidth, window.height)
+        if (plannerMode) {
+            val ground = orbit.intersectGround(x, window.localY(y), viewportWidth, window.height, plannerGroundY)
+            val tapCallback = onPlannerTap
+            val index = pickIndex
+            pickFuture = pickWorker.submit {
+                try {
+                    val hit = index.pick(ray)
+                    render.post {
+                        if (!closed && active && !failed && pickGate.accepts(ticket)) {
+                            pickFuture = null
+                            if (ground != null || hit != null) {
+                                val gx = (ground?.x ?: 0.0).roundToInt().coerceIn(-112, 112)
+                                val gz = (ground?.z ?: 0.0).roundToInt().coerceIn(-112, 112)
+                                main.post { if (!closed && pickGate.accepts(ticket)) tapCallback?.invoke(gx, gz, hit?.id) }
+                            }
+                        }
+                    }
+                } catch (_: java.util.concurrent.CancellationException) {
+                } catch (error: Exception) {
+                    render.post { if (!closed && pickGate.accepts(ticket)) { pickFuture = null; android.util.Log.e("BlockcolcP3", "Planner pick failed", error) } }
+                }
+            }
+            return
+        }
         val index = pickIndex; val animals = packets?.animalPickSnapshot()
         val houses = housePicks
         val generation = generatedGeneration; val revision = generatedRevision; val presentation = generatedPresentation

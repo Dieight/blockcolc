@@ -3,7 +3,7 @@ package com.blockcolc.preview.world
 import com.blockcolc.world.generation.*
 import kotlin.math.*
 
-internal enum class HouseLand { SKY, SEA, HILLSIDE, GROUND }
+internal enum class HouseLand { SKY, SEA, HILLSIDE, GROUND, MAQUETTE, SINGLE_SKY }
 internal data class HouseSite(
     val point: BlockPoint,
     val land: HouseLand,
@@ -20,6 +20,9 @@ class Neighbourhood private constructor(
     internal val surfaces: TerrainSurfaceTable?,
     internal val highestGround: Double,
     internal val sites: List<HouseSite>,
+    internal val companionAnchor: BlockPoint? = null,
+    internal val companionSpan: Double = 7.0,
+    internal val darkSurface: Boolean = false,
 ) {
     val berths get() = sites.map { it.point }
 
@@ -32,7 +35,42 @@ class Neighbourhood private constructor(
         fun locate(world: WorldTerrainPlan, paper: Boolean, cancelled: () -> Boolean = { false }): Neighbourhood {
             if (world.input.buildings.isEmpty()) return EMPTY
             val sites = HouseSites(world, cancelled).locate()
-            return Neighbourhood(paper, if (paper) world.surfaces else null, world.terrain.bounds.maxY, sites)
+            val focus = world.input.buildings.firstOrNull { it.fact.active } ?: world.input.buildings.first()
+            val p = focus.placement
+            val b = focus.blueprint.bounds
+            val h = (b.maxY - b.minY + 1).toDouble()
+            val anchor = BlockPoint(p.worldPosition.x, p.worldPosition.y + max(3.5, h * 0.72), p.worldPosition.z)
+            val span = maxOf(p.footprint.width, p.footprint.depth) * 0.5 + 2.2
+            return Neighbourhood(paper, if (paper) world.surfaces else null, world.terrain.bounds.maxY, sites, anchor, span)
+        }
+
+        /** Compact museum-plinth pedestals (maquette) or distant companion islets (sky)
+         * for Single-Building mode. Deterministic and O(1) without touching terrain. */
+        fun forSingle(hx: Int, hz: Int, maquette: Boolean, darkSurface: Boolean, paper: Boolean): Neighbourhood {
+            val sites = if (maquette) {
+                val fx = hx + 1.45
+                val fz = hz + 1.45
+                val sideZ = max(1.0, hz - 1.2)
+                val sideX = max(1.0, hx - 1.2)
+                // Keep the front-right architectural sightline open; flank sides & rear rim.
+                listOf(
+                    HouseSite(BlockPoint(-fx, -0.5, sideZ), HouseLand.MAQUETTE),
+                    HouseSite(BlockPoint(fx, -0.5, -sideZ), HouseLand.MAQUETTE),
+                    HouseSite(BlockPoint(-fx, -0.5, -sideZ), HouseLand.MAQUETTE),
+                    HouseSite(BlockPoint(-sideX, -0.5, -fz), HouseLand.MAQUETTE),
+                    HouseSite(BlockPoint(sideX, -0.5, -fz), HouseLand.MAQUETTE),
+                    HouseSite(BlockPoint(fx, -0.5, sideZ), HouseLand.MAQUETTE),
+                )
+            } else {
+                val r = max(hx, hz) + 10.5
+                listOf(
+                    HouseSite(BlockPoint(-r * 0.86, 1.5, -r * 0.72), HouseLand.SINGLE_SKY),
+                    HouseSite(BlockPoint(r * 0.88, 2.2, -r * 0.68), HouseLand.SINGLE_SKY),
+                    HouseSite(BlockPoint(-r * 0.96, 0.8, r * 0.25), HouseLand.SINGLE_SKY),
+                    HouseSite(BlockPoint(r * 0.45, 2.8, -r * 0.95), HouseLand.SINGLE_SKY),
+                )
+            }
+            return Neighbourhood(paper, null, 0.0, sites, companionAnchor = null, companionSpan = 0.0, darkSurface = darkSurface)
         }
     }
 }
@@ -174,14 +212,27 @@ private class HouseSites(world: WorldTerrainPlan, private val cancelled: () -> B
                 if (found.size < limit) land(false, limit)
                 val land = found.filter { it.land == HouseLand.GROUND }
                 val water = found.filter { it.land == HouseLand.SEA }
-                if (split > 0 && water.isNotEmpty()) return buildList {
-                    for (i in 0 until max(land.size, water.size)) {
-                        land.getOrNull(i)?.let(::add)
-                        water.getOrNull(i)?.let(::add)
+                if (split > 0 && water.isNotEmpty()) {
+                    val merged = buildList {
+                        for (i in 0 until max(land.size, water.size)) {
+                            land.getOrNull(i)?.let(::add)
+                            water.getOrNull(i)?.let(::add)
+                        }
                     }
+                    return prioritizeFrontRow(merged)
                 }
             }
         }
-        return found.toList()
+        return prioritizeFrontRow(found.toList())
+    }
+
+    /** Promote up to 4 closest foreground berths so top-ordered friends appear
+     * comfortably within view of the main village while keeping outer variety. */
+    private fun prioritizeFrontRow(sites: List<HouseSite>): List<HouseSite> {
+        if (sites.size <= 4) return sites
+        val closest = sites.sortedBy { hypot(it.point.x, it.point.z) }.take(4).toSet()
+        val front = sites.filter { it in closest }.sortedBy { hypot(it.point.x, it.point.z) }
+        val outer = sites.filter { it !in closest }
+        return front + outer
     }
 }

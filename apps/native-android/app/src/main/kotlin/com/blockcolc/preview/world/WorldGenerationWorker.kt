@@ -7,8 +7,8 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-internal fun projectedWorld(document:DomainDocument,duration:com.blockcolc.preview.DurationConstruction?):WorldFacts {
-    val ordinary=WorldFacts.from(document)
+internal fun projectedWorld(document:DomainDocument,duration:com.blockcolc.preview.DurationConstruction?,planOverride:com.blockcolc.domain.SettlementPlan?=null):WorldFacts {
+    val ordinary=WorldFacts.from(document).let { if (planOverride == null) it else it.withPlan(planOverride) }
     val next=(ordinary.buildings.maxOfOrNull { it.settlementIndex } ?: -1L)+1
     return duration?.let { ordinary.withDurationMonuments(it.monuments(next)) } ?: ordinary
 }
@@ -67,7 +67,7 @@ class WorldGenerationWorker(
                     reportProgress(0.22f)
                     val planner=builder?:builderFactory().also{builder=it}
                     val facts=com.blockcolc.preview.NativeStartupTrace.measure("world-facts",benchmark=true){
-                        projectedWorld(document,options.duration)
+                        projectedWorld(document,options.duration,options.planOverride)
                     }
                     val paper=options.rendering?.quality==com.blockcolc.world.NativeLightingQuality.PAPER
                     val plan=com.blockcolc.preview.NativeStartupTrace.measure("world-layout",benchmark=true){

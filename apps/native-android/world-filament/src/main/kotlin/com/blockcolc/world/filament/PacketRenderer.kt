@@ -786,6 +786,11 @@ class PacketRenderer(
         return result
     }
 
+    internal fun replacePlanner(source: NativePacketSource, expected: OwnerToken): OwnerUpdateResult {
+        require(source.owner == PacketOwners.PLANNER)
+        return replaceGenerated(source, expected)
+    }
+
     /** Weather owns multiple independent sources, but publishes one result.
      * Validate the final world's budget, then upload every new owner before
      * changing attachments. A failed cloud/rain upload keeps both old owners. */

@@ -4,8 +4,9 @@ import kotlin.math.*
 
 internal object OceanTerrainGenerator {
     fun generate(placements:List<VillagePlacement>,roads:List<RoadCell>,pads:List<TerrainPad>,radius:Double,seed:Int,profile:TerrainProfile.Ocean,
-        ground:(Double,Double)->Double,checkpoint:()->Unit):TerrainMesh {
+        ground:(Double,Double)->Double,stamps:List<TerrainStampSpec> = emptyList(),checkpoint:()->Unit):TerrainMesh {
         val support=TerrainSupportField(placements,roads,pads,ground);val field=OceanField(radius,seed,profile,support)
+        val stampField=if(stamps.isEmpty())null else TerrainStampField(stamps,placements,WorldEnvironment.OCEAN){x,z->field.sample(x,z).height}
         val mesh=TerrainMeshBuilder(checkpoint);val metrics=TerrainMetrics(seed);val renderCells=ArrayList<OceanRenderCell>()
         val cache=HashMap<TerrainCoordinate,TerrainSample>();var visited=0
         fun nearTransition(raw:TerrainSample,x:Double,z:Double):TerrainSample {
@@ -29,7 +30,8 @@ internal object OceanTerrainGenerator {
             if(visited++%128==0)checkpoint()
             val sample=cache.getOrPut(TerrainCoordinate.at(x,z)) {
                 val raw=field.sample(x,z)
-                if(size==2&&abs(x)<profile.near&&abs(z)<profile.near)nearTransition(raw,x,z)else raw
+                val shaped=if(size==2&&abs(x)<profile.near&&abs(z)<profile.near)nearTransition(raw,x,z)else raw
+                stampField?.apply(x,z,shaped)?:shaped
             }
             val half=size/2.0;val top=sample.height-if(sample.material==TerrainMaterial.WATER).34 else .5
             mesh.top(doubleArrayOf(x-half,top,z-half,x-half,top,z+half,x+half,top,z+half,x+half,top,z-half),sample.material)

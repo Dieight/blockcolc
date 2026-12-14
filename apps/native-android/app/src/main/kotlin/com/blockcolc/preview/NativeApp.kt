@@ -130,6 +130,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     val backdrop = remember(runtime) { NativeBackdrop().apply { corePresented = false } }
     DisposableEffect(backdrop) { onDispose { backdrop.close() } }
     val worldInteraction = remember(runtime) { NativeWorldInteractionState() }
+    val worldSandbox = remember(runtime) { WorldSandboxState() }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) runtime.import(uri) }
     val onImport = { importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }
     NativeTheme(snapshot.preferences, resources) {
@@ -139,7 +140,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             } else if (snapshot.ready && snapshot.setupRequired && snapshot.error == null && !snapshot.refreshRequired) {
                 NativeFirstUse(snapshot, runtime, onImport) { interactive = true }
             } else {
-                NativeReadyApp(snapshot, runtime, backdrop, worldInteraction, pageSelection, minimalSelection, onImport, initialWorldDebug) { interactive = it }
+                NativeReadyApp(snapshot, runtime, backdrop, worldInteraction, worldSandbox, pageSelection, minimalSelection, onImport, initialWorldDebug) { interactive = it }
             }
         }
     }
@@ -150,6 +151,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     runtime: PreviewRuntime,
     backdrop: NativeBackdrop,
     worldInteraction: NativeWorldInteractionState,
+    worldSandbox: WorldSandboxState,
     pageSelection: MutableState<String>,
     minimalSelection: MutableState<Boolean?>,
     onImport: () -> Unit,
@@ -290,6 +292,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             snapshot,
             runtime,
             worldInteraction,
+            worldSandbox,
             updates,
             updateView,
             foreground,
@@ -411,7 +414,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                     onBuildingPicked = { pickedId ->
                         val current = latestSnapshot
                         val activeFlow = current.timer?.surface in setOf(TimerSurface.FOCUS, TimerSurface.REST, TimerSurface.WAITING, TimerSurface.REPORT) || current.reportPool != null
-                        if (current.preferences.worldDisplayMode == "settlement" && !activeFlow && !current.busy && !worldPickSwitch.busy && current.planId == null) {
+                        if (!worldSandbox.open && current.preferences.worldDisplayMode == "settlement" && !activeFlow && !current.busy && !worldPickSwitch.busy && current.planId == null) {
                             val targetProjectId = current.workspace?.memories?.buildings
                                 ?.find { it.id == pickedId && it.status != "monument" }?.projectId
                                 ?: current.projects.find { it.id == pickedId && it.status in setOf("active", "paused") }?.id
@@ -422,6 +425,11 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                             }
                         }
                     },
+                    sandboxMode = worldSandbox.open,
+                    sandboxPanMode = worldSandbox.panMode,
+                    sandboxDraftPlan = if (worldSandbox.open) worldSandbox.draftPlan else null,
+                    sandboxOverlay = worldSandbox.overlaySpec(),
+                    onSandboxTap = { gx, gz, hit -> worldSandbox.handleWorldTap(gx, gz, hit) },
                 )
             },
         )
@@ -432,6 +440,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     s: WorkspaceUiState,
     runtime: PreviewRuntime,
     worldInteraction: NativeWorldInteractionState,
+    worldSandbox: WorldSandboxState,
     updates: NativeUpdateController,
     updateView: UpdateView,
     foreground: Boolean,
@@ -550,6 +559,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     var titleEditor by remember { mutableStateOf<TitleEditor?>(null) }
     var goal by rememberSaveable { mutableStateOf(false) }
     var manual by rememberSaveable { mutableStateOf(false) }
+    var villagePlanner2DOpen by rememberSaveable(s.generation) { mutableStateOf(false) }
     var tutorial by rememberSaveable { mutableStateOf(false) }
     var about by rememberSaveable { mutableStateOf(false) }
     val brief = updates.brief.presentation
@@ -586,6 +596,22 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     LaunchedEffect(interruption?.sessionId) { if (interruption != null) manual = false }
     val pool = reportHold.heldReport ?: s.reportPool
     val ongoing = s.timer?.surface in setOf(TimerSurface.FOCUS, TimerSurface.REST, TimerSurface.WAITING, TimerSurface.REPORT) || pool != null
+    LaunchedEffect(ongoing, s.preferences.worldDisplayMode, projectEditor, s.roomContext, minimal) {
+        if (worldSandbox.open && (ongoing || s.preferences.worldDisplayMode == "single" || projectEditor != null || minimal)) {
+            worldSandbox.close()
+        }
+    }
+    val sandboxActive = worldSandbox.open && !ongoing && s.preferences.worldDisplayMode != "single" && projectEditor == null
+    val openSandbox: (() -> Unit)? = if (!ongoing && s.preferences.worldDisplayMode != "single" && !s.busy && s.planId == null && projectEditor == null) {
+        {
+            minimalSelection.value = false
+            page = "timer"
+            travel.reset("timer")
+            worldInteraction.closeMemory()
+            worldInteraction.exitInterior()
+            worldSandbox.begin()
+        }
+    } else null
     val requestedWidgetPage = BlockcolcWidgetRouter.pendingPage
     LaunchedEffect(requestedWidgetPage, s.ready, ongoing, projectEditor) {
         if (requestedWidgetPage != null && s.ready) {
@@ -698,7 +724,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     val displayedMinimal = modeState.displayedMinimal
     val displayedImmersive = modeState.displayedImmersive
     val modeMotion = modeState.modeMotion
-    val showNavRail = useNavRail && !displayedImmersive
+    val showNavRail = useNavRail && !displayedImmersive && !sandboxActive
     val safeSides = if (showNavRail) WindowInsets.safeDrawing.only(WindowInsetsSides.End) else WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
     val sidePadding = safeSides.asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
@@ -750,8 +776,8 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     val glassConsumers = backdrop?.glassConsumers ?: 0
     SideEffect {
         backdrop?.requested = (immersive && !ui.reduceTransparency && Build.VERSION.SDK_INT >= 31) || modeMotion || glassConsumers > 0
-        backdrop?.immersive = displayedImmersive
-        if (displayedImmersive && viewportHeight > 0) {
+        backdrop?.immersive = displayedImmersive || sandboxActive
+        if ((displayedImmersive || sandboxActive) && viewportHeight > 0) {
             backdrop?.clipBottom = null
             backdrop?.projectionHeight = viewportHeight
             backdrop?.projectionTop = 0
@@ -769,7 +795,8 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             SettlementHistory.read(committed.document, runtime.focusNow(), history)
         }
     }
-    val glassFriends = if (showFriendHouses && s.preferences.worldDisplayMode == "settlement" &&
+    val isFocusing = s.timer?.surface == TimerSurface.FOCUS
+    val glassFriends = if (showFriendHouses && !isFocusing &&
         displayedImmersive && foreground && startupOpen && !modeMotion &&
         !friendsOpen && !accountOpen && s.reportPool == null && minimalHabitPickerProjectId == null &&
         !friendAccount.isNullOrBlank() && cloudView.account?.optBoolean("friendsEnabled") == true &&
@@ -780,11 +807,11 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     } else null
     val houses = rememberFriendHouses(
         cloudView, visible = foreground && startupOpen && (page == "timer" || immersive),
-        showHouses = showFriendHouses && s.preferences.worldDisplayMode == "settlement",
-        focusing = s.timer?.surface == TimerSurface.FOCUS, poll = !friendsOpen && !accountOpen,
+        showHouses = showFriendHouses,
+        focusing = isFocusing, poll = !friendsOpen && !accountOpen,
         clock = { cloud.focusNow() ?: System.currentTimeMillis() }, refresh = cloud::refreshFriends,
     ) { peer ->
-        if (!friendsOpen && !accountOpen && !s.busy && !modeMotion && !pageMoving &&
+        if (!isFocusing && !friendsOpen && !accountOpen && !s.busy && !modeMotion && !pageMoving &&
             s.reportPool == null && minimalHabitPickerProjectId == null && !worldOpening
         ) {
             if (displayedImmersive) glassFriends?.state?.showPeer(peer) else openFriendDetails(peer)
@@ -795,7 +822,8 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     val construction = cloudView.duration?.visibleFor(submitAccount,runtime.committedWorld?.identity?.database,s.generation)
     CompositionLocalProvider(LocalDurationConstruction provides (construction ?: LocalDurationConstruction.current),
         LocalNativeWindowLayout provides windowLayout, LocalSettlementReader provides settlementReader,
-        LocalDesignAccount provides submissions, LocalFriendHouses provides houses, LocalGlassFriends provides glassFriends) {
+        LocalDesignAccount provides submissions, LocalFriendHouses provides houses, LocalGlassFriends provides glassFriends,
+        LocalOpenSandboxPlanner provides openSandbox) {
     Box(
         Modifier
             .fillMaxSize()
@@ -842,7 +870,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                         }
                     }
                     .nativePageSwipe(
-                        enabled = foreground && startupOpen && !immersive && !showSyncIssue && !modeMotion && !s.busy &&
+                        enabled = foreground && startupOpen && !immersive && !sandboxActive && !showSyncIssue && !modeMotion && !s.busy &&
                             projectEditor == null && minimalHabitPickerProjectId == null && editor == null && !goal && !manual && !tutorial && !about &&
                             !accountOpen && !friendsOpen && s.importSummary == null && s.backupImportIssue == null,
                         excluded = { point ->
@@ -880,8 +908,9 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                 else 0
                 SideEffect {
                     if (frameNormalHeight > 0 || frameViewportH > 0) {
-                        backdrop?.clipBottom = if (displayedImmersive) null else frameNormalHeight.coerceAtLeast(1)
-                        backdrop?.projectionHeight = if (displayedImmersive) frameViewportH else frameNormalHeight
+                        val fullWorld = displayedImmersive || sandboxActive
+                        backdrop?.clipBottom = if (fullWorld) null else frameNormalHeight.coerceAtLeast(1)
+                        backdrop?.projectionHeight = if (fullWorld) frameViewportH else frameNormalHeight
                         backdrop?.projectionTop = 0
                     }
                 }
@@ -913,15 +942,16 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                 }
                 val holdConstruction = rawHoldConstruction || reportHold.delayedReportHold
                 if (corePresented) {
+                    val fullWorld = displayedImmersive || sandboxActive
                     worldHost(
                         worldVisible && !pageMoving,
-                        s.ready && s.error == null && !s.refreshRequired && projectEditor == null && !immersive && (page != "timer" || pageMoving),
+                        s.ready && s.error == null && !s.refreshRequired && projectEditor == null && !immersive && !sandboxActive && (page != "timer" || pageMoving),
                         worldVisible,
                         s.preferences.lightingQuality,
                         holdConstruction,
                         // Keep the separately composited SurfaceView stationary outside the page slide.
-                        Modifier.fillMaxHeight().width(if (frameWide && !displayedImmersive) wideWorld else maxWidth).clipToBounds().drawWithContent {
-                            clipRect(bottom = if (displayedImmersive) size.height else frameNormalHeight.toFloat().coerceAtLeast(1f)) {
+                        Modifier.fillMaxHeight().width(if (frameWide && !fullWorld) wideWorld else maxWidth).clipToBounds().drawWithContent {
+                            clipRect(bottom = if (fullWorld) size.height else frameNormalHeight.toFloat().coerceAtLeast(1f)) {
                                 this@drawWithContent.drawContent()
                             }
                         },
@@ -976,7 +1006,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                                 s.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                             }
                         } else if (s.ready) {
-                            val timerVisible = projectEditor == null && (immersive || onRoute("timer"))
+                            val timerVisible = projectEditor == null && !sandboxActive && (immersive || onRoute("timer"))
                             val timerActive = timerVisible && (page == "timer" || immersive) && startupOpen && foreground && !pageMoving
                             val hasRoom = s.workspace?.takeIf { it.details == WorkspaceDetails.READY }?.achievements != null
                             val friendsFocusing = rememberFriendWindows(
@@ -1139,7 +1169,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                             }
                         }
                     }
-                    if (!displayedImmersive && !useNavRail) {
+                    if (!displayedImmersive && !sandboxActive && !useNavRail) {
                         NativeBottomNavigation(
                             page = page,
                             busy = s.busy,
@@ -1155,6 +1185,14 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                             },
                         )
                     }
+                }
+                if (sandboxActive) {
+                    NativeWorldSandboxOverlay(
+                        state = worldSandbox,
+                        s = s,
+                        actions = runtime,
+                        onOpen2D = { villagePlanner2DOpen = true },
+                    )
                 }
                 if (showSyncIssue) NativeSyncIssueBanner(cloud, cloudView, Modifier.align(Alignment.BottomCenter))
                 if (modeMotion) {
@@ -1196,6 +1234,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     NativeTitleEditor(titleEditor, s, runtime) { titleEditor = null }
     NativeGoalEditor(goal, s, runtime) { goal = false }
     NativeManualEditor(manual, s, runtime) { manual = false }
+    NativeVillagePlanner(villagePlanner2DOpen && s.preferences.worldDisplayMode != "single" && !ongoing, s, runtime, onClose = { villagePlanner2DOpen = false })
     val achievementSafe = !briefOpen.value && foreground && startupOpen && !s.busy && !s.refreshRequired && s.error == null && !s.setupRequired &&
         !s.tutorialPending && !ongoing && !modeMotion && !manual && !goal && !tutorial && !about &&
         editor == null && projectEditor == null && minimalHabitPickerProjectId == null && titleEditor == null && s.importSummary == null && s.backupImportIssue == null

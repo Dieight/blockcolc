@@ -16,17 +16,37 @@ data class Position3(val x:Double,val y:Double,val z:Double)
 data class Footprint(val width:Double,val depth:Double)
 data class RoadCell(val x:Int,val z:Int)
 data class VillageInput(val settlementIndex:Long,val bounds:FootprintBounds)
-data class GridSite(val x:Int, val z:Int, val turns:Int) {
-    init { require(x in -112..112 && z in -112..112 && turns in 0..3) }
+data class GridSite(val x:Int, val z:Int, val turns:Int, val elevation:Int = 0) {
+    init { require(x in -112..112 && z in -112..112 && turns in 0..3 && elevation in -2..8) }
 }
 data class GridLot(val x:Int, val z:Int, val size:Int) {
     init { require(x in -112..112 && z in -112..112 && size in 9..65) }
 }
-data class GridPlan(val plots:Map<Long,GridSite> = emptyMap(),val lots:List<GridLot> = emptyList(),val hub:RoadCell?=null) {
-    val automatic get()=plots.isEmpty() && lots.isEmpty() && hub==null
+data class GridRoadNode(val x:Int, val z:Int, val kind:String = "plaza") {
+    init { require(x in -112..112 && z in -112..112 && kind in setOf("plaza", "junction")) }
+}
+data class GridPlan(
+    val plots:Map<Long,GridSite> = emptyMap(),
+    val lots:List<GridLot> = emptyList(),
+    val hub:RoadCell? = null,
+    val layoutPreset:String? = null,
+    val roadStyle:String? = null,
+    val roadNodes:List<GridRoadNode> = emptyList(),
+    val terrainEdits:List<TerrainStampSpec> = emptyList(),
+) {
+    val automatic get()=plots.isEmpty() && lots.isEmpty() && hub==null &&
+        (layoutPreset==null || layoutPreset=="spiral") &&
+        roadStyle==null && roadNodes.isEmpty() && terrainEdits.isEmpty()
 }
 
-data class VillagePlacement(val settlementIndex:Long,val worldPosition:Position3,val rotationY:Double,val footprint:Footprint,val blueprintOffset:Position2,val entrance:RoadCell)
+data class StyledRoadNetwork(
+    val cells:List<RoadCell>,
+    val mainCells:Set<RoadCell>,
+    val lamps:List<RoadCell>,
+    val style:String = "cobble",
+)
+
+data class VillagePlacement(val settlementIndex:Long,val worldPosition:Position3,val rotationY:Double,val footprint:Footprint,val blueprintOffset:Position2,val entrance:RoadCell,val elevationOffset:Int = 0)
 data class DecorationInput(val rewardId:String,val resourceId:String,val date:String,val projectId:String,val bounds:FootprintBounds,val localPosition:Position2,val quarterTurns:Int){
     init{require(quarterTurns in 0..3&&localPosition.x.isFinite()&&localPosition.z.isFinite())}
 }
@@ -93,7 +113,41 @@ object VillageLayout {
         if(plan.automatic) return automatic
         val occupied = plan.lots.map { rect(it.x.toDouble(), it.z.toDouble(), it.size.toDouble(), it.size.toDouble()) }.toMutableList()
         plan.hub?.let { occupied += rect(it.x.toDouble(),it.z.toDouble(),5.0,5.0) }
-        fun place(p:VillagePlacement,x:Double,z:Double,angle:Double):VillagePlacement {
+        for (node in plan.roadNodes) {
+            val sz = if (node.kind == "plaza") 5.0 else 3.0
+            occupied += rect(node.x.toDouble(), node.z.toDouble(), sz, sz)
+        }
+        val preset = plan.layoutPreset?.takeIf { it == "waterfront" || it == "courtyard" }
+        fun presetCandidate(i:Long):Pair<Position2,Double> {
+            return when (preset) {
+                "waterfront" -> {
+                    val row = (i / 10L).toInt()
+                    val col = (i % 10L).toInt()
+                    val signed = if (col == 0) 0 else if (col % 2 == 1) (col + 1) / 2 else -(col / 2)
+                    val x = signed * 14.0
+                    val curve = floor(sin(x * 0.045) * 6.0 + 0.5)
+                    val side = if (row % 2 == 0) 1 else -1
+                    val band = (row / 2) + 1
+                    val z = curve + side * (7.0 + band * 14.0)
+                    val angle = if (side > 0) PI else 0.0
+                    Position2(x, z) to angle
+                }
+                "courtyard" -> {
+                    val ring = (i / 8L).toInt() + 1
+                    val slot = (i % 8L).toInt()
+                    val r = 17.0 + (ring - 1) * 16.0
+                    val a = slot * (PI / 4.0) + if (ring % 2 == 0) PI / 8.0 else 0.0
+                    val x = floor(cos(a) * r + 0.5)
+                    val z = floor(sin(a) * r + 0.5)
+                    Position2(x, z) to rotation(x, z)
+                }
+                else -> {
+                    val pos = spiral(i)
+                    pos to rotation(pos.x, pos.z)
+                }
+            }
+        }
+        fun place(p:VillagePlacement,x:Double,z:Double,angle:Double,elevation:Int=0):VillagePlacement {
             val swap = abs(sin(angle-p.rotationY)) > .5
             val w = if(swap) p.footprint.depth else p.footprint.width
             val d = if(swap) p.footprint.width else p.footprint.depth
@@ -101,7 +155,7 @@ object VillageLayout {
             // centre. Use the rotated frontage and mirror both directions.
             val reach = floor((if(abs(sin(angle))>.5) w else d)/2) + 2
             return p.copy(worldPosition=Position3(x,terrainHeightAt(x,z),z),rotationY=angle,footprint=Footprint(w,d),
-                entrance=RoadCell(jsRoundInt(x+sin(angle)*reach),jsRoundInt(z+cos(angle)*reach)))
+                entrance=RoadCell(jsRoundInt(x+sin(angle)*reach),jsRoundInt(z+cos(angle)*reach)),elevationOffset=elevation)
         }
         fun admit(p:VillagePlacement):Boolean {
             val r = rect(p.worldPosition.x,p.worldPosition.z,p.footprint.width,p.footprint.depth)
@@ -115,22 +169,27 @@ object VillageLayout {
             if (ordinary) for(p in order) {
                 checkpoint(cancelled)
                 val pin=plan.plots[p.settlementIndex] ?: continue
-                val fixed=place(p,pin.x.toDouble(),pin.z.toDouble(),pin.turns*PI/2)
+                val fixed=place(p,pin.x.toDouble(),pin.z.toDouble(),pin.turns*PI/2,pin.elevation)
                 // An old archive may have a different blueprint at this index.
                 if(admit(fixed)) result[p.settlementIndex]=fixed
             }
-            for(p in order) if(p.settlementIndex !in result && admit(p)) {
-                // Keep the V4 position and heading but rotate the entrance correctly.
-                result[p.settlementIndex]=place(p,p.worldPosition.x,p.worldPosition.z,p.rotationY)
+            if (preset == null) {
+                for(p in order) if(p.settlementIndex !in result && admit(p)) {
+                    // Keep the V4 position and heading but rotate the entrance correctly.
+                    result[p.settlementIndex]=place(p,p.worldPosition.x,p.worldPosition.z,p.rotationY)
+                }
             }
-            // Displaced plots must still be processed in the original input order.
+            // Displaced or preset-arranged plots processed in deterministic input order.
             for(p in batch) if(p.settlementIndex !in result) {
                 var i=0L
                 var candidate:VillagePlacement
                 do {
                     if(i%64L==0L) checkpoint(cancelled)
-                    val pos=spiral(i++)
-                    candidate=place(p,pos.x,pos.z,rotation(pos.x,pos.z))
+                    val (pos, angle) = if (preset != null && i < 160L) presetCandidate(i++) else {
+                        val sp = spiral(if (preset != null) i++ - 160L else i++)
+                        sp to rotation(sp.x, sp.z)
+                    }
+                    candidate=place(p,pos.x,pos.z,angle)
                 } while(!admit(candidate))
                 result[p.settlementIndex]=candidate
             }
@@ -158,6 +217,140 @@ object VillageLayout {
     fun plannedRoads(placements:List<VillagePlacement>,plan:GridPlan,cancelled:()->Boolean={false}) =
         roadNetwork(placements,plan,cancelled,null)
 
+    /** Hierarchical multi-node road solver with main avenues, narrow entrance lanes,
+     * and automatic roadside streetlamp markers along primary avenues. */
+    fun styledRoads(placements:List<VillagePlacement>,plan:GridPlan,cancelled:()->Boolean={false}):StyledRoadNetwork {
+        checkpoint(cancelled)
+        val style = plan.roadStyle ?: "cobble"
+        if (plan.roadNodes.isEmpty()) {
+            val cells = roadNetwork(placements, plan, cancelled, null)
+            val main = cells.toHashSet()
+            val lamps = if (plan.roadStyle == null) emptyList() else placeAvenueLamps(cells, placements, plan.lots)
+            return StyledRoadNetwork(cells, main, lamps, style)
+        }
+        val cells = LinkedHashSet<RoadCell>()
+        val mainCells = LinkedHashSet<RoadCell>()
+        val primary = roadJunction(placements, plan, cancelled)
+        val hubs = buildList {
+            add(GridRoadNode(primary.x, primary.z, "plaza"))
+            for (node in plan.roadNodes) {
+                if (node.x != primary.x || node.z != primary.z) add(node)
+            }
+        }
+        val blocked = HashSet<RoadCell>()
+        val occupied = HashSet<RoadCell>()
+        fun blockPlot(x:Int, z:Int, halfWidth:Int, halfDepth:Int) {
+            for (i in -halfWidth-1..halfWidth+1) for (j in -halfDepth-1..halfDepth+1) {
+                val cell = RoadCell(x + i, z + j)
+                blocked += cell
+                if (abs(i) <= halfWidth && abs(j) <= halfDepth) occupied += cell
+            }
+        }
+        for (lot in plan.lots) blockPlot(lot.x, lot.z, lot.size / 2, lot.size / 2)
+        for (p in placements) {
+            checkpoint(cancelled)
+            blockPlot(p.worldPosition.x.toInt(), p.worldPosition.z.toInt(),
+                p.footprint.width.toInt() / 2, p.footprint.depth.toInt() / 2)
+        }
+        fun markCell(point:RoadCell, isMain:Boolean) {
+            if (point in occupied) return
+            cells += point
+            if (isMain) mainCells += point
+        }
+        for (hub in hubs) {
+            val r = if (hub.kind == "plaza") 2 else 1
+            for (x in hub.x - r..hub.x + r) for (z in hub.z - r..hub.z + r) markCell(RoadCell(x, z), true)
+        }
+        val extent = maxOf(
+            hubs.maxOf { max(abs(it.x), abs(it.z)) },
+            placements.maxOfOrNull { max(abs(it.entrance.x), abs(it.entrance.z)) } ?: 0,
+        )
+        val limit = extent + 72
+        fun searchFrom(origin:RoadCell, obs:Set<RoadCell>):RouteSearch =
+            if (limit in 1..512) GridStreetSearch(origin, obs, limit, cancelled)
+            else StreetSearch(origin, obs, 0L, limit, cancelled)
+
+        // Prim MST connecting all plaza/junction nodes into 3-wide main avenues.
+        val connected = HashSet<Int>().apply { add(0) }
+        val avenueSpine = ArrayList<RoadCell>()
+        while (connected.size < hubs.size) {
+            checkpoint(cancelled)
+            var bestFrom = 0
+            var bestTo = -1
+            var bestDist = Double.POSITIVE_INFINITY
+            for (u in connected) for (v in hubs.indices) {
+                if (v in connected) continue
+                val d = hypot((hubs[u].x - hubs[v].x).toDouble(), (hubs[u].z - hubs[v].z).toDouble())
+                if (d < bestDist) { bestDist = d; bestFrom = u; bestTo = v }
+            }
+            if (bestTo < 0) break
+            connected += bestTo
+            val start = RoadCell(hubs[bestFrom].x, hubs[bestFrom].z)
+            val goal = RoadCell(hubs[bestTo].x, hubs[bestTo].z)
+            val path = searchFrom(start, blocked).route(goal) ?: searchFrom(start, occupied).route(goal) ?: listOf(start, goal)
+            for (index in path.indices) {
+                val pt = path[index]
+                avenueSpine += pt
+                markCell(pt, true)
+                val before = path[maxOf(0, index - 1)]
+                val after = path[minOf(path.lastIndex, index + 1)]
+                if (before.x != after.x) { markCell(RoadCell(pt.x, pt.z - 1), true); markCell(RoadCell(pt.x, pt.z + 1), true) }
+                else { markCell(RoadCell(pt.x - 1, pt.z), true); markCell(RoadCell(pt.x + 1, pt.z), true) }
+            }
+        }
+
+        // Route each building entrance to its nearest hub (preferring narrow 2-wide lanes).
+        val searchCache = HashMap<RoadCell, Pair<RouteSearch, Lazy<RouteSearch>>>()
+        fun searchesFor(hubCell:RoadCell) = searchCache.getOrPut(hubCell) {
+            searchFrom(hubCell, blocked) to lazy { searchFrom(hubCell, occupied) }
+        }
+        for (p in placements) {
+            checkpoint(cancelled)
+            val entry = p.entrance
+            val nearest = hubs.minBy { hypot((it.x - entry.x).toDouble(), (it.z - entry.z).toDouble()) }
+            val hubCell = RoadCell(nearest.x, nearest.z)
+            val (wide, narrow) = searchesFor(hubCell)
+            val path = (if (entry in blocked) null else wide.route(entry)) ?: narrow.value.route(entry) ?: listOf(entry)
+            for (index in path.indices) {
+                val pt = path[index]
+                markCell(pt, false)
+                val before = path[maxOf(0, index - 1)]
+                val after = path[minOf(path.lastIndex, index + 1)]
+                // 2-wide residential lane (center + 1 shoulder) keeps lanes distinct from 3-wide main avenues.
+                if (before.x != after.x) markCell(RoadCell(pt.x, pt.z + 1), false)
+                else markCell(RoadCell(pt.x + 1, pt.z), false)
+            }
+        }
+        val sorted = cells.sortedWith(compareBy<RoadCell> { it.x }.thenBy { it.z })
+        val lamps = placeAvenueLamps(if (avenueSpine.isNotEmpty()) avenueSpine else sorted, placements, plan.lots, cells)
+        return StyledRoadNetwork(sorted, mainCells, lamps, style)
+    }
+
+    private fun placeAvenueLamps(
+        spine:List<RoadCell>,
+        placements:List<VillagePlacement>,
+        lots:List<GridLot>,
+        allRoads:Set<RoadCell> = spine.toHashSet(),
+    ):List<RoadCell> {
+        val lamps = ArrayList<RoadCell>()
+        val candidates = spine.distinct()
+        for (i in candidates.indices step 10) {
+            val pt = candidates[i]
+            val spot = listOf(RoadCell(pt.x + 2, pt.z), RoadCell(pt.x - 2, pt.z), RoadCell(pt.x, pt.z + 2), RoadCell(pt.x, pt.z - 2))
+                .firstOrNull { cand ->
+                    cand !in allRoads &&
+                        lamps.none { hypot((it.x - cand.x).toDouble(), (it.z - cand.z).toDouble()) < 9.0 } &&
+                        placements.none { abs(cand.x - it.worldPosition.x) <= it.footprint.width / 2 + 1.5 && abs(cand.z - it.worldPosition.z) <= it.footprint.depth / 2 + 1.5 } &&
+                        lots.none { abs(cand.x - it.x) <= it.size / 2.0 + 1.5 && abs(cand.z - it.z) <= it.size / 2.0 + 1.5 }
+                }
+            if (spot != null) {
+                lamps += spot
+                if (lamps.size >= 28) break
+            }
+        }
+        return lamps
+    }
+
     /** The editor must start on the actual junction, including displaced automatic plazas. */
     fun roadJunction(placements:List<VillagePlacement>,plan:GridPlan,cancelled:()->Boolean={false}):RoadCell{
         val nominal=plan.hub ?: plaza(placements)
@@ -180,6 +373,9 @@ object VillageLayout {
      * serve an existing house. The route solver is shared with the live map. */
     fun roadNetwork(placements:List<VillagePlacement>,plan:GridPlan,cancelled:()->Boolean,
                     record:((Long,RoadCell)->Unit)?):List<RoadCell>{
+        if (record == null && plan.roadNodes.isNotEmpty()) {
+            return styledRoads(placements, plan, cancelled).cells
+        }
         checkpoint(cancelled)
         val cells=LinkedHashSet<RoadCell>()
         val plaza=roadJunction(placements,plan,cancelled)

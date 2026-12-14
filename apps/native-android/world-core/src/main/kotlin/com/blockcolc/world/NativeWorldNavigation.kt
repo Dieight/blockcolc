@@ -36,6 +36,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     private var interiorAzimuth=PI/2
     private var interiorPitch=0.0
     private var interiorFov=55.0
+    private var plannerSaved:NativeOrbitFrame?=null
     private data class CameraTransition(
         val from:BlockPoint,val to:BlockPoint,
         val fromDistance:Double,val toDistance:Double,
@@ -72,6 +73,12 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val orientationChanged=abs(this.camera.defaultPitch-camera.defaultPitch)>1e-6||abs(this.camera.defaultAzimuth-camera.defaultAzimuth)>1e-6
         this.camera=camera;this.targets=owned(targets)
         pitch=pitch.coerceIn(camera.minPitch,64*PI/180)
+        if(plannerSaved!=null){
+            val savedTarget=target;val savedDist=distance;val savedPitch=pitch;val savedAzimuth=azimuth
+            selected=null;fit(false)
+            target=savedTarget;moveToDistance(savedDist.coerceIn(minimum,maximum));pitch=savedPitch;azimuth=savedAzimuth
+            return
+        }
         if(selected!=null&&targets.none{it.id==selected}){opening=null;selected=null;if(orientationChanged){pitch=camera.defaultPitch;azimuth=camera.defaultAzimuth};fit(true)}
         else if(resetSpatial){opening=null;pitch=camera.defaultPitch;azimuth=camera.defaultAzimuth;fit(true)}
         else if(orientationChanged&&camera.preview){opening=null;pitch=camera.defaultPitch;azimuth=camera.defaultAzimuth;fit(true)}
@@ -157,6 +164,59 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     }
     fun resetView(){opening=null;interior?.let{interiorAzimuth=PI/2;interiorPitch=it.pitch;interiorFov=it.fov;return};pitch=camera.defaultPitch;azimuth=camera.defaultAzimuth;fit(true)}
     fun resetMap(){selected=null;resetView()}
+    fun setPlannerOverview(enabled:Boolean,reduceMotion:Boolean=false){
+        if(interior!=null||camera.preview)return
+        if(enabled){
+            if(plannerSaved!=null)return
+            plannerSaved=frame
+            val fromTarget=target;val fromDist=distance;val fromPitch=pitch;val fromAzimuth=azimuth
+            selected=null;fit(true)
+            val toTarget=camera.target
+            val toDist=(fitted*0.66).coerceIn(minimum,maximum)
+            val toPitch=(56.0*PI/180.0).coerceIn(camera.minPitch,64*PI/180)
+            val toAzimuth=fromAzimuth
+            if(reduceMotion){
+                opening=null;target=toTarget;moveToDistance(toDist);pitch=toPitch;azimuth=toAzimuth
+            } else {
+                opening=CameraTransition(fromTarget,toTarget,fromDist,toDist,fromPitch,toPitch,fromAzimuth,toAzimuth,460_000_000L,arcLift=0.0,isOpening=false)
+                target=fromTarget;moveToDistance(fromDist);pitch=fromPitch;azimuth=fromAzimuth
+            }
+        } else {
+            val saved=plannerSaved?:return
+            plannerSaved=null
+            val fromTarget=target;val fromDist=distance;val fromPitch=pitch;val fromAzimuth=azimuth
+            selected=saved.selected?.takeIf{id->targets.any{it.id==id}}
+            fit(false)
+            val toTarget=saved.target
+            val toDist=saved.distance.coerceIn(minimum,maximum)
+            val toPitch=saved.pitch.coerceIn(camera.minPitch,64*PI/180)
+            val toAzimuth=saved.azimuth
+            if(reduceMotion){
+                opening=null;target=toTarget;moveToDistance(toDist);pitch=toPitch;azimuth=toAzimuth
+            } else {
+                opening=CameraTransition(fromTarget,toTarget,fromDist,toDist,fromPitch,toPitch,fromAzimuth,toAzimuth,420_000_000L,arcLift=0.0,isOpening=false)
+                target=fromTarget;moveToDistance(fromDist);pitch=fromPitch;azimuth=fromAzimuth
+            }
+        }
+    }
+    fun panGround(dx:Double,dy:Double){
+        require(dx.isFinite()&&dy.isFinite())
+        opening=null
+        if(interior!=null)return
+        val scale=distance*0.0017
+        val rightX=sin(azimuth);val rightZ=-cos(azimuth)
+        val fwdX=-cos(azimuth);val fwdZ=-sin(azimuth)
+        val nx=(target.x-rightX*dx*scale+fwdX*dy*scale).coerceIn(-116.0,116.0)
+        val nz=(target.z-rightZ*dx*scale+fwdZ*dy*scale).coerceIn(-116.0,116.0)
+        target=BlockPoint(nx,target.y,nz)
+    }
+    fun intersectGround(x:Double,y:Double,width:Int,height:Int,planeY:Double=0.5):BlockPoint? {
+        val r=ray(x,y,width,height)
+        if(abs(r.direction.y)<1e-4)return null
+        val t=(planeY-r.origin.y)/r.direction.y
+        if(!t.isFinite()||t<=0.0)return null
+        return BlockPoint(r.origin.x+r.direction.x*t,planeY,r.origin.z+r.direction.z*t)
+    }
     fun drag(dx:Double,dy:Double){require(dx.isFinite()&&dy.isFinite());opening=null;if(interior!=null){interiorAzimuth+=dx*.006;interiorPitch=(interiorPitch+dy*.0045).coerceIn(-65*PI/180,68*PI/180);return};azimuth+=dx*.011;pitch=(pitch+dy*.0045).coerceIn(camera.minPitch,64*PI/180)}
     fun pinch(previous:Double,current:Double,centerDelta:Double=0.0){
         require(listOf(previous,current,centerDelta).all{it.isFinite()}&&previous>0&&current>0)

@@ -3,7 +3,7 @@ package com.blockcolc.world.generation
 import java.util.concurrent.CancellationException
 import kotlin.math.*
 
-data class TerrainOptions(val environment:WorldEnvironment=WorldEnvironment.FLOATING,val worldSeed:String="world-default",val generation:Int=4,val refinedFar:Boolean?=null)
+data class TerrainOptions(val environment:WorldEnvironment=WorldEnvironment.FLOATING,val worldSeed:String="world-default",val generation:Int=4,val refinedFar:Boolean?=null,val stamps:List<TerrainStampSpec> = emptyList())
 
 /** Current V4 generator, independent of a renderer, database or fixed world
  * fixture. Generation owns temporary fields and publishes only a full mesh. */
@@ -19,9 +19,9 @@ object SteppedTerrain {
         val seed=SourceNumbers.fnv32(options.worldSeed).toInt();val profile=TerrainProfiles.forEnvironment(options.environment,radius,options.refinedFar)
         val ground={x:Double,z:Double->SettlementSupport.groundHeightAt(x,z,options.environment,p,extra)}
         return when(profile) {
-            is TerrainProfile.Floating->floating(radius,seed,profile,ground,::checkpoint)
-            is TerrainProfile.Regional->regional(p,r,extra,radius,seed,profile,ground,options.environment==WorldEnvironment.COAST,::checkpoint)
-            is TerrainProfile.Ocean->OceanTerrainGenerator.generate(p,r,extra,radius,seed,profile,ground,::checkpoint)
+            is TerrainProfile.Floating->floating(p,radius,seed,profile,ground,options.stamps,::checkpoint)
+            is TerrainProfile.Regional->regional(p,r,extra,radius,seed,profile,ground,options.environment==WorldEnvironment.COAST,options.stamps,::checkpoint)
+            is TerrainProfile.Ocean->OceanTerrainGenerator.generate(p,r,extra,radius,seed,profile,ground,options.stamps,::checkpoint)
         }
     }
     private fun radius(placements:List<VillagePlacement>,roads:List<RoadCell>,pads:List<TerrainPad>,minimum:Position2?):Double {
@@ -50,9 +50,10 @@ object SteppedTerrain {
         val required=ceil((edge+3)/.98)
         return if(required>radius(placements,roads,pads,existing))Position2(required,required) else existing
     }
-    private fun floating(radius:Double,seed:Int,profile:TerrainProfile.Floating,ground:(Double,Double)->Double,checkpoint:()->Unit):TerrainMesh {
+    private fun floating(placements:List<VillagePlacement>,radius:Double,seed:Int,profile:TerrainProfile.Floating,ground:(Double,Double)->Double,stamps:List<TerrainStampSpec>,checkpoint:()->Unit):TerrainMesh {
         require(ceil(radius)<Int.MAX_VALUE)
-        val cells=LinkedHashMap<TerrainBucket,Double>();var minimum=Double.POSITIVE_INFINITY;var maximum=Double.NEGATIVE_INFINITY
+        val stampField=if(stamps.isEmpty())null else TerrainStampField(stamps,placements,WorldEnvironment.FLOATING,ground)
+        val cells=LinkedHashMap<TerrainBucket,TerrainSample>();var minimum=Double.POSITIVE_INFINITY;var maximum=Double.NEGATIVE_INFINITY
         val limit=ceil(radius).toInt();val size=profile.cellSize
         var x=-limit
         while(x<=limit) {
@@ -61,17 +62,20 @@ object SteppedTerrain {
                 val normalized=(x/radius).pow(2)+(z/radius).pow(2)
                 val noise=((TerrainMath.hash(seed,0x11,x.toDouble(),z.toDouble())%100)-50)/1500.0
                 if(normalized+noise<=1) {
-                    val height=ground(x.toDouble(),z.toDouble());cells[TerrainBucket(x,z)]=height;minimum=min(minimum,height);maximum=max(maximum,height)
+                    val base=TerrainSample(ground(x.toDouble(),z.toDouble()),TerrainMaterial.GRASS,0.0,0.0,TerrainWater.NONE)
+                    val sample=stampField?.apply(x.toDouble(),z.toDouble(),base)?:base
+                    cells[TerrainBucket(x,z)]=sample;minimum=min(minimum,sample.height);maximum=max(maximum,sample.height)
                 };z+=size
             };x+=size
         }
         val mesh=TerrainMeshBuilder(checkpoint);var visited=0
-        for((cell,height)in cells) {
+        for((cell,sample)in cells) {
             if(visited++%128==0)checkpoint()
-            val cx=cell.x.toDouble();val cz=cell.z.toDouble();val half=size/2.0;val top=height-.5
-            mesh.top(doubleArrayOf(cx-half,top,cz-half,cx-half,top,cz+half,cx+half,top,cz+half,cx+half,top,cz-half),TerrainMaterial.GRASS)
+            val cx=cell.x.toDouble();val cz=cell.z.toDouble();val half=size/2.0
+            val top=sample.height-if(sample.material==TerrainMaterial.WATER).34 else .5
+            mesh.top(doubleArrayOf(cx-half,top,cz-half,cx-half,top,cz+half,cx+half,top,cz+half,cx+half,top,cz-half),sample.material)
             for((dx,dz)in directions) {
-                val neighbor=cells[TerrainBucket(cell.x+dx*size,cell.z+dz*size)]?: -2.0
+                val neighbor=cells[TerrainBucket(cell.x+dx*size,cell.z+dz*size)]?.height?: -2.0
                 val bottom=neighbor-.5;if(bottom>=top-.01)continue
                 var cursor=bottom
                 while(cursor<top-.01) {val end=min(top,cursor+1);emitSide(mesh,cx,cz,half,dx,dz,if(cursor+.5>=0)TerrainMaterial.DIRT else TerrainMaterial.STONE,cursor,end,if(dx!=0)cz-half else cx-half,if(dx!=0)cz+half else cx+half);cursor=end}
@@ -98,8 +102,8 @@ object SteppedTerrain {
         mesh.side(vertices,material)
     }
     private fun regional(placements:List<VillagePlacement>,roads:List<RoadCell>,pads:List<TerrainPad>,radius:Double,seed:Int,profile:TerrainProfile.Regional,
-        ground:(Double,Double)->Double,mosaic:Boolean,checkpoint:()->Unit):TerrainMesh {
-        val support=TerrainSupportField(placements,roads,pads,ground);val field=RegionalTerrainField(radius,seed,profile,support,roads,mosaic,checkpoint)
+        ground:(Double,Double)->Double,mosaic:Boolean,stamps:List<TerrainStampSpec>,checkpoint:()->Unit):TerrainMesh {
+        val support=TerrainSupportField(placements,roads,pads,ground);val field=RegionalTerrainField(radius,seed,profile,support,roads,mosaic,placements,stamps,checkpoint)
         val mesh=TerrainMeshBuilder(checkpoint);val metrics=TerrainMetrics(seed)
         fun addCell(x:Double,z:Double,size:Int,lod:Int) {
             val sample=field.cellAt(x,z,size);val half=size/2.0;val top=sample.height-if(sample.material==TerrainMaterial.WATER).34 else .5

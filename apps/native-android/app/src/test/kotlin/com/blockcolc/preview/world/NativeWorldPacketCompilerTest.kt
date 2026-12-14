@@ -223,7 +223,7 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
         for((index,environment)in WorldEnvironment.entries.withIndex()){
             val state=apply(base,"ConfigureWorldEnvironment","environmentStyle" to environment.wireValue)
             val world=builder.terrain(builder.prepare(WorldFacts.from(state)));val frame=compiler.prepare(WorldRequestIdentity("test.db",0,index.toLong()),world,options)
-            assertEquals(listOf("world","building:a","building:b",PacketOwners.CLOUDS,PacketOwners.PRECIPITATION,PacketOwners.SKY,PacketOwners.LIGHTNING,PacketOwners.ANIMALS,PacketOwners.INTERIOR,PacketOwners.NEIGHBOURS),frame.scene.sources.map{it.owner});assertTrue(frame.scene.sources.first().world!!.packets.size>10)
+            assertEquals(listOf("world","building:a","building:b",PacketOwners.CLOUDS,PacketOwners.PRECIPITATION,PacketOwners.SKY,PacketOwners.LIGHTNING,PacketOwners.ANIMALS,PacketOwners.INTERIOR,PacketOwners.NEIGHBOURS,PacketOwners.PLANNER),frame.scene.sources.map{it.owner});assertTrue(frame.scene.sources.first().world!!.packets.size>10)
             val empty=frame.scene.sources.single{it.owner==PacketOwners.NEIGHBOURS}
             assertNull("An unauthorised visitor contributes no geometry",empty.world)
             val harbour=frame.neighbourhood
@@ -269,6 +269,7 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
                     HouseLand.SEA -> assertTrue(checkNotNull(ground).water)
                     HouseLand.HILLSIDE -> assertTrue(p.y >= 4.5 && !checkNotNull(ground).water)
                     HouseLand.GROUND -> assertFalse(checkNotNull(ground).water)
+                    HouseLand.MAQUETTE, HouseLand.SINGLE_SKY -> fail("Settlement harbour must not emit single-building land type ${site.land}")
                 }
                 assertTrue(world.input.spatial.roads.none { kotlin.math.abs(it.x - p.x) < 3 && kotlin.math.abs(it.z - p.z) < 3 })
                 assertTrue(harbour.sites.take(slot).none {
@@ -452,7 +453,7 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
             val identity=WorldRequestIdentity("single.db",0,1)
             val maquetteLight=compiler.prepare(identity,world,options.copy(
                 narrative=WorldDisplayNarrative.SINGLE,singleBackdrop=SingleBuildingBackdrop.MAQUETTE,singleOwnerId="a",darkSurface=false))
-            assertEquals(listOf("world","building:a",PacketOwners.PRECIPITATION,PacketOwners.LIGHTNING,PacketOwners.INTERIOR),maquetteLight.scene.sources.map{it.owner})
+            assertEquals(listOf("world","building:a",PacketOwners.PRECIPITATION,PacketOwners.LIGHTNING,PacketOwners.INTERIOR,PacketOwners.NEIGHBOURS),maquetteLight.scene.sources.map{it.owner})
             assertTrue(maquetteLight.scene.camera.preview)
             assertTrue(maquetteLight.scene.post.direct)
             assertNull(maquetteLight.scene.lighting.fog)
@@ -463,14 +464,14 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
 
             val maquetteDark=compiler.prepare(identity,world,options.copy(
                 narrative=WorldDisplayNarrative.SINGLE,singleBackdrop=SingleBuildingBackdrop.MAQUETTE,singleOwnerId="b",darkSurface=true))
-            assertEquals(listOf("world","building:b",PacketOwners.PRECIPITATION,PacketOwners.LIGHTNING,PacketOwners.INTERIOR),maquetteDark.scene.sources.map{it.owner})
+            assertEquals(listOf("world","building:b",PacketOwners.PRECIPITATION,PacketOwners.LIGHTNING,PacketOwners.INTERIOR,PacketOwners.NEIGHBOURS),maquetteDark.scene.sources.map{it.owner})
             assertNotEquals(maquetteLight.spatialKey,maquetteDark.spatialKey)
             val expectedDarkClear=LinearRgb.fromSrgb(0x0B0D0C)
             assertEquals(expectedDarkClear.red,maquetteDark.scene.lighting.clearColor[0],1e-4f)
 
             val sky=compiler.prepare(identity,world,options.copy(
                 narrative=WorldDisplayNarrative.SINGLE,singleBackdrop=SingleBuildingBackdrop.SKY,singleOwnerId="a"))
-            assertEquals(listOf("world","building:a",PacketOwners.CLOUDS,PacketOwners.PRECIPITATION,PacketOwners.SKY,PacketOwners.LIGHTNING,PacketOwners.INTERIOR),
+            assertEquals(listOf("world","building:a",PacketOwners.CLOUDS,PacketOwners.PRECIPITATION,PacketOwners.SKY,PacketOwners.LIGHTNING,PacketOwners.INTERIOR,PacketOwners.NEIGHBOURS),
                 sky.scene.sources.map{it.owner})
             assertNotNull(sky.scene.environment.sky)
             assertTrue(sky.scene.camera.preview)

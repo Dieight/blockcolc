@@ -34,6 +34,9 @@ class WorldFacts private constructor(val activeProjectId:String?,val seed:String
         return WorldFacts(activeProjectId,seed,environment,terrainVersion,buildings+extra,plan)
     }
 
+    fun withPlan(override:com.blockcolc.domain.SettlementPlan):WorldFacts =
+        if (override == plan) this else WorldFacts(activeProjectId,seed,environment,terrainVersion,buildings,override)
+
     companion object {
         private fun <T> owned(values:List<T>):List<T> = Collections.unmodifiableList(values.toList())
         fun from(domain:DomainDocument):WorldFacts{

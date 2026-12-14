@@ -130,6 +130,13 @@ import kotlinx.coroutines.delay
                         worldInteraction.resetMap()
                     }
                 }
+                val openSandbox = LocalOpenSandboxPlanner.current
+                if (worldInteraction != null && !singleMode && !worldInteraction.indoors && !busy && !hasPlan && openSandbox != null) {
+                    GalleryWorldIcon(ui.text("3D 沙盘"), "cube", overSky) {
+                        NativeTactileAudio.tick(context, 1140f)
+                        openSandbox()
+                    }
+                }
                 if (worldInteraction != null && !singleMode && hasRoom) {
                     GalleryWorldIcon(ui.text(if (worldInteraction.indoors) "返回聚落" else "室内视角"), if (worldInteraction.indoors) "map" else "study", overSky) {
                         NativeTactileAudio.tick(context, 1120f)

@@ -30,6 +30,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import com.blockcolc.domain.SettlementPlan
 import com.blockcolc.presentation.RoomMount
 import com.blockcolc.presentation.RoomPresentation
 import com.blockcolc.preview.PreviewRuntime
@@ -73,6 +74,11 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
     spatialSource: String? = null,
     holdConstructionUpdates: Boolean = false,
     onBuildingPicked: (String) -> Unit = {},
+    sandboxMode: Boolean = false,
+    sandboxPanMode: Boolean = false,
+    sandboxDraftPlan: SettlementPlan? = null,
+    sandboxOverlay: PlannerOverlaySpec? = null,
+    onSandboxTap: ((Int, Int, String?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val ui = LocalNativeUi.current
@@ -87,9 +93,25 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
     // Resident replacement invalidates the sun map. Do it after the camera
     // settles; hiding a revoked layer is still immediate.
     val revealHouses = visible && (!owner.opening || houses?.lights.isNullOrEmpty())
-    LaunchedEffect(owner, harbour, houses?.account, houses?.residents, houses?.focusing, revealHouses) {
-        if (revealHouses) owner.showNeighbours(harbour.first, harbour.second, houses?.lights.orEmpty()) { slot ->
+    LaunchedEffect(owner, harbour, houses?.account, houses?.residents, houses?.focusing, revealHouses, sandboxMode) {
+        if (revealHouses) owner.showNeighbours(
+            harbour.first, harbour.second, houses?.lights.orEmpty(),
+            interactive = houses?.focusing != true && !sandboxMode,
+        ) { slot ->
             houses?.openHouse(slot, latestHouses)
+        }
+    }
+    val sandboxTapCallback by rememberUpdatedState(onSandboxTap)
+    LaunchedEffect(owner, sandboxMode, sandboxPanMode) {
+        owner.setPlannerMode(
+            enabled = sandboxMode && narrative == WorldDisplayNarrative.SETTLEMENT,
+            panMode = sandboxPanMode,
+            onTap = { gx, gz, hit -> sandboxTapCallback?.invoke(gx, gz, hit) },
+        )
+    }
+    LaunchedEffect(owner, harbour.first, sandboxMode, sandboxOverlay) {
+        if (harbour.first >= 0L) {
+            owner.showPlannerOverlay(harbour.first, if (sandboxMode) sandboxOverlay else null)
         }
     }
     val pickedCallback by rememberUpdatedState(onBuildingPicked)
@@ -245,6 +267,8 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
         singleBackdrop,
         singleOwnerId,
         darkTheme,
+        sandboxMode,
+        sandboxDraftPlan,
     ) {
         owner.atmosphere(atmosphere)
         owner.request(
@@ -260,6 +284,8 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
             singleBackdrop,
             singleOwnerId,
             darkTheme,
+            planOverride = sandboxDraftPlan.takeIf { sandboxMode && narrative == WorldDisplayNarrative.SETTLEMENT },
+            retainSurfaces = sandboxMode && narrative == WorldDisplayNarrative.SETTLEMENT,
         )
     }
     LaunchedEffect(worldColor) { owner.color(worldColor) }
@@ -304,7 +330,7 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
                 if (visible) Modifier.semantics {
                     contentDescription = ui.text("聚落世界")
                     stateDescription = ui.text(
-                        if (appearanceReady && owner.currentScene(input, effectiveQuality, buildingCondition, outlineVisibility, resourceSelection, narrative, singleBackdrop, singleOwnerId, darkTheme)) {
+                        if (appearanceReady && owner.currentScene(input, effectiveQuality, buildingCondition, outlineVisibility, resourceSelection, narrative, singleBackdrop, singleOwnerId, darkTheme, sandboxDraftPlan.takeIf { sandboxMode && narrative == WorldDisplayNarrative.SETTLEMENT }, sandboxMode && narrative == WorldDisplayNarrative.SETTLEMENT)) {
                             "世界已就绪"
                         } else {
                             "正在建造世界"

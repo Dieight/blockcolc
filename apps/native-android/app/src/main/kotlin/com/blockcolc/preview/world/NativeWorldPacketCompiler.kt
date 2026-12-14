@@ -22,13 +22,14 @@ data class WorldRenderOptions(val time:Long,val zone:String=TimeZone.getDefault(
     val aspect:Double=.75,val weather:NativeWeatherOverride?=null,val coordinates:NativeCoordinates?=null,val worldColor:SourceWorldColor=SourceWorldColor(),val atmosphere:NativeAtmosphereFacts?=null,
     val outlines:NativeOutlineVisibility=NativeOutlineVisibility.CURRENT,val resources:NativeResourceWorldAssets?=null,
     val narrative:WorldDisplayNarrative=WorldDisplayNarrative.SETTLEMENT,val singleBackdrop:SingleBuildingBackdrop=SingleBuildingBackdrop.MAQUETTE,
-    val singleOwnerId:String?=null,val darkSurface:Boolean=false) {
+    val singleOwnerId:String?=null,val darkSurface:Boolean=false,val retainSurfaces:Boolean=false) {
     init {require(aspect.isFinite()&&aspect in .1..10.0&&zone in TimeZone.getAvailableIDs())}
 }
 class NativeWorldFrame(val identity:WorldRequestIdentity,val scene:NativeGeneratedScene,val environment:NativeEnvironmentSample,val spatialKey:String,
     val terrainKey:String,val sceneryKey:String,val pendingBlockEntities:Int,val environmentContext:NativeEnvironmentContext,
     val cloudContext:NativeCloudContext,val clouds:NativeCloudPrepared,val precipitationContext:NativePrecipitationContext,val precipitation:NativePrecipitationPrepared,
-    val neighbourhood:Neighbourhood=Neighbourhood.EMPTY,val soundField:SettlementSoundField=SettlementSoundField.EMPTY)
+    val neighbourhood:Neighbourhood=Neighbourhood.EMPTY,val soundField:SettlementSoundField=SettlementSoundField.EMPTY,
+    val plannerSurfaces:TerrainSurfaceTable?=null)
 
 /** Generation-thread adapter. Root geometry survives title/note/progress-only
  * changes; every business building/reward keeps an independently replaceable
@@ -213,6 +214,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             world.rewards.map{r->val p=r.support.placement;NativeOrbitTarget("reward:${r.source.fact.rewardId}",BlockPoint(p.worldPosition.x,p.worldPosition.y,p.worldPosition.z),p.footprint.width.toDouble(),p.footprint.depth.toDouble(),(r.source.blueprint.bounds.maxY-r.source.blueprint.bounds.minY+1).toDouble())}
         inputs+=NativeInteriorCompiler.empty()
         inputs+=GuestHouses.empty
+        inputs+=PlannerOverlay.empty
         val pickIndex=com.blockcolc.preview.NativeStartupTrace.measure("packets-picking"){
             picking.prepare(if(paper)inputs.filter{it.owner!="world"} else inputs,animal!=null,cancelled)
         }
@@ -225,7 +227,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         check(cancelled);root=key to rootSource;owners.clear();owners.putAll(adopted);this.ground=world.cacheKey to ground;preparedResources.clear()
         if(storeRoot&&diskKey!=null)cache?.write(diskKey,rootSource)
         return NativeWorldFrame(request,scene,sample,world.input.spatial.key,world.cacheKey,world.sceneryKey,pendingEntities,environmentContext,cloudContext,cloud,precipitationContext,rain,
-            harbour,SettlementSoundField.from(world))
+            harbour,SettlementSoundField.from(world),if(options.retainSurfaces)world.surfaces else null)
     }
 
     /** Single-building narrative scene: renders only the active project's
@@ -357,6 +359,8 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val stormContext=NativeStormContext(target,padWidth*2.0,padDepth*2.0,cloudContext.baseY)
         inputs+=lightning.prepare(stormContext,cancelled)
         inputs+=NativeInteriorCompiler.empty()
+        inputs+=GuestHouses.empty
+        val singleHarbour=Neighbourhood.forSingle(hx,hz,maquette,options.darkSurface,paper)
 
         val targets=modelProject?.let{listOf(NativeOrbitTarget(it,BlockPoint(0.0,0.0,0.0),width,depth,height))}.orEmpty()
         val pickIndex=if(building==null)NativeWorldPickIndex.EMPTY else picking.prepare(inputs.filter{it.owner!="world"},false,cancelled)
@@ -370,7 +374,8 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             NativeStormWeather(sample.weather.thunderstorm,sample.weather.seed),stormContext,targets,pickIndex,null,arrival,singleModel,finishedFrame?.takeIf{arrival!=null})
         preparedResources.clear()
         val spatialKey="single:${options.singleBackdrop.wire}:${building?.fact?.id.orEmpty()}:${options.darkSurface}"
-        return NativeWorldFrame(request,scene,sample,spatialKey,plinthKey,"single",entityPlan?.pendingBlocks?:0,environmentContext,cloudContext,cloud,precipitationContext,rain)
+        return NativeWorldFrame(request,scene,sample,spatialKey,plinthKey,"single",entityPlan?.pendingBlocks?:0,environmentContext,cloudContext,cloud,precipitationContext,rain,
+            singleHarbour)
     }
 
     companion object {

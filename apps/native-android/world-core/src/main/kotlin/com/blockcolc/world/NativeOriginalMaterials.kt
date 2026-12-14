@@ -74,7 +74,21 @@ class NativeOriginalMaterials(private val library:OriginalMaterialLibrary=Origin
         }
         return if(side)result.copy(color=result.color.let{LinearRgb(it.red*.65f,it.green*.65f,it.blue*.65f)})else result
     }
-    fun path(state:NativeSurfaceState):NativeRenderMaterial=NativeRenderMaterial(color=LinearRgb.fromSrgb(0x9a8b72),texture=pattern(OriginalPattern.PATH)).withSurface(state,NativeSurfaceBinding(0f))
+    fun path(state:NativeSurfaceState,style:String?=null):NativeRenderMaterial {
+        val hex=when(style){
+            "dirt"->0x8b6e4e
+            "boardwalk"->0x9d7247
+            "slate"->0x5b6670
+            else->0x9a8b72
+        }
+        val pat=when(style){
+            "dirt"->OriginalPattern.SOIL
+            "boardwalk"->OriginalPattern.PLANKS
+            "slate"->OriginalPattern.STONE
+            else->OriginalPattern.PATH
+        }
+        return NativeRenderMaterial(color=LinearRgb.fromSrgb(hex),texture=pattern(pat)).withSurface(state,NativeSurfaceBinding(0f))
+    }
     fun vine(state:NativeSurfaceState):NativeRenderMaterial {
         val response=library.response(OriginalResponse.DEFAULT)
         return NativeRenderMaterial(color=LinearRgb.fromSrgb(0x3f7044),texture=pattern(OriginalPattern.FOLIAGE),roughness=response.roughness.toFloat(),metalness=response.metalness.toFloat())
