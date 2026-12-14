@@ -731,7 +731,7 @@ class NativeWorldView(
                 next.directionalShadows = nextShadows
                 next.batchSettlements = limitHiddenRows
                 try {
-                    next.loadGenerated(input)
+                    next.loadGenerated(input, replacingScene = true)
                     lightingRig.install(e, s, input.lighting, next.hasSkyBackdrop, shadowsEnabled, sceneDistance(), input.post.direct)
                 } catch (error: Throwable) {
                     try { next.close() } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }

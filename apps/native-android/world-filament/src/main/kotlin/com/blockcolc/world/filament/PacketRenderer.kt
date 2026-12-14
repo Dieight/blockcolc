@@ -143,7 +143,11 @@ class PacketRenderer(
 
     /** Native CPU generation supplies validated buffers and immutable pixels.
      * No fixture name, file, captured world or JavaScript execution is involved. */
-    fun loadGenerated(input: NativeGeneratedScene) {
+    fun loadGenerated(input: NativeGeneratedScene, replacingScene: Boolean = false) {
+        withVulkanBulkCommands(replacingScene) { loadGeneratedPackets(input) }
+    }
+
+    private fun loadGeneratedPackets(input: NativeGeneratedScene) {
         check(!closed && owners == null)
         projectionOnly = false
         val prepared = input.sources.mapNotNull { source -> source.world?.let { generatedSource(source, input.environment, input.camera, input.animals) } }
@@ -503,6 +507,7 @@ class PacketRenderer(
     }
 
     private fun attach(draw: PacketGpu, visible: Boolean, updateShadows: Boolean = true) {
+        beforeBulkPacketCommand()
         val next = visible && draw.skyVisible
         if (updateShadows && draw.packet.castShadow && draw.packet.lod?.detail != "distant") {
             directionalShadows?.setCaster(draw.entity, next, draw.staticCaster, draw.material.takeIf { draw.casterDepthOverride })
@@ -1020,6 +1025,7 @@ class PacketRenderer(
         .put("stagingDrains", gpu.stagingDrains)
 
     private fun createPacket(source: PacketSource, packet: DrawPacket, mergedRows: java.nio.ByteBuffer? = null, layer: Int = 1): PacketGpu {
+        beforeBulkPacketCommand()
         val key = source.geometryKeys[packet.geometry]
         val m = JSONObject(source.world.materials[packet.material])
         if (source.world.geometries[packet.geometry].paper) return createPaperPacket(source, packet, key, m)
@@ -1247,7 +1253,44 @@ class PacketRenderer(
         }
     }
 
+    // Filament uses the same Vulkan command ring for the staged scene and the
+    // previous scene's retirement. A full edit can enqueue several thousand
+    // native calls without another frame to flush them. Submit bounded chunks
+    // on the owner thread without a GPU wait or any intermediate presented frame.
+    private var batchingVulkanCommands = false
+    private var bulkPacketCommands = 0
+
+    private inline fun withVulkanBulkCommands(enabled: Boolean, work: () -> Unit) {
+        if (!enabled || batchingVulkanCommands || engine.backend != Engine.Backend.VULKAN) {
+            work()
+            return
+        }
+        flushVulkanBulkCommands()
+        batchingVulkanCommands = true
+        try {
+            work()
+        } finally {
+            batchingVulkanCommands = false
+            flushVulkanBulkCommands()
+        }
+    }
+
+    private fun beforeBulkPacketCommand() {
+        if (batchingVulkanCommands && ++bulkPacketCommands >= 192) flushVulkanBulkCommands()
+    }
+
+    private fun flushVulkanBulkCommands() {
+        android.os.Trace.beginSection("blockcolc-vulkan-bulk-submit")
+        try {
+            engine.flush()
+            bulkPacketCommands = 0
+        } finally {
+            android.os.Trace.endSection()
+        }
+    }
+
     private fun destroyPacket(draw: PacketGpu) {
+        beforeBulkPacketCommand()
         var failure: Throwable? = null
         fun step(work: () -> Unit) {
             try { work() } catch (error: Throwable) { if (failure == null) failure = error else failure!!.addSuppressed(error) }
@@ -1269,7 +1312,10 @@ class PacketRenderer(
     }
 
     fun close() {
-        if (closed) return
+        if (!closed) withVulkanBulkCommands(enabled = true) { closePackets() }
+    }
+
+    private fun closePackets() {
         closed = true
         var failure: Throwable? = null
         fun step(work: () -> Unit) {
