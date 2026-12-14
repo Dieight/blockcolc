@@ -500,7 +500,15 @@ class NativeWorldView(
             context.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, vulkan11)
         ) {
             try {
-                return Engine.create(Engine.Backend.VULKAN)
+                // Filament 1.56 defaults to a 3 MiB driver command ring. A
+                // dense scene replacement can also emit >3 MiB in its first
+                // render pass, even after bounded mesh uploads. Reserve room
+                // for that pass and the preceding chunk; keep GL unchanged.
+                val config = Engine.Config().apply {
+                    commandBufferSizeMB = 8
+                    minCommandBufferSizeMB = 4
+                }
+                return Engine.Builder().backend(Engine.Backend.VULKAN).config(config).build()
             } catch (error: IllegalStateException) {
                 // Filament reports Engine creation failure as IllegalStateException.
                 Log.w("BlockcolcP3", "Vulkan engine creation failed; using OpenGL", error)
