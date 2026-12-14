@@ -103,7 +103,10 @@ internal class CloudSyncEngine(
         }
         progress.stage(SyncStage.PREPARING)
         val local = runtime.cloudCapture(login.account).get()
-        val encoded = localEntries(local)
+        val fullLocal = localEntries(local)
+        val encoded = CloudSettlementWire.forCloud(fullLocal)
+        val sandboxLocalOnly = fullLocal !== encoded
+        publish { it.copy(sandboxLocalOnly = sandboxLocalOnly) }
         val previous = local.baseline
         val epoch = status.getString("epoch")
         val reset = previous != null && previous.epoch != epoch
@@ -180,7 +183,8 @@ internal class CloudSyncEngine(
         )
         if (incoming != encoded.entries || takeover) {
             progress.stage(SyncStage.ASSEMBLING)
-            val document = CloudWorkspace.joinWithAssetProgress(incoming) { key, completed, total ->
+            val applyEntries = CloudSettlementWire.forLocalApply(incoming, fullLocal.entries)
+            val document = CloudWorkspace.joinWithAssetProgress(applyEntries) { key, completed, total ->
                 assetCache.download(key, completed, total).also {
                     if (completed + 1 == total) progress.stage(SyncStage.ASSEMBLING)
                 }

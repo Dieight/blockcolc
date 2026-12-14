@@ -497,6 +497,11 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         NativeRequestError(save)
+        Text(
+            cloudText("新版沙盒细节仅保存在本机，可随本地备份导出。", "New sandbox details stay on this device and are included in local backups."),
+            style = MaterialTheme.typography.labelSmall,
+            color = mutedInk,
+        )
         if (state.board == null) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 NativeBusy(Modifier.size(22.dp))

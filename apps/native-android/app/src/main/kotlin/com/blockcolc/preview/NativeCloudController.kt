@@ -47,6 +47,7 @@ internal data class CloudView(
     val syncRetry: CloudSyncRetry = CloudSyncRetry(),
     val duration: BoundConstruction? = null,
     val showFriendHouses: Boolean = true,
+    val sandboxLocalOnly: Boolean = false,
 ) {
     val busy get() = requestBusy || receipt?.result == CloudResult.WORKING
     val syncIssue get() = syncRetry.visibleError
