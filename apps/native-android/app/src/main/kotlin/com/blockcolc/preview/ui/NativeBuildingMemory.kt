@@ -100,9 +100,11 @@ import com.blockcolc.preview.WorkspaceUiState
     var limit by remember(buildingId) { mutableIntStateOf(10) }
     NativeDisclosure(ui.text("施工日志"), expanded = expanded, onExpandedChange = { expanded = it },
         valueLabel = rows.size.toString()) {
-        for (row in rows.take(limit)) {
+        for ((index, row) in rows.take(limit).withIndex()) {
+            if (index > 0) NativeSeparator()
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                NativeText(listOfNotNull(row.date, row.title).joinToString(" · "), NativeTextRole.CAPTION, accent=true)
+                NativeText(listOfNotNull(row.date, row.title).joinToString(" · "), NativeTextRole.CAPTION,
+                    color=MaterialTheme.colorScheme.onSurfaceVariant)
                 NativeText(row.text, NativeTextRole.BODY)
             }
         }

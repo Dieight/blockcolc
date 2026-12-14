@@ -115,9 +115,8 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val key=RootKey(world.input.spatial.key,world.cacheKey,world.sceneryKey,materialState,paper)
         val cachedRoot=root?.takeIf{it.first==key}?.second
         val cache=if(paper)paperWorldCache else staticWorldCache?.takeIf{options.resources==null}
-        // Keep the original cell edges in the fast pipeline. Merging flat
-        // tops introduces long/short edge junctions that can expose sky
-        // samples as the camera moves, especially on mobile rasterizers.
+        // Keep the fast pipeline's original cells. Higher tiers remove interior
+        // geometry only: adjacent top/side boundaries retain their segments.
         val compactTerrain=compactGeometry&&!paper&&options.quality!=NativeLightingQuality.LOW
         val diskKey=cache?.key(world,materialState.ambientOcclusion,compactTerrain)
         val rootTask=batch.submit{com.blockcolc.preview.NativeStartupTrace.measure("packets-root",benchmark=true){
@@ -137,6 +136,11 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val animalTask=batch.submit{com.blockcolc.preview.NativeStartupTrace.measure("packets-animals",benchmark=true){animals.prepare(world,paper,cancelled)}}
         val cachedGround=ground?.takeIf{it.first==world.cacheKey}?.second
         val groundTask=batch.submit{com.blockcolc.preview.NativeStartupTrace.measure("packets-rain-ground",benchmark=true){cachedGround?:NativePrecipitationGround.prepare(world.surfaces,cancelled)}}
+        val harbourTask=batch.submit {
+            com.blockcolc.preview.NativeStartupTrace.measure("packets-harbour",benchmark=true) {
+                Neighbourhood.locate(world,paper,cancelled)
+            }
+        }
         val inputs=ArrayList<NativePacketSource>()
         val entityPlans=if(paper)emptyMap() else com.blockcolc.preview.NativeStartupTrace.measure("packets-entities"){entities.prepare(world.input.buildings.map{entityRequest("building:${it.fact.id}",it.recipe,it.originalGeometry,cancelled)}+
             world.rewards.map{entityRequest("reward:${it.source.fact.rewardId}",it.source.recipe,it.source.originalGeometry,cancelled)},cancelled)}
@@ -190,6 +194,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val cloudContext=cloudContext(world)
         val cloud=com.blockcolc.preview.NativeStartupTrace.measure("packets-clouds"){clouds.prepare(cloudContext,sample.weather,options.quality.cloudDensity,cancelled,paper)};inputs+=cloud.source
         val ground=groundTask()
+        val harbour=harbourTask()
         val roofs=world.input.buildings.map{building->
             val p=building.placement
             NativePrecipitationShelter(building.recipe.key,building.recipe.intact,placement(p.worldPosition,p.rotationY,p.blueprintOffset))
@@ -225,7 +230,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         check(cancelled);root=key to rootSource;owners.clear();owners.putAll(adopted);this.ground=world.cacheKey to ground;preparedResources.clear()
         if(storeRoot&&diskKey!=null)cache?.write(diskKey,rootSource)
         return NativeWorldFrame(request,scene,sample,world.input.spatial.key,world.cacheKey,world.sceneryKey,pendingEntities,environmentContext,cloudContext,cloud,precipitationContext,rain,
-            Neighbourhood.locate(world,paper),SettlementSoundField.from(world))
+            harbour,SettlementSoundField.from(world))
     }
 
     /** Single-building narrative scene: renders only the active project's
@@ -418,21 +423,21 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             }
             val moonHex=if(dark)0x8AA6CC else 0xB8CCE6
             val keyRgb=blend(rgb(weatherKeyHex),rgb(moonHex),night*0.65f)
-            val keyIntensity=(if(dark)1.62f else 1.88f)*weatherScale*(1f-night*0.34f)
+            val keyIntensity=(if(dark)1.62f else 1.88f)*weatherScale*(1f-night*0.42f)
             val hemiSkyBase=when{
                 weather.kind==NativeWeatherKind.RAIN->if(dark)0x7E96AE else 0xD8E2EC
                 weather.kind==NativeWeatherKind.SNOW->if(dark)0x9CB4CC else 0xEFF4FA
                 weather.kind in setOf(NativeWeatherKind.CLOUDY,NativeWeatherKind.MIST)->if(dark)0x8EA0AE else 0xE8EAE6
                 else->if(dark)0xA4B8CC else 0xFAF8F2
             }
-            val hemiSkyRgb=blend(rgb(hemiSkyBase),rgb(if(dark)0x5C7292 else 0xA8BAD0),night*0.55f)
+            val hemiSkyRgb=blend(rgb(hemiSkyBase),rgb(if(dark)0x5C7292 else 0xA8BAD0),night*0.58f)
             val hemiGround=rgb(if(dark)0x2B332F else 0xCFCBC1)
-            val hemiIntensity=(if(dark)1.32f else 1.24f)*(1f-night*0.24f)
+            val hemiIntensity=(if(dark)1.32f else 1.24f)*(1f-night*0.33f)
             val lights=listOf(
                 SourceLight("DirectionalLight",keyRgb,keyIntensity,keyDir,listOf(0f,0f,0f),true,listOf(0f,0f,0f),0f,0.012f),
                 SourceLight("HemisphereLight",hemiSkyRgb,hemiIntensity,listOf(0f,1f,0f),listOf(0f,0f,0f),false,hemiGround,0f,0f),
             )
-            val exposure=(if(dark)1.28f else 1.18f)*(1f-night*0.12f)*(if(weather.thunderstorm)0.92f else 1f)
+            val exposure=(if(dark)1.28f else 1.18f)*(1f-night*0.20f)*(if(weather.thunderstorm)0.92f else 1f)
             val lighting=SourceLighting(exposure=exposure,clearColor=rgb(clearHex),lights=lights,
                 shadowsEnabled=quality!=NativeLightingQuality.PAPER,pending=emptyList(),fog=null)
             val effects=SurfaceEffects(keyDir.map{-it},keyRgb,rgb(quality.coolColor),quality.faceContrast,0f)

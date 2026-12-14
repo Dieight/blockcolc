@@ -4,7 +4,7 @@ import { sunStateForLocalTime } from "../src/lighting";
 import { applyNightReadability } from "../src/night-readability";
 
 describe("shared night readability profile", () => {
-  it("lifts hemisphere fill and exposure without turning night fill into daylight white", () => {
+  it("retains cool shadow detail without raising the exposure above daylight", () => {
     const oldNight = {
       nightFactor: 1,
       hemisphereSkyColor: 0x7895b5,
@@ -16,12 +16,14 @@ describe("shared night readability profile", () => {
     expect(readable.hemisphereSkyColor).toBeGreaterThan(oldNight.hemisphereSkyColor);
     expect(readable.hemisphereGroundColor).toBeGreaterThan(oldNight.hemisphereGroundColor);
     expect(readable.hemisphereIntensity).toBeGreaterThan(oldNight.hemisphereIntensity);
-    expect(readable.exposure).toBeGreaterThan(oldNight.exposure);
+    expect(readable.exposure).toBeLessThan(oldNight.exposure);
     expect(Math.max((readable.hemisphereSkyColor >> 16) & 0xff,
       (readable.hemisphereSkyColor >> 8) & 0xff, readable.hemisphereSkyColor & 0xff)).toBeLessThan(220);
     expect(readable.nightFactor).toBe(1);
-    expect(readable.hemisphereIntensity).toBe(1.58);
-    expect(readable.exposure).toBe(1.43);
+    expect(readable.hemisphereIntensity).toBe(1.40);
+    expect(readable.exposure).toBe(1.12);
+    expect(readable.hemisphereSkyColor).toBe(0x98aec8);
+    expect(readable.hemisphereGroundColor).toBe(0x566882);
   });
 
   it("leaves full daylight unchanged and blends smoothly through twilight", () => {
@@ -37,8 +39,8 @@ describe("shared night readability profile", () => {
     const night = applyNightReadability({ ...daylight, nightFactor: 1 });
     expect(twilight.hemisphereIntensity).toBeGreaterThan(daylight.hemisphereIntensity);
     expect(twilight.hemisphereIntensity).toBeLessThan(night.hemisphereIntensity);
-    expect(twilight.exposure).toBeGreaterThan(daylight.exposure);
-    expect(twilight.exposure).toBeLessThan(night.exposure);
+    expect(twilight.exposure).toBeLessThan(daylight.exposure);
+    expect(twilight.exposure).toBeGreaterThan(night.exposure);
   });
 
   it("uses the same no-moon floor in synthetic and astronomical nights, with only a small lunar lift", () => {

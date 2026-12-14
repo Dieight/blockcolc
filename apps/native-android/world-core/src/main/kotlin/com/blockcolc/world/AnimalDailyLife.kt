@@ -27,12 +27,17 @@ class AnimalDailyLife(private val habitat: NativeAnimalHabitat) {
         roofs.remove(owner)
         if (solids.isEmpty()) return
         val choices = ArrayList<AnimalPoint>(24)
-        for (i in solids.indices step max(1, solids.size / 24)) {
+        // Guest roofs are not walking terrain. Only the flat chimney caps
+        // are safe perches; a stride can miss all of them in repeated houses.
+        val guests = owner == PacketOwners.NEIGHBOURS
+        val stride = if (guests) 1 else max(1, solids.size / 24)
+        for (i in solids.indices step stride) {
             val s = solids[i]
-            if (s.water || !s.walkable || s.maxX - s.minX < .5 || s.maxZ - s.minZ < .5) continue
+            val perchable = if (guests) s.id.endsWith(":chimney") else s.walkable
+            if (s.water || !perchable || s.maxX - s.minX < .5 || s.maxZ - s.minZ < .5) continue
             choices += AnimalPoint((s.minX+s.maxX) / 2, s.maxY, (s.minZ+s.maxZ) / 2)
         }
-        if (choices.isNotEmpty()) roofs[owner] = choices.sortedByDescending { it.y }.take(4)
+        if (choices.isNotEmpty()) roofs[owner] = if (guests) choices.take(16) else choices.sortedByDescending { it.y }.take(4)
     }
 
     fun perch(a: NativeAnimalAgent, agents: List<NativeAnimalAgent>, random: Double): AnimalPoint? {

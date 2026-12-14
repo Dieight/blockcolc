@@ -179,7 +179,9 @@ test('a dense legal 60-cubed blueprint travels over HTTP, deduplicates and survi
   const headers={authorization:'Bearer '+login.token,'content-type':'application/json'};
   const put=()=>fetch(base+'/v1/assets/'+key,{method:'PUT',headers,body:wire});
   assert.equal((await put()).status,200);assert.equal((await put()).status,200);
-  const downloaded=await fetch(base+'/v1/assets/'+key,{headers});assert.equal(downloaded.status,200);assert.equal(sha(await downloaded.text()),key);
+  const downloaded=await fetch(base+'/v1/assets/'+key,{headers});assert.equal(downloaded.status,200);
+  assert.equal(downloaded.headers.get('content-length'),String(Buffer.byteLength(wire)));
+  assert.equal(sha(await downloaded.text()),key);
   push(store,session,entries);store.capture(session.user);const oldEpoch=store.head(session.user).epoch;
   push(store,session,splitDomain(note(domain,'after-backup','later edit')).entries,entries);
   const restored=store.restore(session,{revision:store.head(session.user).revision,requestId:'large-restore-12345678'});

@@ -39,10 +39,12 @@ class CloudTransport private constructor(context:Context,private val base:String
         val trust=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply{init(roots)}
         SSLContext.getInstance("TLS").apply{init(null,trust.trustManagers,null)}.socketFactory
     }
-    fun request(path:String,method:String="GET",token:String?=null,body:String?=null,timeoutMillis:Long=totalTimeoutMillis):JSONObject =
-        JSONObject(text(path,method,token,body,timeoutMillis))
+    fun request(path:String,method:String="GET",token:String?=null,body:String?=null,timeoutMillis:Long=totalTimeoutMillis,
+        transfer:CloudTransfer?=null):JSONObject =
+        JSONObject(text(path,method,token,body,timeoutMillis,transfer=transfer))
     fun text(path:String,method:String="GET",token:String?=null,body:String?=null,timeoutMillis:Long=totalTimeoutMillis,
-        maxResponseChars:Long=110L*1024*1024, bind:((HttpsURLConnection)->Boolean)?=null, release:((HttpsURLConnection)->Unit)?=null):String {
+        maxResponseChars:Long=110L*1024*1024, bind:((HttpsURLConnection)->Boolean)?=null, release:((HttpsURLConnection)->Unit)?=null,
+        transfer:CloudTransfer?=null):String {
         require(path.startsWith("/v1/")||path=="/healthz")
         require(timeoutMillis in 1000..600000)
         require(maxResponseChars in 1..110L*1024*1024)
@@ -63,15 +65,24 @@ class CloudTransport private constructor(context:Context,private val base:String
         try {
             if(body!=null){connection.doOutput=true;connection.setRequestProperty("Content-Type","application/json; charset=utf-8")
                 // No second 100 MiB UTF-8 byte array retained next to the wire.
-                connection.setChunkedStreamingMode(65536);connection.outputStream.writer(Charsets.UTF_8).use{it.write(body)}}
+                connection.setChunkedStreamingMode(65536)
+                val output=connection.outputStream
+                (transfer?.writer(output) ?: output).writer(Charsets.UTF_8).use{it.write(body)}
+            }
+            transfer?.awaitingResponse?.invoke()
             val status=connection.responseCode
-            val input=if(status in 200..299)connection.inputStream else connection.errorStream
+            val input=if(status in 200..299){
+                val raw=connection.inputStream
+                transfer?.reader(raw,connection.getHeaderField("Content-Length"),connection.contentEncoding,
+                    connection.getHeaderField("Transfer-Encoding")) ?: raw
+            }else connection.errorStream
             val result=input?.bufferedReader(Charsets.UTF_8)?.use{reader->
                 val out=StringBuilder();val buffer=CharArray(32768);var n=reader.read(buffer)
                 while(n>=0){require(out.length.toLong()+n<=maxResponseChars){"CLOUD_RESPONSE_TOO_LARGE"};out.append(buffer,0,n);n=reader.read(buffer)};out.toString()
             }.orEmpty()
             if(status !in 200..299){val error=runCatching{JSONObject(result)}.getOrNull();throw CloudFailure(error?.optString("error")?.takeIf{it.isNotEmpty()}?:"HTTP_$status",error?.optJSONObject("details"))}
             if(expired.get())throw CloudFailure("REQUEST_TIMEOUT")
+            transfer?.decoding?.invoke()
             return result
         }catch(error:Exception){if(expired.get())throw CloudFailure("REQUEST_TIMEOUT")else throw error}
         finally{deadline.cancel(false);release?.invoke(connection);connection.disconnect()}

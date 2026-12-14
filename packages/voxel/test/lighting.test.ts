@@ -69,7 +69,7 @@ describe('local sun path', () => {
     expect(night.intensity).toBeGreaterThan(0.9);
     expect(night.intensity).toBeLessThan(1);
     expect(night.nightFactor).toBeGreaterThan(0.95);
-    expect(night.exposure).toBeGreaterThanOrEqual(1.28);
+    expect(night.exposure).toBeCloseTo(1.12, 6);
     expect(night.hemisphereIntensity).toBeGreaterThanOrEqual(1.24);
     expect(night.moonVisibility).toBeGreaterThan(0.95);
     expect(night.starVisibility).toBeGreaterThan(0.95);
@@ -82,10 +82,13 @@ describe('local sun path', () => {
     expect(dawn.phase).toBe('dawn');
     expect(dawn.color).not.toBe(noon.color);
     expect(dawn.skyColor).not.toBe(noon.skyColor);
-    // v2.1 lifts night/twilight fill and exposure for readability; daytime
-    // stays brighter through direct sunlight rather than artificial fill.
+    // The brief warm dawn still has soft fill. Exposure at sunrise
+    // lies between the noon and midnight endpoints.
     expect(dawn.hemisphereIntensity).toBeGreaterThan(noon.hemisphereIntensity);
     expect(dawn.exposure).toBeGreaterThan(noon.exposure);
+    const sunrise = sunStateForLocalTime(new Date(2026, 6, 24, 6));
+    expect(sunrise.exposure).toBeLessThan(noon.exposure);
+    expect(sunrise.exposure).toBeGreaterThan(sunStateForLocalTime(new Date(2026, 6, 24, 2)).exposure);
     expect(noon.intensity).toBeGreaterThan(dawn.intensity);
     expect(dawn.skyHorizonColor).not.toBe(noon.skyHorizonColor);
     expect(dawn.cloudColor).not.toBe(noon.cloudColor);

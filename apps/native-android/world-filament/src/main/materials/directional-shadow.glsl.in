@@ -33,8 +33,14 @@
     }
     #endif
 
+    // Set after the manual fog/direct-color evaluateMaterial() pass so
+    // Filament's outer evaluation skips a redundant second PCF + BRDF pass.
+    // Private to the current fragment invocation, never shared across frames.
+    bool bcFogEvaluated = false;
+
     vec3 surfaceShading(const MaterialInputs material, const ShadingData surface, const LightData light) {
     #if defined(VARIANT_HAS_DIRECTIONAL_LIGHTING) || defined(VARIANT_HAS_DYNAMIC_LIGHTING)
+        if (bcFogEvaluated) return vec3(0.0);
         float NoL = saturate(light.NdotL);
         if (NoL <= 0.0) return vec3(0.0);
         vec3 hv = getWorldViewVector() + light.l;

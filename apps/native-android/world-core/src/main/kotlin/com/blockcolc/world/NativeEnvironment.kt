@@ -36,8 +36,8 @@ object NativeEnvironment {
     private fun unit(value:Double?,fallback:Double)=if(value==null||!value.isFinite())fallback else value.coerceIn(0.0,1.0)
     private fun readability(state:NativeSunState,lunarInfluence:Double=0.0):NativeSunState {
         val amount=smooth(.05,.95,state.nightFactor);val moon=unit(lunarInfluence,0.0)
-        return state.copy(hemisphereSkyColor=color(state.hemisphereSkyColor,0x9fb4cc,amount),hemisphereGroundColor=color(state.hemisphereGroundColor,0x65768b,amount),
-            hemisphereIntensity=mix(state.hemisphereIntensity,1.58,amount)+moon*amount*.04,exposure=mix(state.exposure,1.43,amount)+moon*amount*.02)
+        return state.copy(hemisphereSkyColor=color(state.hemisphereSkyColor,0x98aec8,amount),hemisphereGroundColor=color(state.hemisphereGroundColor,0x566882,amount),
+            hemisphereIntensity=mix(state.hemisphereIntensity,1.40,amount)+moon*amount*.04,exposure=mix(state.exposure,1.12,amount)+moon*amount*.02)
     }
     fun localSun(time:Long,zone:TimeZone=TimeZone.getDefault()):NativeSunState {
         val date=Calendar.getInstance(zone,Locale.ROOT).apply{timeInMillis=time};val hour=date.get(Calendar.HOUR_OF_DAY)+date.get(Calendar.MINUTE)/60.0+date.get(Calendar.SECOND)/3600.0

@@ -1,5 +1,6 @@
 package com.blockcolc.preview.ui
 
+import android.view.WindowManager.LayoutParams as WindowParams
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -377,9 +378,14 @@ import kotlin.math.roundToInt
                 // Rendered below over the live 3D world as a dedicated liquid-glass picker.
                 Spacer(Modifier.size(0.dp))
             } else if (pool != null) {
+                if (active) ReportImeViewport(view)
                 NativeGlass(s.preferences.focusGlassTransparency, panel.then(if (wide) Modifier else Modifier.heightIn(max = reportMax)).onGloballyPositioned { onPanelTop(it.positionInRoot().y.roundToInt()) }) {
                     Column(
-                        Modifier.fillMaxWidth().windowInsetsPadding(focusInsets).then(panelMotion).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 16.dp),
+                        // NativeApp already consumes IME space outside this panel.
+                        Modifier.fillMaxWidth().windowInsetsPadding(focusInsets)
+                            .testTag("report-scroll-viewport")
+                            .then(panelMotion).verticalScroll(rememberScrollState())
+                            .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         NativeReportPanel(pool, reportPending, delivered, onSubmit, onPartialHabit = onPartialHabit, onNextBlueprint = onNextBlueprint, partialPending = partialHabitPending)
@@ -388,7 +394,7 @@ import kotlin.math.roundToInt
             } else {
                 NativeGlass(
                     s.preferences.focusGlassTransparency,
-                    panel.then(if (wide) Modifier else Modifier.height(focusPanelHeight)).testTag("formal-minimal-panel").onGloballyPositioned { onPanelTop(it.positionInRoot().y.roundToInt()) }.then(reveal),
+                    panel.then(if (wide) Modifier else Modifier.height(focusPanelHeight)).testTag("formal-minimal-panel").onGloballyPositioned { onPanelTop(it.positionInRoot().y.roundToInt()) }.then(if (LocalGlassFriends.current?.state?.visible == true) Modifier else reveal),
                 ) {
                     NativeTimerImmersivePanel(
                         s = s,
@@ -490,11 +496,6 @@ import kotlin.math.roundToInt
                 minimal && !s.busy -> noteNotice
                 else -> null
             }
-            if (notice == null && memory == null && pool == null && minimalHabitPickerId == null &&
-                !projectSheetOpen && !subtaskSheetOpen && LocalNativeBackdrop.current?.opening != true
-            ) {
-                NativeFriendLantern(wide, wideWorld, immersive)
-            }
             if (notice != null) {
                 NativeTimerNotice(
                     message = notice,
@@ -536,4 +537,37 @@ import kotlin.math.roundToInt
         onDismiss = { subtaskSheetOpen = false },
         onSelectTask = onSelectTask,
     )
+}
+
+/** On R+ Compose receives the IME insets directly. Android's implicit adjustPan
+ * otherwise shifts the entire window a second time toward the old caret.
+ * Keep pre-R's compatibility insets and every other screen's policy intact. */
+@Composable private fun ReportImeViewport(view: android.view.View) {
+    if (android.os.Build.VERSION.SDK_INT < 30) return
+    DisposableEffect(view) {
+        val window = generateSequence(view.context) { (it as? android.content.ContextWrapper)?.baseContext }
+            .filterIsInstance<android.app.Activity>().firstOrNull()?.window
+            ?: return@DisposableEffect onDispose {}
+        val mask = WindowParams.SOFT_INPUT_MASK_ADJUST
+        val previous = window.attributes.softInputMode and mask
+        if (previous == WindowParams.SOFT_INPUT_ADJUST_NOTHING) return@DisposableEffect onDispose {}
+        setWindowSoftInputAdjust(window, WindowParams.SOFT_INPUT_ADJUST_NOTHING)
+        onDispose {
+            if ((window.attributes.softInputMode and mask) == WindowParams.SOFT_INPUT_ADJUST_NOTHING) {
+                // ViewRootImpl keeps the last resolved mode when handed UNSPECIFIED.
+                // This Compose window has no platform scroll container: its default is PAN.
+                if (previous == WindowParams.SOFT_INPUT_ADJUST_UNSPECIFIED) {
+                    setWindowSoftInputAdjust(window, WindowParams.SOFT_INPUT_ADJUST_PAN)
+                }
+                setWindowSoftInputAdjust(window, previous)
+            }
+        }
+    }
+}
+
+@android.annotation.SuppressLint("WrongConstant") // Preserves state/nav bits while replacing SOFT_INPUT_MASK_ADJUST.
+private fun setWindowSoftInputAdjust(window: android.view.Window, adjustMode: Int) {
+    window.attributes = window.attributes.apply {
+        softInputMode = (softInputMode and WindowParams.SOFT_INPUT_MASK_ADJUST.inv()) or adjustMode
+    }
 }

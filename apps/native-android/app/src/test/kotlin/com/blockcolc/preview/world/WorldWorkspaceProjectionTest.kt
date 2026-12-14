@@ -82,6 +82,55 @@ class WorldWorkspaceProjectionTest {
         assertTrue(writer.commands.isEmpty())
     }
 
+    @Test fun confirmationCannotActOnAnotherFocusOrItsAutomaticSuccessor() {
+        val first=timer.copy(surface=TimerSurface.FOCUS,planId="p1",mode=PlanMode.ROUNDS,totalRounds=2,
+            mayCancelRunning=true,deadline=com.blockcolc.domain.DomainTime.format(now+60_000))
+        val active=state.copy(timer=first,planId=first.planId)
+        val menu=click("open/end",active).draft
+        val reasons=click("end/interrupt",active,menu).draft
+        val question=click("reason/fatigue",active,reasons).draft
+        for (next in listOf(first.copy(planId="p2"), first.copy(surface=TimerSurface.REST),
+            first.copy(completedRounds=1), first.copy(deadline=com.blockcolc.domain.DomainTime.format(now+120_000)),
+            first.copy(extensionStartedAt=com.blockcolc.domain.DomainTime.format(now)))) {
+            val result=click("confirm/yes",active.copy(timer=next,planId=next.planId),question)
+            assertEquals("",result.draft.section)
+            assertNull(result.draft.focusBoundary)
+            assertTrue(writer.commands.isEmpty())
+        }
+        val back=click("back",active,question).draft
+        assertEquals("reasons",back.section)
+        val retry=click("reason/task-blocked",active,back).draft
+        click("confirm/yes",active.copy(timer=first.copy(remainingMs=1_000)),retry)
+        assertEquals(FocusDecision.Interrupt(FocusEndReason.BLOCKED),writer.commands.single())
+    }
+
+    @Test fun finishingOvertimeNeverOffersTheCoordinatorAnInvalidInterruption() {
+        val extension=timer.copy(surface=TimerSurface.FOCUS,planId="x",mode=PlanMode.ROUNDS,
+            extensionStartedAt=com.blockcolc.domain.DomainTime.format(now))
+        val s=state.copy(timer=extension,planId=extension.planId)
+        val menu=click("open/end",s).draft
+        val entries=WorldWorkspaceProjection.scene("timer",s,menu,now).objects.map { it.action }
+        assertTrue("end/complete" in entries)
+        assertFalse("end/interrupt" in entries || "end/cancel" in entries)
+        val confirmation=click("end/complete",s,menu).draft
+        click("confirm/yes",s,confirmation)
+        assertEquals(FocusDecision.FinishExtension,writer.commands.single())
+    }
+
+    @Test fun cancellingDeletionKeepsTheConstructionParentByButtonAndSystemBack() {
+        for (action in listOf("back","confirm/no")) {
+            val tasks=draft.copy(section="subtasks",returnSection="project",project="p")
+            val detail=click("inspect-task/t",state,tasks,"tasks").draft
+            val confirmation=click("subtask/delete",state,detail,"tasks").draft
+            val cancelled=click(action,state,confirmation,"tasks").draft
+            val list=click("back",state,cancelled,"tasks").draft
+            assertEquals("subtasks",list.section)
+            assertEquals("project",list.returnSection)
+            assertEquals("project",click("back",state,list,"tasks").draft.section)
+            assertTrue(writer.commands.isEmpty())
+        }
+    }
+
     @Test fun leavingBreakControlsForClassicReturnsToTheSameRunningClock(){
         val t=timer.copy(surface=TimerSurface.REST,planId="same-plan",mode=PlanMode.MARATHON,totalRounds=2,
             taskTitle="Roof",deadline=com.blockcolc.domain.DomainTime.format(now+120000))

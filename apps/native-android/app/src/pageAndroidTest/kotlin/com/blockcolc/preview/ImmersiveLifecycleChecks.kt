@@ -164,10 +164,26 @@ internal fun checkWorldLifecycle(test: ImmersivePageInstrumentation) {
                 check(!battery.contains("UPDATES STOPPED")) { "An existing simulated charging state is in use; use a fresh test device" }
                 shell("cmd battery unplug")
                 unpluggedByTest = true
+                // AVDs send the charging broadcast asynchronously. PowerManager
+                // ignores a saver request while it still considers AC connected.
+                await("emulator power service observed unplug") {
+                    shell("dumpsys power").contains("mIsPowered=false")
+                }
+                SystemClock.sleep(1000)
             }
             shell("cmd power set-mode 1")
         }
         await("system battery saver") { power.isPowerSaveMode }
+        // Battery Saver may also change uiMode on Android 15. The window and
+        // surface are then recreated. Verify the same project and live controls
+        // on the replacement surface before measuring a stationary scene clock.
+        val appliedAt=SystemClock.elapsedRealtime()
+        await("saver restored the interactive saved project", 90_000) {
+            SystemClock.elapsedRealtime()-appliedAt>=1_600 &&
+                runCatching { readyAtProject() && controlsVisible() && !frame().getBoolean("sceneMotionEnabled") }
+                    .getOrDefault(false)
+        }
+        receipt.put("afterSaverConfig",shotReceipt(frame()))
         verifyStill("systemSaver")
         rotate("manualInSaver")
         returnToClock("restoredInSaver")

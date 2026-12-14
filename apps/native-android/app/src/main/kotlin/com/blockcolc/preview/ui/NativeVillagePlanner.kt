@@ -2,6 +2,7 @@ package com.blockcolc.preview.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
@@ -15,11 +16,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
@@ -225,7 +228,7 @@ private enum class Tool { HOUSE, LOT, HUB }
             }
             NativeIconAction(ui.text("缩小地图"),"minus",{radius=min(160,radius+16)},enabled=radius<160)
             NativeIconAction(ui.text("放大地图"),"plus",{radius=max(24,radius-16)},enabled=radius>24)
-            if(tool==Tool.HOUSE) NativeIconAction(ui.text("旋转 90°"),"reset",{turns=(turns+1)%4},enabled=!locked)
+            if(tool==Tool.HOUSE) NativeIconAction(ui.text("旋转 90°"),"rotate",{turns=(turns+1)%4},enabled=!locked)
         }
     }
     val proposed = if(!valid) null else when(tool) {
@@ -275,8 +278,8 @@ private enum class Tool { HOUSE, LOT, HUB }
                     select(plot)
                     radius=maxOf(radius,abs(plot.x)+ceil(plot.width/2).toInt()+4,abs(plot.z)+ceil(plot.depth/2).toInt()+4).coerceAtMost(160)
                 }
-                NativeIconAction(ui.text("上一栋"),"chevron",{step(-1)},Modifier.graphicsLayer{rotationZ=90f},enabled=!locked)
-                NativeIconAction(ui.text("下一栋"),"chevron",{step(1)},Modifier.graphicsLayer{rotationZ=-90f},enabled=!locked)
+                NativeIconAction(ui.text("上一栋"),"chevron",{step(-1)},enabled=!locked,iconRotation=90f)
+                NativeIconAction(ui.text("下一栋"),"chevron",{step(1)},enabled=!locked,iconRotation=-90f)
             }
         }
     }
@@ -340,9 +343,9 @@ private enum class Tool { HOUSE, LOT, HUB }
         }
     }
     if(editLot) {
-        NativeSegments(listOf("any" to ui.text("不限"),"finite" to ui.text("普通任务"),"habit" to ui.text("习惯任务")),lotType,{lotType=it})
-        NativeSegments(listOf(13,21,33,49).map{it to "$it×$it"},lotSize,{lotSize=it})
-        NativeTextEntry(ui.text("地块名称（可选）"),name,{if(it.text.length<=32)name=it})
+        NativeSegments(listOf("any" to ui.text("不限"),"finite" to ui.text("普通任务"),"habit" to ui.text("习惯任务")),lotType,{lotType=it},enabled=!locked)
+        NativeSegments(listOf(13,21,33,49).map{it to "$it×$it"},lotSize,{lotSize=it},enabled=!locked)
+        NativeTextEntry(ui.text("地块名称（可选）"),name,{if(it.text.length<=32)name=it},enabled=!locked)
     }
     if(!applyBesideMap) applyChange()
 }
@@ -361,7 +364,9 @@ private enum class Tool { HOUSE, LOT, HUB }
         val unit=min(width,height).coerceAtLeast(1)/(2f*radius)
         return ((p.x-width/2f)/unit).roundToInt() to ((p.y-height/2f)/unit).roundToInt()
     }
+    val dots=remember(radius,colors.onSurface) { plannerGrid(radius,colors.onSurface) }
     Canvas(modifier.background(colors.surfaceVariant.copy(alpha=.58f))
+        .border(1.dp,colors.outlineVariant).then(dots)
         .testTag("village-map").semantics {
             contentDescription=label
             if(board.roads.isEmpty()) stateDescription=routing
@@ -388,8 +393,8 @@ private enum class Tool { HOUSE, LOT, HUB }
         fun spot(x:Int,z:Int) = center+Offset(x*unit,z*unit)
         val dash=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))
         clipRect(0f,0f,size.width,size.height) {
-            for(i in -2*radius..2*radius step 4) for(j in -radius..radius step 4) {
-                drawRect(colors.onSurface.copy(alpha=if(i==0 || j==0).35f else .10f),spot(i,j),Size(1.dp.toPx(),1.dp.toPx()))
+            fun marker(tint:Color,point:Offset,side:Float) {
+                drawRect(tint,point-Offset(side,side)*.5f,Size(side,side))
             }
             val roadColor=colors.onSurfaceVariant.copy(alpha=.42f)
             for(cell in board.roads) drawRect(roadColor,spot(cell.x,cell.z)-Offset(unit,unit)*.5f,Size(unit+.6f,unit+.6f))
@@ -426,20 +431,54 @@ private enum class Tool { HOUSE, LOT, HUB }
                 val shade=if(p.plot.index in board.plan.sites)colors.primary else colors.onSurfaceVariant
                 cell(spot(p.x,p.z),p.width,p.depth,shade,false)
                 if(min(p.width,p.depth)*unit>=12.dp.toPx())roof(spot(p.x,p.z),p.width,p.depth,shade)
-                drawCircle(colors.surface,1.8.dp.toPx(),spot(p.placement.entrance.x,p.placement.entrance.z))
+                marker(colors.surface,spot(p.placement.entrance.x,p.placement.entrance.z),4.dp.toPx())
             }
             val tint=if(valid) colors.primary else colors.error
             val pos=spot(x,z)
             cell(pos,w,d,tint,true)
-            if(tool!=Tool.HOUSE)drawCircle(tint,3.dp.toPx(),pos)
+            if(tool!=Tool.HOUSE)marker(tint,pos,6.dp.toPx())
             if(tool==Tool.HOUSE){
                 val angle=turns*PI/2
                 val door=pos+Offset((sin(angle)*w*.5*unit).toFloat(),(cos(angle)*d*.5*unit).toFloat())
                 drawLine(tint,pos,door,1.5.dp.toPx())
                 if(min(w,d)*unit>=16.dp.toPx())roof(pos,w,d,tint)
-                else drawCircle(tint,3.dp.toPx(),pos)
+                else marker(tint,pos,6.dp.toPx())
                 drawRect(tint,door-Offset(3.dp.toPx(),3.dp.toPx()),Size(6.dp.toPx(),6.dp.toPx()))
             }
         }
+    }
+}
+
+/** Zoom and viewport size affect the dot grid, dragging a house does not.
+ * Batch the two ink levels without an Offset object or draw call per dot. */
+private fun plannerGrid(radius:Int,ink:Color)=Modifier.drawWithCache {
+    val increment=size.minDimension.coerceAtLeast(1f)*2f/radius
+    val dx=floor(size.width*.5f/increment).toInt()
+    val dy=floor(size.height*.5f/increment).toInt()
+    val dots=FloatArray(2*(2*dx)*(2*dy))
+    val axes=FloatArray(2*(2*dx+2*dy+1))
+    var a=0
+    var b=0
+    for(i in -dx..dx) for(j in -dy..dy) {
+        val x=size.width*.5f+i*increment
+        val y=size.height*.5f+j*increment
+        if(i==0 || j==0) {
+            axes[a++]=x
+            axes[a++]=y
+        } else {
+            dots[b++]=x
+            dots[b++]=y
+        }
+    }
+    val stroke=1.dp.toPx()
+    fun brush(opacity:Float)=Paint().apply {
+        color=ink.copy(alpha=opacity)
+        strokeWidth=stroke
+    }
+    val grid=brush(.10f)
+    val axis=brush(.35f)
+    onDrawBehind {
+        drawContext.canvas.drawRawPoints(PointMode.Points,dots,grid)
+        drawContext.canvas.drawRawPoints(PointMode.Points,axes,axis)
     }
 }

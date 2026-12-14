@@ -315,8 +315,9 @@ private fun checkFrostedSettings(test: ImmersivePageInstrumentation,evidence: Wo
     waitForVisual("native settings within one world glass region") { test.find("界面风格", "Interface style") != null && glassRegions() == 1 }
     evidence.still("settings-index")
     press("界面风格说明", "About Interface style")
-    waitForVisual("settings explanatory page reuses the same glass region") {
-        test.labelsOnScreen().any { it.startsWith("点时间调整计划") || it.startsWith("Tap") } && glassRegions() == 1
+    waitForVisual("settings explanation floats over the unblurred world") {
+        test.labelsOnScreen().any { it.startsWith("点时间调整计划") || it.startsWith("Tap") } &&
+            test.find("界面风格说明", "About Interface style")?.isVisibleToUser != true && glassRegions() == 0
     }
     evidence.still("settings-detail")
     back()
@@ -364,13 +365,32 @@ private fun checkBackupSheets(test:ImmersivePageInstrumentation,evidence:WorldVi
         waitForVisual("return after rejected backup"){runtime.latest.backupImportIssue==null&&runtime.latest.importSummary==null}
         runtime.export(uri)
         waitForVisual("isolated fixture backup exported"){!runtime.latest.busy&&runtime.latest.message=="备份已导出"&&document.length()>2}
+        // Export lazily installs packaged daily blueprints in populated
+        // workspaces. Prove it made no other changes before fixing the
+        // no-write boundary for the import-preview and cancel actions.
+        val exported=readWorldWorkspace(test)
+        val old=starting.domain.json()
+        val current=exported.domain.json()
+        val key="decorationBlueprintResources"
+        val before=old.getJSONArray(key)
+        val after=current.getJSONArray(key)
+        check(after.length()>=before.length())
+        for(i in 0 until before.length()) check(before.getJSONObject(i).toString()==after.getJSONObject(i).toString())
+        old.remove(key);current.remove(key)
+        check(com.blockcolc.domain.StrictJson.render(old)==com.blockcolc.domain.StrictJson.render(current))
+        check(exported.recovery.plan==starting.recovery.plan)
+        check(com.blockcolc.storage.BackupCodec.read(document.readBytes()).domain.sha256==exported.domain.sha256)
+        evidence.observation("settings-before-preview",JSONObject()
+            .put("retainedDecorations",before.length()).put("preparedDecorations",after.length()-before.length()))
         runtime.import(uri)
         test.waitFor("确认恢复","Restore")
-        check(glassRegions()==1 && readWorldWorkspace(test).token==starting.token)
+        waitForVisual("restore confirmation retains a guarded sheet") { glassRegions()==1 }
+        check(readWorldWorkspace(test).token==exported.token)
         evidence.still("settings-import-confirmation")
         back()
         waitForVisual("return after cancelling backup"){runtime.latest.importSummary==null}
-        check(readWorldWorkspace(test).token==starting.token)
+        check(readWorldWorkspace(test).token==exported.token)
+        check(readWorldWorkspace(test).domain.sha256==exported.domain.sha256)
     } finally {
         document.delete()
     }

@@ -11,34 +11,38 @@ internal data class HouseSite(
     val soil: TerrainMaterial = TerrainMaterial.GRASS,
 )
 
-/** The terrain is already immutable and indexed. Search it only if this scene
- * actually gets a resident, on the neighbour worker, not on the startup path. */
+/** Retain only the selected berths. Search on the generation worker while
+ * the terrain table is already resident; a lazy bound function would keep
+ * the old world alive when there are no residents to trigger its release.
+ * Only paper omits terrain from its pick index and needs the table later. */
 class Neighbourhood private constructor(
     val paper: Boolean,
     internal val surfaces: TerrainSurfaceTable?,
     internal val highestGround: Double,
-    locate: () -> List<HouseSite>,
+    internal val sites: List<HouseSite>,
 ) {
-    internal val sites by lazy(locate)
     val berths get() = sites.map { it.point }
 
     constructor(points: List<BlockPoint>, paper: Boolean) :
-        this(paper, null, 0.0, { points.map { HouseSite(it, HouseLand.GROUND) } })
+        this(paper, null, 0.0, points.map { HouseSite(it, HouseLand.GROUND) })
 
     companion object {
         val EMPTY = Neighbourhood(emptyList(), false)
         const val LIMIT = 16
-        fun locate(world: WorldTerrainPlan, paper: Boolean): Neighbourhood {
+        fun locate(world: WorldTerrainPlan, paper: Boolean, cancelled: () -> Boolean = { false }): Neighbourhood {
             if (world.input.buildings.isEmpty()) return EMPTY
-            val search = HouseSites(world)
-            return Neighbourhood(paper, world.surfaces, world.terrain.bounds.maxY, search::locate)
+            val sites = HouseSites(world, cancelled).locate()
+            return Neighbourhood(paper, if (paper) world.surfaces else null, world.terrain.bounds.maxY, sites)
         }
     }
 }
 
 /** A read-only overlay. Never feed these into settlement bounds, road routing,
  * the static terrain cache, the album, or the normal project orbit list. */
-private class HouseSites(world: WorldTerrainPlan) {
+private class HouseSites(world: WorldTerrainPlan, private val cancelled: () -> Boolean) {
+    private fun checkpoint() {
+        if (cancelled() || Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException("House search superseded")
+    }
     private val environment = world.input.spatial.environment
     private val surfaces = world.surfaces
     private val radius = world.terrain.framingBounds.maxX
@@ -56,7 +60,7 @@ private class HouseSites(world: WorldTerrainPlan) {
             add(SceneryRect(lot.x.toDouble(), lot.z.toDouble(), lot.size.toDouble(), lot.size.toDouble()))
         }
     }
-    private val scenery = world.scenery.objects
+    private val scenery = world.scenery.objects.map { it.rect }
     private val found = ArrayList<HouseSite>(Neighbourhood.LIMIT)
 
     private fun clear(x: Double, z: Double, margin: Double): Boolean {
@@ -67,12 +71,13 @@ private class HouseSites(world: WorldTerrainPlan) {
             abs(it.point.x - x) < gap && abs(it.point.z - z) < gap
         } && obstacles.none(::overlaps) &&
             roads.none { abs(it.x - x) < margin + .5 && abs(it.z - z) < margin + .5 } &&
-            scenery.none { overlaps(it.rect) }
+            scenery.none(::overlaps)
     }
 
     // Begin on the far shore, offset from the central skyline. Alternate the
     // two sides, then fill the gaps so a few friends never appear as a grid.
     private fun angle(i: Int): Double {
+        checkpoint()
         val sector = Integer.reverse(i / 2) ushr 28
         return 5 * PI / 4 + (if (i % 2 == 0) 1 else -1) * (sector + .5) * PI / 16
     }
@@ -84,7 +89,7 @@ private class HouseSites(world: WorldTerrainPlan) {
             val x = round(r * cos(a))
             val z = round(r * sin(a))
             if (!clear(x, z, 5.0)) continue
-            if (surfaces.query(TerrainPlanBounds(x - 4.5, x + 4.5, z - 4.5, z + 4.5)).isNotEmpty()) continue
+            if (surfaces.footprint(TerrainPlanBounds(x - 4.5, x + 4.5, z - 4.5, z + 4.5)) != null) continue
             found += HouseSite(BlockPoint(x, coreY + (i % 3) - 1.0, z), HouseLand.SKY)
             if (found.size == Neighbourhood.LIMIT) break
         }
@@ -95,8 +100,8 @@ private class HouseSites(world: WorldTerrainPlan) {
         val end = if (shoreline > 0) shoreline * 1.58 + 32 else (radius + 100) * 1.5
         for (i in 0 until 32) {
             // A far-shore plot dead-centre often sits behind the settlement
-            // skyline. Start one sector to its right, away from the lamp HUD,
-            // without changing the camera fit or sacrificing any berths.
+            // skyline. Start one sector to its right without changing the
+            // camera fit or sacrificing any berths.
             val a = angle(when (i) { 0 -> 8; 8 -> 0; else -> i })
             val step = max(3.0, (end - start) / 44)
             var r = start
@@ -106,8 +111,8 @@ private class HouseSites(world: WorldTerrainPlan) {
                 r += step
                 val center = surfaces.sample(x, z) ?: continue
                 if (!center.water) continue
-                val tiles = surfaces.query(TerrainPlanBounds(x - 5, x + 5, z - 5, z + 5))
-                if (tiles.any { !it.water } || !clear(x, z, 5.0)) continue
+                val tiles = surfaces.footprint(TerrainPlanBounds(x - 5, x + 5, z - 5, z + 5))
+                if (tiles?.hasLand == true || !clear(x, z, 5.0)) continue
                 found += HouseSite(BlockPoint(x, center.supportY + .85, z), HouseLand.SEA)
                 if (found.size == count) return
                 break
@@ -129,10 +134,10 @@ private class HouseSites(world: WorldTerrainPlan) {
                 r += step
                 val center = surfaces.sample(x, z) ?: continue
                 if (center.water || hill && center.supportY < max(5.0, coreY + 2.0)) continue
-                val tiles = surfaces.query(TerrainPlanBounds(x - 3, x + 3, z - 3, z + 3))
-                if (tiles.isEmpty() || tiles.any { it.water }) continue
-                val low = tiles.minOf { it.supportY }
-                val high = tiles.maxOf { it.supportY }
+                val tiles = surfaces.footprint(TerrainPlanBounds(x - 3, x + 3, z - 3, z + 3))
+                if (tiles == null || tiles.hasWater) continue
+                val low = tiles.low
+                val high = tiles.high
                 if (high - low > if (hill) 3.1 else 1.1) continue
                 bySector[i] += HouseSite(
                     BlockPoint(x, high - .5, z),

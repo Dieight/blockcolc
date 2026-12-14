@@ -34,4 +34,5 @@ dependencies {
     implementation project(':world-core')
     api 'com.google.android.filament:filament-android:1.56.0'
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
 }

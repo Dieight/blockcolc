@@ -69,6 +69,39 @@ class VillageLayoutTest {
         }
     }
 
+    @Test fun displaySuffixKeepsOrdinaryPlotsAcrossGapsAndLegacyOrdering() {
+        val bounds=FootprintBounds(0,8,0,12)
+        val plan=GridPlan(lots=listOf(GridLot(0,0,17)),hub=RoadCell(-20,40))
+        for((prefix,tail) in listOf(
+            listOf(0L,3L,7L) to listOf(8L,9L),
+            listOf(3L,0L,7L) to listOf(1L,2L),
+            listOf(0L,3L) to listOf(9999L),
+            listOf(0L,9999L) to listOf(10000L,10001L),
+        )) {
+            val ordinary=prefix.map { VillageInput(it,bounds) }
+            val all=ordinary+tail.map { VillageInput(it,FootprintBounds(0,17,0,11)) }
+            val result=VillageLayout.withDisplaySuffix(all,plan,tail.size)
+            assertEquals(VillageLayout.planned(ordinary,plan),result.take(prefix.size))
+            assertEquals(all.map { it.settlementIndex },result.map { it.settlementIndex })
+            assertEquals(all.size,result.distinctBy { it.worldPosition }.size)
+        }
+    }
+
+    @Test fun cancelledPlanningNeverPublishesAPartialStreetNetwork() {
+        val plan=GridPlan(hub=RoadCell(110,110))
+        val plots=VillageLayout.planned(listOf(VillageInput(0,FootprintBounds(0,9,0,11))),plan)
+        var checks=0
+        assertThrows(CancellationException::class.java) { VillageLayout.plannedRoads(plots,plan) { ++checks>5 } }
+        val visits=mutableSetOf<RoadCell>()
+        val roads=VillageLayout.roadNetwork(plots,plan,{false}) { id,cell ->
+            assertEquals(0L,id)
+            visits+=cell
+        }
+        assertTrue(plots.single().entrance in visits)
+        assertTrue(visits.all { it in roads })
+        assertEquals(roads,VillageLayout.plannedRoads(plots,plan))
+    }
+
     @Test fun mapJunctionFollowsTheAutomaticPlazaAndItsDisplacement() {
         val inputs=listOf(VillageInput(0,FootprintBounds(0,12,0,12)))
         val placement=VillageLayout.generate(inputs)

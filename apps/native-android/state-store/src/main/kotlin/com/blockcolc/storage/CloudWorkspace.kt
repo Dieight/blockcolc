@@ -42,7 +42,13 @@ data class CloudWorkspace(val entries:Map<String,String>,val assets:Map<String,S
             }
             return CloudWorkspace(entries,layout.assets)
         }
-        fun join(entries:Map<String,String>,asset:(String)->String):DomainDocument {
+        fun join(entries:Map<String,String>,asset:(String)->String):DomainDocument =
+            joinWithAssetProgress(entries) { key, _, _ -> asset(key) }
+
+        /** The validating pass already sees every reference. Count distinct
+         * digests here, not the number of buildings, rows or network requests. */
+        fun joinWithAssetProgress(entries:Map<String,String>,asset:(String,Int,Int)->String):DomainDocument {
+            val references=HashSet<String>()
             val values=LinkedHashMap<String,String>();val records=ArrayList<StateRecord>()
             for((key,wire)in entries){
                 if(key.startsWith("@"))continue
@@ -60,12 +66,19 @@ data class CloudWorkspace(val entries:Map<String,String>,val assets:Map<String,S
                 if(field!=null&&value is JSONObject&&!value.isNull(field)){
                     val ref=value.getJSONObject(field);require(ref.keys().asSequence().toSet()==setOf("\$asset"))
                     val assetRef=ref.get("\$asset");require(assetRef is String)
+                    references.add(assetRef)
                     value.put(field,JSONObject().put("\$nativeAsset",assetRef))
                 }
                 records.add(StateRecord(section,id,ordDouble.toInt(),StrictJson.render(value)))
             }
             val normalized=records.groupBy{it.section}.flatMap{(_,rows)->rows.sortedWith(compareBy<StateRecord>{it.ordinal}.thenBy{it.key}).mapIndexed{i,row->row.copy(ordinal=i)}}
-            return RecordLayout.join(values,normalized){sha->asset(sha).also{require(StrictJson.sha(it)==sha){"CLOUD_ASSET_DIGEST"}}}
+            var ready=0
+            return RecordLayout.join(values,normalized){sha->
+                asset(sha,ready,references.size).also{
+                    require(StrictJson.sha(it)==sha){"CLOUD_ASSET_DIGEST"}
+                    ready++
+                }
+            }
         }
         fun recovery(entries:Map<String,String>,domain:DomainDocument):RecoveryContext {
             val plan=entries["@plan"]?.let{wire->

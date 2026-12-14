@@ -85,7 +85,7 @@ test('encoded buffer has bounded aligned sections and deterministic inventory',(
 test('shader applies rotated instances before the camera-relative model matrix',()=>{
   const shader=readFileSync(new URL('../world-filament/src/main/materials/instanced.mat.in',import.meta.url),'utf8');
   assert.match(shader,/float4 localPosition = getPosition\(\)/);
-  assert.match(shader,/getWorldFromModelMatrix\(\)\s*\*\s*transform\s*\*\s*localPosition/);
+  assert.match(shader,/getWorldFromModelMatrix\(\)\s*\*\s*\(transform\s*\*\s*localPosition\)/);
   const cameraOrigin=new THREE.Matrix4().makeTranslation(-30,-20,-40);
   const instance=new THREE.Matrix4().makeRotationY(Math.PI/2).setPosition(5,0,12);
   const point=new THREE.Vector3(1,2,3);

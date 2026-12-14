@@ -78,7 +78,9 @@ data class ReportDraft(
     val nextSteps:Map<String,String> = emptyMap(),
 ){
     private fun JSONObject.withStep(key:String):JSONObject {
-        nextSteps[key]?.trim()?.takeIf(String::isNotEmpty)?.let { put("nextStep", it) }
+        // The domain, like JS trim, treats a pasted BOM as whitespace too.
+        nextSteps[key]?.trim { it.isWhitespace() || it == '\uFEFF' }
+            ?.takeIf(String::isNotEmpty)?.let { put("nextStep", it) }
         return this
     }
     val allocated get()=tasks.sumOf{it.rounds.toLong()}+habits.sumOf{it.rounds.toLong()}

@@ -14,10 +14,8 @@ import com.blockcolc.presentation.TimerSurface
 import com.blockcolc.preview.*
 import com.blockcolc.preview.ui.NativeBackdrop
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.unit.dp
-import com.blockcolc.preview.ui.NativeFriendLantern
 import com.blockcolc.preview.ui.durationBuildingLabel
-import com.blockcolc.preview.ui.rememberFriendLanterns
+import com.blockcolc.preview.ui.rememberFriendHouses
 import com.blockcolc.preview.updates.NativeUpdateController
 import com.blockcolc.updates.UpdateView
 import com.blockcolc.preview.ui.NativePageMemory
@@ -84,7 +82,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val context=LocalContext.current
     val account = cloudView.account?.optString("id")
     val sheets = remember(runtime, account, s.generation) { WorldNativeSheets() }
-    val brief = rememberSaveable { mutableStateOf(false) }
+    val brief = remember(updates.brief.presentation) { mutableStateOf(false) }
     val construction = cloudView.duration?.visibleFor(account, runtime.committedWorld?.identity?.database, s.generation)
         ?: LocalDurationConstruction.current
     // Only the read-only tour sees these private buildings. The real reports,
@@ -183,7 +181,11 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     }
     val shared=memory.report.value.takeIf{it.planId.isNotEmpty() && it.planId==s.reportPool?.planId}
     val sharedTask=LocalSelectedFocusTask.current
-    val editing=memory.draft
+    val previousDraft=memory.draft
+    val editing=WorldWorkspaceActions.expireFocusQuestion(previousDraft,s.timer)
+    if (editing !== previousDraft) SideEffect {
+        if (memory.draft === previousDraft) memory.draft=editing
+    }
     val task=if(page=="timer"&&editing.section.isEmpty()&&(editing.project==null||editing.project==s.activeProject))
         sharedTask?.value?:editing.task else editing.task
     val currentDraft=editing.copy(report=shared?:editing.report,task=task)
@@ -210,7 +212,9 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val scene=if(burst==null)content else content.copy(objects=content.objects+burst)
     val quickPlan = page == "timer" && currentDraft.section == "plan" && request == null &&
         scene.shot in setOf(WorldInterfaceShot.QUICK, WorldInterfaceShot.ARMED)
-    val pageDepth = if (quickPlan) WorldPageDepth.WORLD
+    val choice = request == null && post.route.isEmpty() && scene.isFloatingChoice(currentDraft.section)
+    val floating = choice || quickPlan
+    val pageDepth = if (floating) WorldPageDepth.WORLD
         else WorldPageDepth.from(scene,currentDraft.section,request!=null,post.route.isNotEmpty())
     val activeSheet=com.blockcolc.preview.ui.LocalNativeSheetPortal.current?.top
     val unobstructed = activeSheet == null && !interrupted && !sheets.visible && !brief.value
@@ -218,17 +222,19 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     val rememberedOpening=remember(s,now){WorldWorkspaceProjection.scene("timer",s,WorldWorkspaceDraft(),now)}
     val startupScene = if (!openingReleased && page != "timer") rememberedOpening else scene
     val worldScene=if(openingReleased)scene else startupScene
-    val renderScene=if(pageDepth==WorldPageDepth.WORLD&&activeSheet==null)worldScene
+    // Opening a choice must not fly the focus camera back to the generic list shot.
+    val renderScene=if (choice && page == "timer" && activeSheet == null)
+        WorldWorkspaceProjection.scene(page, tourState, currentDraft.copy(section = ""), now)
+    else if(pageDepth==WorldPageDepth.WORLD&&activeSheet==null&&!choice)worldScene
         else worldScene.copy(objects=emptyList(),timeScale=null)
     val changingWorld=openingReleased&&!openingFailed&&(backdrop.replacingWorld||
         backdrop.requestedSettlement!=null||backdrop.requestedQuality!=null||
         backdrop.requestedNarrative!=null||backdrop.requestedBackdrop!=null)
-    val worldInput=unobstructed && !quickPlan && openingReleased && frameReady && !changingWorld && !openingFailed && pageDepth==WorldPageDepth.WORLD &&
-        activeSheet==null
+    val worldInput=unobstructed && !floating && openingReleased && frameReady && !changingWorld && !openingFailed && pageDepth==WorldPageDepth.WORLD
     // A measured, local clock is already usable while the GPU is building the town.
     // World controls continue to require a presented frame. Never queue an early hit.
     val earlyClock = unobstructed && !openingReleased && s.ready && foreground && page == "timer" &&
-        !openingFailed && !quickPlan && activeSheet == null && pageDepth == WorldPageDepth.WORLD
+        !openingFailed && !floating && pageDepth == WorldPageDepth.WORLD
     // A replacement surface or a modal can revoke input before Android sends CANCEL.
     LaunchedEffect(worldInput, earlyClock) {
         if (!worldInput && !earlyClock && memory.draft.previewMinutes != null) {
@@ -444,7 +450,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     WorldUpdateSurfaces(s, updates, updateView, foreground,
         worldInput && resting && !movingClock && !cloudView.choiceRequired && !cloudView.busy &&
             presenting == null && !celebrations.hasMilestone(), brief, showAbout)
-    val lanterns = rememberFriendLanterns(cloudView,
+    val houses = rememberFriendHouses(cloudView,
         visible = foreground && openingReleased && page == "timer",
         showHouses = cloudView.showFriendHouses && s.preferences.worldDisplayMode == "settlement",
         focusing = s.timer?.surface == TimerSurface.FOCUS, poll = !sheets.visible,
@@ -452,7 +458,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
     ) { id ->
         if (worldInput && !movingClock && s.reportPool == null && !s.busy) sheets.friends(id)
     }
-    sheets.Provide(s, runtime, cloud, cloudView, construction, lanterns) {
+    sheets.Provide(s, runtime, cloud, cloudView, construction, houses) {
     Box(Modifier.fillMaxSize()){
         val fullWorld=Modifier.fillMaxSize().onSizeChanged{size->backdrop.projectionHeight=size.height}
         val currentOutline=cachedOpening?.takeIf{!s.ready||it.view.matches(startupScene,openingQuality,openingLook)}
@@ -465,7 +471,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             geometryReady=geometryReady&&!openingFailed,frameReady=frameReady&&s.ready&&!openingFailed,
             foreground=foreground,reduceMotion=LocalNativeUi.current.reduceMotion,
             english=english,onSettings = if (s.ready && page == "timer" && pageDepth == WorldPageDepth.WORLD &&
-                activeSheet == null && !quickPlan && (openingFailed || startupScene.shot != WorldInterfaceShot.REPORT &&
+                activeSheet == null && !floating && (openingFailed || startupScene.shot != WorldInterfaceShot.REPORT &&
                     startupScene.objects.none { it.id == "cancel/prepared" })) {
                 { travel("settings") }
             } else null,
@@ -473,18 +479,18 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             onRetry=if(openingFailed)::retryWorld else null,
             onHandoff={openingReleased=true})
         if (s.ready && pageDepth == WorldPageDepth.WORLD && activeSheet == null &&
-            !quickPlan && !openingFailed && !changingWorld && !holdGalleryExit) {
+            !floating && !openingFailed && !changingWorld && !holdGalleryExit) {
             WorldScreenInk(worldScene, surface?.controls, s.preferences.fontStyle, !openingReleased, worldInput, earlyClock) {
                 if (earlyClock || worldInput || page == "study" && it == "gesture/back") action(it)
             }
         }
+        if (choice && activeSheet == null) key(routeKey) {
+            WorldFloatingChoices(scene, surface?.controls, ::action)
+        }
         if (quickPlan && activeSheet == null) {
-            WorldQuickPlan(s, currentDraft, runtime::focusNow, { action("gesture/back") }) { edited ->
+            WorldQuickPlan(s, currentDraft, runtime::focusNow, surface?.controls, { action("gesture/back") }) { edited ->
                 apply(WorldWorkspaceProjection.activate("plan/save", page, s, edited, runtime, runtime.focusNow()))
             }
-        }
-        if (worldInput && resting && !s.busy && s.reportPool == null) {
-            NativeFriendLantern(wide = false, worldWidth = 0.dp, immersive = true)
         }
         val settingsPage = settings?.takeIf { s.ready && page == "settings" && currentDraft.section.isEmpty()
             && post.route.isEmpty() && request == null }
@@ -532,7 +538,7 @@ internal class WorldWorkspaceMemory(private val newNote:MutableState<TextFieldVa
             else -> null
         }
         WorldFrostedPage(if(holdGalleryExit)WorldPageDepth.WORLD else pageDepth,routeKey,scene,backdrop,request,memory.text,memory::updateText,::action,
-            changingWorld=changingWorld,
+            changingWorld=changingWorld, controls=surface?.controls,
             retryWorld=if(openingReleased&&openingFailed)::retryWorld else null,
             clarity=s.preferences.focusGlassTransparency,
             editIssue = if (request?.kind == "text") currentDraft.message else "",

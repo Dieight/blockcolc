@@ -37,6 +37,31 @@ class WorldScreenLayoutTest {
         }
     }
 
+    @Test fun systemBackBandsReserveOnlyTheUncoveredPartOfTheGutter() {
+        val avd = WorldSafeArea(1080, 2340, 2.75f, 0, 133, 0, 49,
+            gestures = WorldGestureEdges(82,169,82,88))
+        for (area in listOf(avd, WorldSafeArea(320,568,1f,0,24,0,24,
+            gestures=WorldGestureEdges(30,24,30,48)),
+            WorldSafeArea(2340,1080,2.75f,94,0,0,60,
+                gestures=WorldGestureEdges(82,32,82,88)))) {
+            for ((shot, ids) in listOf(
+                WorldInterfaceShot.QUICK to listOf("clock/idle","clock/scale","clock/info"),
+                WorldInterfaceShot.ARMED to listOf("clock/idle","clock/info","timer/start","cancel/prepared"),
+                WorldInterfaceShot.OVERVIEW to listOf("overview/summary","overview/back") + links
+            )) {
+                val page = scene(shot, ids)
+                val layout = WorldScreenLayout.arrange(page, area, WorldHorizon())
+                inside(area, layout)
+                assertEquals(ids.size,layout.targets.size)
+                for (target in layout.targets) {
+                    val g = area.gestures
+                    assertTrue(target.toString(), target.left > g.left && target.top > g.top &&
+                        target.right < area.width-g.right && target.bottom < area.height-g.bottom)
+                }
+            }
+        }
+    }
+
     @Test fun noClockSummaryOrActionEverSharesTheCameraTransform() {
         for ((shot, ids) in listOf(
             WorldInterfaceShot.QUICK to listOf("clock/idle","clock/scale","clock/info","message"),

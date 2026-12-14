@@ -32,12 +32,14 @@ class AnimalSurfaceIndex(surfaces:List<AnimalSurface>) {
         for(z in floor(s.minZ/8).toInt()..floor(s.maxZ/8).toInt())for(x in floor(s.minX/8).toInt()..floor(s.maxX/8).toInt())work((z-minZ)*width+x-minX)
     }
     fun query(b:AnimalBounds):List<AnimalSurface> {
-        if(!listOf(b.minX,b.maxX,b.minZ,b.maxZ).all{it.isFinite()}||b.minX>=b.maxX||b.minZ>=b.maxZ||source.isEmpty())return emptyList()
-        val seen=hashSetOf<Int>();val found=ArrayList<AnimalSurface>()
+        if(!b.minX.isFinite()||!b.maxX.isFinite()||!b.minZ.isFinite()||!b.maxZ.isFinite()||b.minX>=b.maxX||b.minZ>=b.maxZ||source.isEmpty())return emptyList()
+        val found=ArrayList<AnimalSurface>()
         val x0=max(0,floor(b.minX/8).toInt()-minX);val x1=min(width-1,floor(b.maxX/8).toInt()-minX)
         val z0=max(0,floor(b.minZ/8).toInt()-minZ);val z1=min(height-1,floor(b.maxZ/8).toInt()-minZ)
+        // Construction inserts a row at most once into each bin.
+        val seen=if(x0==x1 && z0==z1) null else hashSetOf<Int>()
         for(z in z0..z1)for(x in x0..x1){val bin=z*width+x;for(i in offsets[bin] until offsets[bin+1]){
-            val row=rows[i];if(!seen.add(row))continue;val s=source[row]
+            val row=rows[i];if(seen?.add(row)==false)continue;val s=source[row]
             if(s.minX<b.maxX&&s.maxX>b.minX&&s.minZ<b.maxZ&&s.maxZ>b.minZ)found+=s
         }}
         return found
@@ -90,12 +92,16 @@ interface AnimalHabitatAccess {
 }
 class NativeAnimalHabitat(input:AnimalHabitatInput,override val bounds:AnimalBounds,override val center:AnimalPoint,
                           override val landSeeds:List<AnimalPoint>):AnimalHabitatAccess {
+    private companion object {
+        // IDs have always been relative to the ordered query, not global rows.
+        val groundIds=Array(64){"ground:$it"}
+    }
     private val index=input.surfaceIndex
     // Source Habitat's structures arrive through the external ground callback,
     // which uses strict overlap rather than the navigator's indexed-solid EPS.
     // Preserve that boundary contract when moving them to native owner bins.
     override val world=AnimalCollisionWorld(bounds,ground={b->index.query(b).mapIndexed{i,s->
-        AnimalSolid("ground:$i","ground",s.minX,s.maxX,-2048.0,s.top,s.minZ,s.maxZ,s.water)}},strictSourceOverlap=true)
+        AnimalSolid(groundIds.getOrElse(i){"ground:$i"},"ground",s.minX,s.maxX,-2048.0,s.top,s.minZ,s.maxZ,s.water)}},strictSourceOverlap=true)
     val dailyLife = AnimalDailyLife(this)
     init {
         for ((owner, solids) in input.solids.groupBy { it.owner }) {
@@ -113,7 +119,8 @@ class NativeAnimalHabitat(input:AnimalHabitatInput,override val bounds:AnimalBou
     override fun flightFloor(x:Double,z:Double)=world.query(AnimalBounds(x-.3,x+.3,z-.3,z+.3)).fold(center.y){y,s->max(y,s.maxY)}
     override fun swimClear(p:AnimalPoint):Boolean {
         val water=waterAt(p.x,p.z)?:return false;if(p.y>water-.04||p.y<water-1.7)return false
-        if(listOf(-.32 to -.32,.32 to .32,-.32 to .32,.32 to -.32).any{(dx,dz)->waterAt(p.x+dx,p.z+dz)==null})return false
+        if(waterAt(p.x-.32,p.z-.32)==null||waterAt(p.x+.32,p.z+.32)==null||
+           waterAt(p.x-.32,p.z+.32)==null||waterAt(p.x+.32,p.z-.32)==null)return false
         return obstacleClear(p)
     }
     override fun obstacleClear(p:AnimalPoint)=world.query(AnimalBounds(p.x-.25,p.x+.25,p.z-.25,p.z+.25)).none{!it.water&&it.maxY>p.y-.16&&it.minY<p.y+.16}

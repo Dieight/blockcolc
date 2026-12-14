@@ -70,6 +70,43 @@ class WorldShotDirectionTest {
         }
     }
 
+    @Test fun immersiveFlightsSettleOnTheirShorterBudgetsWithAnIntermediatePose() {
+        for ((shot, millis) in listOf(
+            WorldInterfaceShot.ARMED to 350L, WorldInterfaceShot.FOCUS to 620L,
+            WorldInterfaceShot.OVERVIEW to 1200L, WorldInterfaceShot.GALLERY to 720L,
+            WorldInterfaceShot.REST to 580L
+        )) for (aspect in listOf(.46, 2.17)) {
+            val orbit = closeCamera(WorldInterfaceShot.QUICK, aspect)
+            val initial = orbit.frame
+            face(orbit, camera(false), shot)
+            orbit.advanceOpening(0L)
+            orbit.advanceOpening(millis * 500_000L)
+            assertTrue("$shot midpoint", orbit.transitionActive)
+            assertEquals(.5, orbit.transitionFraction, 1e-9)
+            val middle = orbit.frame
+            assertNotEquals(initial, middle)
+            orbit.advanceOpening(millis * 1_000_000L)
+            assertFalse("$shot landed", orbit.transitionActive)
+            assertNotEquals(middle, orbit.frame)
+            val settled = closeCamera(WorldInterfaceShot.QUICK, aspect, reduced = true)
+            face(settled, camera(false), shot)
+            assertFalse(settled.transitionActive)
+            assertEquals(settled.frame, orbit.frame)
+        }
+    }
+
+    @Test fun aLongSweepTurnsMoreThanTheFormerMaximumWithoutSpeedingTheFirstPixels() {
+        val orbit = closeCamera(WorldInterfaceShot.QUICK, .46)
+        val initial = orbit.frame
+        orbit.gesture(true)
+        orbit.drag(8.0, 0.0)
+        assertTrue(orbit.frame.azimuth - initial.azimuth < .0045 * 8)
+        orbit.drag(172.0, 0.0)
+        assertTrue(orbit.frame.azimuth - initial.azimuth > .0095 * 180)
+        orbit.drag(-180.0, 0.0)
+        assertEquals(initial.azimuth, orbit.frame.azimuth, 1e-10)
+    }
+
     @Test fun theSameNearDragTurnsTheSameAngleEvenWhenAndroidBatchesMoves() {
         for (shot in listOf(WorldInterfaceShot.QUICK, WorldInterfaceShot.ARMED, WorldInterfaceShot.FOCUS)) {
             for (aspect in listOf(.46, 2.17)) {

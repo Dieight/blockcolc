@@ -22,6 +22,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
@@ -71,7 +72,16 @@ import kotlinx.coroutines.launch
     val glassGildedPhase = rememberGildedPhase(goalComplete && active)
     val currentClock by rememberUpdatedState(clockNow)
 
-    Box(Modifier.fillMaxSize().windowInsetsPadding(focusInsets).then(panelMotion).padding(horizontal = 20.dp, vertical = 16.dp)) {
+    val page = LocalGlassFriends.current?.takeIf { it.state.visible }
+    val surface = Modifier.fillMaxSize().windowInsetsPadding(focusInsets).then(panelMotion)
+        .padding(horizontal = 20.dp, vertical = 16.dp)
+    // Keep the actual clock draft, pager and scroll position alive. Unplaced
+    // content receives neither touches nor accessibility focus behind the page.
+    val hidden = if (page == null) Modifier else Modifier.clearAndSetSemantics {}.layout { child, constraints ->
+        val measured = child.measure(constraints)
+        layout(measured.width, measured.height) {}
+    }
+    Box(surface.then(hidden)) {
         if (minimal && timer.surface in setOf(TimerSurface.IDLE, TimerSurface.PREPARED)) {
             // Pure immersive idle: no top buttons, no start button, no length bar.
             val pages = remember(s.preferences.quickNotesEnabled, minimalFriends != null) {
@@ -103,7 +113,7 @@ import kotlinx.coroutines.launch
                             if (timeline != null) NativeTodayFocusPanel(timeline, wide = wide)
                             else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) { NativeHistoryDetailsStatus(s, runtime) }
                         }
-                        "friends" -> minimalFriends?.invoke(active && pager.settledPage == index)
+                        "friends" -> minimalFriends?.invoke(active && page == null && pager.settledPage == index)
                         else -> FormalFocusFace(
                             stretch = true,
                             context = {
@@ -221,6 +231,11 @@ import kotlinx.coroutines.launch
                 },
             )
         }
+    }
+    if (page != null) {
+        GlassFriendPage(page, surface, clock = runningClock.takeIf {
+            timer.surface in setOf(TimerSurface.FOCUS, TimerSurface.REST, TimerSurface.WAITING)
+        })
     }
 }
 

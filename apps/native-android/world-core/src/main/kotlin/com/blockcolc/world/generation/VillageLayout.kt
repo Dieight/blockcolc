@@ -110,37 +110,46 @@ object VillageLayout {
             return true
         }
         val result = mutableMapOf<Long,VillagePlacement>()
-        if (suffix>0) {
-            val original=planned(inputs.dropLast(suffix),plan,cancelled)
-            for (p in original) {
-                occupied += rect(p.worldPosition.x,p.worldPosition.z,p.footprint.width,p.footprint.depth)
-                result[p.settlementIndex]=p
+        fun settle(batch:List<VillagePlacement>, ordinary:Boolean) {
+            val order=batch.sortedBy { it.settlementIndex }
+            if (ordinary) for(p in order) {
+                checkpoint(cancelled)
+                val pin=plan.plots[p.settlementIndex] ?: continue
+                val fixed=place(p,pin.x.toDouble(),pin.z.toDouble(),pin.turns*PI/2)
+                // An old archive may have a different blueprint at this index.
+                if(admit(fixed)) result[p.settlementIndex]=fixed
+            }
+            for(p in order) if(p.settlementIndex !in result && admit(p)) {
+                // Keep the V4 position and heading but rotate the entrance correctly.
+                result[p.settlementIndex]=place(p,p.worldPosition.x,p.worldPosition.z,p.rotationY)
+            }
+            // Displaced plots must still be processed in the original input order.
+            for(p in batch) if(p.settlementIndex !in result) {
+                var i=0L
+                var candidate:VillagePlacement
+                do {
+                    if(i%64L==0L) checkpoint(cancelled)
+                    val pos=spiral(i++)
+                    candidate=place(p,pos.x,pos.z,rotation(pos.x,pos.z))
+                } while(!admit(candidate))
+                result[p.settlementIndex]=candidate
             }
         }
-        val order = (if (suffix==0) automatic else automatic.takeLast(suffix)).sortedBy { it.settlementIndex }
-        if (suffix==0) for(p in order){
-            checkpoint(cancelled)
-            val pin = plan.plots[p.settlementIndex] ?: continue
-            val fixed = place(p,pin.x.toDouble(),pin.z.toDouble(),pin.turns*PI/2)
-            // A merged/legacy archive can contain a different blueprint at the
-            // same index. Never overlap geometry or fail to open that archive.
-            if(admit(fixed)) result[p.settlementIndex]=fixed
+        if(suffix==0) settle(automatic,true)
+        else {
+            val original=automatic.subList(0,automatic.size-suffix)
+            val display=automatic.subList(original.size,automatic.size)
+            // Appended indices cannot influence any earlier spiral candidate,
+            // unless the archive crosses V4's sparse-history threshold. Keep
+            // the independent solve for that case or interleaved legacy keys.
+            val last=original.maxOfOrNull { it.settlementIndex } ?: -1L
+            val sameMode=(last+1-original.size<=512L)==
+                (automatic.maxOf { it.settlementIndex }+1-automatic.size<=512L)
+            val reuse=sameMode && display.all { it.settlementIndex>last }
+            settle(if(reuse) original else generate(inputs.dropLast(suffix),cancelled),true)
+            settle(display,false)
         }
-        for(p in order) if(p.settlementIndex !in result && admit(p)) {
-            // Keep the V4 position and heading. Its saved road endpoint used
-            // the depth even on east/west faces of a rectangular footprint.
-            result[p.settlementIndex]=place(p,p.worldPosition.x,p.worldPosition.z,p.rotationY)
-        }
-        return automatic.map { p -> result[p.settlementIndex] ?: run {
-            var i=0L
-            var candidate:VillagePlacement
-            do {
-                if(i%64L==0L) checkpoint(cancelled)
-                val pos=spiral(i++)
-                candidate=place(p,pos.x,pos.z,rotation(pos.x,pos.z))
-            } while(!admit(candidate))
-            candidate
-        }}
+        return automatic.map { result.getValue(it.settlementIndex) }
     }
 
     fun roads(placements:List<VillagePlacement>,cancelled:()->Boolean={false}) =
@@ -205,8 +214,15 @@ object VillageLayout {
         // per draft, stopping as soon as the last entrance has been reached.
         val extent=maxOf(abs(plaza.x),abs(plaza.z),
             placements.maxOfOrNull { max(abs(it.entrance.x),abs(it.entrance.z)) } ?: 0)
-        val network=if(plan.automatic) null else StreetSearch(plaza,blocked,0L,extent+72,cancelled)
-        val narrow by lazy { StreetSearch(plaza,occupied,0L,extent+72,cancelled) }
+        fun fromPlaza(obstacles:Set<RoadCell>):RouteSearch {
+            val limit=extent+72
+            // A bounded byte grid serves all doors in a planning drag. Keep
+            // sparse storage for unusually distant imported plots.
+            return if(limit in 1..512) GridStreetSearch(plaza,obstacles,limit,cancelled)
+                else StreetSearch(plaza,obstacles,0L,limit,cancelled)
+        }
+        val network=if(plan.automatic) null else fromPlaza(blocked)
+        val narrow by lazy { fromPlaza(occupied) }
         for(p in placements){
             checkpoint(cancelled)
             val entry=p.entrance
@@ -294,17 +310,70 @@ object VillageLayout {
         for(x in floor(rect.minX-1).toInt()..ceil(rect.maxX+1).toInt())for(z in floor(rect.minZ-1).toInt()..ceil(rect.maxZ+1).toInt())if(RoadCell(x,z)in roads)return true
         return false
     }
+    private fun interface RouteSearch { fun route(goal:RoadCell):List<RoadCell>? }
+
+    /** Same breadth-first order as StreetSearch(seed=0). An impassable
+     * perimeter lets the hot loop visit four neighbours without allocating
+     * RoadCells. Only the returned path becomes objects. */
+    private class GridStreetSearch(
+        origin:RoadCell, blocked:Set<RoadCell>, limit:Int, private val cancelled:()->Boolean,
+    ):RouteSearch {
+        private val offset=limit+1
+        private val stride=2*offset+1
+        private val markers=ByteArray(stride*stride)
+        private val queue=IntArray(markers.size)
+        private val start=index(origin)
+        private val steps=if(stableHash("road:0")%2==0L) intArrayOf(1,-1,stride,-stride)
+            else intArrayOf(stride,-stride,1,-1)
+        private var head=0
+        private var tail=1
+        private fun index(cell:RoadCell)=(cell.z+offset)*stride+cell.x+offset
+        init {
+            for(i in 0 until stride) {
+                markers[i]=-1
+                markers[markers.lastIndex-i]=-1
+                markers[i*stride]=-1
+                markers[i*stride+stride-1]=-1
+            }
+            for(cell in blocked) if(cell.x in -limit..limit && cell.z in -limit..limit) markers[index(cell)]=-1
+            queue[0]=start
+            markers[start]=5
+        }
+        override fun route(goal:RoadCell):List<RoadCell>? {
+            val end=index(goal)
+            while(head<tail && markers[end]<=0) {
+                if(head%512==0) checkpoint(cancelled)
+                val here=queue[head++]
+                for(i in steps.indices) {
+                    val next=here+steps[i]
+                    if(markers[next].toInt()!=0 && (next!=end || markers[next]>0)) continue
+                    markers[next]=(i+1).toByte()
+                    queue[tail++]=next
+                }
+            }
+            if(markers[end]<=0) return null
+            val path=ArrayList<RoadCell>()
+            var at=end
+            while(at!=start) {
+                path+=RoadCell(at%stride-offset,at/stride-offset)
+                at-=steps[markers[at].toInt()-1]
+            }
+            path+=RoadCell(start%stride-offset,start/stride-offset)
+            return path.asReversed()
+        }
+    }
+
     private class StreetSearch(
         origin:RoadCell,private val blocked:Set<RoadCell>,seed:Long,
         private val limit:Int,private val cancelled:()->Boolean,
-    ) {
+    ):RouteSearch {
         private val queue=java.util.ArrayDeque<RoadCell>().apply { add(origin) }
         private val parents=HashMap<RoadCell,RoadCell?>().apply { put(origin,null) }
         private val directions=if(stableHash("road:$seed")%2==0L)
             listOf(RoadCell(1,0),RoadCell(-1,0),RoadCell(0,1),RoadCell(0,-1))
             else listOf(RoadCell(0,1),RoadCell(0,-1),RoadCell(1,0),RoadCell(-1,0))
 
-        fun route(goal:RoadCell):List<RoadCell>? {
+        override fun route(goal:RoadCell):List<RoadCell>? {
             var popped=0
             while(queue.isNotEmpty() && goal !in parents) {
                 if(popped++%512==0) checkpoint(cancelled)

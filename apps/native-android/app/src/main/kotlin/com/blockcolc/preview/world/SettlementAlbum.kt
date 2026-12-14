@@ -30,6 +30,22 @@ internal data class AlbumFrame(val pixels:Bitmap, val targets:IntArray) {
     }
 }
 
+/** One producer (worker) and one UI-owned bitmap. publish() runs on the UI
+ * thread between renders, so a tap always sees the pixels' matching hit map.
+ * Android can retain a displayed bitmap in a RenderNode: never recycle it here. */
+internal class AlbumPreview(val side:Int):AutoCloseable {
+    val scratch=SettlementAlbum.Scratch(side,side)
+    private val display=AlbumFrame(Bitmap.createBitmap(side,side,Bitmap.Config.ARGB_8888),IntArray(side*side))
+    private val canvas=Canvas(display.pixels)
+
+    fun publish():AlbumFrame {
+        canvas.drawBitmap(scratch.bitmap,0f,0f,null)
+        scratch.targets.copyInto(display.targets)
+        return display
+    }
+    override fun close() { scratch.bitmap.recycle() }
+}
+
 internal class SettlementAlbum private constructor(
     val board:SettlementBoard, private val models:List<Model>,
 ) {
@@ -48,7 +64,7 @@ internal class SettlementAlbum private constructor(
             highlightFrom=null,selected=null)
     }
 
-    /** Playback and export workers each reuse scratch arrays. Published UI frames are immutable. */
+    /** Each worker owns its scratch arrays and bitmap, never the displayed preview. */
     class Scratch(w:Int,h:Int) {
         val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
         val colors=IntArray(w*h)

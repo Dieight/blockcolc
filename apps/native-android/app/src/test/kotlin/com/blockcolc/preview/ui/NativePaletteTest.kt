@@ -24,6 +24,32 @@ class NativePaletteTest {
             }
         }
     }
+    @Test fun reportFieldAndFriendHouseUseMatchingSurfaceAndInkEvenOnLightThemeAtNight() {
+        for (theme in listOf(NativePalette.light, NativePalette.dark)) {
+            assertSame(theme, theme.readingSurface(null))
+            for (lightInk in listOf(true, false)) {
+                val glass = theme.withGlassInk(if (lightInk) Color.White else Color.Black)
+                val inset = glass.readingSurface(lightInk)
+                assertTrue(contrast(inset.onSurface, inset.surface) >= 4.5f)
+                assertTrue(contrast(inset.onSurfaceVariant, inset.surface) >= 4.5f)
+                assertTrue(contrast(inset.primary, inset.surface) >= 4.5f)
+                assertTrue(contrast(inset.primary, inset.surfaceVariant) >= 4.5f)
+                assertTrue(contrast(inset.onSurface, inset.surfaceContainerHigh) >= 4.5f)
+                assertEquals(lightInk, inset.onSurface.luminance() > inset.surface.luminance())
+            }
+        }
+    }
+    @Test fun snappedClockUsesTheGlassInkWithoutChangingTheWorkbench() {
+        // A light-theme night scene measured behind both the clock and caption.
+        val night = Color(0xff192c47)
+        for (theme in listOf(NativePalette.light, NativePalette.dark)) {
+            assertEquals(theme.primary, theme.clockDetentInk(null))
+            val glass = theme.withGlassInk(Color.White)
+            assertEquals(NativePalette.dark.primary, glass.clockDetentInk(true))
+            assertTrue(contrast(glass.clockDetentInk(true), night) >= 4.5f)
+            assertEquals(NativePalette.light.primary, theme.withGlassInk(Color.Black).clockDetentInk(false))
+        }
+    }
     @Test fun nativeControlsDoNotInheritUnspecifiedMaterialAccentOrContainerRoles(){
         for(colors in listOf(NativePalette.light,NativePalette.dark)){
             assertEquals(colors.primary,colors.secondary);assertEquals(colors.primary,colors.tertiary)

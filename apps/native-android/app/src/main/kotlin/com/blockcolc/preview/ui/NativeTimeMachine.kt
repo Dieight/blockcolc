@@ -5,13 +5,12 @@ import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -20,6 +19,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -29,6 +31,7 @@ import com.blockcolc.preview.WorkspaceUiState
 import com.blockcolc.preview.blueprints.NativeBlueprintLibrary
 import com.blockcolc.preview.world.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 import java.io.File
 import java.time.LocalDate
 import kotlin.math.*
@@ -102,25 +105,35 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
     val from=if(!highlight)null else if(range && day==end)start else max(day-6,minDay)
     val target=AlbumView(day,angle=angle,sky=sky,highlightFrom=from,selected=selected,zoom=zoom,panX=pan.x,panY=pan.y)
     val liveTarget by rememberUpdatedState(target)
-    LaunchedEffect(album,playing,if(playing)null else target) {
-        val zero=SystemClock.elapsedRealtime()-(fraction*AlbumExport.SECONDS*1000L).roundToLong()
-        val scratch=if(playing)withContext(Dispatchers.Default) { SettlementAlbum.Scratch(480,480) } else null
-        do {
-            val before=SystemClock.elapsedRealtime()
-            val f=((before-zero)/(AlbumExport.SECONDS*1000f)).coerceIn(0f,1f)
-            val v=if(playing)album.playback(f,liveTarget)else target
-            val shot=withContext(Dispatchers.Default) {
-                if(scratch==null) album.frame(v) else {
-                    val f=album.frame(v,480,480,scratch=scratch)
-                    AlbumFrame(f.pixels.copy(android.graphics.Bitmap.Config.ARGB_8888,false),f.targets.copyOf())
-                }
+    // Conflate fast scrubs. A cancelled frame must finish on the worker
+    // before the same scratch is reused, and must never reach the screen.
+    LaunchedEffect(album) {
+        var buffers:AlbumPreview?=null
+        try {
+            snapshotFlow { if(playing) null else liveTarget }.collectLatest { paused ->
+                val side=if(paused==null) 480 else 640
+                val zero=SystemClock.elapsedRealtime()-(fraction*AlbumExport.SECONDS*1000L).roundToLong()
+                do {
+                    val before=SystemClock.elapsedRealtime()
+                    val f=((before-zero)/(AlbumExport.SECONDS*1000f)).coerceIn(0f,1f)
+                    val v=paused ?: album.playback(f,liveTarget)
+                    val preview=withContext(Dispatchers.Default) {
+                        if(buffers?.side!=side) {
+                            buffers?.close()
+                            buffers=AlbumPreview(side)
+                        }
+                        val current=checkNotNull(buffers)
+                        album.frame(v,side,side,scratch=current.scratch)
+                        current
+                    }
+                    still=AlbumStill(v,preview.publish())
+                    if(paused!=null) break
+                    fraction=f
+                    if(f>=1f) { day=maxDay;playing=false;break }
+                    delay((70L-(SystemClock.elapsedRealtime()-before)).coerceAtLeast(1L))
+                } while(isActive)
             }
-            still=AlbumStill(v,shot)
-            if(!playing)break
-            fraction=f
-            if(f>=1f){day=maxDay;playing=false;break}
-            delay((70L-(SystemClock.elapsedRealtime()-before)).coerceAtLeast(1L))
-        } while(isActive)
+        } finally { buffers?.close() }
     }
     fun stop(){
         if(playing){day=still?.view?.day?:day;playing=false}
@@ -141,23 +154,43 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
     val picture=still?.frame
     val date=LocalDate.ofEpochDay(visible).toString()
     val dateBar:@Composable ()->Unit = {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-            NativeIconAction(ui.text("前一天"),"minus",{seek(day-1)},enabled=day>minDay&&!playing)
-            NativeText(date,NativeTextRole.SECTION,Modifier.weight(1f),maxLines=1)
-            NativeIconAction(ui.text("后一天"),"plus",{seek(day+1)},enabled=day<maxDay&&!playing)
-            NativeIconAction(ui.text("旋转 90°"),"reset",{angle=(angle+1)%4})
-            NativeIconAction(ui.text("重置视角"),"map",{angle=0;zoom=1f;pan=Offset.Zero})
+        val density=LocalDensity.current
+        val measure=rememberTextMeasurer()
+        val style=MaterialTheme.typography.titleMedium
+        val dateWidth=remember(date,measure,style) {
+            measure.measure(date,style,softWrap=false,maxLines=1).size.width
+        }
+        val stepDay:@Composable ()->Unit = {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                NativeIconAction(ui.text("前一天"),"minus",{seek(day-1)},enabled=day>minDay&&!playing)
+                NativeText(date,NativeTextRole.SECTION,Modifier.weight(1f,fill=false))
+                NativeIconAction(ui.text("后一天"),"plus",{seek(day+1)},enabled=day<maxDay&&!playing)
+            }
+        }
+        val camera:@Composable ()->Unit = {
+            Row {
+                NativeIconAction(ui.text("旋转 90°"),"rotate",{angle=(angle+1)%4})
+                NativeIconAction(ui.text("重置视角"),"reset",{angle=0;zoom=1f;pan=Offset.Zero})
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if(with(density){dateWidth.toDp()}+184.dp<=maxWidth) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,
+                    verticalAlignment=Alignment.CenterVertically) { stepDay();camera() }
+            } else Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
+                stepDay()
+                camera()
+            }
         }
     }
     val imageLabel=ui.text("聚落图，点按查看建筑")
-    val latest by rememberUpdatedState(picture)
     val postcard:@Composable (Modifier)->Unit = { modifier->
         Box(modifier,contentAlignment=Alignment.Center) {
             val surface=Modifier.aspectRatio(1f,matchHeightConstraintsFirst=landscape)
-                .testTag("village-album").background(colors.surfaceVariant)
+                .testTag("village-album").background(colors.surfaceVariant).border(1.dp,colors.outlineVariant)
                 .pointerInput(album){detectTapGestures { pos->
                     stop()
-                    val picked=latest?.pick(pos.x/size.width,pos.y/size.height)
+                    val picked=still?.frame?.pick(pos.x/size.width,pos.y/size.height)
                     val index=picked?.let{book.plots.getOrNull(it)?.index}
                     selected=if(selected==index)null else index
                 }}
@@ -167,34 +200,28 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
                     pan=Offset((pan.x+delta.x/size.width).coerceIn(-bound,bound),(pan.y+delta.y/size.height).coerceIn(-bound,bound))
                 }}
             if(picture==null)Box(surface,contentAlignment=Alignment.Center){NativeBusy(Modifier.size(28.dp))}
-            else Image(picture.pixels.asImageBitmap(),imageLabel,surface)
+            else Canvas(surface.semantics { contentDescription=imageLabel;role=Role.Image }) {
+                val frame=still?.frame ?: return@Canvas
+                drawImage(frame.pixels.asImageBitmap(),dstSize=IntSize(size.width.roundToInt(),size.height.roundToInt()))
+            }
         }
     }
     val timeline:@Composable ()->Unit = {
-        val duration=(maxDay-minDay).toFloat()
-        val dateLabel=ui.text("回看日期")
         Column(Modifier.fillMaxWidth()){
-            Canvas(Modifier.fillMaxWidth().height(9.dp).padding(horizontal=10.dp)){
-                for(t in book.milestones) {
-                    val x=(t-minDay)/duration*size.width
-                    drawLine(colors.primary.copy(alpha=.55f),Offset(x,0f),Offset(x,size.height),2.dp.toPx())
-                }
-            }
-            Slider((visible-minDay)/duration,{seek(minDay+(it*duration).roundToLong())},
-                Modifier.fillMaxWidth().testTag("time-machine-date").semantics{contentDescription=dateLabel;stateDescription=date})
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            NativeAlbumTimeline(minDay,maxDay,visible,date,book.milestones,::seek)
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.SpaceBetween){
                 FormalTextAction(ui.text(if(playing)"暂停" else if(fraction>0f&&fraction<1f)"继续播放" else "播放 15 秒"),if(playing)"close" else "play",{
                     if(playing)stop() else {
                         if(fraction>=1f)fraction=0f
                         selected=null;highlight=false;playing=true
                     }
-                })
-                Spacer(Modifier.weight(1f))
+                },Modifier.weight(1f,fill=false))
                 FormalTextAction(ui.text(when{
                     highlight->"关闭高亮"
                     range&&day==end->"所选时段新增"
                     else->"近 7 天新增"
-                }),"cube",{highlight=!highlight},enabled=!playing)
+                }),"cube",{highlight=!highlight},Modifier.weight(1f,fill=false),enabled=!playing)
             }
             if(from!=null){
                 val built=book.plots.count {it.born in from..day}
@@ -228,7 +255,12 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
         }
     } else {
         dateBar()
-        postcard(Modifier.fillMaxWidth().heightIn(max=410.dp))
+        val maxSide=(layout.contentHeight*.32f).coerceIn(164.dp,300.dp)
+        Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,
+            verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            postcard(Modifier.fillMaxWidth().heightIn(max=maxSide))
+            if(focus==null) NativeText(imageLabel,NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+        }
         timeline()
         selection()
     }
@@ -237,10 +269,8 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
             val subjects=events.flatMap{it.subjects}.distinct().joinToString(" · ")
             val work=formatDuration(events.sumOf{it.durationMs})
             NativeText(listOf(work,subjects).filter{it.isNotBlank()}.joinToString("  ·  "),NativeTextRole.CAPTION,maxLines=4)
-    }else if(!playing){
-        NativeText(imageLabel,NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
-    }
-    if(book.incomplete)NativeText(ui.text("部分旧进度只在有记录的日期显示。"),NativeTextRole.CAPTION)
+    } else if(landscape) NativeText(imageLabel,NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+    if(book.incomplete)NativeText(ui.text("部分旧进度只在有记录的日期显示。"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
     NativeSegments(AlbumSky.entries.map{it to ui.text(when(it){
             AlbumSky.CLEAR->"晴";AlbumSky.SUNSET->"黄昏";AlbumSky.NIGHT->"夜晚";AlbumSky.RAIN->"雨";AlbumSky.SNOW->"雪"
         })},sky,{sky=it})
@@ -253,11 +283,12 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
     val ui=LocalNativeUi.current
     var progress by remember{mutableIntStateOf(-1)}
     var message by remember{mutableStateOf("")}
+    var failed by remember{mutableStateOf(false)}
     var job by remember{mutableStateOf<Job?>(null)}
     val date=LocalDate.ofEpochDay(target.day).toString()
     fun write(uri:Uri?,movie:Boolean) {
         if(uri==null || progress>=0)return
-        progress=0;message=""
+        progress=0;message="";failed=false
         job=scope.launch {
             try{
                 withContext(Dispatchers.IO){
@@ -273,7 +304,7 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
                 }
                 message="已保存"
             }catch(e:CancellationException){throw e}
-            catch(_:Exception){message="导出失败，请检查空余空间或重试。"}
+            catch(_:Exception){failed=true;message="导出失败，请检查空余空间或重试。"}
             finally { progress=-1;job=null }
         }
     }
@@ -282,12 +313,19 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
         if(progress>=0){
             NativeBusy(Modifier.size(24.dp))
-            NativeText("$progress%",NativeTextRole.BODY,Modifier.weight(1f))
+            FormalProgress(progress,max=100,modifier=Modifier.weight(1f),height=8.dp,spacing=3.dp)
+            NativeText("$progress%",NativeTextRole.BODY)
             FormalTextAction(ui.text("取消"),"close",{job?.cancel()})
         }else {
-            NativeAction(ui.text("保存明信片"),{card.launch("blockcolc-$date.png")},Modifier.weight(1f),enabled=enabled,primary=false,icon="export")
-            NativeAction(ui.text("导出短片"),{movie.launch("blockcolc-$date.mp4")},Modifier.weight(1f),enabled=enabled,icon="export")
+            val buttons:@Composable (Modifier)->Unit = { modifier ->
+                NativeAction(ui.text("保存明信片"),{card.launch("blockcolc-$date.png")},modifier,enabled=enabled,primary=false,icon="export")
+                NativeAction(ui.text("导出短片"),{movie.launch("blockcolc-$date.mp4")},modifier,enabled=enabled,icon="export")
+            }
+            if(LocalDensity.current.fontScale>1.3f) {
+                Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) { buttons(Modifier.fillMaxWidth()) }
+            } else buttons(Modifier.weight(1f))
         }
     }
-    if(message.isNotEmpty())NativeText(ui.text(message),NativeTextRole.CAPTION)
+    if(message.isNotEmpty())NativeText(ui.text(message),NativeTextRole.CAPTION,
+        color=if(failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 }

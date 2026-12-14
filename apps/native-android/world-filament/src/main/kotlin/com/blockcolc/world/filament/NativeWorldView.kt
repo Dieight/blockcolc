@@ -84,6 +84,8 @@ class NativeWorldView(
     private val optimizeRendering: Boolean = false,
     private val onCameraMoved: (() -> Unit)? = null,
     private val onWorldTap: (() -> Unit)? = null,
+    measuredWidth: Int = 720,
+    measuredHeight: Int = 960,
     private val status: (String) -> Unit,
 ) : FrameLayout(context), Choreographer.FrameCallback, com.blockcolc.world.WorldInterfaceControls {
     companion object {
@@ -107,12 +109,14 @@ class NativeWorldView(
             onCameraMoved: (() -> Unit)? = null,
             onWorldTap: (() -> Unit)? = null,
             onHousePicked: ((Long, NativeHousePicks, Int) -> Unit)? = null,
+            measuredWidth: Int = 720,
+            measuredHeight: Int = 960,
         ) = NativeWorldView(
             context = context, fixture = "native-generated", projectionOnly = false, cullingEnabled = true, surfaceEffects = true, shadowsEnabled = true, colorProbe = false,
             surfaceOptics = true, nightReflections = true, fogEnabled = true, runtimeEnabled = true, weatherOnly = false, animalOnly = false, animalProbe = null, benchmarkRun = null,
             skyProbe = false, moonProbe = false, generatedInput = input, generatedFrame = onFrame, generatedSelection = onSelection, fixedGeneratedCamera = fixedCamera,
             optimizeRendering = optimizeRendering, onCameraMoved = onCameraMoved, onWorldTap = onWorldTap,
-            onHousePicked = onHousePicked, status = status,
+            onHousePicked = onHousePicked, measuredWidth = measuredWidth, measuredHeight = measuredHeight, status = status,
         )
     }
 
@@ -257,6 +261,23 @@ class NativeWorldView(
         }
     }
     @Volatile private var visibleWorld: WorldHit? = null
+    @Volatile private var panelObserver: ((WorldRoof?) -> Unit)? = null
+
+    private fun WorldHit.panelAnchor(): WorldRoof? {
+        val framing = packets.layout.framing
+        framing.anchor.subject?.let { home ->
+            WorldRoof.project(projection, home, top)?.let { return it }
+        }
+        // Interior and empty plots still have a real target, not an invented roof.
+        val (x, y) = projection.screen(framing.pivot) ?: return null
+        val px = x.toFloat(); val py = y.toFloat() + top
+        return WorldRoof("", px, py, px, py, px, py)
+    }
+    override fun observePanelAnchor(observer: (WorldRoof?) -> Unit): () -> Unit {
+        panelObserver = observer
+        observer(visibleWorld?.panelAnchor())
+        return { if (panelObserver === observer) panelObserver = null }
+    }
     private var orbitTouch: WorldOrbitTouch? = null
     private var installedInterface=listOf<Long>()
     @Volatile private var screen: WorldScreenLayout? = null
@@ -456,7 +477,12 @@ class NativeWorldView(
         interfaceProjectionDirty = false
         val projection = orbit.projection(viewportWidth, window.height)
         val current = checkNotNull(interfacePackets)
-        visibleWorld = WorldHit(projection, presentationTop, current, pickIndex)
+        val hit = WorldHit(projection, presentationTop, current, pickIndex)
+        visibleWorld = hit
+        panelObserver?.let { observer ->
+            val anchor = hit.panelAnchor()
+            main.post { if (!closed && panelObserver === observer) observer(anchor) }
+        }
         // Keep picking and the rail live throughout the flight. Wait for this
         // building's own landing frame before exposing its projected roof.
         val roofs = if (galleryId != null && !travelling) presentRoofs().mapNotNull {
@@ -493,8 +519,10 @@ class NativeWorldView(
     private var previousNavigation: NativeOrbitFrame? = null
     private var currentInterior: NativeInteriorScene? = null
     private var departingInterior: NativeInteriorScene? = null
-    private var viewportWidth = 720
-    private var viewportHeight = 960
+    // The Compose owner has measured the fillMaxSize AndroidView already.
+    // Keep UiHelper authoritative for physical projection and later resizes.
+    private var viewportWidth = measuredWidth.coerceIn(1, 4096)
+    private var viewportHeight = measuredHeight.coerceIn(1, 4096)
     private var physicalViewportReady = false
     private var frame = CameraFrame(.1, 10000.0, 360.0)
     private var presentationHeight = 0
@@ -504,6 +532,9 @@ class NativeWorldView(
     private var openingFinished: (() -> Unit)? = null
     private var orthographicEyeOffset = 0.0
     private var visibleBottom: Int? = null
+    private var postProcessBottom: Int? = null
+    private var sceneRegion: SceneClip? = null
+    private val limitHiddenRows = optimizeRendering && generatedMode
 
     private fun platformMotionAllowed() = runCatching {
         if (android.os.Build.VERSION.SDK_INT >= 26) android.animation.ValueAnimator.areAnimatorsEnabled()
@@ -614,8 +645,11 @@ class NativeWorldView(
         } else {
             camera?.setProjection(fov, aspect, frame.near, frame.far, Camera.Fov.VERTICAL)
         }
-        camera?.setScaling(1.0, window.scaleY)
-        camera?.setShift(0.0, window.shiftY)
+        // Anchor a shorter offscreen viewport at the origin. Keep the same
+        // projected pixel coordinates when measured from its top edge.
+        val clip = sceneRegion
+        camera?.setScaling(1.0, clip?.scale(window.scaleY) ?: window.scaleY)
+        camera?.setShift(0.0, clip?.shift(window.shiftY) ?: window.shiftY)
         packets?.projectFog(navigation?.atmosphericDistance ?: radius, orthographicEyeOffset)
         queueListener()
     }
@@ -790,6 +824,7 @@ class NativeWorldView(
         val generated = pendingGenerated
         val p = PacketRenderer(e, s, context.assets, cullingEnabled, surfaceEffects, surfaceOptics, nightReflections, fogEnabled, initialCloudSeconds = clock.cloudSeconds, initialWeatherElapsedMs = clock.weatherElapsedMs.toFloat())
         packets = p
+        p.batchSettlements = limitHiddenRows
         if (generated != null && cacheDirectionalShadows(generated)) {
             lightingRig.directionalShadows = DirectionalShadowCache.create(e)
             p.directionalShadows = lightingRig.directionalShadows
@@ -835,7 +870,8 @@ class NativeWorldView(
         lightingRig.sourceLighting = lighting
         val post = generated?.post ?: SourcePost.read(metadata.getJSONObject("environment").getJSONObject("pipeline"))
         lightingRig.install(e, s, lighting, p.hasSkyBackdrop, shadowsEnabled, sceneDistance(), post.direct)
-        colorPipeline = NativeColorPipeline(e, context.assets, v, c, lighting.exposure, colorProbe, post, resources.displayMetrics.density).also { it.glassRegions(desiredGlassRegions) }
+        colorPipeline = NativeColorPipeline(e, context.assets, v, c, lighting.exposure, colorProbe, post,
+            resources.displayMetrics.density, viewportWidth, viewportHeight, desiredGlassRegions)
         syncRasterSize()
         if (generated != null) {
             generatedPost = post
@@ -985,7 +1021,11 @@ class NativeWorldView(
             if (local) {
                 val previous = adoptGeneratedEnvironment(old, input.environment, input.camera)
                 try {
-                    if (changed.isNotEmpty()) check(old.replaceGeneratedMany(changed, changed.associate { it.owner to checkNotNull(old.ownerToken(it.owner)) }, animals = input.animals).accepted)
+                    if (changed.isNotEmpty()) {
+                        val updates = old.coupledOwners(changed, input.sources)
+                        val tickets = updates.associate { it.owner to checkNotNull(old.ownerToken(it.owner)) }
+                        check(old.replaceGeneratedMany(updates, tickets, animals = input.animals).accepted)
+                    }
                 } catch (error: Throwable) {
                     try { adoptGeneratedEnvironment(old, previous.uniforms, previous.camera) } catch (rollback: Throwable) { error.addSuppressed(rollback) }
                     throw error
@@ -998,6 +1038,7 @@ class NativeWorldView(
                 if (wantsCache && previousShadows == null) stagedShadows = DirectionalShadowCache.create(e)
                 val nextShadows = if (wantsCache) previousShadows ?: stagedShadows else null
                 next.directionalShadows = nextShadows
+                next.batchSettlements = limitHiddenRows
                 try {
                     next.loadGenerated(input)
                     lightingRig.install(e, s, input.lighting, next.hasSkyBackdrop, shadowsEnabled, sceneDistance(), input.post.direct)
@@ -1368,7 +1409,16 @@ class NativeWorldView(
         visibleBottom = bottom
         if (width <= 0 || height <= 0) return
         val crop = bottom?.let { android.graphics.Rect(0, 0, width, it.coerceIn(0, height)) }
-        if (clipBounds != crop) { clipBounds = crop; surface.clipBounds = crop }
+        if (clipBounds != crop) {
+            clipBounds = crop
+            surface.clipBounds = crop
+            if (limitHiddenRows) render.post {
+                if (closed || failed) return@post
+                postProcessBottom = crop?.bottom
+                cameraDirty = true
+                requestFrame()
+            }
+        }
     }
 
     fun copyBackdrop(target: android.graphics.Bitmap, handler: Handler, done: (Boolean) -> Unit): Boolean {
@@ -1422,6 +1472,13 @@ class NativeWorldView(
         val c = camera ?: return; val r = renderer ?: return; val chain = swap ?: return; val v = view ?: return
         try {
             if (frameQueue?.hasSpace() == false) { requestFrame(); return }
+            val normalView = navigation?.orthographic != true && currentInterior == null
+            colorPipeline?.visibleRegion(if (normalView) postProcessBottom else null)
+            val clip = colorPipeline?.sceneClip
+            if (sceneRegion != clip) {
+                sceneRegion = clip
+                cameraDirty = true
+            }
             advanceDaylight(timestamp)
             if (navigation?.advanceCoast(timestamp) == true) {
                 outdoorUserBearing = navigation?.outdoorUserBearing
@@ -1471,6 +1528,7 @@ class NativeWorldView(
                     if (weatherOnly || animalOnly) 0f else clock.cascadeSeconds,
                     if (weatherOnly || animalOnly) 0f else clock.weatherElapsedMs.toFloat(),
                     sceneMotion && stormMotionAllowed && !weatherOnly && !animalOnly,
+                    waitForCamera = limitHiddenRows && cameraDirty,
                 )
             }
             if (animalProbe != null && runtimeEnabled) {
@@ -1499,8 +1557,13 @@ class NativeWorldView(
             c.lookAt(target[0] + horizontal * sin(azimuth), target[1] + viewRadius * sin(pitch), target[2] + horizontal * cos(azimuth), target[0], target[1], target[2], 0.0, 1.0, 0.0)
             packets?.moveSky(target[0] + horizontal * sin(azimuth), target[1] + viewRadius * sin(pitch), target[2] + horizontal * cos(azimuth), frame.skyRadius)
             val cached = lightingRig.prepareDirectionalShadows(e, currentInterior != null, generatedPost?.bloom == true)
+            // Preserve interactive admission. Allow the primed camera glide
+            // to use the same bounded queue even without a cached sun.
+            val moving = (cached && gestureChangedCamera) ||
+                (openingPlaying && limitHiddenRows && normalView)
+            if (moving && frameQueue == null) frameQueue = WorldFrameQueue(e)
             val accepted = r.beginFrame(chain, timestamp)
-            if (accepted || (cached && gestureChangedCamera && frameQueue?.canContinueDrag == true)) {
+            if (accepted || (moving && frameQueue?.canContinueMotion == true)) {
                 lightingRig.directionalShadows?.draw(r)
                 colorPipeline?.draw(r) ?: r.render(v); r.endFrame()
                 val stage = scenePlayback?.stage
@@ -1509,7 +1572,7 @@ class NativeWorldView(
                     if (stage == SceneMotion.FALLING || stage == SceneMotion.CONTACT) constructionFrames++
                     if (stage == SceneMotion.CONTACT) constructionContactFrames++
                 }
-                if (cached) frameQueue?.submitted()
+                if (cached || moving) frameQueue?.submitted()
                 if(interfacePackets!=null)publishInterface()
                 if(!awaitingInterfacePlacement&&!pendingInkAdoption&&navigation?.transitionActive==false && navigation?.holdingFlight != true)
                     settledShot=interfacePackets?.layout?.scene?.shot
@@ -1865,7 +1928,7 @@ class NativeWorldView(
         check(Looper.myLooper() == main.looper) { "World views are closed by their UI owner" }
         if (closed) return
         closed = true
-        screen = null; horizonListener = null
+        screen = null; horizonListener = null; panelObserver = null
         surface.holder.removeCallback(holderEvents)
         helper.detach()
         render.post {

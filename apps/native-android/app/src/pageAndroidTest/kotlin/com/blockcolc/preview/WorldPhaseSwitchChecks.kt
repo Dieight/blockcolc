@@ -13,7 +13,6 @@ import org.json.JSONObject
 internal fun checkPhaseStyleSwitch(test: ImmersivePageInstrumentation, runtime: PreviewRuntime, evidence: WorldVisualEvidence) {
     fun state() = readWorldWorkspace(test)
     fun physicallyShown(id: String) = evidence.targets().any { it.id == id }
-    fun textOf(id: String) = evidence.targets().firstOrNull { it.id == id }?.text.orEmpty()
     fun expectWorld(label: String, condition: () -> Boolean) {
         try {
             waitForFact(label, 150_000, condition)
@@ -91,8 +90,6 @@ internal fun checkPhaseStyleSwitch(test: ImmersivePageInstrumentation, runtime: 
         evidence.observation(label, JSONObject().put("image", test.screenshot(label).name)
             .put("visibleLabels", JSONArray(test.labelsOnScreen())).put("anchorBounds", rect.flattenToString()))
     }
-    fun allocated(current: Int) = textOf("report/face").contains("$current/2")
-    fun chapter(progress: Int) = textOf("report/target").let { it.contains("第一章") && it.contains("$progress%") }
     fun selected(node: AccessibilityNodeInfo): Boolean {
         var current: AccessibilityNodeInfo? = node
         while (current != null) {
@@ -114,7 +111,7 @@ internal fun checkPhaseStyleSwitch(test: ImmersivePageInstrumentation, runtime: 
     evidence.still("rest-world-before")
     evidence.database("rest-world-before")
     evidence.tapObject("open/end")
-    evidence.tapObject("style/classic")
+    test.click("经典界面")
     expectStyle("classic")
     val restTitle = test.waitFor("休息中")
     nativeScene("rest-classic", restTitle)
@@ -135,30 +132,25 @@ internal fun checkPhaseStyleSwitch(test: ImmersivePageInstrumentation, runtime: 
         check(ending.terminalRest && ending.phaseEndsAt != null && ending.phaseEndsAt == ending.exactEndAt)
         deadlineTransition(test, evidence, "terminal-rest", "report", ending.phaseEndsAt) { runtime.latest.phase == "REPORT" }
     }
-    expectWorld("report-before") { physicallyShown("report/face") && physicallyShown("report/target") }
+    expectWorld("report-before") { test.find("轮次如何记录")?.isVisibleToUser == true }
     val pending = state()
     val reportPlan = checkNotNull(pending.recovery.plan)
     check(reportPlan.phase == PlanPhase.REPORT && reportPlan.id == restPlan.id && reportPlan.completedSessionIds.size == 2)
     val pool = checkNotNull(runtime.latest.reportPool)
     check(pool.sessions.map { it.id }.toSet() == reportPlan.completedSessionIds.toSet())
-    repeat(pool.targets.size) {
-        if (!textOf("report/target").contains("第一章")) {
-            val previous = textOf("report/target")
-            evidence.tapObject("report/target")
-            expectWorld("report-target") { textOf("report/target").isNotBlank() && textOf("report/target") != previous }
-        }
-    }
-    check(chapter(0) && allocated(0))
-    evidence.tapObject("report/plus")
-    expectWorld("world-draft-one-round") { allocated(1) }
-    for (progress in 5..25 step 5) {
-        evidence.tapObject("report/up")
-        expectWorld("world-progress-$progress") { chapter(progress) }
-    }
+    // The report is a shared native surface now. Select what the user sees,
+    // then follow Android Back to settlement and from there to settings.
+    test.click("写作工程")
+    test.click("推进至 25%")
+    test.click("增加轮数")
+    test.waitFor("已分配 1 / 2 轮")
+    check(selected(test.waitFor("推进至 25%")))
     evidence.still("world-draft-25-one-round")
     assertSamePhase(pending, "world-draft-25-one-round")
-    evidence.visitPage(test, "settings")
-    evidence.tapObject("style/classic")
+    test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+    expectWorld("report-overview") { evidence.targetFor("nav/settings") != null }
+    evidence.tap("nav/settings")
+    test.click("经典界面")
     expectStyle("classic")
     test.click("写作工程")
     val chip = test.waitFor("推进至 25%")
@@ -170,10 +162,12 @@ internal fun checkPhaseStyleSwitch(test: ImmersivePageInstrumentation, runtime: 
     nativeScene("classic-draft-25-two-rounds", test.waitFor("已分配 2 / 2 轮"))
     assertSamePhase(pending, "classic-draft-25-two-rounds")
     classicToWorld()
-    expectWorld("world-draft-return") { chapter(25) && allocated(2) && physicallyShown("report/save") }
+    test.waitFor("已分配 2 / 2 轮")
+    if (test.find("推进至 25%")?.isVisibleToUser != true) test.click("写作工程")
+    check(selected(test.waitFor("推进至 25%")))
     evidence.still("world-draft-return")
     assertSamePhase(pending, "world-draft-return")
-    evidence.tapObject("report/save")
+    test.click("一次提交本次推进")
     expectWorld("submitted") { runtime.latest.planId == null && physicallyShown("clock/scale") }
     val saved = state().domain.focusControlJson()
     val reports = saved.getJSONArray("progressReports")

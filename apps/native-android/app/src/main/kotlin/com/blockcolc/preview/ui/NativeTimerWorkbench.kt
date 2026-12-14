@@ -15,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -481,7 +482,6 @@ private val TIME_QUOTES = listOf(
                     else -> task?.title ?: project.title
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    if (countdown != null) s.workspace?.memories?.journal?.firstOrNull { draftMode == PlanMode.ROUNDS && it.current && it.projectId == project.id && it.taskId == task?.id }?.let { NativeInfoAction(ui.text("上次留言"), it.text) }
                     NativeText(leftEyebrow, NativeTextRole.CAPTION, Modifier.weight(1f, fill = false), color = colors.onSurfaceVariant, maxLines = 1)
                     if (canSwitchSubtask && unfinishedTasks.size > 1) {
                         PixelGlyph("chevron", Modifier.size(12.dp), colors.onSurfaceVariant)
@@ -507,14 +507,7 @@ private val TIME_QUOTES = listOf(
             val nextNote = if (draftMode != PlanMode.ROUNDS) null else s.workspace?.memories?.journal
                 ?.firstOrNull { it.current && it.projectId == project.id && it.taskId == task?.id }
             if (nextNote != null && countdown == null) {
-                Column(Modifier.weight(0.92f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        NativeText(ui.text("上次留言"), NativeTextRole.CAPTION, Modifier.weight(1f), accent = true)
-                        NativeInfoAction(ui.text("上次留言"), nextNote.text)
-                    }
-                    Text(nextNote.text, style = MaterialTheme.typography.bodySmall,
-                        color = colors.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
+                WorkbenchNote(nextNote.text, Modifier.weight(0.92f).fillMaxHeight())
             } else if (countdown != null) {
                 val today = remember(now / 60_000L) { Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate() }
                 val daysLeft = ChronoUnit.DAYS.between(today, countdown.date)
@@ -524,11 +517,15 @@ private val TIME_QUOTES = listOf(
                     else -> ui.text("已过 {0} 天", -daysLeft)
                 }
                 var cdMotion by remember { mutableIntStateOf(0) }
+                var showNote by remember(nextNote) { mutableStateOf(false) }
+                val noteTitle = if (nextNote != null) ui.text("上次留言") else null
                 Column(
                     Modifier
                         .weight(0.92f)
                         .fillMaxHeight()
-                        .clickable(role = Role.Button, interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        .clickable(role = Role.Button, onClickLabel = noteTitle,
+                            interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            showNote = nextNote != null
                             cdMotion++
                             NativeTactileAudio.tick(context, 1200f)
                         },
@@ -536,12 +533,16 @@ private val TIME_QUOTES = listOf(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         NativeMotionGlyph("countdown", cdMotion, Modifier.size(12.dp), colors.primary)
-                        NativeText(ui.text("日期倒计时"), NativeTextRole.CAPTION, color = colors.onSurfaceVariant, maxLines = 1)
+                        NativeText(ui.text("日期倒计时"), NativeTextRole.CAPTION, Modifier.weight(1f), color = colors.onSurfaceVariant, maxLines = 1)
+                        if (noteTitle != null) PixelGlyph("note", Modifier.size(16.dp).semantics {
+                            contentDescription = noteTitle
+                        }, colors.primary)
                     }
                     Spacer(Modifier.height(3.dp))
                     Text(countdown.title.ifBlank { ui.text("目标日期") }, style = MaterialTheme.typography.bodyMedium, color = colors.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(3.dp))
                     NativeText(daysText, NativeTextRole.CAPTION, color = colors.primary, maxLines = 1, accent = true)
+                    if (nextNote != null && showNote) WorkbenchNoteDetail(nextNote.text) { showNote = false }
                 }
             } else {
                 val quoteText = if (ui.language == "en") activeQuote.en else activeQuote.zh
@@ -616,6 +617,37 @@ private val TIME_QUOTES = listOf(
     modifier: Modifier = Modifier,
 ) {
     GildedGoalSeal(label = label, dark = dark, phase = phaseState.value, animated = animated, modifier = modifier)
+}
+
+/** Keep the two spec columns aligned. A short note is already complete; only
+ * a clipped note needs an action. The whole column is the touch target. */
+@Composable private fun WorkbenchNote(text: String, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val title = LocalNativeUi.current.text("上次留言")
+    var clipped by remember(text) { mutableStateOf(false) }
+    var open by remember(text) { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val reveal = if (!clipped) Modifier else Modifier.clickable(
+        role = Role.Button, onClickLabel = title, interactionSource = interaction, indication = null,
+    ) { open = true }.nativePressMotion(interaction)
+    Column(modifier.heightIn(min = 44.dp).then(reveal), verticalArrangement = Arrangement.SpaceBetween) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            NativeText(title, NativeTextRole.CAPTION, Modifier.weight(1f), color = colors.onSurfaceVariant, maxLines = 1)
+            if (clipped) PixelGlyph("chevron", Modifier.size(12.dp).graphicsLayer { rotationZ = -90f }, colors.onSurfaceVariant)
+        }
+        Text(text, style = MaterialTheme.typography.bodySmall, color = colors.onBackground, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, onTextLayout = { clipped = it.hasVisualOverflow })
+        if (open) WorkbenchNoteDetail(text) { open = false }
+    }
+}
+
+@Composable private fun WorkbenchNoteDetail(text: String, dismiss: () -> Unit) {
+    DropdownMenu(expanded = true, onDismissRequest = dismiss, shape = androidx.compose.ui.graphics.RectangleShape,
+        containerColor = MaterialTheme.colorScheme.surface, border = androidx.compose.foundation.BorderStroke(
+            1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Text(text, Modifier.widthIn(max = 300.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+    }
 }
 
 @Composable internal fun GildedClockTextLeaf(

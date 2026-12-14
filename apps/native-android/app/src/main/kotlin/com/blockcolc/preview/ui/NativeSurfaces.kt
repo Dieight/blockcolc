@@ -210,7 +210,7 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     }
 }
 
-@Composable fun NativeIconAction(title:String,icon:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,pending:Boolean=false){
+@Composable fun NativeIconAction(title:String,icon:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,pending:Boolean=false,iconRotation:Float=0f){
     var motion by remember{mutableIntStateOf(0)}
     val interaction=remember{MutableInteractionSource()}
     val target=if(LocalNativeSettingsActions.current)48.dp else 44.dp
@@ -218,17 +218,24 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
         motion++;onClick()
     }.semantics{contentDescription=title;if(pending)stateDescription=title}.nativePressMotion(interaction,enabled&&!pending).padding(10.dp),contentAlignment=Alignment.Center){
         val tint=if(enabled)LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.45f)
-        CompositionLocalProvider(LocalContentColor provides tint){if(pending&&icon=="reset")NativeRefreshingGlyph()else if(pending)NativeBusy(Modifier.size(20.dp))else NativeMotionGlyph(icon,motion,Modifier.size(20.dp),tint)}
+        CompositionLocalProvider(LocalContentColor provides tint) {
+            if(pending&&icon=="reset") NativeRefreshingGlyph()
+            else if(pending) NativeBusy(Modifier.size(20.dp))
+            else {
+                val glyph=Modifier.size(20.dp)
+                NativeMotionGlyph(icon,motion,if(iconRotation==0f) glyph else glyph.graphicsLayer { rotationZ=iconRotation },tint)
+            }
+        }
     }
 }
 
 /** Holds the outgoing model until the exit finishes. No ancestor of the
  * world or page is transformed, and all exits share the same dismissal. */
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun <T:Any> NativeSheet(model:T?,title:(T)->String,onClose:()->Unit,dismissible:Boolean=true,onHidden:()->Unit={},heading:(@Composable RowScope.(T)->Unit)?=null,blurBackground:Boolean=true,initiallyExpanded:Boolean=false,contentSpacing:Dp=12.dp,contentScroll:ScrollState?=null,editing:Boolean=false,content:@Composable ColumnScope.(T)->Unit){
+@Composable fun <T:Any> NativeSheet(model:T?,title:(T)->String,onClose:()->Unit,dismissible:Boolean=true,onHidden:()->Unit={},heading:(@Composable RowScope.(T)->Unit)?=null,blurBackground:Boolean=true,initiallyExpanded:Boolean=false,contentSpacing:Dp=12.dp,contentScroll:ScrollState?=null,editing:Boolean=false,worldPopup:Boolean=false,content:@Composable ColumnScope.(T)->Unit){
     val portal=LocalNativeSheetPortal.current
     if(portal!=null){
-        NativePortalSheet(portal,model,title,onClose,dismissible,onHidden,heading,contentSpacing,contentScroll,editing,content)
+        NativePortalSheet(portal,model,title,onClose,dismissible,onHidden,heading,contentSpacing,contentScroll,editing,worldPopup && dismissible && !editing,content)
         return
     }
     val ui=LocalNativeUi.current

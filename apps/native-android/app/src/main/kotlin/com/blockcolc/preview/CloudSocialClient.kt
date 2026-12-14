@@ -5,18 +5,23 @@ import com.blockcolc.cloud.CloudFailure
 import com.blockcolc.cloud.CloudSession
 import com.blockcolc.cloud.CloudTransport
 import com.blockcolc.domain.StrictJson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import javax.net.ssl.HttpsURLConnection
 
-/** Runs friend summary, history, order persistence, and integration token
- * queries on their own single-thread executor separate from workspace sync. */
+/** A slow friend's history must not sit ahead of a token revocation or
+ * a permission refresh. Serialize management writes independently. */
 internal class CloudSocialClient(
     private val transport: CloudTransport,
     private val prefs: () -> SharedPreferences,
@@ -27,6 +32,7 @@ internal class CloudSocialClient(
     private val publish: ((CloudView) -> CloudView) -> Unit,
 ) {
     private val friendsWorker = Executors.newSingleThreadExecutor { Thread(it, "blockcolc-cloud-friends") }
+    private val integrationWorker = Executors.newSingleThreadExecutor { Thread(it, "blockcolc-cloud-integrations") }
     private val friendsQueued = AtomicBoolean()
     private val previewSlots = Semaphore(2)
     private val networkEpoch = AtomicLong()
@@ -111,71 +117,63 @@ internal class CloudSocialClient(
         }
     }
 
-    suspend fun friendHistory(account: String, friend: String): JSONObject = suspendCancellableCoroutine { continuation ->
-        val request = friendsWorker.submit {
-            if (continuation.isActive) continuation.resumeWith(runCatching {
-                val login = currentSession()?.takeIf { it.account == account && ioAllowed() }
-                    ?: throw CloudFailure("UNAUTHORIZED")
-                val result = transport.request("/v1/friends/history/$friend", "GET", login.token, null, timeoutMillis = 15000)
-                if (currentSession() !== login) throw CloudFailure("UNAUTHORIZED")
-                result
-            })
-        }
-        continuation.invokeOnCancellation { request.cancel(false) }
-    }
+    suspend fun friendHistory(account: String, friend: String): JSONObject =
+        exchange(account, "friends/history/$friend") { it }
 
     suspend fun integrations(
         account: String,
         method: String = "GET",
         input: JSONObject? = null,
         deleteId: String? = null,
-    ): JSONObject = suspendCancellableCoroutine { continuation ->
-        val request = friendsWorker.submit {
-            if (continuation.isActive) continuation.resumeWith(runCatching {
-                val login = currentSession()?.takeIf { it.account == account && ioAllowed() }
-                    ?: throw CloudFailure("UNAUTHORIZED")
-                val path = when (method) {
-                    "POST" -> "tokens"
-                    "DELETE" -> "tokens/" + checkNotNull(deleteId).also { require(UUID_PATTERN.matches(it)) }
-                    else -> "manage"
-                }
-                val response = transport.request(
-                    "/v1/integrations/$path",
-                    method,
-                    login.token,
-                    input?.let(StrictJson::render),
-                    timeoutMillis = 15000,
-                )
-                if (currentSession() !== login) throw CloudFailure("UNAUTHORIZED")
-                response
-            })
+    ): JSONObject {
+        val path = when (method) {
+            "POST" -> "tokens"
+            "DELETE" -> "tokens/" + checkNotNull(deleteId).also { require(UUID_PATTERN.matches(it)) }
+            else -> "manage"
         }
-        continuation.invokeOnCancellation { request.cancel(false) }
+        return exchange(account, "integrations/$path", body = input?.let { { StrictJson.render(it) } },
+            method = method, executor = integrationWorker) { it }
     }
 
-    private suspend fun <T> exchange(account:String,path:String,body:(()->String)?=null,
-                                             decode:(JSONObject)->T):T = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val login=currentSession()?.takeIf { it.account==account && ioAllowed() } ?: throw CloudFailure("UNAUTHORIZED")
-        val payload=body?.invoke()
-        if(currentSession() !== login || !ioAllowed())throw CloudFailure("UNAUTHORIZED")
-        val result=transport.request("/v1/$path",if(payload==null)"GET" else "POST",login.token,payload,
-            timeoutMillis=if(payload!=null && payload.length>131072)60000 else 15000)
-        if(currentSession() !== login || !ioAllowed())throw CloudFailure("UNAUTHORIZED")
-        val decoded = decode(result)
-        if(currentSession() !== login || !ioAllowed())throw CloudFailure("UNAUTHORIZED")
-        decoded
+    private suspend fun <T> exchange(
+        account: String,
+        path: String,
+        body: (() -> String)? = null,
+        method: String = if (body == null) "GET" else "POST",
+        executor: Executor = Dispatchers.IO.asExecutor(),
+        beforeRead: () -> Unit = {},
+        decode: (JSONObject) -> T,
+    ): T {
+        val login = currentSession()?.takeIf { it.account == account && ioAllowed() }
+            ?: throw CloudFailure("UNAUTHORIZED")
+        fun checkSession() {
+            if (currentSession() !== login || !ioAllowed()) throw CloudFailure("UNAUTHORIZED")
+        }
+        return socialRequest(executor) { bind, release ->
+            checkSession()
+            val payload = body?.invoke()
+            checkSession()
+            beforeRead()
+            val raw = transport.text("/v1/$path", method, login.token, payload,
+                timeoutMillis = if (payload != null && payload.length > 131072) 60000 else 15000,
+                bind = bind, release = release)
+            checkSession()
+            val decoded = decode(JSONObject(raw))
+            checkSession()
+            decoded
+        }
     }
 
     suspend fun configureVillage(account:String,friend:String,visit:Boolean):VillagePermit {
         require(UUID_PATTERN.matches(friend))
         val result=exchange(account,"friends/village",{
             VillagePermit.update(friend,visit).toString()
-        },VillagePermit::read)
+        },decode = VillagePermit::read)
         refreshChangedFriends()
         return result
     }
 
-    suspend fun visit(account:String,friend:String,library:com.blockcolc.preview.blueprints.NativeBlueprintLibrary,hidden:String):
+    suspend fun visit(account:String,friend:String,library:com.blockcolc.preview.blueprints.NativeBlueprintLibrary):
         com.blockcolc.presentation.SettlementHistory {
         require(UUID_PATTERN.matches(friend))
         val login = currentSession()?.takeIf { it.account == account } ?: throw CloudFailure("UNAUTHORIZED")
@@ -188,7 +186,7 @@ internal class CloudSocialClient(
         ensureVisible()
         return previewSlots.withPermit {
             ensureVisible()
-            val book = exchange(account,"friends/village/$friend"){CommunityWire.snapshot(it,library,hidden)}
+            val book = exchange(account,"friends/village/$friend",beforeRead = ::ensureVisible){CommunityWire.snapshot(it,library)}
             ensureVisible()
             book
         }
@@ -210,10 +208,12 @@ internal class CloudSocialClient(
 
     fun shutdownNow() {
         friendsWorker.shutdownNow()
+        integrationWorker.shutdownNow()
     }
 
     fun awaitTermination(timeoutSeconds: Long) {
         friendsWorker.awaitTermination(timeoutSeconds, TimeUnit.SECONDS)
+        integrationWorker.awaitTermination(timeoutSeconds, TimeUnit.SECONDS)
     }
 
     companion object {
@@ -230,4 +230,27 @@ internal fun CloudView.mayReadVillage(accountId: String, peer: String): Boolean 
     val row = friends.firstOrNull { it.optString("id") == peer } ?: return false
     return row.optString("status") == "accepted" && !row.optBoolean("readOnly") &&
         row.optJSONObject("village")?.let { VillagePermit.read(it).canVisit } == true
+}
+
+/** Clear a queued read before it starts. If a socket is already bound,
+ * release it off the UI thread rather than waiting for the HTTP timeout. */
+internal suspend fun <T> socialRequest(
+    executor: Executor,
+    request: ((HttpsURLConnection) -> Boolean, (HttpsURLConnection) -> Unit) -> T,
+): T = suspendCancellableCoroutine { continuation ->
+    val socket = AtomicReference<HttpsURLConnection?>()
+    continuation.invokeOnCancellation {
+        socket.getAndSet(null)?.let { connection ->
+            Dispatchers.IO.asExecutor().execute { runCatching { connection.disconnect() } }
+        }
+    }
+    executor.execute {
+        if (!continuation.isActive) return@execute
+        continuation.resumeWith(runCatching {
+            request({ connection ->
+                socket.set(connection)
+                continuation.isActive
+            }, { connection -> socket.compareAndSet(connection, null) })
+        })
+    }
 }

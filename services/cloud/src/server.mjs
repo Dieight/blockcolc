@@ -20,7 +20,13 @@ export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
   const handler=async(req,res,clientAddress)=>{
     res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'");
-    const send=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));};
+    const sendWire=(wire,status,measured)=>{
+      // Explicit byte length for clients showing progress. Do not allocate a
+      // second body, or use JS UTF-16 code units for a UTF-8 response.
+      if(measured)res.setHeader('Content-Length',Buffer.byteLength(wire,'utf8'));
+      res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(wire);
+    };
+    const send=(value,status=200)=>sendWire(JSON.stringify(value),status,false);
     let large=false;
     try{
       const url=new URL(req.url,'http://localhost'),path=url.pathname;fail(!url.search,'INVALID_QUERY');
@@ -102,7 +108,7 @@ export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
       else if(path.startsWith('/v1/assets/')){
         const key=path.slice('/v1/assets/'.length);fail(hashPattern.test(key));
         if(req.method==='PUT'){fail(largeReads<2,'SERVER_BUSY',503);largeReads++;large=true;result=store.putAsset(session,key,await authorizedRead(100*1024*1024));}
-        else if(req.method==='GET'){const wire=store.asset(session.user,key);res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});res.end(wire);return;}
+        else if(req.method==='GET'){sendWire(store.asset(session.user,key),200,true);return;}
         else throw new ApiError(405,'METHOD_NOT_ALLOWED');
       }else if(req.method==='POST'&&path==='/v1/backup/capture')result=store.capture(session.user);
       else if(req.method==='POST'&&path==='/v1/backup/restore')result=store.restore(session,await authorizedJson(),{settlements});
@@ -128,7 +134,8 @@ export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
       else if(req.method==='POST'&&path==='/v1/friends/sharing'){const v=await authorizedJson();result=store.friendPolicy(session,v.id,v.sharing);}
       else if(req.method==='POST'&&path==='/v1/presence'){const input=await authorizedJson();result=store.presence(session,input.snapshot,input.execution);}
       else throw new ApiError(404,'NOT_FOUND');
-      send(result??{ok:true});
+      if(path==='/v1/sync/pull'||path==='/v1/sync/commit'||path==='/v1/workspace/replace')sendWire(JSON.stringify(result),200,true);
+      else send(result??{ok:true});
     }catch(error){
       const known=error instanceof ApiError;if(!known)onError(error?.constructor?.name??'Error');
       if(!res.headersSent){if(error?.status===429||error?.status===503)res.setHeader('Retry-After','5');send({error:known?error.code:'REQUEST_FAILED',...(known&&error.details?{details:error.details}:{})},known?error.status:400);}else res.destroy();

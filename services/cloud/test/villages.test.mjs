@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readApk } from '../../../apps/native-android/tools/native-apk-identity.mjs';
 import { CloudStore } from '../src/store.mjs';
 import { createCloudServer } from '../src/server.mjs';
 import { createInitialState, execute } from '../build/domain.mjs';
@@ -90,6 +91,43 @@ test('villages are opt-in, per pair and stripped of personal and imported data',
   store.updateAccount(a.s,{friendsEnabled:false});
   await b.api(path,null,404);
   store.updateAccount(a.s,{friendsEnabled:true});
+  await b.api(path,null,403);
+});
+
+test('a shared village identifies only the exact bundled snapshot, never a custom import with the same id',async t=>{
+  const {store,a,b}=await setup(t);
+  const id='builtin-local-bottle-sakura-pond';
+  const archive=readApk(fileURLToPath(new URL('../../../apps/native-android/ci-assets/local-blueprints.zip',import.meta.url)));
+  const portable=JSON.parse(archive.read('packages/voxel/src/local-blueprints/buildings/'+id+'.json'));
+  // Mirror the actual Android portable snapshot, not the raw asset file digest.
+  for(const v of portable.voxels) v.stage=v.buildOrder<1800?'foundation':v.buildOrder<3800?'frame':
+    v.buildOrder<6500?'walls':v.buildOrder<8800?'roof':'details';
+  const domain=structuredClone(putHistory(store,a.s,store.clock()-60001,1,'private owner note'));
+  const project=domain.projects[0];
+  const path='friends/village/'+a.id;
+  const save=()=>{
+    const {entries,assets}=splitDomain(domain);
+    for(const [key,body] of Object.entries(assets)) store.putAsset(a.s,key,Buffer.from(body));
+    store.replace(a.s,{revision:store.head(a.id).revision,entries,requestId:crypto.randomUUID()});
+  };
+  project.blueprintId=id;
+  project.importedBlueprint=portable;
+  save();
+  await b.api(path,null,403);
+  await a.api('friends/village',{id:b.id,visit:true,build:false});
+  const snapshot=await b.api(path);
+  assert.equal(snapshot.plots[0].blueprint,id);
+  assert.doesNotMatch(JSON.stringify(snapshot),/private|voxels|asset|title|hidden/);
+  project.importedBlueprint.title='private name';
+  save();
+  assert.equal((await b.api(path)).plots[0].blueprint,null);
+  project.importedBlueprint=null;
+  save();
+  assert.equal((await b.api(path)).plots[0].blueprint,null);
+  project.blueprintId='builtin-question-mark';
+  save();
+  assert.equal((await b.api(path)).plots[0].blueprint,'builtin-question-mark');
+  await a.api('friends/village',{id:b.id,visit:false,build:false});
   await b.api(path,null,403);
 });
 
@@ -187,10 +225,20 @@ test('moderator-only queue validates, deduplicates, enforces ownership, withdraw
   await a.api('blueprints/withdraw',{id:next.item.id},409);
   assert.equal((await a.api(path)).items.find(row=>row.id===next.item.id).release,'v3.3.0-beta.1');
   const second=await b.api(path,submission());
-  tick(91*86400000);
-  queue.expire();
+  tick(90*86400000-1);
+  assert.equal(queue.pending().length,1);
+  tick(1);
+  const login=await store.login({username:'ocean',password:'fictional testing login',deviceId:'device_ocean123456789',deviceName:'test'});
+  assert.equal((await call(login.token,path)).items[0].state,'expired');
   assert.equal(queue.pending().length,0);
   assert.throws(()=>queue.readForReview(second.item.id));
+  assert.throws(()=>queue.decide(second.item.id,'v3.3.0-beta.1'));
+  const third=await call(login.token,path,submission());
+  tick(90*86400000);
+  assert.equal(queue.pending().length,0);
+  assert.equal(store.db.prepare('SELECT payload FROM blueprint_submissions WHERE id=?').get(third.item.id).payload,null);
+  tick(30*86400000);
+  assert.deepEqual(queue.list(b.id).items,[]);
 });
 
 test('local review CLI exports once, records the chosen version and can reject privately',async t=>{

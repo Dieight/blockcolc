@@ -1,6 +1,6 @@
 # Blockcolc Cloud Terms and Privacy Notice
 
-Updated December 12, 2026
+Updated December 13, 2026
 
 ## Using the cloud service
 
@@ -16,6 +16,8 @@ We store your username, display name, time zone, salted password verifier, and h
 
 Workspace sync covers tasks, focus history, notes, buildings and rewards, imported blueprints, and some preferences. The cloud keeps the current workspace and one merged recovery snapshot. Imported textures, original audio files, location, and date countdowns stay on your device.
 
+If you import external focus time without reliable start and end times, the service stores a separate credit ledger, total duration and commemorative buildings for your account. Only you can view the totals and buildings in the app. They are not part of the regular workspace, daily recovery snapshot or friend thumbnails. Replacing the workspace hides the old buildings. Contact the maintainers to delete these credits.
+
 When you enable Real weather, Blockcolc sends your location to QWeather for weather and astronomy. Turn it off to use local weather. Update checks request release information from GitHub without sending your Blockcolc account or focus history.
 
 ## Optional blueprint submissions
@@ -26,7 +28,7 @@ Submit only original work you can license under Apache-2.0. After review, select
 
 ## Friends and the focus report
 
-Friends is off by default. Regular friends must accept an invitation. In Friends settings, choose whether to share live status, activity names, start and end times, and daily focus totals. You can also adjust these settings on each friend’s card. Only friends with access to your status can see your focus indicator. The option to show friend houses is on by default. It only controls houses and their window lights for this account on this device. It does not affect the on-screen status panel or any sharing permissions.
+Friends is off by default. Regular friends must accept an invitation. In Friends settings, choose whether to share live status, activity names, start and end times, and daily focus totals. You can also adjust these settings on each friend’s card. Only friends with access to your status can see your focus indicator. The option to show friend houses is on by default. It only controls houses and their window lights for this account on this device. It does not change any sharing permissions.
 
 You choose separately who can see your settlement thumbnail. Existing visit permissions carry over. Friends with permission can see your settlement environment, built-in designs, building positions and progress on your card. Custom designs appear as question marks. The thumbnail excludes task names, notes, blueprint files and session details. Revoking permission stops future access but cannot recall images already saved.
 

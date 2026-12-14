@@ -30,6 +30,11 @@ class PacketRenderer(
     }
     private val textures = ResourcePool<String, Texture> { engine.destroyTexture(it) }
     private var owners: OwnerResources<PacketGpu>? = null
+    internal var batchSettlements = false
+    private val drawGroups = mutableMapOf<String, Set<String>>()
+
+    internal fun coupledOwners(changed: List<NativePacketSource>, all: List<NativePacketSource>) =
+        SettlementDraws.expand(drawGroups, changed, all)
     private var projectionOnly = false
     private var closed = false
     data class GeneratedEnvironment(val uniforms: NativeSceneEnvironment, val camera: NativeSceneCamera)
@@ -44,6 +49,7 @@ class PacketRenderer(
     private var lodSelector: ScenerySelector? = null
     private var runtimeData: Texture? = null
     private val runtimeUniforms = WorldRuntimeUniforms()
+    private var pendingClock = false
     private var cameraDistance = 1.0
     private var cameraDepthOffset = 0.0
     private var projectedFog: NativeFogRange? = null
@@ -237,7 +243,8 @@ class PacketRenderer(
         if (draw.receivesWeather) draw.material.setParameter("weatherGround", weatherField?.texture ?: runtimeTexture(), weatherSurfaceSampler)
         draw.skyVisible = gpu.applySkyUniforms(draw.material, draw.environment?.sky, uniforms.sky, uniforms.lighting.exposure, uniforms.directColor,
             draw.toneMapped, state?.weather ?: NativeSurfaceWeather.DRY, weatherField?.bounds,
-            state?.season?.takeIf { draw.packet.owner == "world" }, draw.environment?.surface?.weatherWater == true)
+            state?.season?.takeIf { draw.packet.owner == "world" }, draw.environment?.surface?.weatherWater == true,
+            state?.nightFactor ?: 0f)
         if (draw.environment?.sky != null) attach(draw, true)
         val fog = uniforms.lighting.fog
         val color = fog?.color ?: listOf(0f, 0f, 0f)
@@ -320,6 +327,12 @@ class PacketRenderer(
         )
     }
 
+    private fun uploadPlanned(plan: SettlementDraws.Plan, source: PacketSource, packet: DrawPacket): PacketGpu? {
+        if (plan.isFollower(packet)) return null
+        val batch = plan.batch(packet) ?: return createPacket(source, packet)
+        return createPacket(source, packet.copy(count = batch.rows, bounds = batch.bounds), batch.upload())
+    }
+
     private fun adopt(sources: List<PacketSource>, ownerNames: Set<String>, inputFootprint: GpuFootprint) {
         val source = sources.first()
         metadata = source.metadata
@@ -338,10 +351,16 @@ class PacketRenderer(
         val staged = mutableListOf<PacketGpu>()
         val preparedAtlas = mutableListOf<AtlasGpu>()
         try {
+            val plan = SettlementDraws.Plan()
+            if (batchSettlements) plan.plan(sources)
             for (current in sources) {
                 preparedAtlas += prepareAtlasRuntime(current)
-                for (packet in current.world.packets) staged += createPacket(current, packet)
+                for (packet in current.world.packets) {
+                    val draw = uploadPlanned(plan, current, packet) ?: continue
+                    staged += draw
+                }
             }
+            drawGroups.putAll(plan.groups)
             for (draw in staged) attach(draw, true)
             val grouped = staged.groupBy { it.packet.owner }
             owners = OwnerResources(ownerNames.associateWith { grouped[it].orEmpty() }, ::destroyPacket)
@@ -361,6 +380,8 @@ class PacketRenderer(
             for (a in preparedAtlas) a.close()
             for (draw in staged.asReversed()) try { destroyPacket(draw) } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
             throw error
+        } finally {
+            gpu.retireStaging()
         }
     }
 
@@ -494,6 +515,7 @@ class PacketRenderer(
         cascadeSeconds: Float = seconds,
         atlasElapsedMs: Float = weatherElapsedMs,
         atlasMotion: Boolean = true,
+        waitForCamera: Boolean = false,
     ) {
         require(
             seconds in 0f..Float.MAX_VALUE && cloudSeconds in 0f..Float.MAX_VALUE &&
@@ -503,7 +525,10 @@ class PacketRenderer(
         runtimeWeatherElapsedMs = weatherElapsedMs
         val texture = runtimeData ?: return
         runtimeUniforms.time(seconds, enabled, cloudSeconds, weatherElapsedMs, cascadeSeconds)
-        texture.setImage(engine, 0, Texture.PixelBufferDescriptor(runtimeUniforms.bytes(), Texture.Format.RGBA, Texture.Type.FLOAT))
+        // A zoom changes the fog range in this same frame. Let the camera
+        // publish both sets of values in one texture transfer when possible.
+        pendingClock = true
+        if (!waitForCamera) uploadRuntime(texture)
         clockUploads++
         for (a in atlasGpu) {
             a.timeline.sample(floor(atlasElapsedMs.toDouble() / 50) * 50, freeze = !atlasMotion)
@@ -522,6 +547,11 @@ class PacketRenderer(
         }
     }
 
+    private fun uploadRuntime(texture: Texture) {
+        texture.setImage(engine, 0, Texture.PixelBufferDescriptor(runtimeUniforms.bytes(), Texture.Format.RGBA, Texture.Type.FLOAT))
+        pendingClock = false
+    }
+
     /** One shared upload, independent of packet count. A sample that was
      * calculated before a gesture is always projected at the latest distance. */
     fun projectFog(distance: Double, depthOffset: Double = 0.0) {
@@ -533,18 +563,21 @@ class PacketRenderer(
 
     private fun applyProjectedFog(projection: NativeFogProjection?) {
         val next = projection?.range(cameraDistance)?.let { NativeFogRange(it.near + cameraDepthOffset, it.far + cameraDepthOffset) }
-        if (next == projectedFog) return
+        if (next == projectedFog) {
+            if (pendingClock) runtimeData?.let(::uploadRuntime)
+            return
+        }
         val previous = projectedFog
         try {
             runtimeUniforms.fog(next)
-            runtimeData?.setImage(engine, 0, Texture.PixelBufferDescriptor(runtimeUniforms.bytes(), Texture.Format.RGBA, Texture.Type.FLOAT))
+            runtimeData?.let(::uploadRuntime)
             for (draw in paperPackets) gpu.applyPaperFog(draw.material, next)
             projectedFog = next
             fogProjectionUploads++
         } catch (error: Throwable) {
             try {
                 runtimeUniforms.fog(previous)
-                runtimeData?.setImage(engine, 0, Texture.PixelBufferDescriptor(runtimeUniforms.bytes(), Texture.Format.RGBA, Texture.Type.FLOAT))
+                runtimeData?.let(::uploadRuntime)
                 for (draw in paperPackets) gpu.applyPaperFog(draw.material, previous)
             } catch (rollback: Throwable) {
                 error.addSuppressed(rollback)
@@ -722,6 +755,9 @@ class PacketRenderer(
         require(sources.isNotEmpty() && sources.map { it.owner }.distinct().size == sources.size && sources.map { it.owner }.toSet() == tickets.keys)
         require(sources.all { it.owner != "world" })
         if (tickets.any { store.token(it.key) != it.value }) return OwnerUpdateResult(false)
+        require(tickets.keys.all { owner -> drawGroups[owner]?.all { it in tickets } != false }) {
+            "A settlement batch must be replaced atomically"
+        }
         for (input in sources) input.validateRuntime(environment.uniforms)
         val inventory = requireNotNull(nativeInventory).replacing(sources)
         val previousAnimals = nativeAnimalPrepared
@@ -743,6 +779,10 @@ class PacketRenderer(
             null
         }
         val prepared = sources.associate { it.owner to it.world?.let { _ -> generatedSource(it, environment.uniforms, environment.camera) } }
+        val plan = SettlementDraws.Plan()
+        if (batchSettlements && tickets.keys.any(drawGroups::containsKey)) {
+            plan.rebuild(drawGroups, prepared.values.filterNotNull())
+        }
         val preparedAtlas = mutableListOf<AtlasGpu>()
         var uploads = 0
         val result = try {
@@ -751,7 +791,8 @@ class PacketRenderer(
                 tickets,
                 { owner, staged ->
                     for (packet in prepared[owner]?.world?.packets.orEmpty()) {
-                        staged += createPacket(checkNotNull(prepared[owner]), packet)
+                        val draw = uploadPlanned(plan, checkNotNull(prepared[owner]), packet) ?: continue
+                        staged += draw
                         uploads++
                         if (failAfterPackets != null && uploads >= failAfterPackets) error("Injected staged-upload failure")
                     }
@@ -774,8 +815,14 @@ class PacketRenderer(
             for (a in preparedAtlas) a.close()
             refreshGeneratedRuntime()
             throw error
+        } finally {
+            gpu.retireStaging()
         }
         if (result.accepted) {
+            // Publish only after attachment succeeded. On rollback the old
+            // owner tokens and their coupling remain an exact match.
+            for (owner in tickets.keys) drawGroups.remove(owner)
+            drawGroups.putAll(plan.groups)
             val replaced = atlasGpu.filter { it.owner in tickets.keys }
             atlasGpu = atlasGpu.filter { it.owner !in tickets.keys } + preparedAtlas
             for (a in replaced) a.close()
@@ -911,9 +958,10 @@ class PacketRenderer(
         vertexUploadChunks = gpu.vertexUploadChunks,
         peakVertexUploadBytes = gpu.peakVertexUploadBytes,
         loadedPackets = loadedPackets,
-    )
+    ).put("largeUploadChunks", gpu.largeUploadChunks)
+        .put("stagingDrains", gpu.stagingDrains)
 
-    private fun createPacket(source: PacketSource, packet: DrawPacket): PacketGpu {
+    private fun createPacket(source: PacketSource, packet: DrawPacket, mergedRows: java.nio.ByteBuffer? = null): PacketGpu {
         val key = source.geometryKeys[packet.geometry]
         val m = JSONObject(source.world.materials[packet.material])
         if (source.world.geometries[packet.geometry].paper) return createPaperPacket(source, packet, key, m)
@@ -954,7 +1002,8 @@ class PacketRenderer(
             val rows = Texture.Builder().width(6).height(packet.count).levels(1).sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.RGBA32F).build(engine); data = rows
             entity = EntityManager.get().create(); engine.transformManager.create(entity)
             // One bounded staging buffer per packet, not an expanded world-sized array.
-            val instanceRows = source.world.instanceRows(packet)
+            val instanceRows = mergedRows ?: source.world.instanceRows(packet)
+            val normalFlag = if (shading == "lit" && animalKind == null) instanceNormalFlag(instanceRows) else 0
             val construction = source.constructionSlices[packet.id]
             construction?.bindInstanceRows(instanceRows)
             instance.setParameter("constructionHeights", 0f,0f,0f,0f)
@@ -973,12 +1022,18 @@ class PacketRenderer(
             instance.setParameter("baseColor", cloudColor?.red ?: color.getDouble(0).toFloat(), cloudColor?.green ?: color.getDouble(1).toFloat(), cloudColor?.blue ?: color.getDouble(2).toFloat(), m.getDouble("opacity").toFloat())
             val skyVisible = gpu.applySkyUniforms(instance, environmentBinding?.sky, source.nativeSkyState, source.lighting.exposure, source.nativeDirect,
                 m.optBoolean("toneMapped", true), source.nativeSurfaceState?.weather ?: NativeSurfaceWeather.DRY, weatherField?.bounds,
-                source.nativeSurfaceState?.season?.takeIf { packet.owner == "world" }, environmentBinding?.surface?.weatherWater == true)
+                source.nativeSurfaceState?.season?.takeIf { packet.owner == "world" }, environmentBinding?.surface?.weatherWater == true,
+                source.nativeSurfaceState?.nightFactor ?: 0f)
             val uv = m.getJSONArray("uvTransform")
             instance.setParameter("uvRowU", if (atlas != null) 1f else uv.getDouble(0).toFloat(), if (atlas != null) 0f else uv.getDouble(3).toFloat(), if (atlas != null) 0f else uv.getDouble(6).toFloat())
             instance.setParameter("uvRowV", if (atlas != null) 0f else uv.getDouble(1).toFloat(), if (atlas != null) 1f else uv.getDouble(4).toFloat(), if (atlas != null) 0f else uv.getDouble(7).toFloat())
-            instance.setParameter("flipV", m.getBoolean("flipY"))
-            instance.setParameter("vertexColors", m.getBoolean("vertexColors"))
+            val coverVoxelEdges = source.nativeLayer == NativePacketLayer.STATIC &&
+                "instanceFaceOcclusion" in packet.auxChannels && blending == "opaque" && shading == "lit" &&
+                !originalOptics.fluidSurface && m.getInt("side") == NativeFaceSide.FRONT.code && m.getInt("billboard") == 0
+            // Keep in sync with instanced.mat.in. One uniform also saves a JNI call per packet.
+            val vertexFlags = (if (m.getBoolean("flipY")) 1 else 0) or
+                (if (m.getBoolean("vertexColors")) 2 else 0) or (if (coverVoxelEdges) 4 else 0) or normalFlag
+            instance.setParameter("vertexFlags", vertexFlags)
             instance.setParameter("alphaCutoff", m.getDouble("alphaTest").toFloat())
             instance.setParameter("billboardMode", m.getInt("billboard"))
             instance.setParameter("pointSize", m.getDouble("pointSize").toFloat())
@@ -1192,5 +1247,38 @@ class PacketRenderer(
         gpu.closePrograms(::step)
         if (failure != null) throw failure!!
         check(errors == 0 && geometry.snapshot().isEmpty() && textures.snapshot().isEmpty()) { "Native world retirement incomplete: $errors" }
+    }
+
+    /** Inspect immutable 3x3 instance bases before handing instanceRows to JNI.
+     * Bit 8 = identity 3x3; bit 16 = orthonormal rotation; 0 = general inverse-transpose. */
+    private fun instanceNormalFlag(rows: java.nio.ByteBuffer): Int {
+        val count = rows.remaining() / 96
+        if (count <= 0) return 0
+        val base = rows.position()
+        var allIdentity = true
+        for (i in 0 until count) {
+            val at = base + i * 96
+            val m0 = rows.getFloat(at); val m1 = rows.getFloat(at + 4); val m2 = rows.getFloat(at + 8)
+            val m4 = rows.getFloat(at + 16); val m5 = rows.getFloat(at + 20); val m6 = rows.getFloat(at + 24)
+            val m8 = rows.getFloat(at + 32); val m9 = rows.getFloat(at + 36); val m10 = rows.getFloat(at + 40)
+            if (allIdentity && (
+                kotlin.math.abs(m0 - 1f) > 1e-5f || kotlin.math.abs(m1) > 1e-5f || kotlin.math.abs(m2) > 1e-5f ||
+                kotlin.math.abs(m4) > 1e-5f || kotlin.math.abs(m5 - 1f) > 1e-5f || kotlin.math.abs(m6) > 1e-5f ||
+                kotlin.math.abs(m8) > 1e-5f || kotlin.math.abs(m9) > 1e-5f || kotlin.math.abs(m10 - 1f) > 1e-5f
+            )) allIdentity = false
+            if (!allIdentity) {
+                val l0 = m0 * m0 + m1 * m1 + m2 * m2
+                val l1 = m4 * m4 + m5 * m5 + m6 * m6
+                val l2 = m8 * m8 + m9 * m9 + m10 * m10
+                val d01 = m0 * m4 + m1 * m5 + m2 * m6
+                val d12 = m4 * m8 + m5 * m9 + m6 * m10
+                val d20 = m8 * m0 + m9 * m1 + m10 * m2
+                if (kotlin.math.abs(l0 - 1f) > 1e-4f || kotlin.math.abs(l1 - 1f) > 1e-4f || kotlin.math.abs(l2 - 1f) > 1e-4f ||
+                    kotlin.math.abs(d01) > 1e-4f || kotlin.math.abs(d12) > 1e-4f || kotlin.math.abs(d20) > 1e-4f) {
+                    return 0
+                }
+            }
+        }
+        return if (allIdentity) 8 else 16
     }
 }

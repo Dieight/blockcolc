@@ -15,6 +15,15 @@ class CloudWorkspaceTest {
         for(name in listOf("empty","resource","notes","active","allocation","birthday-reward","habit-monument")){
             val original=state(name);val cloud=CloudWorkspace.split(original)
             assertEquals(original.sha256,CloudWorkspace.join(cloud.entries){cloud.assets.getValue(it)}.sha256)
+            val seen=mutableSetOf<String>()
+            val joined=CloudWorkspace.joinWithAssetProgress(cloud.entries){key,done,count->
+                assertEquals(cloud.assets.size,count)
+                assertEquals(seen.size,done)
+                assertTrue(seen.add(key))
+                cloud.assets.getValue(key)
+            }
+            assertEquals(cloud.assets.keys,seen)
+            assertEquals(original.sha256,joined.sha256)
             assertTrue(cloud.entries.values.none{it.contains("\$nativeAsset")})
             assertTrue(cloud.assets.all{StrictJson.sha(it.value)==it.key})
         }

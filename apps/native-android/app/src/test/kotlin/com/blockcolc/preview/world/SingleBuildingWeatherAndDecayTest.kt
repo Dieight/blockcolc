@@ -15,6 +15,28 @@ import org.junit.Test
 class SingleBuildingWeatherAndDecayTest : HostWorldTraceTest() {
     private val now = DomainTime.millis("2026-11-28T04:00:00.000Z")
 
+    @Test fun maquetteKeepsItsBackdropAndLightSourcesWhileTheModelDimsAtNight() {
+        for (dark in listOf(false, true)) for (quality in NativeLightingQuality.entries) {
+            fun at(minutes: Int): NativeEnvironmentSample {
+                val context = NativeEnvironmentContext("UTC", quality, 8.0, 32.0, 15.0,
+                    weather = NativeWeatherOverride(NativeWeatherKind.CLEAR), timeMinutes = minutes)
+                return NativeWorldPacketCompiler.maquetteEnvironment(context.sample(now), quality, dark)
+            }
+            val day = at(720)
+            val twilight = at(1070)
+            val night = at(0)
+            assertEquals(day.lighting.clearColor, night.lighting.clearColor)
+            assertEquals(1f, night.surface.nightFactor, 0f)
+            assertEquals(if (dark) 1.28f else 1.18f, day.lighting.exposure, 1e-6f)
+            assertEquals(.8f, night.lighting.exposure / day.lighting.exposure, 1e-6f)
+            for ((type, ratio) in mapOf("DirectionalLight" to .58f, "HemisphereLight" to .67f)) {
+                fun strength(frame: NativeEnvironmentSample) = frame.lighting.lights.single { it.type == type }.intensity
+                assertEquals(ratio, strength(night) / strength(day), 1e-6f)
+                assertTrue(strength(day) > strength(twilight) && strength(twilight) > strength(night))
+            }
+        }
+    }
+
     private fun oceanWorldWithBuiltProject(): WorldFacts {
         var doc = DomainEngine.initial("Asia/Shanghai")
         doc = DomainEngine.execute(

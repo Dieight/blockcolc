@@ -26,8 +26,7 @@ material {
         { type : float, name : roughness },
         { type : float, name : metallic },
         { type : float, name : alphaCutoff },
-        { type : bool, name : flipV },
-        { type : bool, name : vertexColors },
+        { type : int, name : vertexFlags },
         { type : float3, name : effectDirection },
         { type : float3, name : effectLightTint },
         { type : float3, name : effectShadowTint },
@@ -115,7 +114,7 @@ vertex {
         }
         float2 fluid = float2(0.0);
         if (materialParams.fluidSurface) {
-            fluid = texelFetch(materialParams_instanceData, ivec2(5, row), 0).xy;
+            fluid = auxiliary.xy;
             float meta = fluid.x - 1000000.0;
             if (meta >= 0.0 && localPosition.y > 0.0) {
                 float nw = mod(fluid.y, 64.0) / 63.0;
@@ -126,11 +125,28 @@ vertex {
                     ? (localPosition.x < 0.0 ? nw : ne) : (localPosition.x < 0.0 ? sw : se)) - 0.5;
             }
         }
-        material.worldPosition = getWorldFromModelMatrix() * transform * localPosition;
+        // Packed with UV flip (1) and vertex tint (2) to fit matc's parameter limit.
+        if ((materialParams.vertexFlags & 4) != 0) {
+            // At a T junction the rasterizer rounds one long edge and two short
+            // edges independently. Overlap only the in-plane cell boundaries
+            // (~0.07 px head-on, at most 1/128 of a cell), never the face depth.
+            float3 axis = abs(material.sourceNormal.xyz);
+            float3 rim = vec3(equal(abs(localPosition.xyz), vec3(0.5))) * (vec3(1.0) - axis);
+            highp vec4 pivot = getWorldFromModelMatrix() * transform[3];
+            // clip.w tracks depth in perspective and is one in orthographic views.
+            highp float clipW = (getClipFromViewMatrix() * (getViewFromWorldMatrix() * pivot)).w;
+            highp float scale = abs(getClipFromViewMatrix()[1][1]) * materialParams.viewportSize.y;
+            highp float guard = clamp(0.14 * clipW / max(1.0, scale), 0.0, 1.0 / 128.0);
+            if (any(equal(axis, vec3(1.0)))) localPosition.xyz += sign(localPosition.xyz) * rim * guard;
+        }
+        // Adjacent cells must agree on the corner before subtracting the
+        // camera origin. (world * instance) * corner loses that property.
+        material.worldPosition = getWorldFromModelMatrix() * (transform * localPosition);
         if (materialParams.motionKind == 4) {
             material.sourcePosition.w = auxiliary.z;
             if (auxiliary.z < 0.5) material.worldPosition = getWorldFromModelMatrix() * vec4(0.0,0.0,0.0,1.0);
         }
+        highp vec4 instanceTint = texelFetch(materialParams_instanceData, ivec2(4, row), 0);
         if (materialParams.motionKind == 1) {
             float4 cloud = auxiliary;
             float elapsed = materialParams.motionData[0].x + texelFetch(materialParams_runtimeData, ivec2(0), 0).b;
@@ -138,7 +154,23 @@ vertex {
             float2 center = mod(cloud.xy + cloud.zw * elapsed + span * 0.5, span) - span * 0.5;
             // Source model matrices are already frozen in world coordinates.
             material.worldPosition.xz += center - cloud.xy;
-            material.sourceNormal = float4(normalize(getWorldFromModelNormalMatrix() * transpose(inverse(mat3(transform))) * getCustom0().xyz), 0.0);
+            // NativeCloudCompiler stores the whole cloud's pivot and negative
+            // radius in its unused tint. Apply one scale to the advected group:
+            // shrinking each cube separately pulls shared corners apart.
+            // Legacy single-cell rows keep their original tint and bounds.
+            bool grouped = instanceTint.w < 0.0;
+            highp vec4 anchor = grouped ? vec4(instanceTint.xyz, 1.0) : transform[3];
+            highp float radius = grouped ? -instanceTint.w : 0.5 * length(vec3(transform[0].x, transform[1].y, transform[2].z));
+            if (grouped) instanceTint = vec4(1.0);
+            highp vec4 pivot = getWorldFromModelMatrix() * anchor;
+            pivot.xz += center - cloud.xy;
+            highp float gap = length((getViewFromWorldMatrix() * pivot).xyz) - radius;
+            if (gap < 19.0) {
+                material.worldPosition.xyz = mix(pivot.xyz, material.worldPosition.xyz, smoothstep(7.0, 19.0, gap));
+            }
+            // Cloud transforms are strictly positive diagonal scales + translation.
+            material.sourceNormal = float4(normalize(getWorldFromModelNormalMatrix() *
+                (getCustom0().xyz / max(abs(vec3(transform[0].x, transform[1].y, transform[2].z)), vec3(1e-6)))), 0.0);
         }
         #ifndef BLOCKCOLC_CACHED_SHADOW
         if (materialParams.motionKind == 2 || materialParams.motionKind == 3) {
@@ -180,7 +212,7 @@ vertex {
             material.worldPosition = vec4(center + cameraAxes[0] * offset.x + cameraAxes[1] * offset.y, 1.0);
         }
         @NORMAL@
-        float4 vertexTint = materialParams.vertexColors ? material.color : float4(1.0);
+        float4 vertexTint = (materialParams.vertexFlags & 2) != 0 ? material.color : float4(1.0);
         if (materialParams.nativeSkyData[0].w > 0.5 && materialParams.nativeSkyData[0].w < 1.5) vertexTint.rgb =
             material.color.r * materialParams.nativeSkyData[0].xyz + material.color.g * materialParams.nativeSkyData[1].xyz
             + material.color.b * materialParams.nativeSkyData[2].xyz;
@@ -192,7 +224,7 @@ vertex {
             vertexTint = float4(material.color.rgb * (1.0 - level * 0.28), 1.0);
             material.sourceAtlas.w = materialParams.fluidSurface && auxiliary.x >= 1000000.0 ? 4.0 : auxiliary.y;
         }
-        material.color = vertexTint * texelFetch(materialParams_instanceData, ivec2(4, row), 0);
+        material.color = vertexTint * instanceTint;
         float3 uv = float3(material.uv0, 1.0);
         material.uv0 = float2(dot(materialParams.uvRowU, uv), dot(materialParams.uvRowV, uv));
         if (materialParams.fluidSurface && materialParams.motionKind != 6 && fluid.x - 1000000.0 >= 0.0
@@ -219,7 +251,7 @@ vertex {
             material.uv0 += (float2(mod(current, columns), floor(current / columns)) - cell) * cellSize / atlasSize;
             }
         }
-        if (materialParams.flipV) {material.uv0.y = 1.0 - material.uv0.y;material.sourceAtlas.y = 1.0 - material.sourceAtlas.y;}
+        if ((materialParams.vertexFlags & 1) != 0) {material.uv0.y = 1.0 - material.uv0.y;material.sourceAtlas.y = 1.0 - material.sourceAtlas.y;}
     }
 }
 fragment {
@@ -238,6 +270,7 @@ fragment {
     @CACHED_SHADOW_DEFINE@
     @DIRECTIONAL_SHADING@
     float3 sourceReflection(float roughness, float3 incident, float3 normal) {
+        if (materialParams.skyGain <= 0.001) return float3(0.0);
         float reflective = 1.0 - smoothstep(0.34, 0.6, roughness);
         if (reflective <= 0.001) return float3(0.0);
         float3 reflected = reflect(incident, normal);
@@ -263,10 +296,11 @@ fragment {
         float4 sampledBase = texture(materialParams_baseMap, getUV0());
         if (materialParams.motionKind == 6) sampledBase = mix(sampledBase, texture(materialParams_baseMap, variable_sourceAtlas.xy), variable_sourceAtlas.z);
         float4 base = materialParams.baseColor * getColor() * sampledBase;
+        float4 projection = texelFetch(materialParams_runtimeData, ivec2(1, 0), 0);
         if (materialParams.motionKind == 5) {
             // Exact source valley curtain patch. Its UV is the original
             // across / height pair, and visible time has its own 250ms cap.
-            float elapsed = materialParams.motionData[0].x + texelFetch(materialParams_runtimeData, ivec2(1, 0), 0).r;
+            float elapsed = materialParams.motionData[0].x + projection.r;
             float2 cell = floor(float2(getUV0().x * 5.0, (getUV0().y + elapsed * 3.8) * 3.0));
             float streak = fract(sin(dot(cell, float2(12.9898,78.233))) * 43758.5453);
             base.rgb *= mix(0.72, 1.42, step(0.68, streak));
@@ -325,7 +359,6 @@ fragment {
             * (1.0 - edge * materialParams.effectEdgeStrength);
         material.postLightingColor = float4(multiplier, 1.0);
         float fogDepth = -(getViewFromWorldMatrix() * float4(getWorldPosition(), 1.0)).z;
-        float4 projection = texelFetch(materialParams_runtimeData, ivec2(1, 0), 0);
         float2 fogRange = projection.a > 0.5 ? projection.gb : materialParams.fogRange;
         float fogFactor = materialParams.fogEnabled
             ? smoothstep(fogRange.x, fogRange.y, fogDepth) : 0.0;

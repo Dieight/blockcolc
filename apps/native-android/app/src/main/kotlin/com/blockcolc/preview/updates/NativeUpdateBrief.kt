@@ -13,22 +13,22 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.3", 150),
+    BriefBuild("3.3.0-beta.6", 153),
     listOf(
         BriefItem(
-            BriefKind.IMPROVED,
-            BriefCopy("聚落开场", "进入聚落时，镜头从全景向目标推近，减少远近视角之间的跳动。"),
-            BriefCopy("Opening view", "The camera moves in from a wide view of your settlement with fewer jumps in perspective."),
+            BriefKind.NEW,
+            BriefCopy("云同步进度", "手动同步与拉取云端存档时，可实时查看当前阶段与传输字节。"),
+            BriefCopy("Cloud sync progress", "Manual sync and cloud restores now show the current stage and transferred bytes."),
         ),
         BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("读屏浏览建筑", "用读屏时，可在操作菜单中翻页选择大型聚落的建筑。"),
-            BriefCopy("Browse buildings by page", "Use the screen reader’s actions menu to page through buildings in a large settlement and select one."),
+            BriefCopy("时光机与纪念建筑", "聚落时光机换用锐角日期刻度轨，外部专注建筑卡片同步统一折叠样式。"),
+            BriefCopy("Timeline and monuments", "The settlement timeline uses a sharp date rail and external monument cards match the gallery style."),
         ),
         BriefItem(
-            BriefKind.IMPROVED,
-            BriefCopy("好友页与聚落小屋", "计时页的灯牌显示谁在专注，点好友小屋打开卡片，查看对方分享的聚落缩略图。"),
-            BriefCopy("Friends and their houses", "The sign shows who’s focusing, and tapping a house opens a friend’s card with any settlement thumbnail they’ve shared."),
+            BriefKind.EXPERIENCE_FIX,
+            BriefCopy("大聚落流畅度与夜间留言", "减少大聚落旋转长帧与换地形内存峰值，修复极简夜间留言输入框可读性。"),
+            BriefCopy("Settlement fluency and night notes", "Large settlement rotation and terrain switches run steadier, and minimal night notes stay readable."),
         ),
     ),
 )
@@ -45,10 +45,9 @@ internal class NativeUpdateBrief(
     private val main: Handler,
 ) {
     private var started = false
-    private var claimed = false
-    private var shownReceipt: String? = null
-    var issue by mutableStateOf<UpdateBrief?>(null)
-        private set
+    val presentation = BriefPresentation { receipt ->
+        preferences.edit().putString(KEY, receipt).apply()
+    }
 
     /** Called on the main thread once an actual workspace or first-use page exists. */
     fun start(existingWorkspace: Boolean) {
@@ -58,8 +57,7 @@ internal class NativeUpdateBrief(
             // Optional editorial UI must never prevent opening the timer.
             val result = runCatching { prepare(existingWorkspace) }.getOrNull()
             if (result != null) main.post {
-                shownReceipt = result.second
-                issue = result.first
+                presentation.offer(result.first, result.second)
             }
         }
     }
@@ -81,28 +79,41 @@ internal class NativeUpdateBrief(
         return brief to receipt.copy(pending = false).encode(info.firstInstallTime)
     }
 
-    /** Serialize two activities competing to present the same issue. */
-    fun claim(): Boolean {
-        if (claimed || issue == null) return false
-        claimed = true
+    private companion object {
+        const val KEY = "installed-brief-v1"
+    }
+}
+
+/** Ownership is a live host identity, never a saved Activity boolean. A
+ * replaced host may give back an unseen issue but cannot dismiss its successor. */
+internal class BriefPresentation(private val acknowledge: (String) -> Unit) {
+    var issue by mutableStateOf<UpdateBrief?>(null)
+        private set
+    private var owner by mutableStateOf<Any?>(null)
+    private var receipt: String? = null
+    val available get() = owner == null
+
+    fun offer(edition: UpdateBrief, pendingReceipt: String) {
+        receipt = pendingReceipt
+        issue = edition
+    }
+
+    fun claim(host: Any): Boolean {
+        if (!available || issue == null) return false
+        owner = host
         return true
     }
 
-    fun visible() {
-        if (!claimed) return
-        val receipt = shownReceipt ?: return
-        shownReceipt = null
-        // apply() updates memory now and schedules the write independently of
-        // any update check or download queued on the update worker.
-        preferences.edit().putString(KEY, receipt).apply()
+    fun visible(host: Any) {
+        if (owner !== host) return
+        val pending = receipt ?: return
+        receipt = null
+        acknowledge(pending)
     }
 
-    fun closed() {
-        visible()
-        issue = null
-    }
-
-    private companion object {
-        const val KEY = "installed-brief-v1"
+    fun release(host: Any) {
+        if (owner !== host) return
+        if (receipt == null) issue = null
+        owner = null
     }
 }

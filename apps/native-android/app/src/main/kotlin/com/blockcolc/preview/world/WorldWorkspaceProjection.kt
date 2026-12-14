@@ -13,6 +13,18 @@ import com.blockcolc.world.WorldInterfaceSite
 import java.time.LocalDate
 import java.util.Locale
 
+/** A question about this round cannot be answered on behalf of a later one. */
+internal data class WorldFocusBoundary(
+    val plan: String?, val phase: TimerSurface, val due: String?, val completed: Int, val extension: String?
+) {
+    constructor(timer: TimerPresentation): this(
+        timer.planId, timer.surface, timer.deadline, timer.completedRounds, timer.extensionStartedAt
+    )
+    fun matches(timer: TimerPresentation?) = timer != null && plan == timer.planId &&
+        phase == timer.surface && due == timer.deadline && completed == timer.completedRounds &&
+        extension == timer.extensionStartedAt
+}
+
 /** Ephemeral choices. The SQLite actor remains the sole owner of plans, notes and progress. */
 internal data class WorldWorkspaceDraft(
     val section:String="", val offset:Int=0, val project:String?=null, val task:String?=null,
@@ -24,6 +36,7 @@ internal data class WorldWorkspaceDraft(
     val quickMinutes:Int?=null, val previewMinutes:Int?=null, val armed:Boolean=false, val fromOverview:Boolean=false,
     val galleryBuilding:String?=null, val galleryPeriod:Boolean=false, val galleryOrigin:String?=null,
     val countdownName:String?=null, val startingQuick:Boolean=false,
+    val confirmOrigin:String="", val focusBoundary:WorldFocusBoundary?=null,
     val editBlueprint:String="builtin-small-workshop", val createHabit:Boolean=false, val roomItem:String?=null,
 )
 
@@ -32,6 +45,15 @@ internal data class WorldHostAction(val kind:String,val id:String="",val label:S
 internal data class WorldWorkspaceOutcome(val draft:WorldWorkspaceDraft,val host:WorldHostAction?=null)
 
 private const val PAGE_SIZE=4
+
+// A compact pane scrolls as one list. Splitting it before choosing a surface
+// would make the six exit reasons look like a long, paged collection.
+internal const val WORLD_CHOICE_LIMIT = 7
+internal fun isWorldChoiceSection(section: String) = when (section) {
+    "owner", "subtasks", "subtask", "end", "reasons", "setting", "settings-group",
+    "furniture", "blueprints" -> true
+    else -> false
+}
 internal fun worldTextPages(text:String):List<String>{
     if(text.isEmpty())return listOf("")
     val breaks=java.text.BreakIterator.getCharacterInstance(Locale.ROOT)
@@ -86,6 +108,10 @@ private class Objects(val s:WorkspaceUiState,val d:WorldWorkspaceDraft){
         item(id,tr(zh,en),value,WorldInterfaceRole.ACTION,enabled)
     fun back()=action("back","返回","Back")
     fun <T> entries(items:List<T>,draw:(T,Int)->Unit){
+        if (items.size <= WORLD_CHOICE_LIMIT && isWorldChoiceSection(d.section)) {
+            items.forEachIndexed { index, item -> draw(item, index) }
+            return
+        }
         val offset=d.offset.coerceIn(0,((items.size-1).coerceAtLeast(0)/PAGE_SIZE)*PAGE_SIZE)
         items.drop(offset).take(PAGE_SIZE).forEachIndexed{i,it->draw(it,offset+i)}
         if(offset>0)action("prev","上一处","Previous")
@@ -116,9 +142,9 @@ internal object WorldWorkspaceProjection {
                 if(timer?.surface==TimerSurface.REST)b.action("end/rest","结束休息","End break")
                 else {
                     b.action("end/complete",if(timer?.extensionStartedAt!=null)"完成加时"else"提前完成本轮",if(timer?.extensionStartedAt!=null)"Finish overtime"else"Finish round early")
-                    b.action("end/interrupt","中断本轮","Interrupt round")
+                    if(timer?.extensionStartedAt==null)b.action("end/interrupt","中断本轮","Interrupt round")
                 }
-                if(timer?.mayCancelRunning==true)b.action("end/cancel","取消整个计划","Cancel plan")
+                if(timer?.mayCancelRunning==true && timer.extensionStartedAt==null)b.action("end/cancel","取消整个计划","Cancel plan")
                 b.action("style/classic","经典界面","Classic");b.back()}
             section=="plan"->timer(b,now)
             section=="owner"->{b.display(b.tr("选择施工项目","Choose a project"));b.entries(s.choices){p,_->b.item("owner/"+p.id,p.title,if(p.habit)b.tr("习惯","Habit")else"",selected=p.id==selectedProject(s,draft)?.id)};b.back()}

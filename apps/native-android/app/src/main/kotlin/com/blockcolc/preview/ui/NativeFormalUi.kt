@@ -109,13 +109,13 @@ internal enum class NativeTextRole { CAPTION, BODY, SECTION, TITLE, NUMBER, CLOC
         CompositionLocalProvider(LocalContentColor provides ink){if(pending)NativeBusy();NativeText(label,NativeTextRole.BODY,color=ink)}
     }
 }
-@Composable internal fun FormalProgress(value:Int,max:Int=10000,segments:Int=16,modifier:Modifier=Modifier,height:Dp=4.dp,fill:Color=MaterialTheme.colorScheme.primary,gilded:Boolean=false){
+@Composable internal fun FormalProgress(value:Int,max:Int=10000,segments:Int=16,modifier:Modifier=Modifier,height:Dp=4.dp,fill:Color=MaterialTheme.colorScheme.primary,gilded:Boolean=false,spacing:Dp=2.dp){
     val colors=MaterialTheme.colorScheme
     val dark=colors.background.luminance()<.5f
     val gildedPhase=rememberGildedPhase(gilded)
     val track=if(gilded)NativePalette.goalBorder(dark).copy(alpha=0.28f)else colors.outlineVariant
     Canvas(modifier.fillMaxWidth().height(height).semantics{progressBarRangeInfo=ProgressBarRangeInfo(value.toFloat(),0f..max.coerceAtLeast(1).toFloat())}){
-        val gap=2.dp.toPx();val width=((size.width-gap*(segments-1))/segments).coerceAtLeast(1f)
+        val gap=spacing.toPx();val width=((size.width-gap*(segments-1))/segments).coerceAtLeast(1f)
         val filled=if(max<=0)0f else (value.toFloat()/max*segments).coerceIn(0f,segments.toFloat())
         val sheen=if(gilded)gildedSweepFraction(gildedPhase.value)else null
         val sheenCenter=sheen?.let{-size.width*0.25f+size.width*1.5f*sheen}

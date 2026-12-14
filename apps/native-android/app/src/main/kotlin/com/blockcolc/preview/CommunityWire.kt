@@ -71,7 +71,7 @@ internal object CommunityWire {
     fun receipt(input:JSONObject)=DesignReceipt(input.getString("id"),input.getString("title"),
         input.getInt("blocks"),input.getString("state"),input.opt("release") as? String)
 
-    fun snapshot(response:JSONObject,library:NativeBlueprintLibrary,hidden:String):SettlementHistory {
+    fun snapshot(response:JSONObject,library:NativeBlueprintLibrary):SettlementHistory {
         val today=LocalDate.now().toEpochDay()
         val rows=response.getJSONArray("plots")
         val originals=library.items.filter { it.original && it.selectable }.associateBy { it.id }
@@ -82,7 +82,7 @@ internal object CommunityWire {
             val index=row.getLong("index")
             row.optJSONObject("site")?.let { pins[index]=PlotSite.read(it) }
             val state=ConstructionDay(today,row.getInt("progress").coerceIn(0,10000),0,emptyList(),true)
-            HistoryPlot(index,"visit/$i",asset?.displayName ?: hidden,"finite",asset?.id ?: "builtin-unknown-placeholder",today,listOf(state))
+            HistoryPlot(index,"visit/$i",asset?.displayName ?: "","finite",asset?.id ?: "builtin-unknown-placeholder",today,listOf(state))
         }
         return SettlementHistory(today,response.getString("environment"),SettlementPlan(sites=pins),0,plots)
     }

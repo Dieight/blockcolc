@@ -53,8 +53,15 @@ class UiResourcesTest {
         val resources=UiResources.load()
         val root=generateSequence(File(System.getProperty("user.dir"))){it.parentFile}.first{File(it,"packages/domain/src/index.ts").isFile}
         val base=File(root,"apps/native-android/app/src/main/kotlin/com/blockcolc/preview")
-        val literal=Regex("(?:\\bicon\\s*(?::\\s*String)?\\s*=|PixelGlyph\\s*\\()\\s*\"([a-z]+)\"")
-        val uses=base.walkTopDown().filter{it.isFile&&it.extension=="kt"}.flatMap{file->literal.findAll(file.readText()).map{match->file.name to match.groupValues[1]}}.toList()
+        val literal=Regex("""(?:\bicon\s*(?::\s*String)?\s*=|PixelGlyph\s*\()\s*"([a-zA-Z0-9_-]+)"""")
+        // The second positional argument is the icon. Skip quoted commas and
+        // calls such as cloudText("...", "...") in the first argument.
+        val action=Regex("""\b(?:FormalTextAction|NativeIconAction|NativeMinimalPanelLabel)\s*\((?:[^(),"\\]|"[^"]*"|\([^()]*\))*,\s*"([a-zA-Z0-9_-]+)"""")
+        assertEquals("missing",action.find("""FormalTextAction(cloudText("...", "Retry"), "missing", refresh)""")?.groupValues?.get(1))
+        val uses=base.walkTopDown().filter{it.isFile&&it.extension=="kt"}.flatMap{file->
+            val code=file.readText()
+            sequenceOf(literal,action).flatMap{it.findAll(code)}.map{match->file.name to match.groupValues[1]}
+        }.toList()
         assertTrue(uses.size>20)
         for((file,name)in uses)assertTrue("Missing native glyph $name in $file",name in resources.icons)
     }

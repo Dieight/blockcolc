@@ -2,6 +2,9 @@ package com.blockcolc.preview
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -44,7 +47,10 @@ class FriendCenterTest {
     private fun photo(label:String) {
         compose.waitForIdle()
         val device = UiDevice.getInstance(instrumentation)
-        device.waitForIdle(600)
+        device.waitForIdle(1000)
+        // As in P3NativePagesTest, settle the display after the semantics have
+        // changed; UiAutomation can otherwise return the preceding frame.
+        android.os.SystemClock.sleep(120)
         check(device.takeScreenshot(File(context.filesDir,"friend-center-$label.png")))
     }
 
@@ -87,6 +93,102 @@ class FriendCenterTest {
         }
     }
 
+    @Test fun minimalRefreshAndHouseDetailRetryRenderAndRecover() {
+        val resources = UiResources.load()
+        val peer = row("ink", "小满", true).put("historyRevision", "one")
+        val ready = CloudView(account=account(), friends=listOf(peer))
+        val houses = FriendHouses("owner", ready.friendWindows(System.currentTimeMillis()), false) {}
+        val state = GlassFriendState().apply { showPeer("ink") }
+        val requests = AtomicInteger()
+        val detail = GlassFriends(state, ready) { _, _ ->
+            if (requests.incrementAndGet()==1) error("temporary failure")
+            JSONObject().put("today","2026-12-12").put("complete",true).put("days",JSONArray())
+        }
+        var offline by mutableStateOf(true)
+        compose.setContent {
+            NativeTheme(ClientPreferences(themeMode="dark"),resources,reduceMotion=true) {
+                NativeGlass(100, Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=20.dp,vertical=16.dp)) {
+                        if (offline) NativeMinimalFriends(ready.copy(friendsError="REQUEST_TIMEOUT"), false,
+                            { _, _ -> error("unexpected history") }, { offline=false })
+                        else CompositionLocalProvider(LocalFriendHouses provides houses) {
+                            GlassFriendPage(detail, Modifier.fillMaxSize(), null)
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("刷新失败，重试").assertIsDisplayed()
+        photo("minimal-retry")
+        compose.onNodeWithText("刷新失败，重试").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("重试").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("重试").assertIsDisplayed()
+        photo("detail-retry")
+        compose.onNodeWithText("重试").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("今日专注",substring=true).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(2, requests.get())
+        photo("detail-recovered")
+        compose.onNodeWithText("重试").assertDoesNotExist()
+    }
+
+    @Test fun selectedFriendThumbnailFollowsTheDialogsSystemFont() {
+        val resources=UiResources.load()
+        val library=NativeBlueprintLibrary.from(DomainEngine.initial("UTC"),BuiltinBlueprintCatalog.load())
+        val item=library.items.first { it.original && it.selectable && it.category=="native" }
+        val plot=JSONObject().put("index",1).put("blueprint",item.id).put("progress",8500)
+        val snapshot=CommunityWire.snapshot(JSONObject().put("environment","ocean-island")
+            .put("plots",JSONArray().put(plot)),library)
+        val now=Instant.now()
+        val reading=row("ink","小满",true,true).put("currentName","半导体物理")
+            .put("startedAt",now.minusSeconds(720).toString()).put("endsAt",now.plusSeconds(1080).toString())
+            .put("historyRevision","today").put("todayActualFocusMs",4_920_000L)
+        val day=java.time.LocalDate.now().toString()
+        val history=JSONObject().put("today",day).put("complete",true)
+            .put("days",JSONArray().put(JSONObject().put("date",day).put("actualFocusMs",4_920_000L)))
+        val state=CloudView(ready=true,account=account(),friends=listOf(reading))
+        val loads=AtomicInteger()
+        compose.setContent {
+            NativeTheme(ClientPreferences(language="zh-CN",themeMode="light",fontStyle="pixel"),resources,reduceMotion=true) {
+                Box(Modifier.fillMaxSize())
+                CompositionLocalProvider(LocalVisitLibrary provides library,LocalFriendTarget provides "ink") {
+                    NativeSheet(Unit,{"好友"},{},initiallyExpanded=true,contentSpacing=androidx.compose.ui.unit.Dp(0f)){
+                        NativeFriendDirectory(view=state,now=now.toEpochMilli(),
+                            loadThumbnail={check(it=="ink"); loads.incrementAndGet(); snapshot},
+                            loadHistory={check(it=="ink"); history},grantThumbnail={_,_->false},
+                            onOrder={},onHouses={},onSharing={_,_->},onRemove={},refresh={},invitations={},privacy={})
+                    }
+                }
+            }
+        }
+        val thumb=compose.onNodeWithTag("friend-thumbnail",useUnmergedTree=true)
+        compose.waitUntil(20000) {
+            compose.onAllNodesWithTag("friend-thumbnail",useUnmergedTree=true).fetchSemanticsNodes().size==1
+        }
+        val scale=context.resources.configuration.fontScale
+        val expected=InstrumentationRegistry.getArguments().getString("requiredDialogFontScale")?.toFloat()?:scale
+        val node=thumb.assertIsDisplayed().fetchSemanticsNode()
+        val density=node.layoutInfo.density
+        assertEquals(expected,scale,.01f)
+        assertEquals(scale,density.fontScale,.01f)
+        val width=if(scale>=1.5f)64f else 80f
+        assertEquals(width*density.density,node.size.width.toFloat(),1f)
+        assertEquals(node.size.width,node.size.height)
+        compose.onNodeWithText("小满").assertIsDisplayed()
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithText("今日专注").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("今日专注").assertIsDisplayed()
+        photo("target-system")
+        compose.onNodeWithText("全部好友").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("小满").performScrollTo().assertIsDisplayed()
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithTag("friend-thumbnail",useUnmergedTree=true).fetchSemanticsNodes().size==1
+        }
+        thumb.assertIsDisplayed()
+        assertEquals(1,loads.get())
+        photo("list-system")
+    }
+
     @Test fun galleryFiltersPermissionsAndPrivatePicturesFollowCurrentAccount() {
         val resources = UiResources.load()
         val library=NativeBlueprintLibrary.from(DomainEngine.initial("UTC"),BuiltinBlueprintCatalog.load())
@@ -96,8 +198,11 @@ class FriendCenterTest {
         sample.forEachIndexed { i, item ->
             plots.put(JSONObject().put("index",i+1).put("blueprint",item.id).put("progress",if(i==3)7000 else 10000))
         }
-        val snapshot=CommunityWire.snapshot(JSONObject().put("environment","ocean-island").put("plots",plots),library,"自添加建筑")
+        val snapshot=CommunityWire.snapshot(JSONObject().put("environment","ocean-island").put("plots",plots),library)
         val now=Instant.now()
+        var clock by mutableLongStateOf(now.toEpochMilli())
+        var unbuilt = false
+        var remount by mutableStateOf(false)
         val reading=row("ink","小满",true,true).put("currentName","半导体物理")
             .put("startedAt",now.minusSeconds(720).toString()).put("endsAt",now.plusSeconds(1080).toString())
             .put("historyRevision","today").put("todayActualFocusMs",4_920_000L)
@@ -109,6 +214,7 @@ class FriendCenterTest {
         var view by mutableStateOf(CloudView(ready=true,account=account(),friends=rows,
             friendOrder=listOf("ink","paper","wind","other")))
         val loads=AtomicInteger()
+        val mounts=AtomicInteger()
         val grants=AtomicInteger()
         val gate=CompletableDeferred<Unit>()
         var awaiting by mutableStateOf(false)
@@ -118,19 +224,23 @@ class FriendCenterTest {
             .put("days",JSONArray().put(JSONObject().put("date","2026-12-12").put("actualFocusMs",4_920_000L)))
         compose.setContent {
             val density=LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density,if(language=="en")2f else 1f)) {
+            CompositionLocalProvider(LocalDensity provides Density(density.density,if(remount)2f else 1f)) {
                 NativeTheme(ClientPreferences(language=language,themeMode=if(language=="en")"dark" else "light",
                     fontStyle="pixel"),resources,reduceMotion=true) {
                     Box(Modifier.fillMaxSize())
                     CompositionLocalProvider(LocalVisitLibrary provides library,LocalFriendTarget provides target) {
                         NativeSheet(Unit,{if(language=="en") "Friends" else "好友"},{},initiallyExpanded=true,contentSpacing=androidx.compose.ui.unit.Dp(0f)){
                             key(view.account!!.getString("id")) {
-                                NativeFriendDirectory(view=view,now=now.toEpochMilli(),
+                                DisposableEffect(Unit) {
+                                    mounts.incrementAndGet()
+                                    onDispose {}
+                                }
+                                NativeFriendDirectory(view=view,now=clock,
                                     loadThumbnail={id ->
                                         check(id=="ink" || id=="paper")
                                         loads.incrementAndGet()
                                         if(awaiting) gate.await()
-                                        if(id=="ink") snapshot else snapshot.copy(environment="classic-island",plots=snapshot.plots.take(1))
+                                        if(unbuilt) snapshot.copy(plots=emptyList()) else if(id=="ink") snapshot else snapshot.copy(environment="classic-island",plots=snapshot.plots.take(1))
                                     },
                                     loadHistory={check(it=="ink");history},
                                     grantThumbnail={ id,value -> check(id=="ink");grants.incrementAndGet();value },
@@ -171,6 +281,30 @@ class FriendCenterTest {
         compose.onNodeWithText("林间风").assertDoesNotExist()
         assertEquals(2,loads.get())
         photo("target")
+        compose.runOnIdle { clock+=10_000 }
+        compose.waitForIdle()
+        assertEquals(1,mounts.get())
+        assertEquals(2,loads.get())
+        // An authorized empty lot is not a permanent negative cache entry.
+        compose.runOnIdle { unbuilt=true; clock+=50_000 }
+        compose.waitUntil(6000) {
+            compose.onAllNodes(hasText("暂无建筑") or hasContentDescription("暂无建筑"),useUnmergedTree=true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(3,loads.get())
+        compose.runOnIdle { unbuilt=false; clock+=60_000 }
+        compose.waitUntil(15000) { thumbs()==1 }
+        assertEquals(4,loads.get())
+        assertEquals(1,mounts.get())
+        // Material's dialog is keyed by density. Recreating it drops the sheet's
+        // in-memory cache; only the single visible grant can be requested again.
+        compose.runOnIdle { remount=true }
+        compose.waitUntil(15000){mounts.get()==2 && thumbs()==1}
+        assertEquals(5,loads.get())
+        compose.runOnIdle { clock+=10_000 }
+        compose.waitForIdle()
+        assertEquals(5,loads.get())
+        photo("target-remounted")
         compose.runOnIdle { view=view.copy(friendsError="REQUEST_TIMEOUT") }
         compose.waitUntil(3000){thumbs()==0}
         compose.onNodeWithText("刷新失败，重试").assertExists()
@@ -197,6 +331,6 @@ class FriendCenterTest {
         assertEquals(0,thumbs())
         compose.onNodeWithText("Settings").performScrollTo().performClick()
         compose.onNodeWithText("Show friend houses").performScrollTo().assertIsOn()
-        photo("english-large")
+        photo("english-settings")
     }
 }

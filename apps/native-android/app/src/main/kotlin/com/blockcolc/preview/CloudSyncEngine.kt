@@ -19,6 +19,7 @@ internal class CloudSyncEngine(
     private val context: Context,
     private val runtime: PreviewRuntime,
     private val assetCache: CloudAssetCache,
+    private val progress: CloudSyncTracker,
     private val resourceChoices: () -> CloudResourceChoices,
     private val api: (path: String, method: String, body: JSONObject?, timeoutMillis: Long?) -> JSONObject,
     private val fetchHead: () -> JSONObject,
@@ -35,16 +36,21 @@ internal class CloudSyncEngine(
     private val readLocalChanges: () -> Long,
     private val startFocusUpload: () -> Long,
     private val markSynced: (remote: JSONObject, dirtyAtStart: Long, focusAtStart: Long) -> Unit,
-    private val refreshConstruction: (CloudSession, String, String) -> Unit = { _, _, _ -> },
+    private val refreshConstruction: (CloudSession, String, String, Boolean) -> Unit = { _, _, _, _ -> },
 ) {
     fun packageHeads(state: JSONObject) = CloudPackageHead.readAll(state.getJSONObject("packages"))
 
-    private fun localEntries(local: CloudLocal): CloudWorkspace {
+    private fun localEntries(local: CloudLocal, interfacePreferences: Boolean): CloudWorkspace {
         val facts = CloudWorkspace.split(local.domain)
         val recovery = JSONObject(local.recovery.canonical())
         val plan = JSONObject().put("plan", recovery.get("plan")).put("automaticEnabled", local.recovery.automatic != null)
         val planWire = if (!isFocusEditable()) getRemotePlanHint() ?: StrictJson.render(plan) else StrictJson.render(plan)
-        val preferences = JSONObject(local.preferences.canonical())
+        // Older services reject the entire commit for any unknown preference.
+        // Project before hashing, so the acknowledged wire stays stable on retries.
+        val portable = if (interfacePreferences) local.preferences else local.preferences.copy(
+            interfaceStyle = "classic", reduceMotion = false, reduceTransparency = false,
+        )
+        val preferences = JSONObject(portable.canonical())
         resourceChoices().read()?.let { preferences.put("resourceSelection", it) }
         // Keep the preview usable with older versions of the cloud service.
         if (local.preferences.lightingQuality == "paper") preferences.put("lightingQuality", "performance")
@@ -66,12 +72,25 @@ internal class CloudSyncEngine(
         }
     }
 
+    private fun hashEntries(entries: Map<String, String>): Map<String, String> {
+        var done = 0
+        progress.stage(SyncStage.VERIFYING, done, entries.size)
+        return entries.mapValues { (_, wire) ->
+            val hash = StrictJson.sha(wire)
+            done++
+            if (done % 32 == 0 || done == entries.size) progress.stage(SyncStage.VERIFYING, done, entries.size)
+            hash
+        }
+    }
+
     fun sync(
         strategy: String? = null,
         takeover: Boolean = false,
         header: JSONObject? = null,
         profile: Boolean = true,
-    ): CloudResult {
+    ): CloudResult = progress.track { synchronize(strategy, takeover, header, profile) }
+
+    private fun synchronize(strategy: String?, takeover: Boolean, header: JSONObject?, profile: Boolean): CloudResult {
         val login = currentSession() ?: throw CloudFailure("UNAUTHORIZED")
         val dirtyAtStart = readLocalChanges()
         val focusAtStart = startFocusUpload()
@@ -87,8 +106,10 @@ internal class CloudSyncEngine(
             status = fetchHead()
             adoptHead(status)
         }
+        progress.stage(SyncStage.PREPARING)
         val local = runtime.cloudCapture(login.account).get()
-        val encoded = localEntries(local)
+        val interfacePreferences = status.optInt("interfacePreferences", 0) == 1
+        val encoded = localEntries(local, interfacePreferences)
         val previous = local.baseline
         val epoch = status.getString("epoch")
         val reset = previous != null && previous.epoch != epoch
@@ -142,12 +163,12 @@ internal class CloudSyncEngine(
             }
         }
         applyDelta(incoming, remote)
-        var hashes = incoming.mapValues { StrictJson.sha(it.value) }
+        var hashes = hashEntries(incoming)
         if (!CloudWorkspace.matchesPackages(hashes, packageHeads(remote))) {
             remote = api("sync/pull", "POST", JSONObject().put("known", JSONObject()), null)
             incoming.clear()
             applyDelta(incoming, remote)
-            hashes = incoming.mapValues { StrictJson.sha(it.value) }
+            hashes = hashEntries(incoming)
             if (!CloudWorkspace.matchesPackages(hashes, packageHeads(remote))) throw CloudFailure("CLOUD_PACKAGE_DIGEST")
             preserveLocal = true
         }
@@ -164,7 +185,12 @@ internal class CloudSyncEngine(
             packageHeads(remote),
         )
         if (incoming != encoded.entries || takeover) {
-            val document = CloudWorkspace.join(incoming, assetCache::download)
+            progress.stage(SyncStage.ASSEMBLING)
+            val document = CloudWorkspace.joinWithAssetProgress(incoming) { key, completed, total ->
+                assetCache.download(key, completed, total).also {
+                    if (completed + 1 == total) progress.stage(SyncStage.ASSEMBLING)
+                }
+            }
             var recovery = CloudWorkspace.recovery(incoming, document)
             val replaced = previous != null && previous.epoch != baseline.epoch
             val targetGeneration = if (replaced) Math.addExact(local.token.replacementGeneration, 1) else local.token.replacementGeneration
@@ -182,10 +208,17 @@ internal class CloudSyncEngine(
                     returnReminder = local.recovery.returnReminder.takeIf { !replaced && plan == local.recovery.plan },
                 )
             }
-            val synced = incoming["@preferences"]?.let(ClientPreferences::parseText) ?: local.preferences
+            val remotePreferences = incoming["@preferences"]?.let(ClientPreferences::parseText) ?: local.preferences
+            // A legacy server has no opinion on this device's interface or accessibility.
+            val synced = if (interfacePreferences) remotePreferences else remotePreferences.copy(
+                interfaceStyle = local.preferences.interfaceStyle,
+                reduceMotion = local.preferences.reduceMotion,
+                reduceTransparency = local.preferences.reduceTransparency,
+            )
             val preferences = if (local.preferences.lightingQuality == "paper" && synced.lightingQuality == "performance") {
                 synced.copy(lightingQuality = "paper")
             } else synced
+            progress.stage(SyncStage.APPLYING)
             runtime.cloudApply(
                 local,
                 document,
@@ -203,9 +236,11 @@ internal class CloudSyncEngine(
                 )
             }
         } else if (previous != baseline) {
+            progress.stage(SyncStage.APPLYING)
             runtime.cloudAcknowledge(local, baseline).get()
         }
 
+        progress.stage(SyncStage.FINISHING)
         remote.remove("delta")
         markSynced(remote, dirtyAtStart, focusAtStart)
         publish { current ->
@@ -222,7 +257,8 @@ internal class CloudSyncEngine(
         }
         // This account-owned read model can change with a completely unchanged
         // v15 revision. A manual refresh must not depend on receiving a delta.
-        if (profile || reset) refreshConstruction(login, baseline.epoch, local.database)
+        // Ordinary syncs only request a new projection when the binding changed.
+        refreshConstruction(login, baseline.epoch, local.database, profile || reset)
         if (profile && account?.optBoolean("friendsEnabled") == true) refreshFriends()
         return CloudResult.COMPLETE
     }

@@ -701,7 +701,8 @@ internal val LocalSelectedFocusTask = staticCompositionLocalOf<MutableState<Stri
     var manual by rememberSaveable { mutableStateOf(false) }
     var tutorial by rememberSaveable { mutableStateOf(false) }
     var about by rememberSaveable { mutableStateOf(false) }
-    val briefOpen = rememberSaveable(key = "native-brief-$NATIVE_UI_PROCESS") { mutableStateOf(false) }
+    val brief = updates.brief.presentation
+    val briefOpen = remember(brief) { mutableStateOf(false) }
     var tutorialReturnPage by rememberSaveable { mutableStateOf<String?>(null) }
     var tutorialReturnMinimal by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val context = LocalContext.current
@@ -917,7 +918,16 @@ internal val LocalSelectedFocusTask = staticCompositionLocalOf<MutableState<Stri
             SettlementHistory.read(committed.document, runtime.focusNow(), history)
         }
     }
-    val lanterns = rememberFriendLanterns(
+    val glassFriends = if (showFriendHouses && s.preferences.worldDisplayMode == "settlement" &&
+        displayedImmersive && foreground && startupOpen && !modeMotion &&
+        !friendsOpen && !accountOpen && s.reportPool == null && minimalHabitPickerProjectId == null &&
+        !friendAccount.isNullOrBlank() && cloudView.account?.optBoolean("friendsEnabled") == true &&
+        cloudView.friendsError == null && cloudView.error != "UNAUTHORIZED"
+    ) {
+        val state = remember(friendAccount, s.timer?.surface, s.timer?.planId) { GlassFriendState() }
+        remember(state, cloudView, cloud) { GlassFriends(state, cloudView, cloud::friendHistory) }
+    } else null
+    val houses = rememberFriendHouses(
         cloudView, visible = foreground && startupOpen && (page == "timer" || immersive),
         showHouses = showFriendHouses && s.preferences.worldDisplayMode == "settlement",
         focusing = s.timer?.surface == TimerSurface.FOCUS, poll = !friendsOpen && !accountOpen,
@@ -925,14 +935,16 @@ internal val LocalSelectedFocusTask = staticCompositionLocalOf<MutableState<Stri
     ) { peer ->
         if (!friendsOpen && !accountOpen && !s.busy && !modeMotion && !pageMoving &&
             s.reportPool == null && minimalHabitPickerProjectId == null && !worldOpening
-        ) openFriendDetails(peer)
+        ) {
+            if (displayedImmersive) glassFriends?.state?.showPeer(peer) else openFriendDetails(peer)
+        }
     }
     val submitAccount = cloudView.account?.optString("id")
     val submissions=remember(cloud,submitAccount) { DesignAccount(cloud.community,submitAccount){accountOpen=true} }
     val construction = cloudView.duration?.visibleFor(submitAccount,runtime.committedWorld?.identity?.database,s.generation)
     CompositionLocalProvider(LocalDurationConstruction provides (construction ?: LocalDurationConstruction.current),
         LocalNativeWindowLayout provides windowLayout, LocalSettlementReader provides settlementReader,
-        LocalDesignAccount provides submissions, LocalFriendLanterns provides lanterns) {
+        LocalDesignAccount provides submissions, LocalFriendHouses provides houses, LocalGlassFriends provides glassFriends) {
     Box(
         Modifier
             .fillMaxSize()
@@ -971,7 +983,7 @@ internal val LocalSelectedFocusTask = staticCompositionLocalOf<MutableState<Stri
                         awaitPointerEventScope {
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (pagesPrepared.size < 4 || updates.brief.issue != null) {
+                                if (pagesPrepared.size < 4 || brief.issue != null) {
                                     pageTouchActive = event.changes.any { it.pressed }
                                     lastPageInteraction = SystemClock.uptimeMillis()
                                 }
@@ -1116,9 +1128,10 @@ internal val LocalSelectedFocusTask = staticCompositionLocalOf<MutableState<Stri
                             val timerVisible = projectEditor == null && (immersive || onRoute("timer"))
                             val timerActive = timerVisible && (page == "timer" || immersive) && startupOpen && foreground && !pageMoving
                             val hasRoom = s.workspace?.takeIf { it.details == WorkspaceDetails.READY }?.achievements != null
-                            val friendsFocusing = remember(cloudView.friends) {
-                                cloudView.friends.any { it.optString("status") == "accepted" && friendLiveStatus(it, runtime.focusNow()).focusing }
-                            }
+                            val friendsFocusing = rememberFriendWindows(
+                                cloudView, visible = foreground && page == "tasks" && !immersive,
+                                poll = !friendsOpen && !accountOpen, clock = runtime::focusNow, refresh = cloud::refreshFriends,
+                            ).any { it.lit }
                             Box(
                                 Modifier.fillMaxSize()
                                     .graphicsLayer { alpha = if (timerVisible) 1f else 0f; translationX = routeX("timer") }
@@ -1380,13 +1393,19 @@ internal val LocalSelectedFocusTask = staticCompositionLocalOf<MutableState<Stri
     }
     NativeBackupConfirmation(s, onConfirmImport, onImport)
     NativeAboutSheet(about && !briefOpen.value, updateView, updates) { about = false }
-    updates.brief.issue?.let { issue ->
-        val eligible = achievementSafe && canPresentUpdate && corePresented && worldReady && !worldOpening &&
+    brief.issue?.let { issue ->
+        val host = remember(brief, issue) { Any() }
+        DisposableEffect(brief, host) { onDispose { brief.release(host) } }
+        val eligible = brief.available && achievementSafe && canPresentUpdate && corePresented && worldReady && !worldOpening &&
             page == "timer" && !pageMoving && !pageTouchActive && worldInteraction.memory == null &&
             !accountOpen && !friendsOpen && !cloudView.choiceRequired && !cloudView.busy &&
             s.backupOperation == null && requestedWidgetPage == null && !s.preferencesReadFailed &&
             runtime.celebrations.presenting == null && !runtime.celebrations.hasMilestone()
-        NativeBriefSheet(issue, eligible, briefOpen, updates.brief::claim, updates.brief::visible, updates.brief::closed)
+        NativeBriefSheet(issue, eligible, briefOpen,
+            claim = { brief.claim(host) },
+            onVisible = { brief.visible(host) },
+            onClosed = { brief.visible(host); brief.release(host) },
+        )
     }
     }
     }

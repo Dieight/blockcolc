@@ -1,12 +1,14 @@
 // Test APK only. Start this before assembleDebugAndroidTest, then on the same
 // emulator: adb reverse tcp:17823 tcp:17823. Pass -e mockCommunity true to
-// CommunityRoundTripTest. Leave the server running until the test finishes.
+// CommunityRoundTripTest. For CloudSyncProgressLoopbackTest add --sync-progress
+// here and -e mockSyncProgress true to the runner. Keep the server running.
 import {once} from 'node:events';
 import {existsSync, mkdtempSync, rmSync} from 'node:fs';
 import {createServer} from 'node:https';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {withSyncProgressControl} from './sync-progress-loopback.mjs';
 
 await import('../../../services/cloud/tools/build.mjs');
 const {fixtureTls} = await import('../../../services/cloud/test/fixtures/weather-local.mjs');
@@ -21,7 +23,8 @@ let tls, store, server;
 try {
   tls = fixtureTls(assets);
   store = new CloudStore(dir);
-  const handler = createCloudHandler(store);
+  const cloud = createCloudHandler(store);
+  const handler = process.argv.includes('--sync-progress') ? withSyncProgressControl(cloud) : cloud;
   server = createServer(tls.cloud.options, (req, res) => {
     if (req.method === 'GET' && req.url === '/v1/test/presence') {
       res.writeHead(200, {'Content-Type':'application/json', 'Cache-Control':'no-store'});

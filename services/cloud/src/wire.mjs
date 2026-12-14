@@ -1,17 +1,12 @@
-import { createHash } from 'node:crypto';
+import { canonical, sha } from './canonical.mjs';
+export { canonical, sha };
 import { parseDomainState } from '../build/domain.mjs';
 
 export class ApiError extends Error {
   constructor(status,code,details=undefined){super(code);this.status=status;this.code=code;this.details=details;}
 }
 export const fail=(ok,code='INVALID_INPUT',status=400)=>{if(!ok)throw new ApiError(status,code);};
-export const sha=value=>createHash('sha256').update(value).digest('hex');
 export const hashPattern=/^[a-f0-9]{64}$/;
-export const canonical=value=>{
-  if(value===null||typeof value!=='object')return JSON.stringify(value);
-  if(Array.isArray(value))return '['+value.map(canonical).join(',')+']';
-  return '{'+Object.keys(value).sort().map(key=>JSON.stringify(key)+':'+canonical(value[key])).join(',')+'}';
-};
 export const arrays=new Set('projects habitBuildings retiredSubtaskIds focusHistory progressReports dailyGoals projectConditions decorationBlueprintResources decorationRewards holidayRewards buildingBlueprintResources quickNotes birthdayRewards'.split(' '));
 export const singletons=new Set('schemaVersion activeProjectId activeFocusSession calendar decayPolicy focusIntegrityPolicy worldSettings birthday'.split(' '));
 export const assetSlot=section=>({projects:'importedBlueprint',habitBuildings:'importedBlueprint',buildingBlueprintResources:'blueprint',decorationBlueprintResources:'blueprint'})[section];

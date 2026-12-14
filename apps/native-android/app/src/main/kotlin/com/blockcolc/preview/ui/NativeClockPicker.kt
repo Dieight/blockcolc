@@ -29,6 +29,11 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.sign
 
+/** The timer's glass can switch to light ink at night while the app keeps
+ * its light theme. Both the snapped time and the caption share this green. */
+internal fun ColorScheme.clockDetentInk(glassLightInk: Boolean?): Color =
+    if (glassLightInk == null || glassLightInk == (background.luminance() < .5f)) primary else inversePrimary
+
 /** Shared five-minute clock gesture, not another ticking plan or native picker.
  * Horizontal motion is left unconsumed for the surrounding minimal pager. */
 @Composable fun NativeClockPicker(value:Long?,now:Long,focusMinutes:Int,breakMinutes:Int,enabled:Boolean=true,doubleConfirm:Boolean=false,timeOfDay:Boolean=false,clockStyle:androidx.compose.ui.text.TextStyle=MaterialTheme.typography.displayMedium,goalRemaining:Int?=null,goalCompleted:Boolean=false,onChange:(Long?)->Unit,onConfirm:(Long)->Unit={}){
@@ -70,9 +75,8 @@ import kotlin.math.sign
     val atGoal=goalRemaining!=null&&matchedDetent==goalRemaining
     val gildedInk=if(onGlass)gildedLiveGlassInk(glassLightInk?:dark,liveGlass)else NativePalette.goalText(dark)
     val captionColor=when{
-        detentActive&&gilded->gildedInk
-        detentActive->colors.primary
         gilded->gildedInk
+        detentActive->colors.clockDetentInk(glassLightInk)
         else->LocalContentColor.current
     }
     val scheduledRounds=if(value!=null&&!timeOfDay)

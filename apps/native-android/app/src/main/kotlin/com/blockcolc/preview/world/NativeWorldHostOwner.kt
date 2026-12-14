@@ -502,6 +502,9 @@ internal class NativeWorldHostOwner(
     }
 
     private fun startEnvironment(presentation: Long) {
+        // The packet already contains the initial atmosphere. Avoid restaging
+        // a changed sample while the visible cold-start camera is gliding.
+        if (opening) return
         environment.start(
             presentation = presentation,
             isMaquette = narrative == WorldDisplayNarrative.SINGLE && singleBackdrop == SingleBuildingBackdrop.MAQUETTE,
@@ -583,6 +586,8 @@ internal class NativeWorldHostOwner(
                 }
             },
             optimizeRendering = !stockShadows,
+            measuredWidth = width,
+            measuredHeight = height,
             onCameraMoved = { main.post { if (!closed) interaction.markCameraMoved() } },
             onWorldTap = { main.post { if (!closed) interaction.recordWorldTap() } },
             onHousePicked = { presentation, picks, slot ->
@@ -668,6 +673,9 @@ internal class NativeWorldHostOwner(
             if (!closed && key == viewKey) {
                 opening = false
                 com.blockcolc.preview.NativeStartupTrace.point("world-opening-finished")
+                if (visible && active && hasScene && !error && residentKey != null && residentKey == queued) {
+                    startEnvironment(pendingPresentation)
+                }
             }
         }
     }
@@ -913,6 +921,8 @@ internal class NativeWorldHostOwner(
         if (closed) return
         closed = true
         houseSelection = null
+        nextNeighbourhood = Neighbourhood.EMPTY
+        harbour = -1L to Neighbourhood.EMPTY
         cancelDistrictPlacement()
         districtWorker.shutdownNow()
         terrainGround = null

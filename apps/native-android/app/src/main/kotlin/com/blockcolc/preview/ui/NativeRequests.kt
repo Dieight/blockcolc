@@ -75,13 +75,12 @@ internal fun nativeRequestErrorKey(reason:String,fallback:String="保存失败�
  * saved snapshot is written back while the user is editing. Candidate Enter
  * is not a submit; the explicit action remains available for every keyboard. */
 @Composable fun NativeTextEntry(label:String,value:TextFieldValue,onValueChange:(TextFieldValue)->Unit,enabled:Boolean=true,singleLine:Boolean=true,onDone:(()->Unit)?=null){
-    val ui=LocalNativeUi.current
-    val colors=MaterialTheme.colorScheme
+    val colors=MaterialTheme.colorScheme.readingSurface(LocalNativeGlassLightInk.current)
     BasicTextField(value,onValueChange,enabled=enabled,singleLine=singleLine,
         textStyle=MaterialTheme.typography.bodyLarge.copy(color=colors.onSurface),
         cursorBrush=SolidColor(colors.primary),
         keyboardOptions=KeyboardOptions(imeAction=if(onDone!=null)ImeAction.Done else ImeAction.Default),
         keyboardActions=KeyboardActions(onDone={if(value.composition==null)onDone?.invoke()}),
         modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).border(1.dp,colors.outline).background(colors.surface).padding(horizontal=12.dp,vertical=10.dp).semantics{contentDescription=label},
-        decorationBox={input->Box{if(value.text.isEmpty())Text(label,style=MaterialTheme.typography.bodyLarge,color=colors.onSurfaceVariant.copy(alpha=if(ui.reduceTransparency)1f else .75f));input()}})
+        decorationBox={input->Box{if(value.text.isEmpty())Text(label,style=MaterialTheme.typography.bodyLarge,color=colors.onSurfaceVariant);input()}})
 }

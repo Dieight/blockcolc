@@ -11,11 +11,13 @@ import java.io.File
 internal class CloudAssetCache(
     private val assetsDir: File,
     private val transport: CloudTransport,
+    private val progress: CloudSyncTracker,
     private val token: () -> String,
     private val api: (path: String, method: String, body: JSONObject?) -> JSONObject,
 ) {
-    fun download(key: String): String {
+    fun download(key: String, completed: Int, total: Int): String {
         require(key.matches(HASH_PATTERN))
+        val transfer = progress.readAsset(completed, total)
         check(assetsDir.isDirectory || assetsDir.mkdirs())
         val file = File(assetsDir, key)
         if (file.isFile) {
@@ -23,7 +25,7 @@ internal class CloudAssetCache(
             if (StrictJson.sha(text) == key) return text
             file.delete()
         }
-        val text = transport.text("/v1/assets/$key", token = token())
+        val text = transport.text("/v1/assets/$key", token = token(), transfer = transfer)
         check(StrictJson.sha(text) == key) { "CLOUD_ASSET_DIGEST" }
         val target = AtomicFile(file)
         val stream = target.startWrite()
@@ -41,11 +43,17 @@ internal class CloudAssetCache(
     }
 
     fun upload(values: Map<String, String>) {
+        var ready = 0
         for (chunk in values.keys.chunked(512)) {
+            progress.stage(SyncStage.CHECKING_ASSETS)
             val missing = api("assets/status", "POST", JSONObject().put("keys", JSONArray(chunk))).getJSONArray("missing")
+            ready += chunk.size - missing.length()
             for (i in 0 until missing.length()) {
                 val key = missing.getString(i)
-                transport.request("/v1/assets/$key", "PUT", token(), values.getValue(key))
+                val body = values.getValue(key)
+                transport.request("/v1/assets/$key", "PUT", token(), body,
+                    transfer = progress.uploadAsset(ready, values.size, body))
+                ready++
             }
         }
     }

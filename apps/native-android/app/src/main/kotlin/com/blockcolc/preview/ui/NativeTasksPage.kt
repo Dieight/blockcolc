@@ -51,8 +51,9 @@ import kotlin.math.*
     val context=LocalContext.current
     val current=s.projects.find{it.id==s.activeProject}
     val workspace=s.workspace
-    var planning by rememberSaveable(s.generation) { mutableStateOf(false) }
-    NativeVillagePlanner(planning, s, runtime, onClose = { planning=false })
+    val settlement = s.preferences.worldDisplayMode != "single"
+    var planning by rememberSaveable(s.generation, settlement) { mutableStateOf(false) }
+    NativeVillagePlanner(planning && settlement, s, runtime, onClose = { planning=false })
     val switch=rememberNativeRequest(s)
 
     // Stable domain document order (NEVER re-sorts active project to index 0, so < and > traverse ALL 3+ projects cleanly!)
@@ -76,7 +77,7 @@ import kotlin.math.*
     val compactLandscape=layout.windowClass==NativeWindowClass.PHONE_LANDSCAPE
 
     val pageHeader:@Composable ()->Unit={
-        NativePageTitle(ui.text("任务")){
+        val actionStrip:@Composable ()->Unit={
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)){
                 if(friendsEnabled){
                     Box(contentAlignment=Alignment.Center){
@@ -86,13 +87,27 @@ import kotlin.math.*
                         }
                     }
                 }
-                NativeIconAction(ui.text("聚落规划"),"map",{planning=true},enabled=!s.busy&&s.planId==null)
+                if(settlement)NativeIconAction(ui.text("聚落规划"),"map",{planning=true},enabled=!s.busy&&s.planId==null)
                 NativeIconAction(ui.text("新增任务"),"plus",onCreate,enabled=!s.busy&&s.planId==null)
                 if(current!=null){
                     val details=workspace?.projects?.find{it.id==current.id}
                     NativeIconAction(ui.text(if(details?.awaitingBuilding==true)"查看聚落"else"查看建筑"),"cube",{onView(current.id)})
                 }
             }
+        }
+        val title=ui.text("任务")
+        val measure=androidx.compose.ui.text.rememberTextMeasurer()
+        val style=MaterialTheme.typography.titleLarge
+        val titleWidth=remember(title,style,measure){measure.measure(title,style,softWrap=false).size.width}
+        val actionCount=1+listOf(friendsEnabled,settlement,current!=null).count{it}
+        BoxWithConstraints(Modifier.fillMaxWidth()){
+            val titleSize=with(androidx.compose.ui.platform.LocalDensity.current){titleWidth.toDp()}
+            if(titleSize+(actionCount*46+8).dp>maxWidth){
+                Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.End){
+                    NativeHeading(title)
+                    actionStrip()
+                }
+            }else NativePageTitle(title){actionStrip()}
         }
     }
 

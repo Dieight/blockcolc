@@ -240,15 +240,21 @@ test('legacy HTTP and v2 clients share data and the v2 head is read-only', async
   assert.equal(old.status, 200);
   assert.deepEqual((await old.json()).entries, initial);
   const v2 = await post('/sync/pull', { known: {} });
-  assert.deepEqual((await v2.json()).delta.building.entries, Object.fromEntries(
+  const pulled = await v2.text();
+  assert.equal(v2.headers.get('content-length'), String(Buffer.byteLength(pulled)));
+  assert.deepEqual(JSON.parse(pulled).delta.building.entries, Object.fromEntries(
     Object.entries(initial).filter(([key]) => key !== '$/activeFocusSession')));
   const legacyPresence = await post('/presence', { execution: f.store.head(f.session.user).execution, snapshot:
     { currentName: 'Legacy task', startedAt: new Date(start).toISOString(), estimatedElapsedMs: 0,
       estimatedEndsAt: new Date(start + minute).toISOString(), todayActualFocusMs: 0 } });
   assert.equal(legacyPresence.status, 200);
   assert.equal(f.store.liveStatus(f.session.user).value.currentName, 'Legacy task');
-  const note = f.local({ type: 'AddQuickNote', noteId: 'new-client', text: 'Read by the legacy client' });
-  assert.equal((await post('/sync/commit', f.input(initial, note))).status, 200);
+  const note = f.local({ type: 'AddQuickNote', noteId: 'new-client', text: 'Read by the legacy client · 中文🌳' });
+  const committed = await post('/sync/commit', f.input(initial, note));
+  assert.equal(committed.status, 200);
+  const receipt = await committed.text();
+  assert.ok(Buffer.byteLength(receipt) > receipt.length);
+  assert.equal(committed.headers.get('content-length'), String(Buffer.byteLength(receipt)));
   assert.deepEqual((await (await fetch(base + '/workspace', { headers })).json()).entries, note);
   const before = f.store.devices(f.session)[0].last_seen;
   f.advance(6 * minute);

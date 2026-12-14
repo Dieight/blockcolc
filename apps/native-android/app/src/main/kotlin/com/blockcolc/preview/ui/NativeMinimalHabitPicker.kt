@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -89,6 +90,19 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
             s.blueprints.items.firstOrNull { it.id == selectedBlueprint && it.selectable }
         }
         val valid = selectedEntry != null
+        val settlement = s.preferences.worldDisplayMode != "single"
+        var choosingSite by rememberSaveable(habitId, selectedBlueprint, settlement) { mutableStateOf(false) }
+        var pinned by rememberSaveable(habitId, selectedBlueprint, settlement) { mutableStateOf<IntArray?>(null) }
+        val site = pinned?.takeIf { settlement }?.let { com.blockcolc.domain.PlotSite(it[0], it[1], it[2]) }
+        NativeVillagePlanner(
+            choosingSite && valid && settlement, s, runtime,
+            NewBuildingSite(selectedBlueprint, true, habitId, site),
+            onClose = { choosingSite = false },
+            onPick = { selected ->
+                pinned = selected?.let { intArrayOf(it.x, it.z, it.turns) }
+                choosingSite = false
+            },
+        )
 
         val panelModifier = if (wide) {
             Modifier
@@ -160,28 +174,29 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                                 .border(1.dp, ink.copy(alpha = 0.22f)),
                             previewHeight = previewHeight,
                         )
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                if (selectedEntry.localized) ui.text(selectedEntry.displayName) else selectedEntry.displayName,
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = accentInk,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                "${selectedEntry.width} × ${selectedEntry.depth}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ink.copy(alpha = 0.78f),
-                                maxLines = 1,
-                            )
+                        val compactSite = splitLandscape || LocalDensity.current.fontScale >= 1.5f
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (selectedEntry.localized) ui.text(selectedEntry.displayName) else selectedEntry.displayName,
+                                    style = MaterialTheme.typography.labelLarge, color = accentInk,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                Text("${selectedEntry.width} × ${selectedEntry.depth}", style = MaterialTheme.typography.bodySmall,
+                                    color = ink.copy(alpha = 0.78f), maxLines = 1)
+                            }
+                            if (settlement) {
+                                val label = if (site == null) ui.text("自动选址") else "(${site.x}, ${site.z}) · ${site.turns * 90}°"
+                                val trigger = Modifier.testTag("minimal-habit-site")
+                                if (compactSite) NativeIconAction(ui.text("建筑选址") + " · " + label, "map",
+                                    { choosingSite = true }, trigger, enabled = !request.busy)
+                                else FormalTextAction(label, "map", { choosingSite = true },
+                                    trigger.widthIn(max = 152.dp), enabled = !request.busy)
+                            }
                         }
                         val desc = ui.text(selectedEntry.description)
-                        if (desc.isNotBlank()) {
+                        if (!compactSite && desc.isNotBlank()) {
                             Text(
                                 desc,
                                 style = MaterialTheme.typography.bodySmall,
@@ -336,7 +351,7 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                         onClick = {
                             if (valid) {
                                 request.submit {
-                                    runtime.dispatch(WorkspaceMutation.NextHabitBuilding(habitId, selectedBlueprint, inheritedTarget), it)
+                                    runtime.dispatch(WorkspaceMutation.NextHabitBuilding(habitId, selectedBlueprint, inheritedTarget, site), it)
                                 }
                             }
                         },

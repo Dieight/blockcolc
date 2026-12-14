@@ -16,7 +16,14 @@ internal object WorldWorkspaceActions {
     private fun pending(s:WorkspaceUiState,d:WorldWorkspaceDraft)=s.busy||
         d.pending?.let{id->s.receipts.none{it.id==id}}==true
     private fun localized(s:WorkspaceUiState,zh:String,en:String)=if(s.preferences.language=="en")en else zh
-    private fun step(d:WorldWorkspaceDraft,section:String)=d.copy(section=section,offset=0,message="",confirm="")
+    private fun step(d:WorldWorkspaceDraft,section:String)=d.copy(
+        section=section,offset=0,message="",confirm="",confirmOrigin="",
+        focusBoundary=if(section=="end" || section=="reasons") d.focusBoundary else null
+    )
+    fun expireFocusQuestion(d:WorldWorkspaceDraft,timer:TimerPresentation?):WorldWorkspaceDraft {
+        if (d.focusBoundary?.matches(timer) != false) return d
+        return step(d,"").copy(returnSection="",reason=null)
+    }
     private fun back(d:WorldWorkspaceDraft):WorldWorkspaceDraft{
         val previous=when(d.section){
             "note"->"notes"
@@ -29,12 +36,19 @@ internal object WorldWorkspaceActions {
             "setting"->"settings-group"
             "achievement"->"achievements"
             "reasons"->"end"
-            "confirm"->d.returnSection
+            "confirm"->d.confirmOrigin
             "plan","goal"->if(d.returnSection == "overview") d.returnSection else ""
             else->""
         }
         val next=step(d,previous).copy(setting=if(d.section=="setting")WorldSettingsObjects.groupOf(d.setting)else d.setting)
-        return if(d.section=="plan")next.copy(mode=PlanMode.ROUNDS,rounds=1,endAt=null)else next
+        // Confirmation is a separate navigation layer. It must neither consume
+        // the project -> subtask parent nor forget which focus action is being
+        // confirmed when Android Back returns to the list of reasons.
+        return when {
+            d.section=="confirm" && previous=="reasons" -> next.copy(confirm=d.confirm,reason=null)
+            d.section=="plan" -> next.copy(mode=PlanMode.ROUNDS,rounds=1,endAt=null)
+            else -> next
+        }
     }
     /** The editor and the write boundary use the same reason, including when the
      * selected minute expires between the last frame and a press on Confirm. */
@@ -96,6 +110,8 @@ internal object WorldWorkspaceActions {
         return WorldWorkspaceOutcome(next,if(receipt.saved)null else d.retryInput)
     }
     fun activate(action:String,page:String,s:WorkspaceUiState,draft:WorldWorkspaceDraft,a:WorkspaceActions,now:Long):WorldWorkspaceOutcome{
+        val current=expireFocusQuestion(draft,s.timer)
+        if(current !== draft)return WorldWorkspaceOutcome(current)
         val reconciled=reconcile(s,draft)
         if(reconciled.host!=null)return reconciled
         val d=reconciled.draft
@@ -104,7 +120,7 @@ internal object WorldWorkspaceActions {
             if(pending(s,d))return result()
             val id=requestId();run(id);return result(next.copy(pending=id))
         }
-        fun ask(command:String,zh:String,en:String)=result(d.copy(section="confirm",returnSection=d.section,confirm=command,message=localized(s,zh,en)))
+        fun ask(command:String,zh:String,en:String)=result(d.copy(section="confirm",confirmOrigin=d.section,confirm=command,message=localized(s,zh,en)))
         fun edit(id:String,zh:String,en:String,initial:String="")=result(host=WorldHostAction("text",id,localized(s,zh,en),initial))
         fun nav(key: String): WorldWorkspaceOutcome {
             val overview = d.section == "overview"
@@ -199,6 +215,11 @@ internal object WorldWorkspaceActions {
         if(action.startsWith("furniture/"))return result(step(d,"furniture").copy(roomItem=value))
         if(action=="room/inspect"&&d.roomItem!=null)return result(host=WorldHostAction("room-item",d.roomItem))
         if(action.startsWith("inspect-task/"))return result(step(d,"subtask").copy(task=value))
+        if(action=="open/end"){
+            val timer=s.timer?:return result()
+            if(timer.surface!=TimerSurface.FOCUS && timer.surface!=TimerSurface.REST)return result()
+            return result(step(d,"end").copy(returnSection=d.section,focusBoundary=WorldFocusBoundary(timer)))
+        }
         if(action.startsWith("open/")){
             if(value=="backups"&&!s.backupListingReady&&!s.busy)a.refreshBackups(requestId())
             if(value=="plan"){
@@ -252,7 +273,12 @@ internal object WorldWorkspaceActions {
         if(action.startsWith("friend/"))return result(host=WorldHostAction("friend",value))
         if(action.startsWith("reason/")){
             val reason=FocusEndReason.entries.find{it.key==value}?:return result()
-            return result(d.copy(section="confirm",returnSection="reasons",reason=reason.key,message=localized(s,"结束当前专注？","End this focus session?")))
+            val question=when {
+                d.confirm=="end/cancel" -> localized(s,"取消整个计划？保留已完成轮次，停止后续轮次。","Cancel this plan? Completed rounds are kept and future rounds stop.")
+                s.timer?.mayCancelRunning==true -> localized(s,"中断本轮？计划保留，可以重新开始这轮。","Interrupt this round? The plan is kept and this round can be restarted.")
+                else -> localized(s,"中断本轮专注？","Interrupt this focus session?")
+            }
+            return result(d.copy(section="confirm",confirmOrigin="reasons",reason=reason.key,message=question))
         }
         return when(action){
             "back"->result(back(d))
@@ -264,7 +290,7 @@ internal object WorldWorkspaceActions {
             "clock"->when(s.timer?.surface){
                 TimerSurface.IDLE,TimerSurface.PREPARED->activate("open/plan",page,s,d,a,now)
                 TimerSurface.WAITING->write{a.startPlan(it)}
-                TimerSurface.FOCUS,TimerSurface.REST->result(step(d,"end"))
+                TimerSurface.FOCUS,TimerSurface.REST->activate("open/end",page,s,d,a,now)
                 else->result()
             }
             "timer/start","start"->if(s.planId!=null&&s.timer?.surface in setOf(TimerSurface.WAITING,TimerSurface.PREPARED))write{a.startPlan(it)}
@@ -306,11 +332,17 @@ internal object WorldWorkspaceActions {
             "note/delete"->ask("note/delete","删除此便签？","Delete this note?")
             "goal/up","goal/down"->{val w=s.workspace?:return result();val value=(w.todayGoal.target+if(action.endsWith("up"))1 else -1).coerceIn(0,20)
                 write{a.dispatch(WorkspaceMutation.DailyGoal(w.today,value),it)}}
-            "end/complete"->ask(action,"提前完成当前专注？","Finish this focus now?")
+            "end/complete"->when {
+                s.timer?.extensionStartedAt != null -> ask(action,"结束加时？本加时轮满一半记为完成，不满一半记为中断。","Finish overtime? Half a round or more counts as complete; less counts as interrupted.")
+                s.timer?.mode == PlanMode.ROUNDS && s.timer?.subtaskId != null ->
+                    ask(action,"将当前小任务标为完成，并结束本轮计划？","Mark this subtask complete and end its plan?")
+                else -> ask(action,"提前完成当前专注？","Finish this focus now?")
+            }
             "end/rest"->ask(action,"结束当前休息？","End this break?")
-            "end/interrupt","end/cancel"->result(d.copy(section="reasons",offset=0,confirm=action,reason=null))
+            "end/interrupt","end/cancel"->if(s.timer?.extensionStartedAt!=null) result()
+                else result(d.copy(section="reasons",offset=0,confirm=action,reason=null))
             "cancel/prepared"->ask(action,"取消尚未开始的计划？","Cancel the unstarted plan?")
-            "confirm/no"->result(if(d.returnSection=="reasons")step(d,"reasons").copy(confirm=d.confirm)else back(d))
+            "confirm/no"->result(back(d))
             "confirm/yes"->{val command=d.confirm;val reason=FocusEndReason.entries.find{it.key==d.reason}
                 val next=step(d,if(command=="note/delete")"notes"else"").copy(reason=null)
                 when{

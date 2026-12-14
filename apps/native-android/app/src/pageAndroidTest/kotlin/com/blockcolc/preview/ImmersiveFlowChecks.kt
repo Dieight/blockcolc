@@ -69,18 +69,52 @@ internal fun prepareImmersiveWorkspace(test: ImmersivePageInstrumentation) {
             "blueprintId" to "builtin-small-workshop","subtasks" to JSONArray().put(JSONObject().put("id","first").put("title","第一章"))),
     )
     for (command in cmds) {
-        val result = DomainEngine.execute(document, command, clock)
+        val result = DomainEngine.execute(document, command, if (suite in setOf("flow-risk-cycle","flow-risk-locked")) clock - 7_200_000L else clock)
         check(result.ok) { result.error.toString() }
         document = result.state
     }
-    val style = if (suite in setOf("flow-draft","flow-control")) "classic" else "immersive"
+    // Seed prior history via normal domain commands. The current round and
+    // every editing operation below still go through the production controls.
+    if (suite == "flow-risk-cycle" || suite == "flow-risk-locked") {
+        val cycle = suite == "flow-risk-cycle"
+        fun execute(at: Long, name: String, vararg args: Pair<String, Any>) {
+            val result = DomainEngine.execute(document, DomainEngine.command(name, *args), at)
+            check(result.ok) { result.error.toString() }
+            document = result.state
+        }
+        if (cycle) execute(clock - 7100_000L, "SwitchActiveProject", "projectId" to "habit")
+        repeat(if (cycle) 10 else 1) { i ->
+            val start = clock - 7000_000L + i * 65_000L
+            val id = "saved-session-$i"
+            execute(start, "StartFocus", "sessionId" to id, "subtaskId" to if (cycle) JSONObject.NULL else "first",
+                "plannedDurationMs" to 60_000)
+            execute(start + 60_000, "CompleteFocus")
+            if (!cycle) execute(start + 60_100, "ReportSubtaskProgress", "reportId" to "prior-report",
+                "focusSessionIds" to JSONArray(listOf(id)), "subtaskId" to "first", "progressBasisPoints" to 2500)
+        }
+    }
+    val style = if (suite in setOf("flow-draft","flow-control","flow-risk-building","flow-risk-map",
+        "flow-risk-cycle", "flow-risk-locked")) "classic" else "immersive"
     val cinematic = suite == "flow-friends" || suite == "flow-regular"
     val preferences = ClientPreferences(interfaceStyle=style, reduceMotion=false, quickNotesEnabled=true,
         focusMinutes=if(minimal)2 else 25, breakMinutes=if(minimal)1 else 5,
         minimalMode=minimal, lightingQuality=if(cinematic)"cinematic"else"paper",
+        autoContinueFocus=suite=="flow-risk-auto",
+        autoExtendFocus=suite=="flow-risk-overtime" || suite=="flow-risk-overtime-long",
         fontStyle=if(cinematic)"mixed"else ClientPreferences().fontStyle, themeMode="light")
     initializePageWorkspace(test, document, preferences) { coordinator ->
-        if (suite !in setOf("flow-control","flow-draft","flow-input","flow-backup","flow-rotation","flow-friends")) {
+        when (suite) {
+            "flow-risk-completion" ->
+                coordinator.confirm("plan-seed", PlanRequest("finish-test", "work", "first", PlanMode.ROUNDS, 1, 45_000L, 0L), clock)
+            "flow-risk-auto", "flow-risk-rest" ->
+                coordinator.confirm("plan-seed", PlanRequest("auto-test", "habit", null, PlanMode.ROUNDS, 2, 45_000L, 35_000L), clock)
+            "flow-risk-overtime","flow-risk-overtime-long" ->
+                coordinator.confirm("plan-seed", PlanRequest("extend-test", "habit", null, PlanMode.ROUNDS, 1, 45_000L, 0L, extendAfterPlan=true), clock)
+            "flow-risk-cancel" ->
+                coordinator.confirm("plan-seed", PlanRequest("cancel-test", "work", "first", PlanMode.MARATHON, 2, 45_000L, 30_000L,
+                    exactEndAt=com.blockcolc.domain.DomainTime.format(clock+180_000)), clock)
+        }
+        if (suite !in setOf("flow-control","flow-draft","flow-input","flow-backup","flow-rotation","flow-friends") && suite?.startsWith("flow-risk-") != true) {
             val mode = when (suite) {
                 "flow-marathon", "flow-phase-switch" -> PlanMode.MARATHON
                 "flow-minimal" -> PlanMode.MINIMAL
@@ -286,6 +320,10 @@ internal fun deadlineTransition(test: ImmersivePageInstrumentation, evidence: Wo
 
 internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
     val suite=checkNotNull(test.arguments.getString("suite"))
+    if(suite.startsWith("flow-risk-")) {
+        WorldRiskChecks(test).run()
+        return
+    }
     val runtime=PreviewRuntime.get(test.targetContext)
     waitForFact("interactive workspace",90000){runtime.latest.ready}
     val evidence=WorldVisualEvidence(test,suite)
@@ -396,7 +434,7 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
             }
             if (haveSurface && firstOwnerAt != null && f?.optString("interfaceShot") == "FOCUS" &&
                 f.optBoolean("surfaceValid") && f.optBoolean("swapReady") &&
-                objects.any { it.id == "clock/focus" && it.action == "clock" }) {
+                objects.any { it.id == "clock/focus" && it.action == "open/end" }) {
                 physicalClock = true
                 break
             }
@@ -415,7 +453,7 @@ internal fun checkImmersiveFlows(test:ImmersivePageInstrumentation){
         evidence.database("immersive-focus")
         check(runtime.latest.phase=="FOCUS"&&runtime.latest.planId==id&&runtime.latest.timer!!.deadline==deadline)
         check(facts(test).activeFocusSession()!!.getString("id")==sessionId)
-        evidence.tapObject("open/end");evidence.tapObject("style/classic")
+        evidence.tapObject("open/end");test.click("经典界面")
         waitForFact("classic focusing"){runtime.latest.preferences.interfaceStyle=="classic"&&!runtime.latest.preferencesSaving}
         var nativeClock: AccessibilityNodeInfo? = null
         waitForFact("classic timer face and native focus controls", 60_000) {

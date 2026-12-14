@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import com.blockcolc.cloud.CloudFailure
@@ -81,18 +82,40 @@ class CommunityRoundTripTest {
             val code=api(viewer,"account").getString("friendCode")
             api(owner,"friends/invite",JSONObject().put("code",code))
             api(viewer,"friends/respond",JSONObject().put("id",owner.account).put("action","accept"))
-            val project=DomainEngine.command("CreateProject","title" to "not for guests","projectId" to "home",
-                "blueprintId" to "builtin-small-workshop",
-                "subtasks" to JSONArray().put(JSONObject().put("id","desk").put("title","not for guests")))
-            val created=DomainEngine.execute(DomainEngine.initial("UTC"),project,System.currentTimeMillis())
-            check(created.ok)
+            // Exercise real focus and report commands. A 0% foundation alone
+            // cannot distinguish a bundled bottle from the unknown placeholder.
+            val catalog=BuiltinBlueprintCatalog.load()
+            val defaultId=NativeBlueprintLibrary.DEFAULT_PROJECT_BLUEPRINT_ID
+            var document=DomainEngine.initial("UTC")
+            var now=System.currentTimeMillis()-120_000L
+            fun step(type:String,vararg fields:Pair<String,Any?>) {
+                val result=DomainEngine.execute(document,DomainEngine.command(type,*fields),now)
+                check(result.ok) { "$type: ${result.error}" }
+                document=result.state
+            }
+            fun build(project:String,blueprint:String,progress:Int,asset:JSONObject?=null) {
+                val task="task-$project"
+                val session="focus-$project"
+                step("CreateProject","title" to "not for guests","projectId" to project,
+                    "blueprintId" to blueprint,"importedBlueprint" to asset,
+                    "subtasks" to JSONArray().put(JSONObject().put("id",task).put("title","not for guests")))
+                step("StartFocus","sessionId" to session,"subtaskId" to task,"plannedDurationMs" to 60_000)
+                now+=60_000L
+                step("CompleteFocus")
+                step("ReportSubtaskProgress","reportId" to "report-$project","subtaskId" to task,
+                    "focusSessionIds" to JSONArray(listOf(session)),"progressBasisPoints" to progress)
+            }
+            build("home","builtin-small-workshop",8500)
+            build("bottle",defaultId,10000,NativeBlueprintLibrary.importedSnapshot(catalog.content(defaultId).json()))
             val head=api(owner,"workspace")
             val gen=api(owner,"execution/claim",JSONObject().put("generation",head.getJSONObject("execution").getLong("generation")))
-            val changes=CloudWorkspace.changes(CloudWorkspace.split(created.state).entries,emptyMap())
+            val workspace=CloudWorkspace.split(document)
+            assertEquals(1,workspace.assets.size)
+            workspace.assets.forEach { (sha,bytes) -> transport.request("/v1/assets/$sha","PUT",owner.token,bytes) }
+            val changes=CloudWorkspace.changes(workspace.entries,emptyMap())
             api(owner,"sync/commit",JSONObject().put("changes",JSONArray(changes)).put("requestId",UUID.randomUUID().toString())
                 .put("epoch",head.getString("epoch")).put("execution",gen.getLong("generation")))
-            val catalog=BuiltinBlueprintCatalog.load()
-            val source=NativeBlueprintLibrary.from(created.state,catalog)
+            val source=NativeBlueprintLibrary.from(document,catalog)
             val parsed=NativeBlueprintLibrary.importedSnapshot(catalog.content("builtin-small-workshop").json())
                 .put("id","private-file").put("title","林间小屋")
             val imported=source.items.single { it.id=="builtin-small-workshop" }.copy(
@@ -108,9 +131,9 @@ class CommunityRoundTripTest {
             second.refreshChangedFriends()
             compose.waitUntil(15000){ frame.get().friends.singleOrNull()?.optJSONObject("village")?.optBoolean("canVisit")==true }
             runBlocking {
-                val copy=second.visit(viewer.account,owner.account,library,"?")
-                assertEquals(1,copy.plots.size)
-                assertEquals("builtin-small-workshop",copy.plots.single().blueprintId)
+                val copy=second.visit(viewer.account,owner.account,library)
+                assertEquals(listOf("builtin-small-workshop",defaultId),copy.plots.map { it.blueprintId })
+                assertEquals(listOf(8500,10000),copy.plots.map { it.progress(copy.today) })
                 assertFalse(copy.toString().contains("not for guests"))
             }
             val sharing=mutableStateOf(frame.get())
@@ -123,14 +146,16 @@ class CommunityRoundTripTest {
                         LocalDesignAccount provides DesignAccount(second,viewer.account){}
                     ) {
                         Column {
-                            if(screen.value=="visit") NativeFriendDirectory(
-                                view=sharing.value,now=System.currentTimeMillis(),
-                                loadThumbnail={ second.visit(viewer.account,it,library,"?") },
-                                loadHistory={ second.friendHistory(viewer.account,it) },
-                                grantThumbnail={ peer, grant -> second.configureVillage(viewer.account,peer,grant).visit },
-                                onOrder={},onHouses={},onSharing={_,_->},onRemove={},refresh={},
-                                invitations={},privacy={},
-                            )
+                            if(screen.value=="visit") NativeSheet(Unit,{"好友"},{},initiallyExpanded=true,contentSpacing=0.dp) {
+                                NativeFriendDirectory(
+                                    view=sharing.value,now=System.currentTimeMillis(),
+                                    loadThumbnail={ second.visit(viewer.account,it,library) },
+                                    loadHistory={ second.friendHistory(viewer.account,it) },
+                                    grantThumbnail={ peer, grant -> second.configureVillage(viewer.account,peer,grant).visit },
+                                    onOrder={},onHouses={},onSharing={_,_->},onRemove={},refresh={},
+                                    invitations={},privacy={},
+                                )
+                            }
                             else NativeDesignDesk(library,true)
                         }
                     }

@@ -66,6 +66,13 @@ internal class PacketGpuFactory(
     private val fogEnabled: Boolean,
 ) {
     private val programs = mutableMapOf<String, Material>()
+    private val largeVertices = DriverStaging(NativeVertexUploads.STRIDE * NativeVertexUploads.CHUNK_VERTICES, 2)
+    var largeUploadChunks = 0L
+        private set
+    var stagingDrains = 0L
+        private set
+    fun retireStaging() = largeVertices.retire()
+
     var vertexUploadChunks = 0L
         private set
     var peakVertexUploadBytes = 0
@@ -91,13 +98,13 @@ internal class PacketGpuFactory(
                 peakVertexUploadBytes = maxOf(peakVertexUploadBytes, vertices.remaining())
                 vertexUploadChunks++
                 vb.setBufferAt(engine, 0, vertices)
-            } else NativeVertexUploads.each(source.world.section(g.vertex).asFloatBuffer(), g.vertexCount) { offset, data ->
+            } else NativeVertexUploads.upload(source.world.section(g.vertex).asFloatBuffer(), g.vertexCount,
+                largeVertices, { stagingDrains++; engine.flushAndWait() }) { offset, data, completion ->
+                if (completion != null) largeUploadChunks++
                 peakVertexUploadBytes = maxOf(peakVertexUploadBytes, data.remaining())
                 vertexUploadChunks++
-                vb.setBufferAt(engine, 0, data, offset, data.remaining(), null, null)
-                // The same bounded staging buffer is reused by the next chunk.
-                // Do not overwrite memory still owned by Filament's driver.
-                if (g.vertexCount > NativeVertexUploads.CHUNK_VERTICES) engine.flushAndWait()
+                vb.setBufferAt(engine, 0, data, offset, data.remaining(),
+                    if (completion == null) null else DriverStaging.onDriver, completion)
             }
             ib.setBuffer(engine, source.world.section(g.index))
             return GeometryGpu(vb, ib)
@@ -307,8 +314,9 @@ internal class PacketGpuFactory(
         weatherBounds: List<Double>? = null,
         season: SeasonalPalette? = null,
         terrainWater: Boolean = false,
+        nightFactor: Float = 0f,
     ): Boolean {
-        val data = NativeMaterialUniforms.pack(role, sky, exposure, direct, toneMapped, weather, weatherBounds, season, terrainWater)
+        val data = NativeMaterialUniforms.pack(role, sky, exposure, direct, toneMapped, weather, weatherBounds, season, terrainWater, nightFactor)
         material.setParameter("nativeSkyData", MaterialInstance.FloatElement.MAT4, data, 0, 1)
         if (role != null) {
             val color = when (role) {
@@ -347,7 +355,9 @@ internal class PacketGpuFactory(
         val cover = if (storm) .70f else if (state?.clearSky == 1f) 1f else .90f
         val moon = (directional?.intensity ?: 0f).coerceIn(0f, .55f)
         val day = 1f - night
-        val floor = night * (1f + moon * .26f)
+        // Paper bypasses the normal lighting/exposure path. Dim its pigment
+        // independently, retaining the cool edge fill on the darkest cutouts.
+        val floor = night * (1f + moon * .26f) * (1f - .30f * NativeMaterialUniforms.nightPhase(night))
         material.setParameter(
             "tint",
             cover * (day * (.98f + .09f * sun[0]) + floor * .34f),

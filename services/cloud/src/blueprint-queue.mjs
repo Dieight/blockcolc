@@ -58,6 +58,7 @@ export class BlueprintQueue {
       .run(now-30*day);
   }
   list(user) {
+    this.expire();
     return { items: this.db.prepare(`SELECT ${columns} FROM blueprint_submissions WHERE user=? ORDER BY created DESC LIMIT 40`).all(user) };
   }
   submit(user, input) {
@@ -78,6 +79,7 @@ export class BlueprintQueue {
     return { item: this.db.prepare(`SELECT ${columns} FROM blueprint_submissions WHERE id=?`).get(id) };
   }
   withdraw(user, id) {
+    this.expire();
     fail(typeof id === 'string' && id.length === 36);
     const result = this.db.prepare("UPDATE blueprint_submissions SET state='withdrawn',payload=NULL,reviewed=? WHERE id=? AND user=? AND state='pending'")
       .run(this.clock(), id, user);
@@ -86,9 +88,11 @@ export class BlueprintQueue {
   }
   // Accessed only by the local reviewer CLI, with direct database access.
   pending() {
+    this.expire();
     return this.db.prepare(`SELECT ${columns},digest FROM blueprint_submissions WHERE state='pending' ORDER BY created`).all();
   }
   readForReview(id) {
+    this.expire();
     const row = this.db.prepare(`SELECT ${columns},permission,digest,payload FROM blueprint_submissions WHERE id=? AND state IN ('pending','selected')`).get(id);
     fail(row, 'SUBMISSION_NOT_FOUND', 404);
     const { payload, ...receipt } = row;
@@ -97,6 +101,7 @@ export class BlueprintQueue {
     return { receipt, blueprint };
   }
   decide(id, release) {
+    this.expire();
     const selected = release !== null;
     fail(!selected || (typeof release === 'string' && /^v\d+\.\d+\.\d+(?:-beta\.\d+)?$/.test(release)));
     const update = this.db.prepare(`UPDATE blueprint_submissions SET state=?,release=?,reviewed=?,

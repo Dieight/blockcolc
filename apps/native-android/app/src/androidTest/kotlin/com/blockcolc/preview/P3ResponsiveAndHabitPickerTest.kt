@@ -253,6 +253,15 @@ class P3ResponsiveAndHabitPickerTest {
         compose.waitUntilAtLeastOneExists(hasContentDescription("重置预览视角"), 60_000)
         android.os.SystemClock.sleep(350)
         screen("minimal-habit-picker-3d")
+        compose.onNodeWithTag("minimal-habit-site").assertIsDisplayed().performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("village-map"), 20_000)
+        val map = compose.onNodeWithTag("village-map").performScrollTo()
+        map.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * .84f, height * .16f)) }
+        compose.waitUntilAtLeastOneExists(hasText("在这里建造") and isEnabled(), 20_000)
+        screen("minimal-habit-site")
+        compose.onNodeWithText("在这里建造").performScrollTo().assertIsEnabled().performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("village-map"), 20_000)
+        compose.onNodeWithTag("minimal-habit-site").assertIsDisplayed()
 
         compose.onNodeWithTag("minimal-habit-picker-confirm").performClick()
         compose.waitUntilDoesNotExist(hasTestTag("minimal-habit-picker"), 15_000)
@@ -262,6 +271,9 @@ class P3ResponsiveAndHabitPickerTest {
         assertFalse(details.awaitingBuilding)
         assertEquals(16, details.habitTarget)
         assertEquals(2, details.habitCycle)
+        val settings = runtime.testRead().get(30, TimeUnit.SECONDS).domain.json().getJSONObject("worldSettings")
+        val saved = SettlementPlan.fromSettings(settings).sites.values.single()
+        assertTrue("Placed on the selected north-east plot: $saved", saved.x > 0 && saved.z < 0)
     }
 
     @Test fun responsiveViewportAudit() = runApp {

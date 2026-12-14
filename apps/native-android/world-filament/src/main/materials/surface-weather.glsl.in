@@ -23,7 +23,10 @@ vec3 bcSeason(vec3 paint, vec4 w) {
     vec3 fresh = paint * (vec3(1.0) + w.x * vec3(0.16, 0.17, 0.03) + w.y * vec3(-0.12, 0.025, 0.04));
     if (w.z + w.w > 0.0) {
         highp vec2 cell = (getUserWorldFromWorldMatrix() * vec4(getWorldPosition(), 1.0)).xz;
+        // Derivatives must run before the per-pixel leaf branch. Non-leaf
+        // stone, dirt, sand, snow and wood leave paint unchanged.
         highp vec2 pixel = fwidth(cell);
+        if (leaf == 0.0) return paint;
         float grove = bcWeatherNoise(floor((cell + 0.5) / 4.0));
         vec3 gold = mix(vec3(1.36, 0.45, 0.105), vec3(1.62, 0.94, 0.19), grove) * paint.g;
         float detail = 1.0 - smoothstep(0.14, 0.44, max(pixel.x, pixel.y));

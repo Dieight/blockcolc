@@ -77,6 +77,8 @@ describe("night readability baseline", () => {
     expect(night.intensity).toBeGreaterThan(0.9);
     expect(night.intensity).toBeLessThan(1);
     expect(night.hemisphereIntensity).toBeGreaterThanOrEqual(1.24);
-    expect(night.exposure).toBeGreaterThanOrEqual(1.28);
+    expect(night.exposure).toBeCloseTo(1.12, 6);
+    const lunarNight = sunStateForAstronomy(new Date("2026-12-21T00:00:00Z"), { latitude: 51.5, longitude: 0 })!;
+    expect(lunarNight.exposure).toBeCloseTo(1.12 + 0.02 * lunarNight.moonVisibility * lunarNight.moonIllumination!, 6);
   });
 });
