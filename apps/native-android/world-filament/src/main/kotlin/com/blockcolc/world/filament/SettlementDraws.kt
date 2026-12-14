@@ -148,6 +148,24 @@ internal object SettlementDraws {
     const val MAX_PANORAMA_BYTES = 2 * 1024 * 1024
     const val MAX_PANORAMA_PACKETS = 224
 
+    // Each extra packet costs one resident entity and its own instance
+    // texture. Only spend the larger allowance on already dense scenes;
+    // preserve the regular path near either scene limit.
+    enum class Allowance(val bytes: Int, val packets: Int, val memberRows: Int, val minParts: Int) {
+        REGULAR(MAX_PANORAMA_BYTES, MAX_PANORAMA_PACKETS, 128, 3),
+        DENSE(3584 * 1024, 384, MAX_MEMBER_ROWS, 2),
+    }
+
+    fun allowance(instanceBytes: Long, packetCount: Int): Allowance? {
+        fun fits(tier: Allowance) =
+            instanceBytes <= 64L * 1024 * 1024 - tier.bytes && packetCount <= 30_000 - tier.packets
+        return when {
+            packetCount >= 2048 && fits(Allowance.DENSE) -> Allowance.DENSE
+            fits(Allowance.REGULAR) -> Allowance.REGULAR
+            else -> null
+        }
+    }
+
     // Projected coverage is a performance gate, not a clipping plane.
     // Keep a margin between engaging and leaving the optional far layer.
     // Offscreen members retain identical transforms; the original GPU
@@ -156,7 +174,8 @@ internal object SettlementDraws {
         private val low = DoubleArray(3) { i -> boxes.minOf { it.min[i] }.toDouble() }
         private val high = DoubleArray(3) { i -> boxes.maxOf { it.max[i] }.toDouble() }
 
-        fun fits(target: DoubleArray, distance: Double, fov: Double, aspect: Double, near: Double, far: Double, active: Boolean): Boolean {
+        fun fits(target: DoubleArray, distance: Double, fov: Double, aspect: Double, near: Double, far: Double,
+                 active: Boolean, denseOpening: Boolean = false): Boolean {
             val tangent = kotlin.math.tan(fov * kotlin.math.PI / 360.0) * minOf(1.0, aspect)
             val side = distance * tangent / kotlin.math.sqrt(1.0 + tangent * tangent)
             val margin = minOf(distance - near, far - distance, side)
@@ -166,7 +185,14 @@ internal object SettlementDraws {
                 val span = maxOf(high[axis] - target[axis], target[axis] - low[axis])
                 squared += span * span
             }
-            val threshold = if (active) .55 else .62
+            // The opening crosses the densest zoom range in a few frames.
+            // Retain an already active panorama until local frustum culling
+            // has caught up. Ordinary zoom and entry keep the original gate.
+            val threshold = when {
+                !active -> .62
+                denseOpening -> .36
+                else -> .55
+            }
             return squared * threshold * threshold < margin * margin
         }
     }
@@ -174,13 +200,19 @@ internal object SettlementDraws {
     /** Entirely supplemental; never rewrites near grouping, upload or picks.
      * Keep the same normal branch as each original packet and leave all old
      * cohorts alone. Keep tiny batches only when the result is worth storing. */
-    fun panorama(plan: Plan, sources: List<PacketSource>, normalMode: (ByteBuffer) -> Int): List<Batch> {
+    fun panorama(
+        plan: Plan,
+        sources: List<PacketSource>,
+        allowance: Allowance? = Allowance.REGULAR,
+        normalMode: (ByteBuffer) -> Int,
+    ): List<Batch> {
+        if (allowance == null) return emptyList()
         val buildings = sources.filter { it.nativeOwner?.startsWith("building:") == true && suitable(it) }
         if (buildings.size < GROUP || buildings.sumOf { it.world.packets.size } < 512) return emptyList()
         val current = linkedMapOf<Pair<Key, Int>, Batch>()
         val all = mutableListOf<Batch>()
         for (source in buildings) for (draw in source.world.packets) {
-            if (draw.count > 128 || draw.priority != 4 || !draw.castShadow || !draw.receiveShadow ||
+            if (draw.count > allowance.memberRows || draw.priority != 4 || !draw.castShadow || !draw.receiveShadow ||
                 plan.isFollower(draw) || plan.batch(draw) != null) continue
             val base = key(source, draw, panorama = true) ?: continue
             val id = base to normalMode(source.world.instanceRows(draw))
@@ -190,10 +222,10 @@ internal object SettlementDraws {
                 current[id] = Batch(part).also { all += it }
             }
         }
-        var budget = MAX_PANORAMA_BYTES / 96
+        var budget = allowance.bytes / 96
         val selected = mutableListOf<Batch>()
-        for (batch in all.filter { it.parts.size >= 3 }.sortedByDescending { (it.parts.size - 1.0) / (it.rows + 192) }) {
-            if (selected.size >= MAX_PANORAMA_PACKETS) break
+        for (batch in all.filter { it.parts.size >= allowance.minParts }.sortedByDescending { (it.parts.size - 1.0) / (it.rows + 192) }) {
+            if (selected.size >= allowance.packets) break
             if (batch.rows <= budget) {
                 budget -= batch.rows
                 selected += batch

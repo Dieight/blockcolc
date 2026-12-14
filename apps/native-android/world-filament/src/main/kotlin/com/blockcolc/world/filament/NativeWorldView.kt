@@ -1124,7 +1124,9 @@ class NativeWorldView(
             packets?.publishFrameEnvironment()
             if (limitHiddenRows) {
                 val band = packets?.panoramaBand(cached && currentInterior == null, target,
-                    radius, fov, visibleAspect, frame.near, frame.far) ?: SettlementDraws.NEAR
+                    radius, fov, visibleAspect, frame.near, frame.far,
+                    opening = openingPlaying && navigation?.openingActive == true && !gestureChangedCamera,
+                ) ?: SettlementDraws.NEAR
                 if (settlementBand != band) {
                     v.setVisibleLayers(SettlementDraws.BANDS, band)
                     settlementBand = band

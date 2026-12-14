@@ -42,8 +42,11 @@ class PacketRenderer(
     /** No re-upload or shadow invalidation on zoom. The original scene is
      * still the only source for picking, construction and sun-depth casters. */
     internal fun panoramaBand(cachedSun: Boolean, target: DoubleArray, distance: Double,
-                             fov: Double, aspect: Double, near: Double, far: Double): Int {
-        panoramaVisible = cachedSun && panoramaBounds?.fits(target, distance, fov, aspect, near, far, panoramaVisible) == true
+                             fov: Double, aspect: Double, near: Double, far: Double, opening: Boolean): Int {
+        val denseOpening = opening && panoramas.size > SettlementDraws.MAX_PANORAMA_PACKETS
+        panoramaVisible = cachedSun && panoramaBounds?.fits(
+            target, distance, fov, aspect, near, far, panoramaVisible, denseOpening,
+        ) == true
         return if (panoramaVisible) SettlementDraws.WIDE else SettlementDraws.NEAR
     }
 
@@ -362,10 +365,10 @@ class PacketRenderer(
         try {
             val plan = SettlementDraws.Plan()
             if (batchSettlements) plan.plan(sources)
-            val alternatives = if (batchSettlements && directionalShadows != null &&
-                inputFootprint.instanceBytes + SettlementDraws.MAX_PANORAMA_BYTES <= 64L * 1024 * 1024 &&
-                sources.sumOf { it.world.packets.size } <= 30_000 - SettlementDraws.MAX_PANORAMA_PACKETS)
-                SettlementDraws.panorama(plan, sources, ::instanceNormalFlag) else emptyList()
+            val alternatives = if (batchSettlements && directionalShadows != null) {
+                val budget = SettlementDraws.allowance(inputFootprint.instanceBytes, sources.sumOf { it.world.packets.size })
+                SettlementDraws.panorama(plan, sources, budget, ::instanceNormalFlag)
+            } else emptyList()
             val nearOnly = java.util.IdentityHashMap<DrawPacket, Boolean>()
             for (batch in alternatives) for (part in batch.parts) {
                 nearOnly[part.draw] = true

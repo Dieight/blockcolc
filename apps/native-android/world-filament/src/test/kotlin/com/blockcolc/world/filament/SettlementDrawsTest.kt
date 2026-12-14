@@ -194,6 +194,41 @@ class SettlementDrawsTest {
         }
     }
 
+    @Test fun densePanoramaRequiresBothKindsOfHeadroom() {
+        val dense = SettlementDraws.Allowance.DENSE
+        val regular = SettlementDraws.Allowance.REGULAR
+        val bytes = 64L * 1024 * 1024
+        assertEquals(regular, SettlementDraws.allowance(0, 2047))
+        assertEquals(dense, SettlementDraws.allowance(0, 2048))
+        assertEquals(dense, SettlementDraws.allowance(bytes - dense.bytes, 30_000 - dense.packets))
+        assertEquals(regular, SettlementDraws.allowance(bytes - dense.bytes + 1, 2048))
+        assertEquals(regular, SettlementDraws.allowance(0, 30_000 - dense.packets + 1))
+        assertNull(SettlementDraws.allowance(bytes - regular.bytes + 1, 2048))
+        assertNull(SettlementDraws.allowance(0, 30_000 - regular.packets + 1))
+    }
+
+    @Test fun densePanoramaPairsRespectModesAndLeaveOriginalDrawsIntact() {
+        val all = List(512) { i -> input(building(i, x = i * 80)) }
+        val plan = SettlementDraws.Plan().apply { plan(all) }
+        val tier = SettlementDraws.Allowance.DENSE
+        fun select(budget: SettlementDraws.Allowance?) = SettlementDraws.panorama(plan, all, budget) {
+            it.getFloat(80).toInt() / 2
+        }
+        assertTrue(select(null).isEmpty())
+        assertTrue(select(SettlementDraws.Allowance.REGULAR).isEmpty())
+        val pairs = select(tier)
+        assertEquals(256, pairs.size)
+        for (pair in pairs) {
+            assertEquals(2, pair.rows)
+            val src = pair.parts.first()
+            val bytes = pair.upload()
+            assertEquals(src.source.world.instanceRows(src.draw).getFloat(80), bytes.getFloat(80), 0f)
+            assertEquals(bytes.getFloat(80) + 1, bytes.getFloat(176), 0f)
+            assertTrue(pair.parts.all { !plan.isFollower(it.draw) && plan.batch(it.draw) == null })
+        }
+        assertTrue(pairs.sumOf { it.rows * 96 } <= tier.bytes && pairs.size <= tier.packets)
+    }
+
     @Test fun panoramaPreservesNearRowsUsesSeparateNormalModesAndHonoursBudget() {
         val all = List(560) { i ->
             input(building(i, x = i * 80, count = if (i == 554) 129 else 96,
@@ -228,6 +263,21 @@ class SettlementDrawsTest {
         assertFalse(camera.fits(doubleArrayOf(22000.0,0.0,0.0), 100.0, 40.0, 1.0, .1, 160000.0, true))
         assertFalse(camera.fits(doubleArrayOf(22000.0,0.0,0.0), 80000.0, 40.0, .3, .1, 160000.0, true))
         assertFalse(camera.fits(doubleArrayOf(22000.0,0.0,0.0), 80000.0, 40.0, 1.0, 70000.0, 160000.0, true))
+    }
+
+    @Test fun denseArrivalMayRetainButNeverEnterAndManualZoomKeepsOriginalGate() {
+        val bounds = SettlementDraws.PanoramaBounds(listOf(
+            Bounds(Point3(-100f, 0f, 0f), Point3(100f, 0f, 0f))))
+        val target = doubleArrayOf(0.0, 0.0, 0.0)
+        fun fits(distance: Double, active: Boolean, opening: Boolean) =
+            bounds.fits(target, distance, 60.0, 1.0, .1, 500.0, active, opening)
+        assertTrue(fits(80.0, active = true, opening = true))
+        assertFalse(fits(80.0, active = false, opening = true))
+        assertFalse(fits(80.0, active = true, opening = false))
+        assertFalse(fits(70.0, active = true, opening = true))
+        assertFalse(fits(500.0, active = true, opening = true))
+        assertTrue(fits(140.0, active = false, opening = false))
+        assertArrayEquals(doubleArrayOf(0.0, 0.0, 0.0), target, 0.0)
     }
 
     @Test fun farGroupingUsesHysteresisWithoutMovingTheCamera() {
