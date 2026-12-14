@@ -63,6 +63,28 @@ internal fun computeFaceRoadTurns(x: Int, z: Int, roads: List<RoadCell>, fallbac
     }
 }
 
+internal sealed interface SandboxHint {
+    fun render(ui: NativeUi): String
+
+    data class Copy(val key: String, val args: List<Any> = emptyList()) : SandboxHint {
+        override fun render(ui: NativeUi): String =
+            ui.text(key, *args.map { if (it is SandboxHint) it.render(ui) else it }.toTypedArray())
+    }
+
+    // User-written titles are intentionally not passed through the copy catalog.
+    data class Title(val value: String) : SandboxHint {
+        override fun render(ui: NativeUi): String = value
+    }
+}
+
+private fun sandboxCopy(key: String, vararg args: Any): SandboxHint = SandboxHint.Copy(key, args.toList())
+
+private fun sandboxPresetLabel(preset: String) = when (preset) {
+    "waterfront" -> "沿水"
+    "courtyard" -> "庭院"
+    else -> "螺旋"
+}
+
 @Stable
 internal class WorldSandboxState {
     var open by mutableStateOf(false)
@@ -92,7 +114,7 @@ internal class WorldSandboxState {
     var brushMaterial by mutableStateOf("grass")
     var brushPolyline by mutableStateOf(false)
     var brushPoints by mutableStateOf<List<Pair<Int, Int>>>(emptyList())
-    var statusHint by mutableStateOf<String?>(null)
+    var statusHint by mutableStateOf<SandboxHint?>(null)
 
     val dirty: Boolean get() = draftPlan != originalPlan
     val canUndo: Boolean get() = undoStack.isNotEmpty()
@@ -147,7 +169,7 @@ internal class WorldSandboxState {
         cursorValid = true
     }
 
-    fun applyDraft(next: SettlementPlan, hint: String? = null) {
+    fun applyDraft(next: SettlementPlan, hint: SandboxHint? = null) {
         if (next == draftPlan) {
             if (hint != null) statusHint = hint
             return
@@ -162,7 +184,7 @@ internal class WorldSandboxState {
         undoStack = undoStack.dropLast(1)
         draftPlan = previous
         brushPoints = emptyList()
-        statusHint = "已撤销上一步"
+        statusHint = sandboxCopy("已撤销上一步")
     }
 
     fun selectedPlot(): BoardPlot? = selectedPlotIndex?.let { idx -> board?.plots?.find { it.plot.index == idx } }
@@ -213,13 +235,14 @@ internal class WorldSandboxState {
                     val picked = currentBoard.plots.find { it.plot.buildingId == hitBuildingId }
                     if (picked != null) {
                         selectPlot(picked)
-                        statusHint = picked.plot.title.ifBlank { "已选中建筑" }
+                        statusHint = picked.plot.title.takeIf { it.isNotBlank() }?.let { SandboxHint.Title(it) }
+                            ?: sandboxCopy("已选中建筑")
                         return
                     }
                 }
                 val plot = selectedPlot()
                 if (plot == null) {
-                    statusHint = "请先选择一栋建筑"
+                    statusHint = sandboxCopy("请先选择一栋建筑")
                     cursorValid = false
                     return
                 }
@@ -231,55 +254,55 @@ internal class WorldSandboxState {
                 val site = PlotSite(targetX, targetZ, turns, elevation)
                 if (currentBoard.canPlace(plot, site)) {
                     cursorValid = true
-                    applyDraft(draftPlan.place(plot.plot.index, site, plot.plot.kind), "已移动至 ($targetX, $targetZ)")
+                    applyDraft(draftPlan.place(plot.plot.index, site, plot.plot.kind), sandboxCopy("已移动至 ({0}, {1})", targetX, targetZ))
                 } else {
                     cursorValid = false
-                    statusHint = "该位置与建筑或道路冲突"
+                    statusHint = sandboxCopy("该位置与建筑或道路冲突")
                 }
             }
             SandboxTool.LOT -> {
                 val existing = draftPlan.lots.firstOrNull { abs(x - it.x) <= maxOf(4, it.size / 2) && abs(z - it.z) <= maxOf(4, it.size / 2) }
                 if (existing != null) {
                     cursorValid = true
-                    applyDraft(draftPlan.copy(lots = draftPlan.lots - existing), "已移除预留地")
+                    applyDraft(draftPlan.copy(lots = draftPlan.lots - existing), sandboxCopy("已移除预留地"))
                 } else if (draftPlan.lots.size >= 24) {
                     cursorValid = false
-                    statusHint = "最多保留 24 块预留地"
+                    statusHint = sandboxCopy("最多保留 24 块预留地")
                 } else if (currentBoard.free(x, z, lotSize.toDouble(), lotSize.toDouble())) {
                     cursorValid = true
-                    applyDraft(draftPlan.copy(lots = draftPlan.lots + ReservedLot(x, z, lotSize, lotKind, "")), "已预留 ${lotSize}×${lotSize} 地块")
+                    applyDraft(draftPlan.copy(lots = draftPlan.lots + ReservedLot(x, z, lotSize, lotKind, "")), sandboxCopy("已预留 {0}×{0} 地块", lotSize))
                 } else {
                     cursorValid = false
-                    statusHint = "空地不足，请换一处"
+                    statusHint = sandboxCopy("空地不足，请换一处")
                 }
             }
             SandboxTool.ROAD -> {
                 if (roadPrimaryMode) {
                     if (currentBoard.free(x, z, 5.0, 5.0, hub = true)) {
                         cursorValid = true
-                        applyDraft(draftPlan.copy(plaza = x to z), "主广场已移至 ($x, $z)")
+                        applyDraft(draftPlan.copy(plaza = x to z), sandboxCopy("主广场已移至 ({0}, {1})", x, z))
                     } else {
                         cursorValid = false
-                        statusHint = "广场不能与建筑重叠"
+                        statusHint = sandboxCopy("广场不能与建筑重叠")
                     }
                 } else {
                     val existing = draftPlan.roadNodes.firstOrNull { hypot((it.x - x).toDouble(), (it.z - z).toDouble()) <= 5.0 }
                     if (existing != null) {
                         cursorValid = true
-                        applyDraft(draftPlan.copy(roadNodes = draftPlan.roadNodes - existing), "已移除道路节点")
+                        applyDraft(draftPlan.copy(roadNodes = draftPlan.roadNodes - existing), sandboxCopy("已移除道路节点"))
                     } else if (draftPlan.roadNodes.size >= 6) {
                         cursorValid = false
-                        statusHint = "最多添加 6 个分支道路节点"
+                        statusHint = sandboxCopy("最多添加 6 个分支道路节点")
                     } else if (draftPlan.roadNodes.any { it.x == x && it.z == z }) {
                         cursorValid = false
-                        statusHint = "此处已有节点"
+                        statusHint = sandboxCopy("此处已有节点")
                     } else if (currentBoard.free(x, z, 5.0, 5.0, hub = true)) {
                         cursorValid = true
                         val label = if (roadNodeKind == "plaza") "次级广场" else "道路路口"
-                        applyDraft(draftPlan.copy(roadNodes = draftPlan.roadNodes + RoadNode(x, z, roadNodeKind)), "已添加$label")
+                        applyDraft(draftPlan.copy(roadNodes = draftPlan.roadNodes + RoadNode(x, z, roadNodeKind)), sandboxCopy("已添加{0}", sandboxCopy(label)))
                     } else {
                         cursorValid = false
-                        statusHint = "节点位置被建筑占用"
+                        statusHint = sandboxCopy("节点位置被建筑占用")
                     }
                 }
             }
@@ -287,10 +310,10 @@ internal class WorldSandboxState {
                 cursorValid = true
                 if (brushPolyline) {
                     if (brushPoints.size >= 6) {
-                        statusHint = "折线最多 6 个控制点，请点应用"
+                        statusHint = sandboxCopy("折线最多 6 个控制点，请点应用")
                     } else {
                         brushPoints = brushPoints + (x to z)
-                        statusHint = "已标记第 ${brushPoints.size} 个河道/地貌点"
+                        statusHint = sandboxCopy("已标记第 {0} 个河道/地貌点", brushPoints.size)
                     }
                 } else {
                     commitTerrainStamp(x, z, emptyList())
@@ -301,7 +324,7 @@ internal class WorldSandboxState {
 
     fun commitPolylineBrush() {
         if (brushPoints.size < 2) {
-            statusHint = "请至少在地面点选 2 个点"
+            statusHint = sandboxCopy("请至少在地面点选 2 个点")
             return
         }
         val first = brushPoints.first()
@@ -311,7 +334,7 @@ internal class WorldSandboxState {
 
     private fun commitTerrainStamp(x: Int, z: Int, points: List<Pair<Int, Int>>) {
         if (draftPlan.terrainEdits.size >= 32) {
-            statusHint = "地形改造已达上限 (32)"
+            statusHint = sandboxCopy("地形改造已达上限 (32)")
             return
         }
         val delta = when (brushKind) {
@@ -330,10 +353,10 @@ internal class WorldSandboxState {
             "paint" -> "涂装地表"
             else -> "清理植被"
         }
-        applyDraft(draftPlan.copy(terrainEdits = draftPlan.terrainEdits + stamp), "已应用：$kindName")
+        applyDraft(draftPlan.copy(terrainEdits = draftPlan.terrainEdits + stamp), sandboxCopy("已应用：{0}", sandboxCopy(kindName)))
     }
 
-    fun updateSelectedBuildingSite(newTurns: Int = turns, newElevation: Int = elevation, hint: String? = null) {
+    fun updateSelectedBuildingSite(newTurns: Int = turns, newElevation: Int = elevation, hint: SandboxHint? = null) {
         val plot = selectedPlot() ?: return
         val currentBoard = board ?: return
         val cleanTurns = newTurns.mod(4)
@@ -346,7 +369,7 @@ internal class WorldSandboxState {
             applyDraft(draftPlan.place(plot.plot.index, site, plot.plot.kind), hint)
         } else {
             cursorValid = false
-            statusHint = "旋转后与周边冲突"
+            statusHint = sandboxCopy("旋转后与周边冲突")
         }
     }
 
@@ -356,7 +379,8 @@ internal class WorldSandboxState {
         val idx = plots.indexOfFirst { it.plot.index == selectedPlotIndex }.let { if (it < 0) 0 else it }
         val next = plots[(idx + delta).mod(plots.size)]
         selectPlot(next)
-        statusHint = next.plot.title.ifBlank { "建筑 #${next.plot.index + 1}" }
+        statusHint = next.plot.title.takeIf { it.isNotBlank() }?.let { SandboxHint.Title(it) }
+            ?: sandboxCopy("建筑 #{0}", next.plot.index + 1)
     }
 }
 
@@ -441,7 +465,7 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                state.statusHint ?: "X ${state.cursorX}  Z ${state.cursorZ} · " + ui.text(if (state.panMode) "单指平移地面" else "单指旋转视角"),
+                state.statusHint?.render(ui) ?: "X ${state.cursorX}  Z ${state.cursorZ} · " + ui.text(if (state.panMode) "单指平移地面" else "单指旋转视角"),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (state.cursorValid) mutedInk else colors.error,
                 maxLines = 1,
@@ -531,10 +555,10 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
                         state.brushPoints = emptyList()
                         state.cursorValid = true
                         state.statusHint = when (tab) {
-                            SandboxTool.BUILDING -> "点建筑选中，点地面移动"
-                            SandboxTool.LOT -> "点空地预留，点已有地块移除"
-                            SandboxTool.ROAD -> "点地面放置或移除道路节点"
-                            SandboxTool.TERRAIN -> "点地面实时塑造地貌与水体"
+                            SandboxTool.BUILDING -> sandboxCopy("点建筑选中，点地面移动")
+                            SandboxTool.LOT -> sandboxCopy("点空地预留，点已有地块移除")
+                            SandboxTool.ROAD -> sandboxCopy("点地面放置或移除道路节点")
+                            SandboxTool.TERRAIN -> sandboxCopy("点地面实时塑造地貌与水体")
                         }
                     }
                 }
@@ -563,25 +587,25 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
                         }
                         SandboxChip("${state.turns * 90}°", false, dark, enabled = plot != null) {
                             NativeTactileAudio.tick(context, 1120f)
-                            state.updateSelectedBuildingSite(newTurns = (state.turns + 1) % 4, hint = "已旋转 90°")
+                            state.updateSelectedBuildingSite(newTurns = (state.turns + 1) % 4, hint = sandboxCopy("已旋转 90°"))
                         }
                         SandboxChip(ui.text("面向道路"), false, dark, enabled = plot != null && !state.board?.roads.isNullOrEmpty()) {
                             NativeTactileAudio.tick(context, 1200f)
                             val target = computeFaceRoadTurns(plot!!.x, plot.z, state.board!!.roads, state.turns)
-                            state.updateSelectedBuildingSite(newTurns = target, hint = "已面向最近道路")
+                            state.updateSelectedBuildingSite(newTurns = target, hint = sandboxCopy("已面向最近道路"))
                         }
-                        SandboxChip("台−", false, dark, enabled = plot != null && state.elevation > -2) {
+                        SandboxChip(ui.text("台−"), false, dark, enabled = plot != null && state.elevation > -2) {
                             NativeTactileAudio.tick(context, 1040f)
-                            state.updateSelectedBuildingSite(newElevation = state.elevation - 1, hint = "高台 ${state.elevation - 1}")
+                            state.updateSelectedBuildingSite(newElevation = state.elevation - 1, hint = sandboxCopy("高台 {0}", state.elevation - 1))
                         }
                         Text(
                             "H ${if (state.elevation >= 0) "+${state.elevation}" else "${state.elevation}"}",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.primary,
                         )
-                        SandboxChip("台+", false, dark, enabled = plot != null && state.elevation < 8) {
+                        SandboxChip(ui.text("台+"), false, dark, enabled = plot != null && state.elevation < 8) {
                             NativeTactileAudio.tick(context, 1180f)
-                            state.updateSelectedBuildingSite(newElevation = state.elevation + 1, hint = "高台 +${state.elevation + 1}")
+                            state.updateSelectedBuildingSite(newElevation = state.elevation + 1, hint = sandboxCopy("高台 {0}", "+${state.elevation + 1}"))
                         }
                         val preset = state.draftPlan.layoutPreset ?: "spiral"
                         val nextPreset = when (preset) {
@@ -589,21 +613,17 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
                             "waterfront" -> "courtyard"
                             else -> "spiral"
                         }
-                        val presetLabel = when (preset) {
-                            "waterfront" -> "沿水"
-                            "courtyard" -> "庭院"
-                            else -> "螺旋"
-                        }
-                        SandboxChip("布局:$presetLabel", preset != "spiral", dark) {
+                        val presetLabel = sandboxPresetLabel(preset)
+                        SandboxChip(ui.text("布局：{0}", ui.text(presetLabel)), preset != "spiral", dark) {
                             NativeTactileAudio.tick(context, 1160f)
                             state.applyDraft(
                                 state.draftPlan.copy(layoutPreset = if (nextPreset == "spiral") null else nextPreset),
-                                "已切换布局：$nextPreset",
+                                sandboxCopy("已切换布局：{0}", sandboxCopy(sandboxPresetLabel(nextPreset))),
                             )
                         }
                         if (plot != null && plot.plot.index in state.draftPlan.sites) {
                             SandboxChip(ui.text("自动选址"), false, dark) {
-                                state.applyDraft(state.draftPlan.copy(sites = state.draftPlan.sites - plot.plot.index), "已恢复自动选址")
+                                state.applyDraft(state.draftPlan.copy(sites = state.draftPlan.sites - plot.plot.index), sandboxCopy("已恢复自动选址"))
                             }
                         }
                     }
@@ -618,11 +638,11 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
                             SandboxChip("${sz}×${sz}", state.lotSize == sz, dark) { state.lotSize = sz }
                         }
                         for ((k, label) in listOf("any" to "不限", "finite" to "普通", "habit" to "习惯")) {
-                            SandboxChip(label, state.lotKind == k, dark) { state.lotKind = k }
+                            SandboxChip(ui.text(label), state.lotKind == k, dark) { state.lotKind = k }
                         }
                         if (state.draftPlan.lots.isNotEmpty()) {
-                            SandboxChip("清空(${state.draftPlan.lots.size})", false, dark) {
-                                state.applyDraft(state.draftPlan.copy(lots = emptyList()), "已清空预留地")
+                            SandboxChip(ui.text("清空（{0}）", state.draftPlan.lots.size), false, dark) {
+                                state.applyDraft(state.draftPlan.copy(lots = emptyList()), sandboxCopy("已清空预留地"))
                             }
                         }
                     }
@@ -633,11 +653,11 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SandboxChip("主广场", state.roadPrimaryMode, dark) { state.roadPrimaryMode = true }
-                        SandboxChip("分支(${state.draftPlan.roadNodes.size}/6)", !state.roadPrimaryMode, dark) { state.roadPrimaryMode = false }
+                        SandboxChip(ui.text("主广场"), state.roadPrimaryMode, dark) { state.roadPrimaryMode = true }
+                        SandboxChip(ui.text("分支（{0}/6）", state.draftPlan.roadNodes.size), !state.roadPrimaryMode, dark) { state.roadPrimaryMode = false }
                         if (!state.roadPrimaryMode) {
                             SandboxChip(
-                                if (state.roadNodeKind == "plaza") "型:广场" else "型:路口",
+                                ui.text(if (state.roadNodeKind == "plaza") "型：广场" else "型：路口"),
                                 false,
                                 dark,
                             ) {
@@ -646,17 +666,17 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
                         }
                         val style = state.draftPlan.roadStyle ?: "cobble"
                         for ((wire, label) in listOf("cobble" to "鹅卵石", "dirt" to "夯土", "boardwalk" to "栈道", "slate" to "青石")) {
-                            SandboxChip(label, style == wire, dark) {
+                            SandboxChip(ui.text(label), style == wire, dark) {
                                 NativeTactileAudio.tick(context, 1140f)
                                 state.applyDraft(
                                     state.draftPlan.copy(roadStyle = if (wire == "cobble") null else wire),
-                                    "路面已切换：$label",
+                                    sandboxCopy("路面已切换：{0}", sandboxCopy(label)),
                                 )
                             }
                         }
                         if (state.draftPlan.plaza != null || state.draftPlan.roadNodes.isNotEmpty()) {
-                            SandboxChip("重置路网", false, dark) {
-                                state.applyDraft(state.draftPlan.copy(plaza = null, roadNodes = emptyList()), "已恢复自动路网")
+                            SandboxChip(ui.text("重置路网"), false, dark) {
+                                state.applyDraft(state.draftPlan.copy(plaza = null, roadNodes = emptyList()), sandboxCopy("已恢复自动路网"))
                             }
                         }
                     }
@@ -676,13 +696,13 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
                                 "paint" to "涂装",
                                 "clear" to "清树",
                             )) {
-                                SandboxChip(label, state.brushKind == k, dark) {
+                                SandboxChip(ui.text(label), state.brushKind == k, dark) {
                                     NativeTactileAudio.tick(context, 1140f)
                                     state.brushKind = k
                                 }
                             }
                             SandboxChip(
-                                if (state.brushPolyline) "折线(${state.brushPoints.size})" else "单点",
+                                if (state.brushPolyline) ui.text("折线（{0}）", state.brushPoints.size) else ui.text("单点"),
                                 state.brushPolyline,
                                 dark,
                             ) {
@@ -690,7 +710,7 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
                                 state.brushPoints = emptyList()
                             }
                             if (state.brushPolyline && state.brushPoints.size >= 2) {
-                                SandboxChip("应用折线", true, dark) { state.commitPolylineBrush() }
+                                SandboxChip(ui.text("应用折线"), true, dark) { state.commitPolylineBrush() }
                             }
                         }
                         Row(
@@ -699,19 +719,19 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             for ((r, label) in listOf(4 to "小", 8 to "中", 14 to "大", 20 to "广")) {
-                                SandboxChip("半径:$label", state.brushRadius == r, dark) { state.brushRadius = r }
+                                SandboxChip(ui.text("半径：{0}", ui.text(label)), state.brushRadius == r, dark) { state.brushRadius = r }
                             }
                             if (state.brushKind == "paint") {
                                 for ((m, label) in listOf(
                                     "grass" to "草", "stone" to "石", "sand" to "沙",
                                     "snow" to "雪", "terracotta" to "陶", "dirt" to "土",
                                 )) {
-                                    SandboxChip(label, state.brushMaterial == m, dark) { state.brushMaterial = m }
+                                    SandboxChip(ui.text(label), state.brushMaterial == m, dark) { state.brushMaterial = m }
                                 }
                             }
                             if (state.draftPlan.terrainEdits.isNotEmpty()) {
-                                SandboxChip("还原地形(${state.draftPlan.terrainEdits.size})", false, dark) {
-                                    state.applyDraft(state.draftPlan.copy(terrainEdits = emptyList()), "已还原自然地形")
+                                SandboxChip(ui.text("还原地形（{0}）", state.draftPlan.terrainEdits.size), false, dark) {
+                                    state.applyDraft(state.draftPlan.copy(terrainEdits = emptyList()), sandboxCopy("已还原自然地形"))
                                 }
                             }
                         }

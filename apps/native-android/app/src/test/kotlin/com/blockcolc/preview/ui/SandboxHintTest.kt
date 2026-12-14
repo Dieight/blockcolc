@@ -1,0 +1,26 @@
+package com.blockcolc.preview.ui
+
+import com.blockcolc.presentation.UiResources
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class SandboxHintTest {
+    private val resources = UiResources.load()
+    private fun ui(language: String) = NativeUi(resources, language, false, false)
+
+    @Test
+    fun sandboxStatusFormatsNumbersAndLocalizedSubjectsInBothLanguages() {
+        val move = SandboxHint.Copy("已移动至 ({0}, {1})", listOf(-8, 13))
+        assertEquals("Moved to (-8, 13)", move.render(ui("en")))
+        assertEquals("已移动至 (-8, 13)", move.render(ui("zh")))
+
+        val added = SandboxHint.Copy("已添加{0}", listOf(SandboxHint.Copy("次级广场")))
+        assertEquals("Added: Secondary square", added.render(ui("en")))
+        assertEquals("已添加次级广场", added.render(ui("zh")))
+    }
+
+    @Test
+    fun userWrittenTitleIsUnchangedEvenWhenItMatchesAKey() {
+        assertEquals("主广场", SandboxHint.Title("主广场").render(ui("en")))
+    }
+}

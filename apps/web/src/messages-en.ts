@@ -2,6 +2,99 @@
 const decode = (value: string) => value.replaceAll('\\n', '\n').replaceAll('\\u0020', ' ');
 export const EN:Readonly<Record<string,string>> = Object.fromEntries(String.raw`
 留在此刻|Stay in this moment
+3D 沙盘|3D Sandbox
+3D 聚落沙盘|3D Settlement Sandbox
+面向道路|Face road
+建筑高台|Building elevation
+降低高台|Lower building
+抬升高台|Raise building
+已撤销上一步|Last edit undone
+已选中建筑|Building selected
+请先选择一栋建筑|Select a building first
+已移动至 ({0}, {1})|Moved to ({0}, {1})
+该位置与建筑或道路冲突|This spot overlaps a building or road
+已移除预留地|Reserved lot removed
+最多保留 24 块预留地|You can reserve up to 24 lots
+已预留 {0}×{0} 地块|Reserved a {0}×{0} lot
+空地不足，请换一处|Not enough open ground. Try another spot.
+主广场已移至 ({0}, {1})|Main square moved to ({0}, {1})
+广场不能与建筑重叠|The square cannot overlap a building
+已移除道路节点|Road node removed
+最多添加 6 个分支道路节点|You can add up to 6 road nodes
+此处已有节点|There is already a node here
+次级广场|Secondary square
+道路路口|Junction
+已添加{0}|Added: {0}
+节点位置被建筑占用|A building occupies this spot
+折线最多 6 个控制点，请点应用|A path can have up to 6 points. Tap Apply path.
+已标记第 {0} 个河道/地貌点|Marked terrain point {0}
+请至少在地面点选 2 个点|Pick at least 2 points on the ground
+地形改造已达上限 (32)|Terrain edit limit reached (32)
+堆高地势|Raise ground
+挖掘洼地|Carve a hollow
+整平坡面|Level ground
+引水成池|Create a pool
+涂装地表|Paint ground
+清理植被|Clear vegetation
+已应用：{0}|Applied: {0}
+旋转后与周边冲突|The edited building overlaps nearby objects
+建筑 #{0}|Building #{0}
+单指平移地面|Drag with one finger to pan
+单指旋转视角|Drag with one finger to orbit
+平移|Pan
+旋转|Rotate
+地形|Terrain
+点建筑选中，点地面移动|Tap a building to select it, then tap the ground to move it
+点空地预留，点已有地块移除|Tap open ground to reserve it, or tap a reserved lot to remove it
+点地面放置或移除道路节点|Tap the ground to add or remove a road node
+点地面实时塑造地貌与水体|Tap the ground to shape terrain and water
+无建筑|No building
+已旋转 90°|Turned 90°
+已面向最近道路|Facing the nearest road
+台−|Lower
+台+|Raise
+高台 {0}|Elevation {0}
+沿水|Waterfront
+庭院|Courtyard
+螺旋|Spiral
+布局：{0}|Layout: {0}
+已切换布局：{0}|Layout changed to {0}
+已恢复自动选址|Automatic placement restored
+普通|Regular
+清空（{0}）|Clear ({0})
+已清空预留地|Reserved lots cleared
+主广场|Main square
+分支（{0}/6）|Branches ({0}/6)
+型：广场|Type: Square
+型：路口|Type: Junction
+鹅卵石|Cobblestone
+夯土|Rammed earth
+栈道|Boardwalk
+青石|Slate
+路面已切换：{0}|Road surface: {0}
+重置路网|Reset roads
+已恢复自动路网|Automatic roads restored
+堆高|Raise
+挖洼|Carve
+整平|Level
+引水|Water
+涂装|Paint
+清树|Clear
+折线（{0}）|Path ({0})
+单点|Single point
+应用折线|Apply path
+小|Small
+中|Medium
+大|Large
+广|Wide
+半径：{0}|Radius: {0}
+草|Grass
+石|Stone
+沙|Sand
+陶|Terracotta
+土|Earth
+还原地形（{0}）|Reset terrain ({0})
+已还原自然地形|Natural terrain restored
 生日祝福|Birthday wishes
 同步所在地的天气与日月|Local weather, sun and moon
 本地天气与日月|Local weather, sun and moon cycle
