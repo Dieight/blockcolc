@@ -12,7 +12,9 @@ const external=new ExternalFocusBridge(store,{configuration:process.env.BLOCKCOL
 let weather=null;
 try{weather=openWeatherIssuer(process.env,directory);}
 catch{console.error('Weather token issuance disabled: invalid server configuration');}
-const cloudHandler=createCloudHandler(store,{weather:weather?.issuer,onError:type=>console.error('Cloud request failed:',type)});
+// Set to 0 for an operational write freeze without removing support for stored sandbox data.
+const sandboxSyncEnabled=process.env.BLOCKCOLC_SANDBOX_SYNC!=='0';
+const cloudHandler=createCloudHandler(store,{weather:weather?.issuer,sandboxSyncEnabled,onError:type=>console.error('Cloud request failed:',type)});
 const server=createCloudServer(store,{tls:{key:process.env.BLOCKCOLC_TLS_KEY,cert:process.env.BLOCKCOLC_TLS_CERT},handler:cloudHandler});
 const viewerPort=process.env.BLOCKCOLC_VIEWER_PORT;
 let viewer;

@@ -126,6 +126,7 @@ import org.json.JSONObject
         "USERNAME_TAKEN"->if(english)"This username is already taken."else"这个用户名已被使用。"
         "SYNC_CONFLICT","DOMAIN_CONFLICT","PLAN_CONFLICT"->if(english)"Both devices changed the same record. Your local data is retained; choose which workspace to use."else"两台设备修改了同一条记录。本机内容已保留，请选择要使用的工作区。"
         "LOCAL_SANDBOX_CONFLICT"->if(english)"The cloud layout differs. This device kept your sandbox edits; export a local backup before changing the layout."else"云端布局不同。本机沙盒改动已保留，修改布局前请先导出本地备份。"
+        "CLOUD_SANDBOX_MODE_CHANGED"->if(english)"The cloud sync format just changed. Sync again to check the workspace."else"云同步格式刚刚更新，请重新同步核对工作区。"
         "CLOUD_SANDBOX_NEWER"->if(english)"The cloud has newer sandbox data. Update Blockcolc before applying this workspace."else"云端包含新版沙盒数据，请更新方块钟后再应用这份工作区。"
         "WORKSPACE_REPLACED"->if(english)"Cloud history was replaced. Choose before syncing this device."else"云端记录已被替换，请先选择本机的同步方式。"
         "EXECUTION_CHANGED","EXECUTING_ELSEWHERE"->if(english)"Another device controls this plan. Refresh or take over."else"计划由另一台设备执行，请刷新或主动接管。"

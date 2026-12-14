@@ -98,7 +98,7 @@ export class Villages {
     return out;
   }
 
-  snapshot(session, peer) {
+  snapshot(session, peer, {sandbox = true} = {}) {
     this.authorize(session, peer);
     fail(this.readGrant.get(peer, session.user)?.visit, 'VILLAGE_PRIVATE', 403);
     const settings = this.db.prepare("SELECT canonical FROM sync_entries WHERE user=? AND key='$/worldSettings'").get(peer);
@@ -121,7 +121,7 @@ export class Villages {
       plots.push({
         index: value.settlementIndex,
         blueprint, progress: row.key.startsWith('habitBuildings/') ? 10000 : projectProgressBasisPoints(value),
-        ...(pin ? { site: { x: pin.x, z: pin.z, turns: pin.turns, ...(pin.elevation ? { elevation: pin.elevation } : {}) } } : {}),
+        ...(pin ? { site: { x: pin.x, z: pin.z, turns: pin.turns, ...(sandbox && pin.elevation ? { elevation: pin.elevation } : {}) } } : {}),
       });
     }
     plots.sort((a, b) => a.index - b.index);

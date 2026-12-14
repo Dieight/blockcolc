@@ -1,4 +1,5 @@
 import { canonical, fail, sha } from './wire.mjs';
+import { projectSandboxEntry, projectSandboxRow, worldSettingsKey } from './settlement-compat.mjs';
 
 const packages = ['building', 'focus'];
 const retainedRevisions = 512;
@@ -41,6 +42,7 @@ export class SyncV2 {
   constructor(cloud) {
     this.cloud = cloud;
     this.db = cloud.db;
+    this.legacyBuildingHashes = new Map();
     const db = this.db;
     db.exec(`
       CREATE TABLE IF NOT EXISTS sync_v2_packages (
@@ -96,21 +98,41 @@ export class SyncV2 {
     return heads;
   }
 
-  head(s) {
+  legacyBuildingHash(user, building) {
+    const remembered = this.legacyBuildingHashes.get(user);
+    if (remembered?.raw === building.hash) return remembered.legacy;
+    const row = this.db.prepare('SELECT canonical,sha FROM sync_entries WHERE user=? AND key=?').get(user, worldSettingsKey);
+    const projected = projectSandboxRow(row?.canonical);
+    let legacy = building.hash;
+    if (projected !== row?.canonical) {
+      const projectedHash = sha(projected);
+      legacy = sha(this.db.prepare("SELECT key,sha FROM sync_entries WHERE user=? AND package='building'")
+        .all(user).sort((a,b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+        .map(item => canonical([item.key,item.key === worldSettingsKey ? projectedHash : item.sha]) + '\n').join(''));
+    }
+    if (this.legacyBuildingHashes.size >= 256) this.legacyBuildingHashes.delete(this.legacyBuildingHashes.keys().next().value);
+    this.legacyBuildingHashes.set(user, {raw: building.hash,legacy});
+    return legacy;
+  }
+
+  head(s, {sandbox = true, advertiseSandbox = false} = {}) {
     const h = this.cloud.head(s.user);
     const focusLocked = this.locked(s.user);
+    const packageHeads = this.packageHeads(s.user);
+    if (!sandbox) packageHeads.building.hash = this.legacyBuildingHash(s.user,packageHeads.building);
     return {
       schema: 2, epoch: h.epoch, revision: h.revision, serverTime: this.cloud.clock(),
-      execution: { owner: h.owner, generation: h.execution }, packages: this.packageHeads(s.user),
+      execution: { owner: h.owner, generation: h.execution }, packages: packageHeads,
+      ...(advertiseSandbox ? { settlementSandboxVersion: sandbox ? 2 : 0 } : {}),
       focusLocked,
       claimable: h.owner == null && !focusLocked,
       backup: this.cloud.backupInfo(s),
     };
   }
 
-  pull(s, { epoch, known }) {
+  pull(s, { epoch, known }, options = {}) {
     fail(known && typeof known === 'object' && !Array.isArray(known));
-    const head = this.head(s), result = {};
+    const head = this.head(s,options), result = {};
     const read = this.db.prepare('SELECT key,canonical FROM sync_entries WHERE user=? AND package=? ORDER BY key');
     const changed = this.db.prepare(`SELECT c.key,e.canonical FROM sync_v2_changes c
       LEFT JOIN sync_entries e ON e.user=c.user AND e.key=c.key
@@ -124,7 +146,8 @@ export class SyncV2 {
       const rows = snapshot
         ? read.all(s.user, name)
         : changed.all(s.user, name, since);
-      result[name] = { snapshot, entries: Object.fromEntries(rows.map(row => [row.key, row.canonical])) };
+      result[name] = { snapshot, entries: Object.fromEntries(rows.map(row =>
+        [row.key, projectSandboxEntry(row.key,row.canonical,options.sandbox !== false)])) };
     }
     return { ...head, delta: result };
   }

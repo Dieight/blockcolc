@@ -153,7 +153,9 @@ test('extended villagePlan with elevation, roadNodes, presets and terrainEdits c
   store.replace(a.s,{revision:h.revision,entries,requestId:crypto.randomUUID()});
   await a.api('friends/village',{id:b.id,visit:true,build:false});
   const snapshot=await b.api('friends/village/'+a.id);
-  assert.deepEqual(snapshot.plots[0].site,{x:18,z:22,turns:2,elevation:4});
+  assert.deepEqual(snapshot.plots[0].site,{x:18,z:22,turns:2});
+  const modern = await b.api('friends/village/'+a.id,null,200,{'X-Blockcolc-Settlement':'1','X-Blockcolc-Sandbox':'2'});
+  assert.deepEqual(modern.plots[0].site,{x:18,z:22,turns:2,elevation:4});
   assert.doesNotMatch(JSON.stringify(snapshot),/secret lot name/);
 });
 

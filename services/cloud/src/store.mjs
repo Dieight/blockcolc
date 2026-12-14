@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { mergeLegacySandbox, projectSandboxEntries, projectSandboxEntry, worldSettingsKey } from './settlement-compat.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -78,7 +79,7 @@ export class CloudStore {
   asset(user,key){return this.assets.asset(user,key);}
   assetStatus(s,keys){return this.assets.assetStatus(s,keys);}
 
-  workspace(s){const h=this.head(s.user);return {schema:1,epoch:h.epoch,revision:h.revision,entries:this.entries(s.user),execution:{owner:h.owner,generation:h.execution},devices:this.devices(s),backup:this.backupInfo(s)};}
+  workspace(s,{sandbox=true}={}){const h=this.head(s.user);return {schema:1,epoch:h.epoch,revision:h.revision,entries:projectSandboxEntries(this.entries(s.user),sandbox),execution:{owner:h.owner,generation:h.execution},devices:this.devices(s),backup:this.backupInfo(s)};}
   claim(s,{generation,takeover=false}){this.assertSession(s);return this.transaction(()=>{const h=this.head(s.user);fail(Number.isSafeInteger(generation)&&generation===h.execution,'EXECUTION_CHANGED',409);
     fail(h.owner==null||h.owner===s.device||takeover===true,'EXECUTING_ELSEWHERE',409);
     if(h.owner!==s.device){
@@ -92,10 +93,11 @@ export class CloudStore {
     this.integrations.forgetNativeReservations(s.user);
     if(!this.integrations.externalBusy(s.user))this.db.prepare('DELETE FROM presence WHERE user=?').run(s.user);
     return {owner:null,generation:h.execution+1};});}
-  commit(s,input,{protocol2=false}={}){this.assertSession(s);fail(input&&typeof input.requestId==='string'&&/^[a-zA-Z0-9_:-]{8,128}$/.test(input.requestId));
+  commit(s,input,{protocol2=false,sandbox=true,advertiseSandbox=false}={}){this.assertSession(s);fail(input&&typeof input.requestId==='string'&&/^[a-zA-Z0-9_:-]{8,128}$/.test(input.requestId));
     fail(Array.isArray(input.changes)&&input.changes.length<=100000);const requestSha=sha(canonical(input));
     return this.transaction(()=>{
-      const response=result=>protocol2?{...result,state:this.sync.pull(s,{epoch:input.knownEpoch,known:input.known??{}})}:result;
+      const response=result=>protocol2?{...result,winners:projectSandboxEntries(result.winners??{},sandbox),
+        state:this.sync.pull(s,{epoch:input.knownEpoch,known:input.known??{}},{sandbox,advertiseSandbox})}:result;
       const replay=this.db.prepare('SELECT request_sha,result FROM receipts WHERE user=? AND id=?').get(s.user,input.requestId);
       if(replay){fail(replay.request_sha===requestSha,'REQUEST_ID_REUSED',409);return response(JSON.parse(replay.result));}
       this.integrations.expire(s.user,this.clock());
@@ -106,11 +108,13 @@ export class CloudStore {
         validateKey(change.key);fail(!seen.has(change.key));seen.add(change.key);
         fail(change.before===null||hashPattern.test(change.before));fail(change.canonical===null||typeof change.canonical==='string');
         if(change.canonical!==null)fail(Buffer.byteLength(change.canonical)<=4*1024*1024,'ENTITY_TOO_LARGE',413);
-        const current=previous[change.key]??null;
+        const raw=previous[change.key]??null;
+        const current=projectSandboxEntry(change.key,raw,sandbox);
         if(change.canonical===current&&protocol2)continue;
         const actual=current==null?null:sha(current);
         if(actual!==change.before&&change.canonical!==current)conflicts.push(change.key);
-        else accepted.push(change);
+        else accepted.push(!sandbox&&change.key===worldSettingsKey
+          ? {...change,canonical:mergeLegacySandbox(raw,change.canonical)} : change);
       }
       if(conflicts.length&&!protocol2)throw new ApiError(409,'SYNC_CONFLICT',{keys:conflicts});
       let protectedChange=accepted.some(c=>focusEntry(c.key))||conflicts.some(focusEntry);
@@ -158,7 +162,7 @@ export class CloudStore {
       return response(result);
     });
   }
-  replace(s,{revision,entries,requestId,execution}){this.assertSession(s);fail(Number.isSafeInteger(revision)&&entries&&typeof entries==='object'&&!Array.isArray(entries));
+  replace(s,{revision,entries,requestId,execution},{sandbox=true}={}){this.assertSession(s);fail(Number.isSafeInteger(revision)&&entries&&typeof entries==='object'&&!Array.isArray(entries));
     fail(typeof requestId==='string'&&/^[a-zA-Z0-9_:-]{8,128}$/.test(requestId));
     const keepExecution=execution!==undefined;
     const requestSha=sha(canonical(keepExecution?{revision,entries,requestId,execution}:{revision,entries,requestId}));
@@ -170,16 +174,21 @@ export class CloudStore {
         const stored=JSON.parse(replay.result);
         if(stored&&stored.compactReplace===true){
           const sortedEntries=Object.fromEntries(Object.keys(entries).sort((a,b)=>a<b?-1:a>b?1:0).map(k=>[k,entries[k]]));
-          return {schema:stored.schema,epoch:stored.epoch,revision:stored.revision,entries:sortedEntries,execution:stored.execution,devices:stored.devices,backup:stored.backup};
+          return {schema:stored.schema,epoch:stored.epoch,revision:stored.revision,entries:projectSandboxEntries(sortedEntries,sandbox),execution:stored.execution,devices:stored.devices,backup:stored.backup};
         }
-        return stored;
+        return stored?.entries ? {...stored,entries:projectSandboxEntries(stored.entries,sandbox)} : stored;
       }
       this.integrations.expire(s.user,this.clock());
       fail(!this.integrations.externalBusy(s.user),'EXTERNAL_FOCUS_IN_PROGRESS',409);
       const h=this.head(s.user);fail(h.revision===revision,'SYNC_CONFLICT',409);
       if(keepExecution)fail(Number.isSafeInteger(execution)&&h.execution===execution&&h.owner===s.device,'EXECUTION_CHANGED',409);
+      const old=this.entries(s.user);
+      if(!sandbox) {
+        const merged=mergeLegacySandbox(old[worldSettingsKey],entries[worldSettingsKey]);
+        if(merged!=null)entries={...entries,[worldSettingsKey]:merged};
+      }
       this.workspaceValidation.validate(s.user,entries);
-      const oldKeys=Object.keys(this.entries(s.user));
+      const oldKeys=Object.keys(old);
       this.db.prepare('DELETE FROM sync_entries WHERE user=?').run(s.user);
       for(const [key,value]of Object.entries(entries))this.db.prepare('INSERT INTO sync_entries VALUES(?,?,?,?)').run(s.user,key,value,sha(value));
       this.db.prepare('UPDATE heads SET epoch=?,revision=revision+1,owner=?,execution=execution+1,changed=? WHERE user=?').run(randomUUID(),keepExecution?s.device:null,this.clock(),s.user);
@@ -187,7 +196,7 @@ export class CloudStore {
       this.sync.record(s.user,[...new Set([...oldKeys,...Object.keys(entries)])],{reset:true});
       this.db.prepare('DELETE FROM presence WHERE user=?').run(s.user);
       this.db.prepare('DELETE FROM receipts WHERE user=? AND created<?').run(s.user,this.clock()-30*DAY);
-      const result=this.workspace(s);
+      const result=this.workspace(s,{sandbox});
       const {entries:_omitted,...meta}=result;
       this.db.prepare('INSERT INTO receipts VALUES(?,?,?,?,?)').run(s.user,requestId,requestSha,canonical({compactReplace:true,...meta}),this.clock());return result;});
   }

@@ -498,7 +498,7 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
     ) {
         NativeRequestError(save)
         Text(
-            cloudText("新版沙盒细节仅保存在本机，可随本地备份导出。", "New sandbox details stay on this device and are included in local backups."),
+            cloudText("沙盒包含在本地备份中；跨设备查看新版规划需更新方块钟。", "Local backups include the sandbox. Update Blockcolc on other devices to view the new layout."),
             style = MaterialTheme.typography.labelSmall,
             color = mutedInk,
         )

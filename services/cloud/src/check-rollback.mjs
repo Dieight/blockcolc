@@ -17,6 +17,16 @@ function needsSettlementReader(db, table) {
         OR json_type(canonical,'$.value.nextStep') IS NOT NULL LIMIT 1`).get());
 }
 
+function needsSandboxReader(db, table) {
+  return ['sync_entries','backup_blocks'].some(name => table(name) && db.prepare(
+    'SELECT 1 FROM ' + name + " WHERE json_type(canonical,'$.villagePlan.layoutPreset') IS NOT NULL" +
+    " OR json_type(canonical,'$.villagePlan.roadStyle') IS NOT NULL" +
+    " OR json_type(canonical,'$.villagePlan.roadNodes') IS NOT NULL" +
+    " OR json_type(canonical,'$.villagePlan.terrainEdits') IS NOT NULL" +
+    " OR EXISTS (SELECT 1 FROM json_each(canonical,'$.villagePlan.sites') AS pin" +
+    " WHERE json_type(pin.value,'$.site.elevation') IS NOT NULL) LIMIT 1").get());
+}
+
 function databaseMigration(path, formats) {
   try { statSync(path); } catch (error) {
     if (error.code === 'ENOENT') return 0; // No database to downgrade.
@@ -33,6 +43,9 @@ function databaseMigration(path, formats) {
         throw new Error('Unrecognized workspace migration state');
       if (formats.versions.includes(versions.at(-1)) && !formats.settlements && needsSettlementReader(db,table))
         throw new Error('Target release cannot preserve settlement data or grants');
+      if (formats.versions.includes(versions.at(-1)) && !formats.sandbox && needsSandboxReader(db,table))
+        throw new Error('Target release cannot preserve advanced sandbox data; keep a compatible release and freeze new writes');
+
       // Duration-only credit arrived after settlement extensions. A server that
       // merely supports plans and notes can still lack its read-only endpoint.
       if (formats.versions.includes(versions.at(-1)) && !formats.duration && table('duration_construction_v1') &&
@@ -55,10 +68,10 @@ function supportedMigrations(release) {
     if (error.code === 'ENOENT') return { versions: [0], settlements: false };
     throw error;
   }
-  const { supportedMigrations: versions, settlementExtensions, durationConstruction } = JSON.parse(declaration);
+  const { supportedMigrations: versions, settlementExtensions, durationConstruction, settlementSandbox } = JSON.parse(declaration);
   if (!Array.isArray(versions) || !versions.length || !versions.every(n => Number.isSafeInteger(n) && n >= 0))
     throw new Error('Invalid workspace format declaration');
-  return { versions, settlements: settlementExtensions === 1, duration: durationConstruction === 1 };
+  return { versions, settlements: settlementExtensions === 1, duration: durationConstruction === 1, sandbox: settlementSandbox === 2 };
 }
 
 try {

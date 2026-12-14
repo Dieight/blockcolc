@@ -6,7 +6,7 @@ import { submissionBytes } from './blueprint-queue.mjs';
 import { isIntegrationApi } from './integrations.mjs';
 import { durationPath,readDurationConstruction } from './duration-construction.mjs';
 
-export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
+export function createCloudHandler(store,{onError=()=>{},weather=null,sandboxSyncEnabled=true}={}){
   const rate=new Map();let largeReads=0;
   const limit=(key,maximum,window)=>{const now=Date.now();let entry=rate.get(key);if(!entry||entry.until<now){
     if(rate.size>=10000){for(const [id,value]of rate)if(value.until<now)rate.delete(id);fail(rate.size<10000||rate.has(key),'RATE_LIMIT',429);}
@@ -56,6 +56,9 @@ export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
         throw new ApiError(409,'CLIENT_UPDATE_REQUIRED');
       }
       const settlements=req.headers['x-blockcolc-settlement']==='1';
+      const advertiseSandbox=settlements&&req.headers['x-blockcolc-sandbox']==='2';
+      const sandbox=advertiseSandbox&&sandboxSyncEnabled;
+      const syncOptions={sandbox,advertiseSandbox};
       const workspaceData=path==='/v1/workspace'||path.startsWith('/v1/workspace/')||
         path==='/v1/sync/pull'||path==='/v1/sync/commit'||path==='/v1/backup/restore';
       const checkReader=()=>{
@@ -84,18 +87,18 @@ export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
       else if(req.method==='POST'&&path==='/v1/logout'){store.logout(session);result={ok:true};}
       else if(req.method==='GET'&&path==='/v1/devices')result={devices:store.devices(session)};
       else if(req.method==='POST'&&path==='/v1/devices/revoke'){store.revokeDevice(session,(await authorizedJson()).id);result={ok:true};}
-      else if(req.method==='GET'&&path==='/v1/sync/head')result=store.sync.head(session);
-      else if(req.method==='POST'&&path==='/v1/sync/pull')result=store.sync.pull(session,await authorizedJson(4096));
+      else if(req.method==='GET'&&path==='/v1/sync/head')result=store.sync.head(session,syncOptions);
+      else if(req.method==='POST'&&path==='/v1/sync/pull')result=store.sync.pull(session,await authorizedJson(4096),syncOptions);
       else if(req.method==='POST'&&path==='/v1/sync/commit'){
         fail(largeReads<2,'SERVER_BUSY',503);largeReads++;large=true;
-        result=store.commit(session,await authorizedJson(100*1024*1024),{protocol2:true});
-      }else if(req.method==='GET'&&path==='/v1/workspace')result=store.workspace(session);
+        result=store.commit(session,await authorizedJson(100*1024*1024),{...syncOptions,protocol2:true});
+      }else if(req.method==='GET'&&path==='/v1/workspace')result=store.workspace(session,syncOptions);
       else if(req.method==='POST'&&path==='/v1/workspace/commit'){
         fail(largeReads<2,'SERVER_BUSY',503);largeReads++;large=true;
-        result=store.commit(session,await authorizedJson(100*1024*1024));
+        result=store.commit(session,await authorizedJson(100*1024*1024),syncOptions);
       }else if(req.method==='POST'&&path==='/v1/workspace/replace'){
         fail(largeReads<2,'SERVER_BUSY',503);largeReads++;large=true;const input=await authorizedJson(100*1024*1024);
-        result=store.replace(session,input);
+        result=store.replace(session,input,syncOptions);
       }else if(req.method==='POST'&&path==='/v1/execution/claim')result=store.claim(session,await authorizedJson());
       else if(req.method==='POST'&&path==='/v1/execution/release')result=store.release(session,await authorizedJson());
       else if(req.method==='POST'&&path==='/v1/execution/focus/start')result=store.integrations.nativeStart(session,await authorizedJson(4096));
@@ -111,7 +114,7 @@ export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
         else if(req.method==='GET'){sendWire(store.asset(session.user,key),200,true);return;}
         else throw new ApiError(405,'METHOD_NOT_ALLOWED');
       }else if(req.method==='POST'&&path==='/v1/backup/capture')result=store.capture(session.user);
-      else if(req.method==='POST'&&path==='/v1/backup/restore')result=store.restore(session,await authorizedJson(),{settlements});
+      else if(req.method==='POST'&&path==='/v1/backup/restore')result=store.restore(session,await authorizedJson(),{settlements,sandbox});
       else if(req.method==='GET'&&path==='/v1/blueprints/submissions')result=store.submissions.list(session.user);
       else if(req.method==='POST'&&path==='/v1/blueprints/submissions'){
         limit('blueprints:'+session.user,12,3600000);
@@ -126,7 +129,7 @@ export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
       else if(req.method==='POST'&&path==='/v1/friends/village')result=store.villages.configure(session,await authorizedJson(2048));
       else if(req.method==='GET'&&/^\/v1\/friends\/village\/[a-f0-9-]{36}$/.test(path)){
         limit('visit:'+session.user,30,60000);
-        result=store.villages.snapshot(session,path.slice('/v1/friends/village/'.length));
+        result=store.villages.snapshot(session,path.slice('/v1/friends/village/'.length),syncOptions);
       }
       else if(req.method==='GET'&&/^\/v1\/friends\/history\/[a-f0-9-]{36}$/.test(path))result=store.friendHistory(session,path.slice('/v1/friends/history/'.length));
       else if(req.method==='POST'&&path==='/v1/friends/invite')result=store.invite(session,(await authorizedJson()).code);

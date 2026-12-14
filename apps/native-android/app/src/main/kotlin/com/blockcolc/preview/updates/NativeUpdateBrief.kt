@@ -17,8 +17,8 @@ internal val releaseBrief: UpdateBrief? = UpdateBrief(
     listOf(
         BriefItem(
             BriefKind.NEW,
-            BriefCopy("聚落沙盒规划", "在三维预览里调整地形和道路，新增沙盒细节保留在本机和本地备份。"),
-            BriefCopy("Settlement sandbox", "Shape terrain and roads in 3D, with new sandbox details kept on this device and in local backups."),
+            BriefCopy("聚落沙盒规划", "在三维预览里调整地形和道路，保存后可在更新的设备上同步。"),
+            BriefCopy("Settlement sandbox", "Shape terrain and roads in 3D, then sync the saved layout between updated devices."),
         ),
         BriefItem(
             BriefKind.IMPROVED,

@@ -1,5 +1,6 @@
 import { existsSync,unlinkSync,readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { projectSandboxEntries } from './settlement-compat.mjs';
 import { fail,sha,canonical,hashPattern,assembleDomain,assetKeys,validateExtra,accountDate } from './wire.mjs';
 
 const DAY=86400000;
@@ -25,7 +26,7 @@ export class BackupStore {
       if(!last||last.date<date)this.capture(row.id,date);
     }catch(error){console.error(`[cloud] daily backup failed for account ${row.id}:`,error?.code??error?.message??error);}
   }this.collect();}
-  restore(s,{revision,requestId},{settlements=true}={}){const backup=this.db.prepare('SELECT manifest FROM backups WHERE user=?').get(s.user);fail(backup,'NO_BACKUP',404);
+  restore(s,{revision,requestId},{settlements=true,sandbox=true}={}){const backup=this.db.prepare('SELECT manifest FROM backups WHERE user=?').get(s.user);fail(backup,'NO_BACKUP',404);
     const manifest=JSON.parse(backup.manifest),entries={};for(const [key,digest]of Object.entries(manifest.entries)){
       const wire=this.db.prepare('SELECT canonical FROM backup_blocks WHERE user=? AND sha=?').get(s.user,digest)?.canonical;fail(wire&&sha(wire)===digest,'BACKUP_CORRUPT',503);entries[key]=wire;}
     if(!settlements){
@@ -38,7 +39,7 @@ export class BackupStore {
     }
     // A restored active session remains a fact, but no local automatic grant
     // or execution permission is resurrected by this snapshot.
-    return this.store.replace(s,{revision,entries,requestId});}
+    return this.store.replace(s,{revision,entries:projectSandboxEntries(entries,sandbox),requestId},{sandbox});}
   collect(){const now=this.store.clock();for(const account of this.db.prepare('SELECT id FROM accounts').all()){
     try{
       const used=assetKeys(this.store.entries(account.id)),root=this.db.prepare('SELECT manifest FROM backups WHERE user=?').get(account.id);

@@ -110,7 +110,8 @@ internal class CloudSyncEngine(
         progress.stage(SyncStage.PREPARING)
         val local = runtime.cloudCapture(login.account).get()
         val fullLocal = localEntries(local)
-        val encoded = CloudSettlementWire.forCloud(fullLocal)
+        val sandboxSupported = status.optInt("settlementSandboxVersion") == 2
+        val encoded = if (sandboxSupported) fullLocal else CloudSettlementWire.forCloud(fullLocal)
         var sandboxLocalOnly = fullLocal !== encoded
         publish { it.copy(sandboxLocalOnly = sandboxLocalOnly) }
         val previous = local.baseline
@@ -176,6 +177,9 @@ internal class CloudSyncEngine(
             preserveLocal = true
         }
         if (incoming.isEmpty()) throw CloudFailure("CLOUD_EMPTY")
+        if ((remote.optInt("settlementSandboxVersion") == 2) != sandboxSupported) {
+            throw CloudFailure("CLOUD_SANDBOX_MODE_CHANGED")
+        }
 
         adoptHead(remote)
         setRemotePlanHint(incoming["@plan"])
@@ -189,7 +193,8 @@ internal class CloudSyncEngine(
         )
         if (incoming != encoded.entries || takeover) {
             progress.stage(SyncStage.ASSEMBLING)
-            val localApplyEntries = CloudSettlementWire.forLocalApply(incoming, fullLocal.entries, acceptCloudLayout)
+            val localApplyEntries = if (sandboxSupported) incoming else
+                CloudSettlementWire.forLocalApply(incoming, fullLocal.entries, acceptCloudLayout)
             sandboxLocalOnly = sandboxLocalOnly && localApplyEntries !== incoming
             val document = CloudWorkspace.joinWithAssetProgress(localApplyEntries) { key, completed, total ->
                 assetCache.download(key, completed, total).also {
