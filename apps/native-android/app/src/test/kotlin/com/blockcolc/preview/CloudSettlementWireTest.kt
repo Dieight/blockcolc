@@ -63,6 +63,13 @@ class CloudSettlementWireTest {
         }
     }
 
+    @Test fun explicitCloudChoiceAllowsAChangedLegacyLayoutWithoutRewritingTheSavedLocalSource() {
+        val local = entries(extended)
+        val advancedElsewhere = entries(standard, seed = 90L)
+        assertSame(advancedElsewhere, CloudSettlementWire.forLocalApply(advancedElsewhere, local, acceptCloudLayout = true))
+        assertEquals(wire(extended), local.getValue(key))
+    }
+
     @Test fun thisBetaDoesNotRewriteNewerCloudDataAsAnOldLayout() {
         val newer = entries(extended)
         val error = assertThrows(CloudFailure::class.java) {

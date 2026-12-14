@@ -33,6 +33,7 @@ internal object CloudSettlementWire {
     fun forLocalApply(
         cloudEntries: Map<String, String>,
         fullLocalEntries: Map<String, String>,
+        acceptCloudLayout: Boolean = false,
     ): Map<String, String> {
         val remote = JSONObject(cloudEntries[SETTINGS] ?: return cloudEntries)
         val remotePlan = SettlementPlan.fromSettings(remote)
@@ -44,6 +45,7 @@ internal object CloudSettlementWire {
 
         fun withoutPlan(settings: JSONObject) = StrictJson.render(settings.apply { remove("villagePlan") })
         if (remotePlan != base || withoutPlan(remote) != withoutPlan(local)) {
+            if (acceptCloudLayout) return cloudEntries
             throw CloudFailure("LOCAL_SANDBOX_CONFLICT")
         }
         remote.put("villagePlan", localPlan.wire())

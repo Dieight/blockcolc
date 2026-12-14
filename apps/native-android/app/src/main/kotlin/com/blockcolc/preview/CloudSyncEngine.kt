@@ -83,9 +83,15 @@ internal class CloudSyncEngine(
         takeover: Boolean = false,
         header: JSONObject? = null,
         profile: Boolean = true,
-    ): CloudResult = progress.track { synchronize(strategy, takeover, header, profile) }
+        acceptCloudLayout: Boolean = false,
+    ): CloudResult = progress.track {
+        require(!acceptCloudLayout || strategy == "cloud" && !takeover)
+        synchronize(strategy, takeover, header, profile, acceptCloudLayout)
+    }
 
-    private fun synchronize(strategy: String?, takeover: Boolean, header: JSONObject?, profile: Boolean): CloudResult {
+    private fun synchronize(
+        strategy: String?, takeover: Boolean, header: JSONObject?, profile: Boolean, acceptCloudLayout: Boolean,
+    ): CloudResult {
         val login = currentSession() ?: throw CloudFailure("UNAUTHORIZED")
         val dirtyAtStart = readLocalChanges()
         val focusAtStart = startFocusUpload()
@@ -105,7 +111,7 @@ internal class CloudSyncEngine(
         val local = runtime.cloudCapture(login.account).get()
         val fullLocal = localEntries(local)
         val encoded = CloudSettlementWire.forCloud(fullLocal)
-        val sandboxLocalOnly = fullLocal !== encoded
+        var sandboxLocalOnly = fullLocal !== encoded
         publish { it.copy(sandboxLocalOnly = sandboxLocalOnly) }
         val previous = local.baseline
         val epoch = status.getString("epoch")
@@ -183,8 +189,9 @@ internal class CloudSyncEngine(
         )
         if (incoming != encoded.entries || takeover) {
             progress.stage(SyncStage.ASSEMBLING)
-            val applyEntries = CloudSettlementWire.forLocalApply(incoming, fullLocal.entries)
-            val document = CloudWorkspace.joinWithAssetProgress(applyEntries) { key, completed, total ->
+            val localApplyEntries = CloudSettlementWire.forLocalApply(incoming, fullLocal.entries, acceptCloudLayout)
+            sandboxLocalOnly = sandboxLocalOnly && localApplyEntries !== incoming
+            val document = CloudWorkspace.joinWithAssetProgress(localApplyEntries) { key, completed, total ->
                 assetCache.download(key, completed, total).also {
                     if (completed + 1 == total) progress.stage(SyncStage.ASSEMBLING)
                 }
@@ -218,7 +225,7 @@ internal class CloudSyncEngine(
                 preferences,
                 baseline,
                 replacement = replaced,
-                preserveRollback = preserveLocal || replaced,
+                preserveRollback = preserveLocal || replaced || acceptCloudLayout,
             ).get()
             incoming["@preferences"]?.let(::JSONObject)?.optJSONObject("resourceSelection")?.let { selection ->
                 resourceChoices().save(selection.opt("activeId") as? String, selection.opt("baseId") as? String)
@@ -239,6 +246,8 @@ internal class CloudSyncEngine(
             current.copy(
                 choiceRequired = false,
                 conflicts = emptyList(),
+                sandboxConflict = false,
+                sandboxLocalOnly = sandboxLocalOnly,
                 error = null,
                 lastSync = System.currentTimeMillis(),
                 syncRetry = CloudSyncRetry(),

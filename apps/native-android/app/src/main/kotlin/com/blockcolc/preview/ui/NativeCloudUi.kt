@@ -315,7 +315,16 @@ import org.json.JSONObject
             NativeSeparator()
             NativeSettingLink(tr("修改密码","Change password"),{passwordOpen=true})
             if(view.choiceRequired){
-                Text(tr("本机与云端都有内容，请选择一次。替换前保留本机回滚点；相同记录的冲突不会擅自覆盖。","Both workspaces have content. Choose once. A local rollback is kept before replacement; conflicting records are not overwritten."),style=MaterialTheme.typography.bodySmall)
+                Text(
+                    if (view.sandboxConflict) tr(
+                        "可以保持本机规划不动。若要应用云端，请先到设置的「本地备份 → 导出 JSON」另存规划，再回来选择使用云端。替换也会留下本机回滚点。",
+                        "You can leave this device's plan unchanged. To apply the cloud layout, first save a copy in Settings → Local backups → Export JSON, then return here. Applying the cloud layout also keeps a local rollback.",
+                    ) else tr(
+                        "本机与云端都有内容，请选择一次。替换前保留本机回滚点；相同记录的冲突不会擅自覆盖。",
+                        "Both workspaces have content. Choose once. A local rollback is kept before replacement; conflicting records are not overwritten.",
+                    ),
+                    style=MaterialTheme.typography.bodySmall,
+                )
                 val choices=listOf(
                     Triple("cloud",CloudAction.USE_CLOUD,tr("使用云端内容","Use cloud workspace")),
                     Triple("local",CloudAction.REPLACE_CLOUD,tr("以本机替换云端","Replace cloud with this device"))

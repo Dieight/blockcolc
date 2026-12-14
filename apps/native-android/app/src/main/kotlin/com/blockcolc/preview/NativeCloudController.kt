@@ -48,6 +48,7 @@ internal data class CloudView(
     val duration: BoundConstruction? = null,
     val showFriendHouses: Boolean = true,
     val sandboxLocalOnly: Boolean = false,
+    val sandboxConflict: Boolean = false,
 ) {
     val busy get() = requestBusy || receipt?.result == CloudResult.WORKING
     val syncIssue get() = syncRetry.visibleError
@@ -385,8 +386,9 @@ internal class NativeCloudController private constructor(
         if (revoked) construction.invalidate()
         if (revoked && session != null) runCatching { runtime.cloudPermission(false).get() }
         val keys = cloud?.details?.optJSONArray("keys")?.let { a -> List(a.length()) { a.optString(it) }.filter(String::isNotEmpty) }.orEmpty()
-        val choice = action in setOf(CloudAction.REPLACE_CLOUD, CloudAction.RESTORE) &&
-            code in setOf("EXECUTION_CHANGED", "SYNC_CONFLICT", "WORKSPACE_REPLACED")
+        val sandboxConflict = code == "LOCAL_SANDBOX_CONFLICT"
+        val choice = sandboxConflict || (action in setOf(CloudAction.REPLACE_CLOUD, CloudAction.RESTORE) &&
+            code in setOf("EXECUTION_CHANGED", "SYNC_CONFLICT", "WORKSPACE_REPLACED"))
         publish { current ->
             val result = when {
                 choice -> CloudResult.NEEDS_CHOICE
@@ -401,6 +403,7 @@ internal class NativeCloudController private constructor(
                 error = code,
                 conflicts = if (choice) keys else current.conflicts,
                 choiceRequired = current.choiceRequired || choice,
+                sandboxConflict = current.sandboxConflict || sandboxConflict,
                 receipt = action?.let { CloudReceipt(it, result, code) } ?: current.receipt,
                 syncRetry = if (synchronizing && session != null && code != "LOCAL_CHANGED") current.syncRetry.failed(code) else current.syncRetry,
             )
@@ -533,7 +536,8 @@ internal class NativeCloudController private constructor(
             "local" -> CloudAction.REPLACE_CLOUD
             else -> error("Unknown sync strategy")
         }
-        runAction(action) { syncEngine.sync(strategy) }
+        val acceptCloudLayout = strategy == "cloud" && value.sandboxConflict
+        runAction(action) { syncEngine.sync(strategy, acceptCloudLayout = acceptCloudLayout) }
     }
 
     private fun adoptHead(remote: JSONObject) {
