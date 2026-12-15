@@ -76,6 +76,11 @@ class NativeColorPipeline(private val engine:Engine,private val assets:AssetMana
             scene?.let{engine.destroyScene(it)};engine.destroyMaterialInstance(material);throw error
         }
     }
+    private val depthAttachmentFormat by lazy(LazyThreadSafetyMode.NONE) {
+        listOf(Texture.InternalFormat.DEPTH24, Texture.InternalFormat.DEPTH32F, Texture.InternalFormat.DEPTH16)
+            .firstOrNull { Texture.isTextureFormatSupported(engine, it) }
+            ?: error("No supported depth attachment texture format")
+    }
     init {
         try{
             require(exposure.isFinite()&&exposure in .01f..100f)
@@ -103,7 +108,7 @@ class NativeColorPipeline(private val engine:Engine,private val assets:AssetMana
                 .format(if(hdr)Texture.InternalFormat.RGBA16F else Texture.InternalFormat.RGBA8)
                 .usage(Texture.Usage.COLOR_ATTACHMENT or Texture.Usage.SAMPLEABLE).build(engine)
             if(depth)z=Texture.Builder().width(w).height(h).levels(1).sampler(Texture.Sampler.SAMPLER_2D)
-                .format(Texture.InternalFormat.DEPTH24).usage(Texture.Usage.DEPTH_ATTACHMENT).build(engine)
+                .format(depthAttachmentFormat).usage(Texture.Usage.DEPTH_ATTACHMENT).build(engine)
             val builder=RenderTarget.Builder().texture(RenderTarget.AttachmentPoint.COLOR,color)
             if(z!=null)builder.texture(RenderTarget.AttachmentPoint.DEPTH,z)
             return Attachment(builder.build(engine),color,z).also{targetsCreated++}
