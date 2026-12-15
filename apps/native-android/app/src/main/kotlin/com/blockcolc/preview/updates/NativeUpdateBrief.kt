@@ -13,22 +13,12 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.7", 154),
+    BriefBuild("3.3.0-beta.8", 155),
     listOf(
         BriefItem(
-            BriefKind.NEW,
-            BriefCopy("聚落沙盒规划", "在三维预览里调整地形和道路，保存后可在更新的设备上同步。"),
-            BriefCopy("Settlement sandbox", "Shape terrain and roads in 3D, then sync the saved layout between updated devices."),
-        ),
-        BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("好友小屋状态", "极简模式点击可见的好友小屋即可查看好友状态，专注期间不会弹出。"),
-            BriefCopy("Friend houses", "In minimal mode, tap a visible friend house to see their status outside focus sessions."),
-        ),
-        BriefItem(
-            BriefKind.IMPROVED,
-            BriefCopy("大聚落渲染", "改善支持 Vulkan 的设备上聚落地图切换与广角旋转的流畅度。"),
-            BriefCopy("Large settlements", "Switching to the map and rotating wide views are smoother on supported Vulkan devices."),
+            BriefCopy("聚落远景旋转", "部分设备在旋转复杂聚落的远景时更流畅，画质设置保持不变。"),
+            BriefCopy("Wide settlement views", "Rotating wide views of large settlements is smoother on some devices, with the same graphics settings."),
         ),
     ),
 )

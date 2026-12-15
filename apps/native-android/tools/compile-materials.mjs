@@ -1,12 +1,32 @@
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,writeFile} from 'node:fs/promises';
+import {rmSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
-const compiler=process.argv[2],output=process.argv[3];if(!compiler||!output)throw Error('matc and output directory required');
+let compiler=process.argv[2];
+const output=process.argv[3];if(!compiler||!output)throw Error('matc and output directory required');
 const root=fileURLToPath(new URL('../',import.meta.url));
-const version=execFileSync(compiler,['--version'],{encoding:'utf8'}).trim();
-if(version!=='56')throw Error('Filament 1.56.0 requires matc 56, got '+version);
+const getVersion=()=>execFileSync(compiler,['--version'],{encoding:'utf8'}).trim();
+let version=getVersion();
+// The protected signing workflow bootstraps matc using its main checkout.
+// For its known legacy compiler only, resolve this source's pinned version.
+const runnerTemp=process.env.RUNNER_TEMP;
+if(version==='56' && process.platform==='linux' && process.arch==='x64' &&
+    process.env.GITHUB_ACTIONS==='true' && runnerTemp &&
+    path.resolve(compiler)===path.join(runnerTemp,'filament/bin/matc')) {
+  const stage=await mkdtemp(path.join(runnerTemp,'blockcolc-matc57-'));
+  process.on('exit',()=>rmSync(stage,{recursive:true,force:true}));
+  const archive=path.join(stage,'filament.tgz');
+  execFileSync('curl',['--fail','--location','--silent','--show-error','--retry','3',
+    'https://github.com/google/filament/releases/download/v1.57.1/filament-v1.57.1-linux.tgz','--output',archive]);
+  const hash=createHash('sha256').update(await readFile(archive)).digest('hex');
+  if(hash!=='93de08b02136d7e518b20317fd0b8a5e507d2952e3125e136bf310e6ea055904')throw Error('Filament 1.57.1 archive checksum mismatch');
+  execFileSync('tar',['-xzf',archive,'-C',stage,'filament/bin/matc']);
+  compiler=path.join(stage,'filament/bin/matc');
+  version=getVersion();
+}
+if(version!=='57')throw Error('Filament 1.57.1 requires matc 57, got '+version);
 const compilerSha256=createHash('sha256').update(await readFile(compiler)).digest('hex');
 const template=await readFile(path.join(root,'world-filament/src/main/materials/instanced.mat.in'),'utf8');
 const sourceColor=await readFile(path.join(root,'world-filament/src/main/materials/source-color.glsl.in'),'utf8');
@@ -109,4 +129,4 @@ for(const blend of ['opaque','fade']) {
   await writeFile(source,paper.replaceAll('@BLEND@',blend).replaceAll('@DEPTH@',String(blend==='opaque')).replaceAll('@SURFACE_WEATHER@',surfaceWeather));
   execFileSync(compiler,['-p','mobile','-a','opengl','-a','vulkan','--optimize-size','-o',path.join(output,'paper-'+blend+'.filamat'),source],{stdio:'inherit'});
 }
-await writeFile(path.join(output,'compiler.json'),JSON.stringify({filament:'1.56.0',version,compilerSha256,backends:['opengl','vulkan']},null,2));
+await writeFile(path.join(output,'compiler.json'),JSON.stringify({filament:'1.57.1',version,compilerSha256,backends:['opengl','vulkan']},null,2));

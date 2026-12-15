@@ -8,7 +8,7 @@ object NativeLegalCatalog {
     val project=NativeLegalEntry("项目许可 · Apache-2.0","about-licenses/project-apache-2.0.txt","https://github.com/Dieight/blockcolc/blob/main/LICENSE")
     val entries=listOf(
         NativeLegalEntry("Kotlin / AndroidX Compose · Apache-2.0","about-licenses/kotlin-androidx.txt","https://developer.android.com/jetpack/androidx"),
-        NativeLegalEntry("Filament 1.56.0 · Apache-2.0","about-licenses/filament-apache-2.0.txt","https://github.com/google/filament/tree/v1.56.0"),
+        NativeLegalEntry("Filament 1.57.1 · Apache-2.0","about-licenses/filament-apache-2.0.txt","https://github.com/google/filament/tree/v1.57.1"),
         NativeLegalEntry("SunCalc · BSD-2-Clause","about-licenses/suncalc.txt","https://github.com/mourner/suncalc"),
         NativeLegalEntry("Three.js · MIT","about-licenses/three-mit.txt","https://github.com/mrdoob/three.js"),
         NativeLegalEntry("lunar-java · MIT","about-licenses/lunar-java-mit.txt","https://github.com/6tail/lunar-java"),

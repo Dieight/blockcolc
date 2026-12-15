@@ -27,14 +27,14 @@ runs:
               ! -x "$ANDROID_HOME/build-tools/35.0.0/zipalign" ]]; then
           sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
         fi
-    - name: Restore Filament 1.56.0
+    - name: Restore Filament 1.57.1
       shell: bash
       run: |
-        archive="$RUNNER_TEMP/filament-v1.56.0-linux.tgz"
+        archive="$RUNNER_TEMP/filament-v1.57.1-linux.tgz"
         curl --fail --location --silent --show-error --retry 3 \
-          "https://github.com/google/filament/releases/download/v1.56.0/filament-v1.56.0-linux.tgz" \
+          "https://github.com/google/filament/releases/download/v1.57.1/filament-v1.57.1-linux.tgz" \
           --output "$archive"
-        echo "393dcc066987345282f4b5c3f525ab053d9c21087141cdc8015f403cddf455f0  $archive" | sha256sum -c -
+        echo "93de08b02136d7e518b20317fd0b8a5e507d2952e3125e136bf310e6ea055904  $archive" | sha256sum -c -
         tar -xzf "$archive" -C "$RUNNER_TEMP" filament/bin/matc
         test -x "$RUNNER_TEMP/filament/bin/matc"
         echo "BLOCKCOLC_MATC=$RUNNER_TEMP/filament/bin/matc" >> "$GITHUB_ENV"

@@ -1,6 +1,6 @@
 # blockcolc 原生 Android 工程
 
-`apps/native-android` 是方块钟自 v3.0.0 起的正式 Android 客户端，基于 Kotlin 2.0.21、Jetpack Compose、SQLite 与 Filament 1.56.0 构建；可选账户与云同步连接 [账户服务](../../services/cloud/README.md)。
+`apps/native-android` 是方块钟自 v3.0.0 起的正式 Android 客户端，基于 Kotlin 2.0.21、Jetpack Compose、SQLite 与 Filament 1.57.1 构建；可选账户与云同步连接 [账户服务](../../services/cloud/README.md)。
 
 > 历史 P0–P2 迁移阶段的长篇实验命令已从本 README 精简，如需查阅可执行 `git show v3.1.0:apps/native-android/README.md`；已停用的 P1/P2 工具脚本封存于 Git 标签 `archive/docs-2026-12`（原路径 `docs/archive/v3-retired-tools/`）。
 
@@ -26,7 +26,7 @@
 
 ## 环境与共享依赖
 
-- **工具链**：Node.js 24、JDK 21（编译目标字节码 `JDK 17`）、Android SDK 35（`minSdk 23` / `targetSdk 35`）、AGP 8.7.2、Filament 1.56.0 `matc`。
+- **工具链**：Node.js 24、JDK 21（编译目标字节码 `JDK 17`）、Android SDK 35（`minSdk 23` / `targetSdk 35`）、AGP 8.7.2、Filament 1.57.1 `matc`。
 - **Gradle Wrapper**：复用 `apps/android/android/gradlew`（已锁定 `gradle-8.11.1-bin.zip` 与 `distributionSha256Sum`）。
 - **对 `apps/android/android/` 的现行引用**：`:app` 复用启动图标与启动屏 XML；`:platform-audio` 与 `:platform-weather` 复用部分共享 Java/XML 源码。在拆分迁入原生目录前请勿删除 `apps/android/android/`。
 - **干净检出蓝图还原**：首次构建或测试前运行 `node apps/native-android/tools/restore-ci-blueprints.mjs`。
