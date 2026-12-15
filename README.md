@@ -6,6 +6,8 @@
 
 [简体中文](README.md) · [English](README.en.md)
 
+**官网：** [blockcolc.arcol.site](https://blockcolc.arcol.site/)
+
 Blockcolc 是本地优先的 Android 专注计时应用。普通任务按汇报的小任务进度建造，习惯任务按有效专注轮次建造。3.0 起，计时、存储、界面和世界渲染都在原生 Android 应用内运行。
 
 ## 主要能力

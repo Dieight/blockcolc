@@ -6,6 +6,8 @@
 
 [简体中文](README.md) · [English](README.en.md)
 
+**Website:** [blockcolc.arcol.site](https://blockcolc.arcol.site/)
+
 Blockcolc is a local-first Android focus timer that turns time spent into a block-built world. Report progress on subtasks to build a project, or complete focus rounds to grow a habit. From version 3.0, timing, storage, the interface and world rendering all run in the native Android app.
 
 ## Features
