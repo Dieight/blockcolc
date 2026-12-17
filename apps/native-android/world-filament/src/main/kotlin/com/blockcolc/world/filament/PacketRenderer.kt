@@ -77,6 +77,8 @@ class PacketRenderer(
     private var lodPackets = emptyMap<String, List<PacketGpu>>()
     private var lodSelector: ScenerySelector? = null
     private var runtimeData: Texture? = null
+    private var dummyInstanceData: Texture? = null
+    private var bakedGeometrySeq = 0L
     private val runtimeUniforms = WorldRuntimeUniforms()
     private val shareSurfaceLighting = environmentView != null && surfaceEffectsEnabled && surfaceOpticsEnabled
     private var publishedEnvironment: NativeSceneEnvironment? = null
@@ -367,31 +369,72 @@ class PacketRenderer(
         val staged = mutableListOf<PacketGpu>()
         val preparedAtlas = mutableListOf<AtlasGpu>()
         try {
+            // Bake static opaque unit cubes (world trees/landmarks + static buildings/rewards)
+            // into exposed-face-only, color-unified, USHORT-indexed world meshes.
+            val bakedConsumed = java.util.IdentityHashMap<DrawPacket, Boolean>()
+            val ownerBaked = LinkedHashMap<PacketSource, StaticVoxelBaker.OwnerBakeResult>()
+            val panoramaBaked = if (batchSettlements && directionalShadows != null) {
+                StaticVoxelBaker.bakePanorama(sources)
+            } else StaticVoxelBaker.OwnerBakeResult(java.util.IdentityHashMap(), emptyList())
+            val bakedPanoramaOwners = mutableSetOf<String>()
+            if (batchSettlements) {
+                for (current in sources) {
+                    val owner = current.nativeOwner ?: continue
+                    val bake = when {
+                        owner == "world" -> StaticVoxelBaker.bakeOwner(current, splitQuadrants = true)
+                        owner.startsWith("building:") || owner.startsWith("reward:") -> StaticVoxelBaker.bakeOwner(current, splitQuadrants = false)
+                        else -> null
+                    }
+                    if (bake != null && bake.meshes.isNotEmpty()) {
+                        ownerBaked[current] = bake
+                        bakedConsumed.putAll(bake.consumed)
+                    }
+                }
+            }
             val plan = SettlementDraws.Plan()
-            if (batchSettlements) plan.plan(sources)
+            if (batchSettlements) plan.plan(sources, bakedConsumed)
             val alternatives = if (batchSettlements && directionalShadows != null) {
                 val budget = SettlementDraws.allowance(inputFootprint.instanceBytes, sources.sumOf { it.world.packets.size })
-                SettlementDraws.panorama(plan, sources, budget, ::instanceNormalFlag)
+                SettlementDraws.panorama(plan, sources, budget, bakedConsumed, ::instanceNormalFlag)
             } else emptyList()
             val nearOnly = java.util.IdentityHashMap<DrawPacket, Boolean>()
             for (batch in alternatives) for (part in batch.parts) {
                 nearOnly[part.draw] = true
                 panoramaOwners += part.draw.owner
             }
+            for (mesh in panoramaBaked.meshes) for (srcPkt in mesh.sourcePackets) {
+                bakedPanoramaOwners += srcPkt.owner
+                panoramaOwners += srcPkt.owner
+            }
             for (current in sources) {
                 preparedAtlas += prepareAtlasRuntime(current)
+                val baked = ownerBaked[current]
+                if (baked != null) {
+                    val isNearPanorama = current.nativeOwner in bakedPanoramaOwners
+                    for (mesh in baked.meshes) {
+                        val layer = if (isNearPanorama && mesh.key.priority == 4 && mesh.key.castShadow && mesh.key.receiveShadow) {
+                            SettlementDraws.NEAR
+                        } else 1
+                        staged += createBakedPacket(mesh, layer = layer)
+                    }
+                }
                 for (packet in current.world.packets) {
+                    if (bakedConsumed.containsKey(packet)) continue
                     val draw = if (nearOnly.containsKey(packet)) createPacket(current, packet, layer = SettlementDraws.NEAR)
                         else uploadPlanned(plan, current, packet) ?: continue
                     staged += draw
                 }
             }
-            if (alternatives.isNotEmpty()) {
-                panoramaBounds = SettlementDraws.PanoramaBounds(alternatives.map { it.bounds })
+            if (alternatives.isNotEmpty() || panoramaBaked.meshes.isNotEmpty()) {
+                val boxes = alternatives.map { it.bounds } + panoramaBaked.meshes.map { it.bounds }
+                panoramaBounds = SettlementDraws.PanoramaBounds(boxes)
+                for (mesh in panoramaBaked.meshes) {
+                    panoramas += createBakedPacket(mesh, layer = SettlementDraws.WIDE, castShadowOverride = false)
+                }
                 for (batch in alternatives) {
                     val (input, leader) = batch.parts.first()
                     val packet = leader.copy(count = batch.rows, bounds = batch.bounds, castShadow = false)
-                    panoramas += createPacket(input, packet, batch.upload(), SettlementDraws.WIDE)
+                    panoramas += createPacket(input, packet, batch.upload(unifyColor = true), SettlementDraws.WIDE, overrideWhiteBaseColor = true)
                     panoramaBytes += batch.rows * 96L
                 }
                 for (draw in panoramas) attach(draw, true)
@@ -537,6 +580,21 @@ class PacketRenderer(
         }
     }
 
+    private fun dummyInstanceTexture(): Texture {
+        dummyInstanceData?.let { return it }
+        val texture = Texture.Builder().width(1).height(1).levels(1).sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.RGBA32F).build(engine)
+        try {
+            val buf = java.nio.ByteBuffer.allocateDirect(16).order(java.nio.ByteOrder.nativeOrder())
+            buf.putFloat(1f).putFloat(1f).putFloat(1f).putFloat(1f).flip()
+            texture.setImage(engine, 0, Texture.PixelBufferDescriptor(buf, Texture.Format.RGBA, Texture.Type.FLOAT))
+            dummyInstanceData = texture
+            return texture
+        } catch (error: Throwable) {
+            engine.destroyTexture(texture)
+            throw error
+        }
+    }
+
     private fun runtimeTexture(): Texture {
         runtimeData?.let { return it }
         val texture = Texture.Builder().width(WorldRuntimeUniforms.texels(directionalShadows != null)).height(1).levels(1).sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.RGBA32F).build(engine)
@@ -660,15 +718,19 @@ class PacketRenderer(
         weatherFrame = frame
         val data = weather.motionData(frame)
         for (draw in weatherPackets) {
-            data[0] = weather.elapsedMs.toFloat() - (draw.weatherOriginMs ?: 0f)
-            draw.material.setParameter("motionData", MaterialInstance.FloatElement.MAT4, data, 0, 1)
-            attach(draw, draw.weatherMinimumIndex < frame.count)
+            val visible = draw.weatherMinimumIndex < frame.count
+            attach(draw, visible)
+            if (visible) {
+                data[0] = weather.elapsedMs.toFloat() - (draw.weatherOriginMs ?: 0f)
+                draw.material.setParameter("motionData", MaterialInstance.FloatElement.MAT4, data, 0, 1)
+            }
         }
     }
 
-    fun advanceAnimals(nowNs: Long, eye: DoubleArray, target: DoubleArray, fov: Double, aspect: Double, near: Double, far: Double, motion: Boolean, orthographic: Boolean = false) {
+    fun advanceAnimals(nowNs: Long, eye: DoubleArray, target: DoubleArray, fov: Double, aspect: Double, near: Double, far: Double, motion: Boolean, orthographic: Boolean = false, planningBudgetNs: Long = 2_000_000L) {
         val runtime = animalRuntime ?: return
-        if (runtime.advance(nowNs, AnimalCamera(eye, target, fov, aspect, near, far, orthographic), motion)) animalPending = true
+        if (!runtime.isDue(nowNs) && !animalPending) return
+        if (runtime.advance(nowNs, AnimalCamera(eye, target, fov, aspect, near, far, orthographic), motion, planningBudgetNs)) animalPending = true
         if (!animalPending) return
         val targets = animalPackets.filter { draw ->
             val (kind, slots) = animalSlots.getValue(draw.entity)
@@ -837,9 +899,22 @@ class PacketRenderer(
             null
         }
         val prepared = sources.associate { it.owner to it.world?.let { _ -> generatedSource(it, environment.uniforms, environment.camera) } }
+        val bakedConsumed = java.util.IdentityHashMap<DrawPacket, Boolean>()
+        val ownerBaked = LinkedHashMap<String, StaticVoxelBaker.OwnerBakeResult>()
+        if (batchSettlements) {
+            for ((owner, src) in prepared) {
+                if (src != null && (owner.startsWith("building:") || owner.startsWith("reward:"))) {
+                    val bake = StaticVoxelBaker.bakeOwner(src, splitQuadrants = false)
+                    if (bake.meshes.isNotEmpty()) {
+                        ownerBaked[owner] = bake
+                        bakedConsumed.putAll(bake.consumed)
+                    }
+                }
+            }
+        }
         val plan = SettlementDraws.Plan()
         if (batchSettlements && tickets.keys.any(drawGroups::containsKey)) {
-            plan.rebuild(drawGroups, prepared.values.filterNotNull())
+            plan.rebuild(drawGroups, prepared.values.filterNotNull(), bakedConsumed)
         }
         val preparedAtlas = mutableListOf<AtlasGpu>()
         var uploads = 0
@@ -848,7 +923,16 @@ class PacketRenderer(
             store.replaceMany(
                 tickets,
                 { owner, staged ->
+                    val baked = ownerBaked[owner]
+                    if (baked != null) {
+                        for (mesh in baked.meshes) {
+                            staged += createBakedPacket(mesh)
+                            uploads++
+                            if (failAfterPackets != null && uploads >= failAfterPackets) error("Injected staged-upload failure")
+                        }
+                    }
                     for (packet in prepared[owner]?.world?.packets.orEmpty()) {
+                        if (bakedConsumed.containsKey(packet)) continue
                         val draw = uploadPlanned(plan, checkNotNull(prepared[owner]), packet) ?: continue
                         staged += draw
                         uploads++
@@ -1024,7 +1108,135 @@ class PacketRenderer(
     ).put("largeUploadChunks", gpu.largeUploadChunks)
         .put("stagingDrains", gpu.stagingDrains)
 
-    private fun createPacket(source: PacketSource, packet: DrawPacket, mergedRows: java.nio.ByteBuffer? = null, layer: Int = 1): PacketGpu {
+    private fun createBakedPacket(
+        baked: StaticVoxelBaker.BakedMesh,
+        layer: Int = 1,
+        castShadowOverride: Boolean? = null,
+    ): PacketGpu {
+        beforeBulkPacketCommand()
+        val source = baked.sampleSource
+        val sample = baked.samplePacket
+        val key = "baked:${bakedGeometrySeq++}"
+        val m = JSONObject(source.world.materials[sample.material])
+        val textureId = if (m.isNull("texture")) null else m.getInt("texture")
+        val textureKey = gpu.textureKey(source, textureId)
+        val g = geometry.acquire(key) { gpu.createBakedGeometry(baked) }
+        var acquiredTexture = false; var material: MaterialInstance? = null; var entity = 0
+        try {
+            val baseMap = textures.acquire(textureKey) { gpu.createTexture(source, textureId) }; acquiredTexture = true
+            val environmentBinding = source.nativeBindings.getOrNull(sample.material)
+            val projectedSurface = environmentBinding?.surface?.resolve(checkNotNull(source.nativeSurfaceState)) ?: source.surfaceCoverage[sample.material]
+            val boundSurface = projectedSurface.copy(optics = projectedSurface.optics.copy(atlas = source.surfaceCoverage[sample.material].optics.atlas))
+            val receivesWeather = receivesWeather(source, sample, m) && !boundSurface.optics.fluidSurface &&
+                environmentBinding?.surface?.weatherWater != true && boundSurface.optics.cascade == null
+            val shadowCache = directionalShadows
+            val cachedReceiver = shadowCache != null && baked.key.receiveShadow && !source.nativeDirect
+            val materialName = if (cachedReceiver) "lit-cached-shadow-opaque" else "lit-opaque"
+            val instance = gpu.program(materialName).createInstance(); material = instance
+            entity = EntityManager.get().create(); engine.transformManager.create(entity)
+            instance.setParameter("constructionHeights", 0f, 0f, 0f, 0f)
+            val nearest = TextureSampler(TextureSampler.MinFilter.NEAREST, TextureSampler.MagFilter.NEAREST, TextureSampler.WrapMode.CLAMP_TO_EDGE)
+            instance.setParameter("instanceData", dummyInstanceTexture(), nearest)
+            instance.setParameter("runtimeData", runtimeTexture(), nearest)
+            instance.setParameter("baseMap", baseMap, gpu.sampler(source, textureId))
+            instance.setParameter("atlasLookup", baseMap, nearest)
+            instance.setParameter("atlasBlend", baseMap, nearest)
+            val weatherField = weatherSurfaceField?.takeIf { receivesWeather }
+            instance.setParameter("weatherGround", weatherField?.texture ?: baseMap, nearest)
+            // Material base color was already multiplied into per-vertex COLOR.
+            instance.setParameter("baseColor", 1f, 1f, 1f, 1f)
+            val skyVisible = gpu.applySkyUniforms(
+                instance, null, source.nativeSkyState, source.lighting.exposure, source.nativeDirect,
+                baked.key.toneMapped, source.nativeSurfaceState?.weather ?: NativeSurfaceWeather.DRY, weatherField?.bounds,
+                source.nativeSurfaceState?.season?.takeIf { sample.owner == "world" }, false,
+                source.nativeSurfaceState?.nightFactor ?: 0f,
+            )
+            instance.setParameter("uvRowU", 1f, 0f, 0f)
+            instance.setParameter("uvRowV", 0f, 1f, 0f)
+            // Bit 2 = vertexColors, Bit 8 = identity normal, Bit 32 = frame surface lighting,
+            // Bit 64 = IDENTITY_INSTANCE (0 texelFetches), Bit 128 = BAKED_CUBE_EDGE (UV-based edge).
+            val vertexFlags = (if (baked.key.flipY) 1 else 0) or 2 or 8 or 64 or 128 or
+                (if (shareSurfaceLighting && environmentBinding?.surface != null) NativeFrameLighting.SURFACE_FLAG else 0)
+            instance.setParameter("vertexFlags", vertexFlags)
+            instance.setParameter("alphaCutoff", 0f)
+            instance.setParameter("billboardMode", 0)
+            instance.setParameter("pointSize", 1f)
+            instance.setParameter("billboardCenter", 0.5f, 0.5f)
+            instance.setParameter("viewportSize", 720f, 960f)
+            gpu.applySurfaceUniforms(instance, boundSurface)
+            instance.setParameter("motionKind", 0)
+            val zeroMotion = FloatArray(16).apply { this[1] = 1f; this[2] = 1f }
+            instance.setParameter("motionData", MaterialInstance.FloatElement.MAT4, zeroMotion, 0, 1)
+            if (!cachedReceiver) gpu.applyLambert(instance, null)
+            instance.setParameter("stormFlash", stormFlash.position.x.toFloat(), stormFlash.position.y.toFloat(), stormFlash.position.z.toFloat(), stormFlash.intensity)
+            instance.setParameter("skyBackdrop", 0)
+            instance.setParameter("normalSign", 1f)
+            instance.setParameter("fluidSurface", false)
+            instance.setParameter("distanceOpacity", false)
+            val fog = source.lighting.fog
+            instance.setParameter("fogEnabled", fogEnabled && baked.key.fog && fog != null)
+            val fogColor = fog?.color ?: listOf(0f, 0f, 0f)
+            instance.setParameter("fogColor", fogColor[0], fogColor[1], fogColor[2])
+            instance.setParameter("fogRange", fog?.near ?: 0f, fog?.far ?: 1f)
+            val optics = if (surfaceOpticsEnabled) boundSurface.optics else SurfaceOptics.NONE
+            val roughness = Float.fromBits(baked.key.roughnessBits)
+            val metallic = Float.fromBits(baked.key.metalnessBits)
+            instance.setParameter("roughness", optics.roughness(roughness))
+            instance.setParameter("metallic", optics.metallic(metallic))
+            val emR = Float.fromBits(baked.key.emissiveRBits)
+            val emG = Float.fromBits(baked.key.emissiveGBits)
+            val emB = Float.fromBits(baked.key.emissiveBBits)
+            val fixedEm = Float.fromBits(baked.key.emissiveIntensityBits)
+            val emStrength = source.nativeSurfaceState?.let { environmentBinding?.emission(it, fixedEm) } ?: fixedEm
+            instance.setParameter("emissive", emR * emStrength, emG * emStrength, emB * emStrength)
+            instance.setDoubleSided(false)
+            instance.setCullingMode(Material.CullingMode.BACK)
+            instance.setDepthWrite(true)
+            instance.setColorWrite(true)
+            instance.setDepthCulling(true)
+            instance.setDepthFunc(when (reversedDepthComparison(baked.key.depthFunc)) {
+                DepthComparison.LESS -> TextureSampler.CompareFunction.LESS
+                DepthComparison.LESS_EQUAL -> TextureSampler.CompareFunction.LESS_EQUAL
+                DepthComparison.GREATER_EQUAL -> TextureSampler.CompareFunction.GREATER_EQUAL
+                DepthComparison.GREATER -> TextureSampler.CompareFunction.GREATER
+                else -> TextureSampler.CompareFunction.GREATER_EQUAL
+            })
+            val b = baked.bounds
+            val center = FloatArray(3) { (b.min[it] + b.max[it]) * .5f }
+            val half = FloatArray(3) { max(.001f, (b.max[it] - b.min[it]) * .5f) }
+            val casts = castShadowOverride ?: baked.key.castShadow
+            val synthetic = sample.copy(count = 1, bounds = b, castShadow = casts)
+            RenderableManager.Builder(1).geometry(0, RenderableManager.PrimitiveType.TRIANGLES, g.vertex, g.index).material(0, instance)
+                .boundingBox(Box(center, half)).culling(cullingEnabled)
+                .apply { if (layer != 1) layerMask(SettlementDraws.BANDS or 1, layer) }
+                .priority(baked.key.priority).instances(1).castShadows(casts).receiveShadows(baked.key.receiveShadow).build(engine, entity)
+            val staticCaster = shadowCache != null && casts
+            if (cachedReceiver) checkNotNull(shadowCache).addReceiver(instance)
+            return PacketGpu(
+                synthetic, entity, null, instance, key, textureKey, null, null, 0,
+                coverage = boundSurface, fog = baked.key.fog, environment = environmentBinding,
+                emission = LinearRgb(emR, emG, emB), emissionStrength = fixedEm,
+                roughness = roughness, metallic = metallic, lit = true,
+                skyVisible = skyVisible, toneMapped = baked.key.toneMapped,
+                staticCaster = staticCaster, casterDepthOverride = false,
+                constructionMask = 0, receivesWeather = receivesWeather,
+            )
+        } catch (error: Throwable) {
+            if (entity != 0) { engine.destroyEntity(entity); EntityManager.get().destroy(entity) }
+            material?.let { directionalShadows?.removeReceiver(it); engine.destroyMaterialInstance(it) }
+            if (acquiredTexture) textures.release(textureKey)
+            geometry.release(key)
+            throw error
+        }
+    }
+
+    private fun createPacket(
+        source: PacketSource,
+        packet: DrawPacket,
+        mergedRows: java.nio.ByteBuffer? = null,
+        layer: Int = 1,
+        overrideWhiteBaseColor: Boolean = false,
+    ): PacketGpu {
         beforeBulkPacketCommand()
         val key = source.geometryKeys[packet.geometry]
         val m = JSONObject(source.world.materials[packet.material])
@@ -1042,9 +1254,11 @@ class PacketRenderer(
             val ground = if (weather != null) {
                 textures.acquire(groundKey!!) { gpu.createTexture(source, weather.groundTexture) }.also { acquiredGround = true }
             } else baseMap
+            // Route opaque animal packets (3 draws) to masked so *-opaque stays
+            // completely free of discard (re-enabling Adreno Early-Z and LRZ).
             val blending = if (m.getBoolean("transparent")) {
                 if (m.getInt("blending") == 2) "additive" else "transparent"
-            } else if (m.getDouble("alphaTest") > 0) "masked" else "opaque"
+            } else if (m.getDouble("alphaTest") > 0 || animalKind != null) "masked" else "opaque"
             val environmentBinding = source.nativeBindings.getOrNull(packet.material)
             val projectedSurface = environmentBinding?.surface?.resolve(checkNotNull(source.nativeSurfaceState)) ?: source.surfaceCoverage[packet.material]
             val sourceSurface = projectedSurface.copy(optics = projectedSurface.optics.copy(atlas = source.surfaceCoverage[packet.material].optics.atlas))
@@ -1060,21 +1274,31 @@ class PacketRenderer(
             } else listOf(baseMap, baseMap)
             val shading = if (m.getBoolean("unlit") || optics.cloud != null) "unlit" else "lit"
             val shadowCache = directionalShadows
-            val cachedReceiver = shadowCache != null && packet.receiveShadow && shading == "lit" && weather == null
+            val cachedReceiver = shadowCache != null && packet.receiveShadow && shading == "lit" && weather == null && !source.nativeDirect
             val materialName = if (cachedReceiver) "lit-cached-shadow-$blending" else "$shading-$blending"
             val instance = gpu.program(materialName).createInstance(); material = instance
-            val rows = Texture.Builder().width(6).height(packet.count).levels(1).sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.RGBA32F).build(engine); data = rows
             entity = EntityManager.get().create(); engine.transformManager.create(entity)
             // One bounded staging buffer per packet, not an expanded world-sized array.
             val instanceRows = mergedRows ?: source.world.instanceRows(packet)
             val normalFlag = if (shading == "lit" && animalKind == null) instanceNormalFlag(instanceRows) else 0
             val construction = source.constructionSlices[packet.id]
             construction?.bindInstanceRows(instanceRows)
-            instance.setParameter("constructionHeights", 0f,0f,0f,0f)
-            rows.setImage(engine, 0, Texture.PixelBufferDescriptor(instanceRows, Texture.Format.RGBA, Texture.Type.FLOAT))
-            instanceRowUploads++
+            val night = optics.night; val cloud = optics.cloud; val cascade = optics.cascade
+            val motionKind = if (atlas != null) 6 else if (animalKind != null) 4 else if (weather != null) { if (weather.snow) 3 else 2 } else if (cloud != null) 1 else if (cascade != null) 5 else 0
+            val identityInstance = packet.count == 1 && packet.aux == null && construction == null &&
+                motionKind == 0 && m.getInt("billboard") == 0 && !optics.fluidSurface && !optics.sky &&
+                environmentBinding?.sky == null && isExactIdentityRow(instanceRows)
+            val precipIdentity = (motionKind == 2 || motionKind == 3) && isTranslationOnlyWhite(instanceRows)
             val nearest = TextureSampler(TextureSampler.MinFilter.NEAREST, TextureSampler.MagFilter.NEAREST, TextureSampler.WrapMode.CLAMP_TO_EDGE)
-            instance.setParameter("instanceData", rows, nearest)
+            if (identityInstance) {
+                instance.setParameter("instanceData", dummyInstanceTexture(), nearest)
+            } else {
+                val rows = Texture.Builder().width(6).height(packet.count).levels(1).sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.RGBA32F).build(engine); data = rows
+                rows.setImage(engine, 0, Texture.PixelBufferDescriptor(instanceRows, Texture.Format.RGBA, Texture.Type.FLOAT))
+                instanceRowUploads++
+                instance.setParameter("instanceData", rows, nearest)
+            }
+            instance.setParameter("constructionHeights", 0f,0f,0f,0f)
             instance.setParameter("runtimeData", runtimeTexture(), nearest)
             instance.setParameter("baseMap", baseMap, gpu.sampler(source, textureId))
             instance.setParameter("atlasLookup", lookupTextures[0], nearest)
@@ -1083,7 +1307,13 @@ class PacketRenderer(
             instance.setParameter("weatherGround", weatherField?.texture ?: ground, nearest)
             val color = m.getJSONArray("color")
             val cloudColor = if (environmentBinding?.cloud == true) checkNotNull(source.nativeCloudColor) else null
-            instance.setParameter("baseColor", cloudColor?.red ?: color.getDouble(0).toFloat(), cloudColor?.green ?: color.getDouble(1).toFloat(), cloudColor?.blue ?: color.getDouble(2).toFloat(), m.getDouble("opacity").toFloat())
+            instance.setParameter(
+                "baseColor",
+                if (overrideWhiteBaseColor) 1f else cloudColor?.red ?: color.getDouble(0).toFloat(),
+                if (overrideWhiteBaseColor) 1f else cloudColor?.green ?: color.getDouble(1).toFloat(),
+                if (overrideWhiteBaseColor) 1f else cloudColor?.blue ?: color.getDouble(2).toFloat(),
+                m.getDouble("opacity").toFloat(),
+            )
             val skyVisible = gpu.applySkyUniforms(instance, environmentBinding?.sky, source.nativeSkyState, source.lighting.exposure, source.nativeDirect,
                 m.optBoolean("toneMapped", true), source.nativeSurfaceState?.weather ?: NativeSurfaceWeather.DRY, weatherField?.bounds,
                 source.nativeSurfaceState?.season?.takeIf { packet.owner == "world" }, environmentBinding?.surface?.weatherWater == true,
@@ -1097,7 +1327,8 @@ class PacketRenderer(
             // Keep in sync with instanced.mat.in. One uniform also saves a JNI call per packet.
             val vertexFlags = (if (m.getBoolean("flipY")) 1 else 0) or
                 (if (m.getBoolean("vertexColors")) 2 else 0) or (if (coverVoxelEdges) 4 else 0) or normalFlag or
-                (if (shareSurfaceLighting && environmentBinding?.surface != null) NativeFrameLighting.SURFACE_FLAG else 0)
+                (if (shareSurfaceLighting && environmentBinding?.surface != null) NativeFrameLighting.SURFACE_FLAG else 0) or
+                (if (identityInstance) 64 else 0) or (if (precipIdentity) 256 else 0)
             instance.setParameter("vertexFlags", vertexFlags)
             instance.setParameter("alphaCutoff", m.getDouble("alphaTest").toFloat())
             instance.setParameter("billboardMode", m.getInt("billboard"))
@@ -1106,8 +1337,7 @@ class PacketRenderer(
             instance.setParameter("billboardCenter", billboardCenter.getDouble(0).toFloat(), billboardCenter.getDouble(1).toFloat())
             instance.setParameter("viewportSize", 720f, 960f)
             gpu.applySurfaceUniforms(instance, boundSurface)
-            val night = optics.night; val cloud = optics.cloud; val cascade = optics.cascade
-            instance.setParameter("motionKind", if (atlas != null) 6 else if (animalKind != null) 4 else if (weather != null) { if (weather.snow) 3 else 2 } else if (cloud != null) 1 else if (cascade != null) 5 else 0)
+            instance.setParameter("motionKind", motionKind)
             val motion = atlas?.motion(optics.clearSky ?: 1f) ?: weather?.motionData() ?: FloatArray(16).apply {
                 this[0] = cloud?.elapsed ?: cascade?.elapsed ?: 0f
                 this[1] = cloud?.span?.get(0) ?: 1f
@@ -1180,7 +1410,7 @@ class PacketRenderer(
                 !(m.getDouble("alphaTest") > 0.0 && atlas?.animated == true && gpu.hasMovingShadow(source, packet.geometry, atlas, textureId))
             if (cachedReceiver) checkNotNull(shadowCache).addReceiver(instance)
             return PacketGpu(
-                packet, entity, rows, instance, key, textureKey, groundKey, weather, minimum,
+                packet, entity, data, instance, key, textureKey, groundKey, weather, minimum,
                 atlasKeys = atlasKeys.toList(), coverage = boundSurface, fog = m.getBoolean("fog"),
                 environment = environmentBinding,
                 emission = LinearRgb(emission.getDouble(0).toFloat(), emission.getDouble(1).toFloat(), emission.getDouble(2).toFloat()),
@@ -1329,6 +1559,7 @@ class PacketRenderer(
         skyPackets = emptyList()
         lodPackets = emptyMap(); lodSelector = null
         runtimeData?.let { tex -> step { engine.destroyTexture(tex) } }; runtimeData = null
+        dummyInstanceData?.let { tex -> step { engine.destroyTexture(tex) } }; dummyInstanceData = null
         hasAnimation = false
         for (a in atlasGpu) step { a.close() }; atlasGpu = emptyList()
         footprint = null
@@ -1351,6 +1582,36 @@ class PacketRenderer(
         gpu.closePrograms(::step)
         if (failure != null) throw failure!!
         check(errors == 0 && geometry.snapshot().isEmpty() && textures.snapshot().isEmpty()) { "Native world retirement incomplete: $errors" }
+    }
+
+    private fun isExactIdentityRow(rows: java.nio.ByteBuffer): Boolean {
+        if (rows.remaining() != 96) return false
+        val at = rows.position()
+        for (i in 0..15) {
+            val expected = if (i % 5 == 0) 1f else 0f
+            if (kotlin.math.abs(rows.getFloat(at + i * 4) - expected) > 1e-6f) return false
+        }
+        for (i in 16..19) {
+            if (kotlin.math.abs(rows.getFloat(at + i * 4) - 1f) > 1e-6f) return false
+        }
+        return true
+    }
+
+    private fun isTranslationOnlyWhite(rows: java.nio.ByteBuffer): Boolean {
+        val count = rows.remaining() / 96
+        if (count <= 0) return false
+        val base = rows.position()
+        for (i in 0 until count) {
+            val at = base + i * 96
+            if (rows.getFloat(at) != 1f || rows.getFloat(at + 4) != 0f || rows.getFloat(at + 8) != 0f || rows.getFloat(at + 12) != 0f ||
+                rows.getFloat(at + 16) != 0f || rows.getFloat(at + 20) != 1f || rows.getFloat(at + 24) != 0f || rows.getFloat(at + 28) != 0f ||
+                rows.getFloat(at + 32) != 0f || rows.getFloat(at + 36) != 0f || rows.getFloat(at + 40) != 1f || rows.getFloat(at + 44) != 0f ||
+                rows.getFloat(at + 60) != 1f ||
+                rows.getFloat(at + 64) != 1f || rows.getFloat(at + 68) != 1f || rows.getFloat(at + 72) != 1f || rows.getFloat(at + 76) != 1f) {
+                return false
+            }
+        }
+        return true
     }
 
     /** Inspect immutable 3x3 instance bases before handing instanceRows to JNI.

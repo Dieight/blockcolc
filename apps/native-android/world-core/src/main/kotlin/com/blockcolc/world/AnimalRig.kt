@@ -77,8 +77,10 @@ class AnimalRig(private val paper:Boolean=false) {
                     cube(a,head,0.0,-(legs-rest)+.04,.025,.16,.12,.19,0x514b40)
                 }
                 if(!horse)cube(a,base,0.0,bodyY-.05,-bodyZ*.58,.12,.27,.12,c,rz=sin(time*2+a.phase)*.18)
-                val floor=a.walker?.navigator?.world?.query(AnimalBounds(a.position.x-.01,a.position.x+.01,a.position.z-.01,a.position.z+.01))
-                    ?.filter{!it.water&&it.maxY<=a.position.y+.025}?.fold(-2048.0){n,s->max(n,s.maxY)}?:a.position.y
+                val floor=a.walker?.navigator?.world?.maxSolidTop(
+                    a.position.x-.01,a.position.x+.01,a.position.z-.01,a.position.z+.01,
+                    initial=-2048.0,maxAllowedY=a.position.y+.025,ignoreWater=true,
+                )?:a.position.y
                 if(floor>-2048)put(a,2,base,0.0,floor-a.position.y+.015,0.0,bodyW*.95,1.0,bodyZ*.9,0xffffff)
             }else if(a.kind=="fish"){
                 val tail=sin(time*(if(response)24 else 10)+a.phase)*.55
@@ -144,5 +146,19 @@ class AnimalRig(private val paper:Boolean=false) {
     }
     fun actorId(kind:Int,slot:Int)=ids[kind][slot]
     fun value(kind:Int,slot:Int,channel:Int)=rows[kind][slot*24+channel]
-    fun copySlots(kind:Int,slots:IntArray,target:ByteBuffer){for(slot in slots){require(slot in 0 until capacities[kind]);for(c in 0..23)target.putFloat(rows[kind][slot*24+c])}}
+    fun copySlots(kind:Int,slots:IntArray,target:ByteBuffer){
+        if(slots.isEmpty())return
+        val src=rows[kind];val cap=capacities[kind]
+        val first=slots[0]
+        var contiguous=first>=0&&first+slots.size<=cap
+        if(contiguous)for(i in 1 until slots.size)if(slots[i]!=first+i){contiguous=false;break}
+        if(contiguous){
+            target.asFloatBuffer().put(src,first*24,slots.size*24)
+            target.position(target.position()+slots.size*96)
+            return
+        }
+        val fb=target.asFloatBuffer()
+        for(slot in slots){require(slot in 0 until cap);fb.put(src,slot*24,24)}
+        target.position(target.position()+slots.size*96)
+    }
 }

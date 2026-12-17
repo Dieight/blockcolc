@@ -30,7 +30,8 @@ internal class NativeWorldRootCompiler {
         compactTerrain:Boolean,cancelled:()->Boolean):NativePacketSource {
         val target=NativePacketBuilder("world",retainManifest=retainManifest);val coast=world.input.spatial.environment==WorldEnvironment.COAST
         val chunks=NativePlanarGeometry.terrainChunks(world.terrain,cancelled,compactOpaqueTops=compactTerrain,
-            compactFlatOcean=resourceAssets==null&&world.input.spatial.environment==WorldEnvironment.OCEAN)
+            compactFlatOcean=resourceAssets==null&&world.input.spatial.environment==WorldEnvironment.OCEAN,
+            mergeCliffs=compactTerrain)
         for(chunk in chunks){check(cancelled)
             val surface=resourceAssets?.terrain?.material(chunk.material,state,chunk.side)
                 ?:materials.terrain(chunk.material,state,coast,world.input.spatial.environment!=WorldEnvironment.FLOATING,chunk.side)
@@ -39,12 +40,12 @@ internal class NativeWorldRootCompiler {
         }
         appendStyledRoads(target, world, state, cancelled)
         fun worldVoxels(object_:SceneryObject,voxels:List<RenderVoxel>)=voxels.map{it.copy(x=it.x+object_.x,y=it.y+object_.y,z=it.z+object_.z)}
-        fun append(voxels:List<RenderVoxel>,id:String,lod:SceneryLod?=null,neighbors:List<RenderVoxel> = voxels,shared:StaticStructurePreparation?=null){
+        fun append(voxels:List<RenderVoxel>,id:String,lod:SceneryLod?=null,neighbors:List<RenderVoxel> = voxels,shared:StaticStructurePreparation?=null,cubeContacts:Boolean=false){
             if(voxels.isEmpty())return;check(cancelled)
             val recipe=shared?.prepare(voxels,"${world.sceneryKey}:$id",cancelled)?:BuildingPreparation.staticStructure(voxels,"${world.sceneryKey}:$id",neighbors,cancelled)
             // External models decide membership before original fallback.
             val mesh=if(resourceCompiler==null)compiler.compile(recipe,cancelled=cancelled)else null
-            appendStructure(target,"world",recipe,mesh,NativeStructurePlacement(BlockPoint(0.0,0.0,0.0)),state,lod=lod,cancelled=cancelled)
+            appendStructure(target,"world",recipe,mesh,NativeStructurePlacement(BlockPoint(0.0,0.0,0.0)),state,lod=lod,cubeContacts=cubeContacts,cancelled=cancelled)
         }
         val scenery=world.scenery.objects
         // Compact spatial batches retain every tree and its real voxel shadow,
@@ -53,9 +54,10 @@ internal class NativeWorldRootCompiler {
         // before landmark preparation, including on unoptimized Android ART.
         fun appendTrees(){
             val trees=scenery.filter{it.role==SceneryRole.TREE}.flatMap{worldVoxels(it,it.blocks.voxels)}
-            val treeGroups=trees.groupBy{floor(it.x/64).toLong() to floor(it.z/64).toLong()}
+            val chunk=if(compactTerrain)256 else 64
+            val treeGroups=trees.groupBy{floor(it.x/chunk).toLong() to floor(it.z/chunk).toLong()}
             val treeField=if(trees.isEmpty())null else StaticStructurePreparation(trees,cancelled)
-            for((index,group)in treeGroups.values.withIndex()){append(group,"trees:$index",shared=treeField)}
+            for((index,group)in treeGroups.values.withIndex()){append(group,"trees:$index",shared=treeField,cubeContacts=compactTerrain)}
         }
         appendTrees()
         val gardens=scenery.filter{it.role==SceneryRole.GARDEN&&it.blocks.voxels.size==it.blocks.distantVoxels.size}
@@ -187,9 +189,10 @@ internal class NativeWorldRootCompiler {
     }
 
     private fun appendStructure(target:NativePacketBuilder,owner:String,recipe:BuildingInputRecipe,original:OriginalStructure?,placement:NativeStructurePlacement,
-        state:NativeSurfaceState,weathering:Double=0.0,excluded:Set<Int> = emptySet(),lod:SceneryLod?=null,origin:BlockPoint=original?.origin?:BlockPoint(0.0,0.0,0.0),cancelled:()->Boolean){
+        state:NativeSurfaceState,weathering:Double=0.0,excluded:Set<Int> = emptySet(),lod:SceneryLod?=null,origin:BlockPoint=original?.origin?:BlockPoint(0.0,0.0,0.0),cubeContacts:Boolean=false,cancelled:()->Boolean){
         val pack=resourceCompiler
-        if(pack==null){originals.append(target,original?:compiler.compile(recipe,origin,cancelled),placement,state,weathering,lod,excluded,cancelled);return}
+        val contacts = recipe.intact.takeIf { cubeContacts }
+        if(pack==null){originals.append(target,original?:compiler.compile(recipe,origin,cancelled),placement,state,weathering,lod,excluded,cancelled,cubeContacts=contacts,memberVoxels=recipe.intact);return}
         val resource=pack.compile(recipe,origin,cancelled,excluded)
         // Static entity bodies still use their explicit renderer route. Model
         // replacement must not erase an overlay's metadata or duplicate a body.
@@ -197,7 +200,7 @@ internal class NativeWorldRootCompiler {
         check(resource.acceptedMembers.none{it in reserved})
         resourcePackets!!.append(target,owner,resource,placement,state,weathering,lod,cancelled)
         val fallback=compiler.compile(recipe,origin,cancelled,NativeSourceIndices.unionView(resource.acceptedMembers,excluded),resource.fluids?.plan?.acceptedFree.orEmpty(),resource.fluids?.plan?.acceptedWaterlogged.orEmpty())
-        originals.append(target,fallback,placement,state,weathering,lod,cancelled=cancelled)
+        originals.append(target,fallback,placement,state,weathering,lod,cancelled=cancelled,cubeContacts=contacts,memberVoxels=recipe.intact)
     }
     fun clear(){compiler.clear();materials.clear();resourceCompiler?.clear();resourceCompiler=null;resourcePackets=null;resourceAssets=null}
 }

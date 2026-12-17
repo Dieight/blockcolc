@@ -48,8 +48,11 @@ internal object SettlementDraws {
             if (m.getInt("side") != 0 || m.getBoolean("unlit") || m.getInt("depthFunc") !in 2..3) return null
             // Owner-local ordinals are not renderer state. Pixels + sampling
             // are still checked by samplingIdentity, including filter and wrap.
+            // Fold static base color into per-instance tint during upload so
+            // differently painted shapes sharing texture & PBR state merge.
             m.remove("id")
             m.remove("texture")
+            m.remove("color")
             m.toString()
         } else material
         return Key(source.geometryKeys[draw.geometry], state, texture, surface, binding,
@@ -77,9 +80,34 @@ internal object SettlementDraws {
             return true
         }
 
-        fun upload(): ByteBuffer {
+        fun upload(unifyColor: Boolean = false): ByteBuffer {
             val buffer = ByteBuffer.allocateDirect(rows * 96).order(ByteOrder.nativeOrder())
-            for ((source, draw) in parts) buffer.put(source.world.instanceRows(draw))
+            for ((source, draw) in parts) {
+                val src = source.world.instanceRows(draw)
+                if (!unifyColor) {
+                    buffer.put(src)
+                } else {
+                    val m = JSONObject(source.world.materials[draw.material])
+                    val col = m.getJSONArray("color")
+                    val cr = col.getDouble(0).toFloat()
+                    val cg = col.getDouble(1).toFloat()
+                    val cb = col.getDouble(2).toFloat()
+                    if (cr == 1f && cg == 1f && cb == 1f) {
+                        buffer.put(src)
+                    } else {
+                        val base = src.position()
+                        val dstStart = buffer.position()
+                        buffer.put(src)
+                        for (i in 0 until draw.count) {
+                            val o = dstStart + i * 96
+                            buffer.putFloat(o + 64, buffer.getFloat(o + 64) * cr)
+                            buffer.putFloat(o + 68, buffer.getFloat(o + 68) * cg)
+                            buffer.putFloat(o + 72, buffer.getFloat(o + 72) * cb)
+                        }
+                        src.position(base)
+                    }
+                }
+            }
             buffer.flip()
             return buffer
         }
@@ -98,32 +126,37 @@ internal object SettlementDraws {
         fun isFollower(draw: DrawPacket) = followers.containsKey(draw)
         fun batch(draw: DrawPacket) = leaders[draw]
 
-        fun plan(sources: List<PacketSource>) {
+        fun plan(sources: List<PacketSource>, excluded: java.util.IdentityHashMap<DrawPacket, Boolean>? = null) {
             val buildings = sources.filter { it.nativeOwner?.startsWith("building:") == true && suitable(it) }
-            if (buildings.size >= GROUP) cluster(buildings)
+            if (buildings.size >= GROUP) cluster(buildings, excluded)
             // Keep reward decorations in their own independent cohorts so
             // editing a building never forces reward batches to rebuild.
             val rewards = sources.filter { it.nativeOwner?.startsWith("reward:") == true && suitable(it) }
-            if (rewards.size >= 2) cluster(rewards)
+            if (rewards.size >= 2) cluster(rewards, excluded)
         }
 
         /** The transaction includes all members of each affected old cohort.
          * Do not couple unrelated edits or reintroduce a deleted/animated
          * owner. Reuse the real new packet data, never an old upload buffer. */
-        fun rebuild(previous: Map<String, Set<String>>, sources: List<PacketSource>) {
+        fun rebuild(
+            previous: Map<String, Set<String>>,
+            sources: List<PacketSource>,
+            excluded: java.util.IdentityHashMap<DrawPacket, Boolean>? = null,
+        ) {
             if (previous.isEmpty()) return
             val changed = sources.filter { it.nativeOwner?.let(previous::containsKey) == true && suitable(it) }
             if (changed.size < 2) return
             val groups = changed.groupBy { previous.getValue(checkNotNull(it.nativeOwner)) }
-            for (members in groups.values) cluster(members)
+            for (members in groups.values) cluster(members, excluded)
         }
 
-        private fun cluster(sources: List<PacketSource>) {
+        private fun cluster(sources: List<PacketSource>, excluded: java.util.IdentityHashMap<DrawPacket, Boolean>? = null) {
             if (sources.size < 2) return
             for (neighbours in sources.chunked(GROUP)) {
                 val latest = mutableMapOf<Key, Batch>()
                 val owners = mutableSetOf<String>()
                 for (source in neighbours) for (draw in source.world.packets) {
+                    if (excluded?.containsKey(draw) == true) continue
                     val key = key(source, draw) ?: continue
                     val part = Part(source, draw)
                     val batch = latest[key]
@@ -204,6 +237,7 @@ internal object SettlementDraws {
         plan: Plan,
         sources: List<PacketSource>,
         allowance: Allowance? = Allowance.REGULAR,
+        excluded: java.util.IdentityHashMap<DrawPacket, Boolean>? = null,
         normalMode: (ByteBuffer) -> Int,
     ): List<Batch> {
         if (allowance == null) return emptyList()
@@ -212,6 +246,7 @@ internal object SettlementDraws {
         val current = linkedMapOf<Pair<Key, Int>, Batch>()
         val all = mutableListOf<Batch>()
         for (source in buildings) for (draw in source.world.packets) {
+            if (excluded?.containsKey(draw) == true) continue
             if (draw.count > allowance.memberRows || draw.priority != 4 || !draw.castShadow || !draw.receiveShadow ||
                 plan.isFollower(draw) || plan.batch(draw) != null) continue
             val base = key(source, draw, panorama = true) ?: continue

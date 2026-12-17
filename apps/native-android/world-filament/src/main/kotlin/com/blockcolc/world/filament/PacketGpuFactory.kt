@@ -78,8 +78,86 @@ internal class PacketGpuFactory(
     var peakVertexUploadBytes = 0
         private set
 
+    fun createBakedGeometry(baked: StaticVoxelBaker.BakedMesh): GeometryGpu {
+        val vb = VertexBuffer.Builder().vertexCount(baked.vertexCount).bufferCount(1)
+            .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 64)
+            .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 12, 64)
+            .attribute(VertexBuffer.VertexAttribute.UV0, 0, VertexBuffer.AttributeType.FLOAT2, 28, 64)
+            .attribute(VertexBuffer.VertexAttribute.COLOR, 0, VertexBuffer.AttributeType.FLOAT4, 36, 64)
+            .attribute(VertexBuffer.VertexAttribute.CUSTOM0, 0, VertexBuffer.AttributeType.FLOAT3, 52, 64).build(engine)
+        var ib: IndexBuffer? = null
+        try {
+            ib = IndexBuffer.Builder().indexCount(baked.indexCount).bufferType(IndexBuffer.Builder.IndexType.USHORT).build(engine)
+            val verts = baked.vertexData.duplicate().order(ByteOrder.nativeOrder())
+            peakVertexUploadBytes = maxOf(peakVertexUploadBytes, verts.remaining())
+            vertexUploadChunks++
+            vb.setBufferAt(engine, 0, verts)
+            ib.setBuffer(engine, baked.indexData.duplicate().order(ByteOrder.nativeOrder()))
+            return GeometryGpu(vb, ib)
+        } catch (error: Throwable) {
+            try { engine.destroyVertexBuffer(vb) } finally { ib?.let { engine.destroyIndexBuffer(it) } }
+            throw error
+        }
+    }
+
+    private fun compactNonIndexed(vertices: ByteBuffer, indices: ByteBuffer, count: Int): Pair<ByteBuffer, IntArray>? {
+        val idx = indices.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer()
+        for (i in 0 until count) if (idx.get(i) != i) return null
+        val ints = vertices.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer()
+        val remap = IntArray(count)
+        val unique = IntArray(count)
+        // Open-addressed hash table over exact 12-int (48-byte) vertex bits.
+        var cap = 16
+        while (cap < count * 2) cap = cap shl 1
+        val table = IntArray(cap) { -1 }
+        val mask = cap - 1
+        var used = 0
+        for (v in 0 until count) {
+            val base = v * 12
+            var h = 0x811c9dc5.toInt()
+            for (k in 0 until 12) {
+                h = (h xor ints.get(base + k)) * 0x01000193
+            }
+            var slot = h and mask
+            var found = -1
+            while (true) {
+                val entry = table[slot]
+                if (entry == -1) break
+                val eBase = unique[entry] * 12
+                var equal = true
+                for (k in 0 until 12) {
+                    if (ints.get(base + k) != ints.get(eBase + k)) { equal = false; break }
+                }
+                if (equal) { found = entry; break }
+                slot = (slot + 1) and mask
+            }
+            if (found == -1) {
+                found = used++
+                unique[found] = v
+                table[slot] = found
+            }
+            remap[v] = found
+        }
+        if (used >= count) return null
+        val compactVerts = ByteBuffer.allocateDirect(used * 48).order(ByteOrder.LITTLE_ENDIAN)
+        val dst = compactVerts.asIntBuffer()
+        for (i in 0 until used) {
+            val srcBase = unique[i] * 12
+            for (k in 0 until 12) dst.put(ints.get(srcBase + k))
+        }
+        compactVerts.position(0).limit(used * 48)
+        return compactVerts to remap
+    }
+
     fun createGeometry(source: PacketSource, g: Geometry): GeometryGpu {
-        val layout = VertexBuffer.Builder().vertexCount(g.vertexCount).bufferCount(1)
+        val rawVerts = source.world.section(g.vertex)
+        val rawIdx = source.world.section(g.index)
+        val compacted = if (!g.paper && g.vertexCount == g.indexCount && g.vertexCount in 6..4096) {
+            compactNonIndexed(rawVerts, rawIdx, g.vertexCount)
+        } else null
+        val vertexCount = compacted?.first?.remaining()?.div(48) ?: g.vertexCount
+        val useShortIndices = vertexCount <= 65535
+        val layout = VertexBuffer.Builder().vertexCount(vertexCount).bufferCount(1)
         val vb = if (g.paper) layout
             .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, g.vertexStride)
             .attribute(VertexBuffer.VertexAttribute.COLOR, 0, VertexBuffer.AttributeType.UBYTE4, 12, g.vertexStride)
@@ -92,13 +170,13 @@ internal class PacketGpuFactory(
             .attribute(VertexBuffer.VertexAttribute.CUSTOM0, 0, VertexBuffer.AttributeType.FLOAT3, 52, 64).build(engine)
         var ib: IndexBuffer? = null
         try {
-            ib = IndexBuffer.Builder().indexCount(g.indexCount).bufferType(IndexBuffer.Builder.IndexType.UINT).build(engine)
+            ib = IndexBuffer.Builder().indexCount(g.indexCount)
+                .bufferType(if (useShortIndices) IndexBuffer.Builder.IndexType.USHORT else IndexBuffer.Builder.IndexType.UINT).build(engine)
             if (g.paper) {
-                val vertices = source.world.section(g.vertex)
-                peakVertexUploadBytes = maxOf(peakVertexUploadBytes, vertices.remaining())
+                peakVertexUploadBytes = maxOf(peakVertexUploadBytes, rawVerts.remaining())
                 vertexUploadChunks++
-                vb.setBufferAt(engine, 0, vertices)
-            } else NativeVertexUploads.upload(source.world.section(g.vertex).asFloatBuffer(), g.vertexCount,
+                vb.setBufferAt(engine, 0, rawVerts)
+            } else NativeVertexUploads.upload((compacted?.first ?: rawVerts).asFloatBuffer(), vertexCount,
                 largeVertices, { stagingDrains++; engine.flushAndWait() }) { offset, data, completion ->
                 if (completion != null) largeUploadChunks++
                 peakVertexUploadBytes = maxOf(peakVertexUploadBytes, data.remaining())
@@ -106,7 +184,21 @@ internal class PacketGpuFactory(
                 vb.setBufferAt(engine, 0, data, offset, data.remaining(),
                     if (completion == null) null else DriverStaging.onDriver, completion)
             }
-            ib.setBuffer(engine, source.world.section(g.index))
+            if (useShortIndices) {
+                val shortBuf = ByteBuffer.allocateDirect(g.indexCount * 2).order(ByteOrder.nativeOrder())
+                val sb = shortBuf.asShortBuffer()
+                if (compacted != null) {
+                    val remap = compacted.second
+                    for (i in 0 until g.indexCount) sb.put(remap[i].toShort())
+                } else {
+                    val srcIdx = rawIdx.asIntBuffer()
+                    for (i in 0 until g.indexCount) sb.put(srcIdx.get(i).toShort())
+                }
+                shortBuf.position(0).limit(g.indexCount * 2)
+                ib.setBuffer(engine, shortBuf)
+            } else {
+                ib.setBuffer(engine, rawIdx)
+            }
             return GeometryGpu(vb, ib)
         } catch (error: Throwable) {
             try { engine.destroyVertexBuffer(vb) } finally { ib?.let { engine.destroyIndexBuffer(it) } }

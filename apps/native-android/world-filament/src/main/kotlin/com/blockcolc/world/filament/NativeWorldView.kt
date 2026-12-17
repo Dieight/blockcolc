@@ -187,7 +187,7 @@ class NativeWorldView(
     private var colorPipeline: NativeColorPipeline? = null
     private var desiredGlassRegions: List<com.blockcolc.world.NativeGlassRegion> = emptyList()
     private var frameQueue: WorldFrameQueue? = null
-    private var gestureChangedCamera = false
+    private var cameraInput = CameraInput.NONE
     private var cameraEntity = 0
     @Volatile private var active = false
     private var failed = false
@@ -461,7 +461,7 @@ class NativeWorldView(
                         frameRequested = false
                         Choreographer.getInstance().removeFrameCallback(this)
                         fences.cancelAllOnSurfaceDetach(engine)
-                        gestureChangedCamera = false
+                        cameraInput = CameraInput.NONE
                         engine?.let { e -> swap?.let { e.destroySwapChain(it) }; swap = null; e.flushAndWait() }
                         frameQueue?.clear()
                     }
@@ -1098,7 +1098,7 @@ class NativeWorldView(
         render.post {
             invalidatePicks()
             fences.cancelAllOnPause(engine)
-            active = false; gestureChangedCamera = false
+            active = false; cameraInput = CameraInput.NONE
             clock.pause(); scenePlayback?.previousFrame = null
             navigation?.pauseOpening(); packets?.pauseRuntime()
             frameRequested = false; Choreographer.getInstance().removeFrameCallback(this)
@@ -1149,64 +1149,73 @@ class NativeWorldView(
             val paper = navigation?.orthographic == true
             if (animated && !cameraDirty && timestamp - lastDrawNs < (if (paper) 41_000_000L else 32_000_000L)) { requestFrame(); return }
             advanceScenePlayback(timestamp)
-            val nightActive = !generatedMode || packets?.hasNightAnimation == true
-            if (animated && clock.advance(timestamp, nightActive)) {
-                packets?.setRuntime(
-                    if (weatherOnly || animalOnly) 0f else clock.seconds,
-                    !weatherOnly && !animalOnly && nightActive,
-                    if (weatherOnly || animalOnly) 0f else clock.cloudSeconds,
-                    if (animalOnly) 0f else clock.weatherElapsedMs.toFloat(),
-                    if (weatherOnly || animalOnly) 0f else clock.cascadeSeconds,
-                    if (weatherOnly || animalOnly) 0f else clock.weatherElapsedMs.toFloat(),
-                    runtimeEnabled && stormMotionAllowed && !weatherOnly && !animalOnly,
-                    waitForCamera = limitHiddenRows && cameraDirty,
-                )
-            }
-            if (animalProbe != null && runtimeEnabled) {
-                val point = packets!!.animalCenter(animalProbe)
-                if ((0..2).any { target[it] != point[it] }) { for (i in 0..2) target[i] = point[i]; cameraDirty = true }
-            }
-            val visibleWindow = NativeViewportWindow.clamped(viewportHeight, presentationTop, if (presentationHeight > 0) presentationHeight else viewportHeight)
-            val visibleAspect = viewportWidth.toDouble() / visibleWindow.height
-            val visibleLogicalHeight = if (viewportHeight > 0) logicalHeight * (visibleWindow.height.toDouble() / viewportHeight) else logicalHeight
-            if (cameraDirty) {
-                project()
-                val eye = doubleArrayOf(target[0] + radius * cos(pitch) * sin(azimuth), target[1] + radius * sin(pitch), target[2] + radius * cos(pitch) * cos(azimuth))
-                packets?.selectLod(eye, target, fov, logicalHeight)
-                packets?.updateWeather(eye, target, fov, visibleAspect, frame.near, frame.far, visibleLogicalHeight)
-            }
-            packets?.advanceAnimals(
-                timestamp,
-                doubleArrayOf(target[0] + radius * cos(pitch) * sin(azimuth), target[1] + radius * sin(pitch), target[2] + radius * cos(pitch) * cos(azimuth)),
-                target, fov, visibleAspect,
-                if (paper) .1 - orthographicEyeOffset else frame.near,
-                frame.far, runtimeEnabled && stormMotionAllowed && !weatherOnly && !colorProbe, paper,
-            )
-            packets?.updateLightning(clock.weatherElapsedMs, sceneDistance(), fov, visibleLogicalHeight, runtimeEnabled && stormMotionAllowed && !weatherOnly && !animalOnly && !colorProbe)
-            val viewRadius = radius + orthographicEyeOffset
-            val horizontal = viewRadius * cos(pitch)
-            c.lookAt(target[0] + horizontal * sin(azimuth), target[1] + viewRadius * sin(pitch), target[2] + horizontal * cos(azimuth), target[0], target[1], target[2], 0.0, 1.0, 0.0)
-            packets?.moveSky(target[0] + horizontal * sin(azimuth), target[1] + viewRadius * sin(pitch), target[2] + horizontal * cos(azimuth), frame.skyRadius)
             val cached = lightingRig.prepareDirectionalShadows(e, currentInterior != null, generatedPost?.bloom == true)
-            // Only the active generation may publish to the world view.
-            packets?.publishFrameEnvironment()
-            if (limitHiddenRows) {
-                val band = packets?.panoramaBand(cached && currentInterior == null, target,
-                    radius, fov, visibleAspect, frame.near, frame.far,
-                    opening = openingPlaying && navigation?.openingActive == true && !gestureChangedCamera,
-                ) ?: SettlementDraws.NEAR
-                if (settlementBand != band) {
-                    v.setVisibleLayers(SettlementDraws.BANDS, band)
-                    settlementBand = band
-                }
-            }
-            // Preserve interactive admission. Allow the primed camera glide
-            // to use the same bounded queue even without a cached sun.
-            val moving = (cached && gestureChangedCamera) ||
+            // Keep the opening glide and direct manipulation on the bounded queue.
+            // A rejected orbit draw retains the newest camera for the next callback
+            // without wasting per-frame simulation, uniform uploads, or animal updates.
+            val moving = (cached && cameraInput != CameraInput.NONE) ||
                 (openingPlaying && limitHiddenRows && normalView)
             if (moving && frameQueue == null) frameQueue = WorldFrameQueue(e)
             val accepted = r.beginFrame(chain, timestamp)
-            if (accepted || (moving && frameQueue?.canContinueMotion == true)) {
+            if (accepted || (moving && frameQueue?.canContinueMotion == true &&
+                    cameraInput.allowOverride(normalView, openingPlaying, navigation?.transitionActive == true))) {
+                val nightActive = !generatedMode || packets?.hasNightAnimation == true
+                if (animated && clock.advance(timestamp, nightActive)) {
+                    packets?.setRuntime(
+                        if (weatherOnly || animalOnly) 0f else clock.seconds,
+                        !weatherOnly && !animalOnly && nightActive,
+                        if (weatherOnly || animalOnly) 0f else clock.cloudSeconds,
+                        if (animalOnly) 0f else clock.weatherElapsedMs.toFloat(),
+                        if (weatherOnly || animalOnly) 0f else clock.cascadeSeconds,
+                        if (weatherOnly || animalOnly) 0f else clock.weatherElapsedMs.toFloat(),
+                        runtimeEnabled && stormMotionAllowed && !weatherOnly && !animalOnly,
+                        waitForCamera = limitHiddenRows && cameraDirty,
+                    )
+                }
+                if (animalProbe != null && runtimeEnabled) {
+                    val point = packets!!.animalCenter(animalProbe)
+                    if ((0..2).any { target[it] != point[it] }) { for (i in 0..2) target[i] = point[i]; cameraDirty = true }
+                }
+                val visibleWindow = NativeViewportWindow.clamped(viewportHeight, presentationTop, if (presentationHeight > 0) presentationHeight else viewportHeight)
+                val visibleAspect = viewportWidth.toDouble() / visibleWindow.height
+                val visibleLogicalHeight = if (viewportHeight > 0) logicalHeight * (visibleWindow.height.toDouble() / viewportHeight) else logicalHeight
+                val cosPitch = cos(pitch)
+                val sinAz = sin(azimuth)
+                val cosAz = cos(azimuth)
+                val eyeX = target[0] + radius * cosPitch * sinAz
+                val eyeY = target[1] + radius * sin(pitch)
+                val eyeZ = target[2] + radius * cosPitch * cosAz
+                if (cameraDirty) {
+                    project()
+                    val eye = doubleArrayOf(eyeX, eyeY, eyeZ)
+                    packets?.selectLod(eye, target, fov, logicalHeight)
+                    packets?.updateWeather(eye, target, fov, visibleAspect, frame.near, frame.far, visibleLogicalHeight)
+                }
+                packets?.advanceAnimals(
+                    timestamp,
+                    doubleArrayOf(eyeX, eyeY, eyeZ),
+                    target, fov, visibleAspect,
+                    if (paper) .1 - orthographicEyeOffset else frame.near,
+                    frame.far, runtimeEnabled && stormMotionAllowed && !weatherOnly && !colorProbe, paper,
+                    planningBudgetNs = if (cameraInput != CameraInput.NONE) 350_000L else 2_000_000L,
+                )
+                packets?.updateLightning(clock.weatherElapsedMs, sceneDistance(), fov, visibleLogicalHeight, runtimeEnabled && stormMotionAllowed && !weatherOnly && !animalOnly && !colorProbe)
+                val viewRadius = radius + orthographicEyeOffset
+                val horizontal = viewRadius * cosPitch
+                c.lookAt(target[0] + horizontal * sinAz, target[1] + viewRadius * sin(pitch), target[2] + horizontal * cosAz, target[0], target[1], target[2], 0.0, 1.0, 0.0)
+                packets?.moveSky(target[0] + horizontal * sinAz, target[1] + viewRadius * sin(pitch), target[2] + horizontal * cosAz, frame.skyRadius)
+                // Only the active generation may publish to the world view.
+                packets?.publishFrameEnvironment()
+                if (limitHiddenRows) {
+                    val band = packets?.panoramaBand(cached && currentInterior == null, target,
+                        radius, fov, visibleAspect, frame.near, frame.far,
+                        opening = openingPlaying && navigation?.openingActive == true && cameraInput == CameraInput.NONE,
+                    ) ?: SettlementDraws.NEAR
+                    if (settlementBand != band) {
+                        v.setVisibleLayers(SettlementDraws.BANDS, band)
+                        settlementBand = band
+                    }
+                }
                 lightingRig.directionalShadows?.draw(r)
                 colorPipeline?.draw(r) ?: r.render(v); r.endFrame()
                 val stage = scenePlayback?.stage
@@ -1216,7 +1225,7 @@ class NativeWorldView(
                     if (stage == SceneMotion.CONTACT) constructionContactFrames++
                 }
                 if (cached || moving) frameQueue?.submitted()
-                cameraDirty = false; gestureChangedCamera = false; lastDrawNs = timestamp
+                cameraDirty = false; cameraInput = CameraInput.NONE; lastDrawNs = timestamp
                 if (openingPlaying && navigation?.openingActive != true) {
                     openingPlaying = false; openingFinished?.let { main.post(it) }; openingFinished = null
                 }
@@ -1298,10 +1307,13 @@ class NativeWorldView(
                 density = resources.displayMetrics.density.toDouble(),
                 visibleBottom = visibleBottom,
                 requestDisallowIntercept = { parent?.requestDisallowInterceptTouchEvent(it) },
-                onResetGestureFlag = { if (optimizeRendering) render.post { gestureChangedCamera = false } },
+                onResetGestureFlag = { if (optimizeRendering) render.post { cameraInput = CameraInput.NONE } },
                 onCameraMoved = { onCameraMoved?.invoke() },
                 onPinch = { before, current, delta -> render.post { moveCamera { pinch(before, current, delta) } } },
-                onDrag = { dx, dy -> render.post { moveCamera { if (plannerMode && plannerPanMode) panGround(dx, dy) else drag(dx, dy) } } },
+                onDrag = { dx, dy -> render.post {
+                    if (plannerMode && plannerPanMode) moveCamera { panGround(dx, dy) }
+                    else moveCamera(CameraInput.ORBIT) { drag(dx, dy) }
+                } },
                 onTap = { x, y -> onWorldTap?.invoke(); render.post { if (!closed && active && !failed) queryPick(x, y) } },
                 onPerformClick = { performClick() },
             )
@@ -1319,11 +1331,11 @@ class NativeWorldView(
         ) || super.onTouchEvent(event)
     }
 
-    private inline fun moveCamera(action: NativeWorldNavigation.() -> Unit) {
+    private inline fun moveCamera(input: CameraInput = CameraInput.DIRECT, action: NativeWorldNavigation.() -> Unit) {
         if (closed || failed) return
         val current = navigation ?: return
         current.action()
-        gestureChangedCamera = true
+        cameraInput = input
         invalidatePicks(); cameraDirty = true; requestFrame()
     }
 

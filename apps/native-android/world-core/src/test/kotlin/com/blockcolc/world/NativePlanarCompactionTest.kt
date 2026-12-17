@@ -344,4 +344,49 @@ class NativePlanarCompactionTest {
         assertEquals(singleGrass.indices()!!.remaining() / 3, chunkTris)
         assertEquals(cells * 4.0, chunkArea, 1e-3)
     }
+
+    @Test fun cliffMergingPreservesAreaNormalsUvsAndReducesValleySides() {
+        val valley = SteppedTerrain.generate(
+            emptyList(), emptyList(), emptyList(),
+            options = TerrainOptions(WorldEnvironment.VALLEY, "cliff-merge-check"),
+        )
+        val unmerged = NativePlanarGeometry.terrainChunks(valley, compactOpaqueTops = true, mergeCliffs = false)
+        val merged = NativePlanarGeometry.terrainChunks(valley, compactOpaqueTops = true, mergeCliffs = true)
+        fun sideMetrics(chunks: List<NativePlanarGeometry.TerrainChunk>): Pair<Int, Double> {
+            var tris = 0
+            var area = 0.0
+            for (c in chunks) if (c.side) {
+                val g = c.geometry
+                val p = g.positions()
+                val n = g.normals()
+                val uv = g.textureCoordinates()!!
+                val ix = g.indices()!!
+                repeat(g.vertexCount) { i ->
+                    assertEquals(0f, n[i * 3 + 1], 1e-5f)
+                    val alongZ = kotlin.math.abs(n[i * 3]) > 0.5f
+                    if (alongZ || kotlin.math.abs(n[i * 3 + 2]) > 0.5f) {
+                        val expectedU = p[i * 3 + if (alongZ) 2 else 0] / 4f
+                        val expectedV = p[i * 3 + 1] / 4f
+                        assertEquals(expectedU, uv[i * 2], 1e-4f)
+                        assertEquals(expectedV, uv[i * 2 + 1], 1e-4f)
+                    }
+                }
+                while (ix.hasRemaining()) {
+                    val a = ix.get(); val b = ix.get(); val d = ix.get()
+                    val ax = p[3 * a].toDouble(); val ay = p[3 * a + 1].toDouble(); val az = p[3 * a + 2].toDouble()
+                    val bx = p[3 * b].toDouble() - ax; val by = p[3 * b + 1].toDouble() - ay; val bz = p[3 * b + 2].toDouble() - az
+                    val cx = p[3 * d].toDouble() - ax; val cy = p[3 * d + 1].toDouble() - ay; val cz = p[3 * d + 2].toDouble() - az
+                    val nx = by * cz - bz * cy; val ny = bz * cx - bx * cz; val nz = bx * cy - by * cx
+                    area += 0.5 * kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
+                    tris++
+                }
+            }
+            return tris to area
+        }
+        val (uTris, uArea) = sideMetrics(unmerged)
+        val (mTris, mArea) = sideMetrics(merged)
+        assertEquals(uArea, mArea, 1e-2)
+        assertTrue("Expected merged cliffs ($mTris) < unmerged ($uTris)", mTris < uTris)
+        println("VALLEY_CLIFF_MERGE: $uTris -> $mTris tris (-${"%.1f".format(100.0 * (uTris - mTris) / uTris)}%)")
+    }
 }

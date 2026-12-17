@@ -149,4 +149,50 @@ class AnimalNavigationTest {
         world.replaceOwner("a",emptyList())
         assertEquals(b,world.query(area))
     }
+    @Test fun fineSpatialGridMatchesGroundCallbackOnDenseBuildingBins() {
+        val surfaces = buildList {
+            for (gx in -12 until 12) for (gz in -12 until 12) {
+                add(AnimalSurface(gx * 2.0, gx * 2.0 + 2.0, gz * 2.0, gz * 2.0 + 2.0, 0.0, water = gx == 6, grass = gx != 6))
+            }
+        }
+        val solids = buildList {
+            var id = 0
+            for (x in 0 until 8) for (z in 0 until 8) for (y in 0 until 6) {
+                if ((x + z + y) % 3 == 0) {
+                    add(AnimalSolid("b:${id++}", "b:1", x.toDouble(), x + 1.0, y.toDouble(), y + 1.0, z.toDouble(), z + 1.0))
+                }
+            }
+            add(AnimalSolid("wide:0", "wide", -20.0, 20.0, 4.0, 5.0, -20.0, 20.0))
+        }
+        val index = AnimalSurfaceIndex(surfaces)
+        val bounds = AnimalBounds(-24.0, 24.0, -24.0, 24.0)
+        val groundFn: (AnimalBounds) -> List<AnimalSolid> = { b ->
+            index.query(b).mapIndexed { i, s -> AnimalSolid("ground:$i", "ground", s.minX, s.maxX, -2048.0, s.top, s.minZ, s.maxZ, s.water) }
+        }
+        val fast = AnimalCollisionWorld(bounds, solids, ground = groundFn, strictSourceOverlap = true, surfaceIndex = index)
+        val ref = AnimalCollisionWorld(bounds, solids, ground = groundFn, strictSourceOverlap = true)
+        val rng = java.util.Random(42)
+        for (body in AnimalBodies.all) {
+            repeat(200) {
+                val x = rng.nextDouble() * 20.0 - 4.0
+                val z = rng.nextDouble() * 20.0 - 4.0
+                val y = (rng.nextInt(7)).toDouble()
+                val pt = AnimalPoint(x, y, z)
+                assertEquals("clear $pt", ref.clear(pt, body), fast.clear(pt, body))
+                assertEquals("supported $pt", ref.supported(pt, body), fast.supported(pt, body))
+                assertEquals("floors $x,$z", ref.floors(x, z, body), fast.floors(x, z, body))
+            }
+        }
+        fast.replaceOwner("b:1", emptyList())
+        ref.replaceOwner("b:1", emptyList())
+        fast.replaceOwner("wide", emptyList())
+        ref.replaceOwner("wide", emptyList())
+        repeat(100) {
+            val x = rng.nextDouble() * 16.0 - 2.0
+            val z = rng.nextDouble() * 16.0 - 2.0
+            val pt = AnimalPoint(x, 0.0, z)
+            assertEquals(ref.clear(pt, AnimalBodies.SHEEP), fast.clear(pt, AnimalBodies.SHEEP))
+            assertEquals(ref.supported(pt, AnimalBodies.SHEEP), fast.supported(pt, AnimalBodies.SHEEP))
+        }
+    }
 }

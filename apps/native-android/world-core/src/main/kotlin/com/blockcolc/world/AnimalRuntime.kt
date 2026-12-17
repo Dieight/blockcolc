@@ -85,23 +85,42 @@ class NativeAnimalRuntime(input:AnimalHabitatInput,val initial:AnimalInitialStat
     }
     val community=NativeAnimalCommunity(habitat,initial.seed,agents,initial.sequence,initial.time,habitat.dailyLife)
     val rig=AnimalRig(paper)
+    private companion object {
+        val movingActivities = setOf("walk", "swim", "jump", "takeoff", "fly", "land")
+    }
     private var lastAt=0L;private var lastFrame=0L;private var lastPose=0L
-    private var visible=emptySet<Int>()
+    private var visible=mutableSetOf<Int>()
+    private var scratchVisible=mutableSetOf<Int>()
     private val births=initial.agents.associate{it.id to (it.position to it.heading)}
     private val suppressed=mutableSetOf<Int>()
     var updates=0;private set
     var planningMaxNs=0L;private set
     var ownerReplacements=0;private set
     fun pause(){lastAt=0;lastFrame=0;community.suspend()}
-    fun advance(nowNs:Long,camera:AnimalCamera,motion:Boolean):Boolean {
+    fun isDue(nowNs:Long):Boolean=lastFrame==0L||nowNs-lastFrame>=(if(paper)45_000_000L else 31_000_000L)
+    fun advance(nowNs:Long,camera:AnimalCamera,motion:Boolean,planningBudgetNs:Long=2_000_000L):Boolean {
         require(nowNs>0);if(lastFrame>0&&nowNs-lastFrame<(if(paper)45_000_000 else 31_000_000))return false
         val dt=if(lastAt>0)((nowNs-lastAt)/1e9).coerceIn(0.0,.12)else 0.0;lastAt=nowNs;lastFrame=nowNs
-        val next=community.agents.filter{it.id !in suppressed&&camera.visible(it)}.map{it.id}.toSet();val changed=next!=visible;visible=next
-        val responding=community.agents.any{it.response>0||it.ripple>0}
+        scratchVisible.clear()
+        for(i in 0 until community.agents.size){
+            val a=community.agents[i]
+            if(a.id !in suppressed&&camera.visible(a))scratchVisible.add(a.id)
+        }
+        val changed=scratchVisible!=visible
+        if(changed){val tmp=visible;visible=scratchVisible;scratchVisible=tmp}
+        var responding=false
+        for(i in 0 until community.agents.size){
+            val a=community.agents[i]
+            if(a.response>0||a.ripple>0){responding=true;break}
+        }
         if(!motion&&!responding&&!changed&&updates>0)return false
         community.update(dt,motion,visible,activityScale)
-        if(motion){val began=System.nanoTime();community.pumpPlanning();planningMaxNs=max(planningMaxNs,System.nanoTime()-began)}
-        val moving=community.agents.any{it.id in visible&&it.activity in setOf("walk","swim","jump","takeoff","fly","land")}
+        if(motion){val began=System.nanoTime();community.pumpPlanning(planningBudgetNs);planningMaxNs=max(planningMaxNs,System.nanoTime()-began)}
+        var moving=false
+        for(i in 0 until community.agents.size){
+            val a=community.agents[i]
+            if(a.id in visible&&a.activity in movingActivities){moving=true;break}
+        }
         if(!changed&&!responding&&!moving&&lastPose>0&&nowNs-lastPose<180_000_000)return false
         rig.update(community.agents,community.time,visible,paper&&camera.orthographic&&camera.distance>110);lastPose=nowNs;updates++;return true
     }
@@ -138,7 +157,7 @@ class NativeAnimalRuntime(input:AnimalHabitatInput,val initial:AnimalInitialStat
                 }}
             }
         }
-        lastPose=0;visible=emptySet()
+        lastPose=0;visible.clear()
         // Source searches cancel on revision changes; unrelated cached columns
         // keep their local bin stamps. Do not replace the habitat or population.
     }

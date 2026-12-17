@@ -45,4 +45,45 @@ object NativePrecipitationGeometry {
         }
         return AttributeBlockGeometry(positions.toFloatArray(),normals.toFloatArray(),uv.toFloatArray(),index=indices.toIntArray())
     }
+
+    /** Lean open-ended 3-sided tapered prism for unlit rain streaks (6 verts /
+     * 18 indices vs 28 verts / 48 indices) and 24-vert indexed cuboid for snow.
+     * Sub-pixel cylinder caps contribute zero visible coverage at all angles. */
+    fun compact(snow:Boolean,visualIntensity:Double):BlockGeometry {
+        require(visualIntensity.isFinite()&&visualIntensity in 0.0..1.0)
+        if(snow){
+            val cube=CuboidGeometry.create(.36,.22,.36)
+            val corners=intArrayOf(0,1,2,4)
+            val triangle=intArrayOf(0,1,2,1,3,2)
+            fun attribute(source:java.nio.FloatBuffer,width:Int)=FloatArray(24*width){index->
+                val vertex=index/width
+                source.get((vertex/4*6+corners[vertex%4])*width+index%width)
+            }
+            return AttributeBlockGeometry(attribute(cube.positions(),3),attribute(cube.normals(),3),
+                attribute(checkNotNull(cube.textureCoordinates()),2),
+                index=IntArray(36){at->at/6*4+triangle[at%6]})
+        }
+        val bottom=.022+visualIntensity*.013;val top=bottom*.32;val height=1.02+visualIntensity*.96;val half=height/2
+        val positions=FloatArray(18);val normals=FloatArray(18);val uv=FloatArray(12);val indices=IntArray(18)
+        val slope=(bottom-top)/height
+        var vi=0
+        for(y in 0..1){
+            val v=y.toDouble();val radius=v*(bottom-top)+top
+            for(x in 0..2){
+                val u=x/3.0;val theta=u*PI*2;val s=sin(theta);val c=cos(theta);val inv=1/sqrt(s*s+slope*slope+c*c)
+                positions[vi*3]=(radius*s).toFloat();positions[vi*3+1]=(-v*height+half).toFloat();positions[vi*3+2]=(radius*c).toFloat()
+                normals[vi*3]=(s*inv).toFloat();normals[vi*3+1]=(slope*inv).toFloat();normals[vi*3+2]=(c*inv).toFloat()
+                uv[vi*2]=u.toFloat();uv[vi*2+1]=(1-v).toFloat()
+                vi++
+            }
+        }
+        var ii=0
+        for(x in 0..2){
+            val next=(x+1)%3
+            val a=x;val b=x+3;val c=next+3;val d=next
+            indices[ii++]=a;indices[ii++]=b;indices[ii++]=d
+            indices[ii++]=b;indices[ii++]=c;indices[ii++]=d
+        }
+        return AttributeBlockGeometry(positions,normals,uv,index=indices)
+    }
 }

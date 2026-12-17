@@ -82,7 +82,7 @@ class NativePrecipitationCompiler {
                 transparent=true,opacity=if(snow).96f else (.42+visual*.35).toFloat(),depthWrite=false,fog=false,
                 side=if(paper)NativeFaceSide.DOUBLE else NativeFaceSide.FRONT,
                 surface=SurfaceCoverage(SurfaceEffects.NONE,listOf("source-precipitation-v3"),emptyList(),SurfaceOptics(precipitation=runtime.descriptor)))
-            val geometry=if(paper)NativePrecipitationGeometry.paper(snow,visual)else NativePrecipitationGeometry.create(snow,visual)
+            val geometry=if(paper)NativePrecipitationGeometry.paper(snow,visual)else NativePrecipitationGeometry.compact(snow,visual)
             builder.add(geometry,material,FloatBuffer.wrap(matrices),aux=FloatBuffer.wrap(auxiliary),castShadow=false,receiveShadow=false)
         }
         val result=NativePrecipitationPrepared(key,builder.build(cancelled),capacity);checkpoint();cached=result;return result

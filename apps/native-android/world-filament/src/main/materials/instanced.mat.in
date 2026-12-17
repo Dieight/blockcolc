@@ -72,8 +72,44 @@ vertex {
         material.sourcePosition = getPosition();
         material.sourceAtlas = float4(0.0);
         @SOURCE_NORMAL@
+        // Bit 64 = single identity instance with white tint, no aux, no construction
+        // (terrain, roads, baked static voxel meshes): skip all 6 RGBA32F texelFetches.
+        if ((materialParams.vertexFlags & 64) != 0) {
+            material.worldPosition = getWorldFromModelMatrix() * getPosition();
+            @IDENTITY_NORMAL@
+            material.color = (materialParams.vertexFlags & 2) != 0 ? material.color : float4(1.0);
+            float3 uv = float3(material.uv0, 1.0);
+            material.uv0 = float2(dot(materialParams.uvRowU, uv), dot(materialParams.uvRowV, uv));
+            if ((materialParams.vertexFlags & 1) != 0) { material.uv0.y = 1.0 - material.uv0.y; }
+            return;
+        }
         int row = int(getInstanceIndex());
         float4 auxiliary = texelFetch(materialParams_instanceData, ivec2(5, row), 0);
+        #ifndef BLOCKCOLC_CACHED_SHADOW
+        // Bit 256 = identity translation-only white precipitation instance:
+        // transform[3] cancels out in the precipitation path, saving 5 texelFetches/vertex.
+        if ((materialParams.motionKind == 2 || materialParams.motionKind == 3) && (materialParams.vertexFlags & 256) != 0) {
+            float4 localPos = getPosition();
+            if (materialParams.motionKind == 3) localPos.xyz *= materialParams.motionData[1].x * (0.65 + auxiliary.x * 0.9);
+            else localPos.xz *= materialParams.motionData[1].x;
+            float elapsed = materialParams.motionData[0].x + texelFetch(materialParams_runtimeData, ivec2(0), 0).a;
+            vec3 p = localPos.xyz;
+            p.xz += materialParams.motionData[1].yz + auxiliary.yz * materialParams.motionData[2].xy;
+            if (materialParams.motionKind == 3) {
+                float drift = auxiliary.x * 6.28318530718 + elapsed * 0.00055;
+                p.x += sin(drift) * 1.35; p.z += cos(drift * 0.72) * 0.8;
+            }
+            vec2 groundUv = clamp((p.xz - materialParams.motionData[2].zw) / materialParams.motionData[3].xy, vec2(0.0), vec2(1.0));
+            float groundY = textureLod(materialParams_weatherGround, groundUv, 0.0).r;
+            float fall = materialParams.motionKind == 3 ? 0.00022 : 0.00078 * materialParams.motionData[0].w;
+            p.y += groundY + materialParams.motionData[0].y + fract(auxiliary.x - elapsed * fall) * materialParams.motionData[0].z;
+            material.sourcePosition.w = auxiliary.w < materialParams.motionData[3].z ? 1.0 : 0.0;
+            if (material.sourcePosition.w < 0.5) p = vec3(0.0);
+            material.worldPosition = getWorldFromModelMatrix() * vec4(p, 1.0);
+            material.color = float4(1.0);
+            return;
+        }
+        #endif
         if (materialParams.motionKind == 0 && auxiliary.x >= 524288.0 && auxiliary.x < 786432.0 &&
                 all(equal(materialParams.constructionHeights, vec4(0.0)))) {
             int faces = (int(auxiliary.x) - 524288) >> 12;
@@ -257,7 +293,7 @@ fragment {
     precision highp float;
     // Pinned-engine adapter: evaluate the existing BRDF once before the source
     // face multiplier / linear fog. Explicitly compile-check on engine upgrades.
-    vec4 evaluateMaterial(const MaterialInputs inputMaterial);
+    @EVALUATE_MATERIAL_DECL@
     // Keep controls and unbound materials on their original parameters.
     // NativeFrameLighting supplies all four vectors in the world view.
     bool bcFrameSurface() { return (materialParams.vertexFlags & 32) != 0; }
@@ -284,39 +320,17 @@ fragment {
         float fresnel = 0.18 + 0.82 * pow(1.0 - abs(dot(-incident, normal)), 3.0);
         return bcNightSky(reflected) * reflective * fresnel * 1.8 * materialParams.skyGain;
     }
-    float3 sourceFinish(float3 premultiplied, float alpha, float fogFactor) {
-        float policy = materialParams.nativeSkyData[2].w;
-        if (policy > 0.5) {
-            float3 color = premultiplied / max(alpha, 0.000001);
-            if (policy < 1.5) color = bcSourceACES(color, bcFrameSurface() ? getMaterialGlobal1().w : materialParams.nativeSkyData[1].w);
-            color = bcSourceOETF(color);
-            // Three's refreshFogUniforms uses getUnlitUniformColorSpace:
-            // the default framebuffer receives encoded fog uniforms too.
-            // Offscreen rendering keeps both fragment and fog colour linear.
-            return mix(color, bcSourceOETF(bcFrameFog()), fogFactor) * alpha;
-        }
-        return mix(premultiplied, bcFrameFog() * alpha, fogFactor);
-    }
+    @SOURCE_FINISH@
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
-        if (materialParams.motionKind >= 2 && materialParams.motionKind <= 4 && variable_sourcePosition.w < 0.5) discard;
+        @OPAQUE_DISCARD@
         float4 sampledBase = texture(materialParams_baseMap, getUV0());
         if (materialParams.motionKind == 6) sampledBase = mix(sampledBase, texture(materialParams_baseMap, variable_sourceAtlas.xy), variable_sourceAtlas.z);
         float4 base = materialParams.baseColor * getColor() * sampledBase;
         float4 projection = texelFetch(materialParams_runtimeData, ivec2(1, 0), 0);
-        if (materialParams.motionKind == 5) {
-            // Exact source valley curtain patch. Its UV is the original
-            // across / height pair, and visible time has its own 250ms cap.
-            float elapsed = materialParams.motionData[0].x + projection.r;
-            float2 cell = floor(float2(getUV0().x * 5.0, (getUV0().y + elapsed * 3.8) * 3.0));
-            float streak = fract(sin(dot(cell, float2(12.9898,78.233))) * 43758.5453);
-            base.rgb *= mix(0.72, 1.42, step(0.68, streak));
-        }
-        if (materialParams.distanceOpacity) {
-            float cameraDistance = length((getViewFromWorldMatrix() * float4(getWorldPosition(), 1.0)).xyz);
-            base.a = mix(base.a, 1.0, smoothstep(24.0, 60.0, cameraDistance));
-        }
-        if (base.a < materialParams.alphaCutoff) discard;
+        @CASCADE_CODE@
+        @DISTANCE_OPACITY@
+        @ALPHA_TEST_DISCARD@
         vec2 cover = materialParams.nativeSkyData[0].w == 0.0 ? materialParams.nativeSkyData[0].xy : vec2(0.0);
         BcWeatherFinish weather = bcWeatherSurface(bcSeason(base.rgb, materialParams.nativeSkyData[0].w == 0.0 ? materialParams.nativeSkyData[3] : vec4(0.0)), variable_sourceNormal.y, cover,
             vec4(materialParams.nativeSkyData[1].xy, materialParams.nativeSkyData[2].xy));
@@ -346,34 +360,29 @@ fragment {
         }
         #endif
         material.baseColor = base;
-        if (materialParams.skyBackdrop != 0) {
-            material.baseColor.rgb += materialParams.skyBackdrop == 2
-                ? bcFloatingNightSky(variable_sourcePosition.xyz) : bcNightSky(variable_sourcePosition.xyz);
-        }
+        @SKY_BACKDROP@
         @LIGHTING@
         float facing = smoothstep(-0.45, 0.75,
             dot(normalize(variable_sourceNormal.xyz), bcFrameSurface() ? getMaterialGlobal0().xyz : materialParams.effectDirection));
         float3 tint = mix(materialParams.effectShadowTint, bcFrameSurface() ? getMaterialGlobal1().xyz : materialParams.effectLightTint, facing);
         float brightness = mix(0.84, 1.05, facing);
-        float3 axis = abs(variable_sourcePosition.xyz);
-        float secondAxis = axis.x + axis.y + axis.z
-            - min(axis.x, min(axis.y, axis.z)) - max(axis.x, max(axis.y, axis.z));
+        float secondAxis;
+        if ((materialParams.vertexFlags & 128) != 0) {
+            // Baked unit-cube faces carry [0,1]^2 UVs matching local [-0.5,0.5]^2 face coordinates.
+            float2 d = abs(getUV0() - float2(0.5));
+            secondAxis = max(d.x, d.y);
+        } else {
+            float3 axis = abs(variable_sourcePosition.xyz);
+            secondAxis = axis.x + axis.y + axis.z
+                - min(axis.x, min(axis.y, axis.z)) - max(axis.x, max(axis.y, axis.z));
+        }
         float edge = smoothstep(0.39, 0.475, secondAxis);
         float3 multiplier = mix(float3(1.0), tint * brightness, materialParams.effectStrength)
             * (1.0 - edge * materialParams.effectEdgeStrength);
-        material.postLightingColor = float4(multiplier, 1.0);
         float fogDepth = -(getViewFromWorldMatrix() * float4(getWorldPosition(), 1.0)).z;
         float2 fogRange = projection.a > 0.5 ? projection.gb : materialParams.fogRange;
         float fogFactor = materialParams.fogEnabled
             ? smoothstep(fogRange.x, fogRange.y, fogDepth) : 0.0;
-        // Engine depth/picking variants have no BRDF evaluator. They need only
-        // the original alpha, not scene color or fog. Ambient-only lit color
-        // is explicitly refused by the current source capability check.
-        @FOG_VARIANT_BEGIN@
-        if (fogFactor > 0.0 || materialParams.nativeSkyData[2].w > 0.5) {
-            @FOG_EVALUATION@
-            material.postLightingColor = float4(1.0);
-        }
-        @FOG_VARIANT_END@
+        @FOG_BLOCK@
     }
 }

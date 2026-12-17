@@ -10,9 +10,9 @@ data class AnimalSurface(override val minX:Double,override val maxX:Double,overr
 /** Compressed 8-block terrain index, same inclusive bin/input ordering as
  * source. It retains numeric rows rather than a per-coordinate history. */
 class AnimalSurfaceIndex(surfaces:List<AnimalSurface>) {
-    private val source=java.util.Collections.unmodifiableList(surfaces.toList())
-    private var minX=0;private var minZ=0;private var width=0;private var height=0
-    private val offsets:IntArray;private val rows:IntArray
+    internal val source=java.util.Collections.unmodifiableList(surfaces.toList())
+    internal var minX=0;internal var minZ=0;internal var width=0;internal var height=0
+    internal val offsets:IntArray;internal val rows:IntArray
     val byteSize:Long get()=source.size*48L+offsets.size*4L+rows.size*4L
     init {
         require(source.size<=500000)
@@ -43,6 +43,34 @@ class AnimalSurfaceIndex(surfaces:List<AnimalSurface>) {
             if(s.minX<b.maxX&&s.maxX>b.minX&&s.minZ<b.maxZ&&s.maxZ>b.minZ)found+=s
         }}
         return found
+    }
+
+    /** Zero-allocation overlap scan with identical bin/overlap semantics to query(). */
+    internal inline fun forEachOverlap(
+        bMinX: Double, bMaxX: Double, bMinZ: Double, bMaxZ: Double,
+        action: (AnimalSurface) -> Boolean,
+    ) {
+        if (!bMinX.isFinite() || !bMaxX.isFinite() || !bMinZ.isFinite() || !bMaxZ.isFinite() ||
+            bMinX >= bMaxX || bMinZ >= bMaxZ || source.isEmpty()) return
+        val x0 = max(0, floor(bMinX / 8).toInt() - minX)
+        val x1 = min(width - 1, floor(bMaxX / 8).toInt() - minX)
+        val z0 = max(0, floor(bMinZ / 8).toInt() - minZ)
+        val z1 = min(height - 1, floor(bMaxZ / 8).toInt() - minZ)
+        val multi = x0 != x1 || z0 != z1
+        for (z in z0..z1) for (x in x0..x1) {
+            val bin = z * width + x
+            for (i in offsets[bin] until offsets[bin + 1]) {
+                val s = source[rows[i]]
+                if (multi) {
+                    val sx0 = max(x0, floor(s.minX / 8).toInt() - minX)
+                    val sz0 = max(z0, floor(s.minZ / 8).toInt() - minZ)
+                    if (x != sx0 || z != sz0) continue
+                }
+                if (s.minX < bMaxX && s.maxX > bMinX && s.minZ < bMaxZ && s.maxZ > bMinZ) {
+                    if (!action(s)) return
+                }
+            }
+        }
     }
 }
 
@@ -101,7 +129,7 @@ class NativeAnimalHabitat(input:AnimalHabitatInput,override val bounds:AnimalBou
     // which uses strict overlap rather than the navigator's indexed-solid EPS.
     // Preserve that boundary contract when moving them to native owner bins.
     override val world=AnimalCollisionWorld(bounds,ground={b->index.query(b).mapIndexed{i,s->
-        AnimalSolid(groundIds.getOrElse(i){"ground:$i"},"ground",s.minX,s.maxX,-2048.0,s.top,s.minZ,s.maxZ,s.water)}},strictSourceOverlap=true)
+        AnimalSolid(groundIds.getOrElse(i){"ground:$i"},"ground",s.minX,s.maxX,-2048.0,s.top,s.minZ,s.maxZ,s.water)}},strictSourceOverlap=true,surfaceIndex=index)
     val dailyLife = AnimalDailyLife(this)
     init {
         for ((owner, solids) in input.solids.groupBy { it.owner }) {
@@ -109,20 +137,28 @@ class NativeAnimalHabitat(input:AnimalHabitatInput,override val bounds:AnimalBou
             dailyLife.replace(owner, solids)
         }
     }
-    fun hasGrass(p: AnimalPoint) = index.query(AnimalBounds(p.x-.1,p.x+.1,p.z-.1,p.z+.1))
-        .any { it.grass && abs(it.top - p.y) < .1 }
+    fun hasGrass(p: AnimalPoint): Boolean {
+        var found = false
+        index.forEachOverlap(p.x - .1, p.x + .1, p.z - .1, p.z + .1) { s ->
+            if (s.grass && abs(s.top - p.y) < .1) { found = true; false } else true
+        }
+        return found
+    }
     override fun waterAt(x:Double,z:Double):Double? {
-        val near=index.query(AnimalBounds(x-.01,x+.01,z-.01,z+.01));var water=Double.NEGATIVE_INFINITY;var land=Double.NEGATIVE_INFINITY
-        for(s in near)if(x>=s.minX&&x<=s.maxX&&z>=s.minZ&&z<=s.maxZ){if(s.water)water=max(water,s.top)else land=max(land,s.top)}
+        var water=Double.NEGATIVE_INFINITY;var land=Double.NEGATIVE_INFINITY
+        index.forEachOverlap(x-.01,x+.01,z-.01,z+.01){s->
+            if(x>=s.minX&&x<=s.maxX&&z>=s.minZ&&z<=s.maxZ){if(s.water)water=max(water,s.top)else land=max(land,s.top)}
+            true
+        }
         return if(water.isFinite()&&land<water+.01)water else null
     }
-    override fun flightFloor(x:Double,z:Double)=world.query(AnimalBounds(x-.3,x+.3,z-.3,z+.3)).fold(center.y){y,s->max(y,s.maxY)}
+    override fun flightFloor(x:Double,z:Double)=world.maxSolidTop(x-.3,x+.3,z-.3,z+.3,center.y,Double.POSITIVE_INFINITY,ignoreWater=false)
     override fun swimClear(p:AnimalPoint):Boolean {
         val water=waterAt(p.x,p.z)?:return false;if(p.y>water-.04||p.y<water-1.7)return false
         if(waterAt(p.x-.32,p.z-.32)==null||waterAt(p.x+.32,p.z+.32)==null||
            waterAt(p.x-.32,p.z+.32)==null||waterAt(p.x+.32,p.z-.32)==null)return false
         return obstacleClear(p)
     }
-    override fun obstacleClear(p:AnimalPoint)=world.query(AnimalBounds(p.x-.25,p.x+.25,p.z-.25,p.z+.25)).none{!it.water&&it.maxY>p.y-.16&&it.minY<p.y+.16}
+    override fun obstacleClear(p:AnimalPoint)=!world.hasNonWaterOverlap(p.x-.25,p.x+.25,p.z-.25,p.z+.25,p.y-.16,p.y+.16)
     fun groundIndexBytes()=index.byteSize
 }

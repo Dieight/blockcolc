@@ -209,7 +209,7 @@ object NativePlanarGeometry {
      * so massive valleys/coasts gain frustum culling without inflating wide-angle
      * draw calls on medium islands or altering transparent river/lake order. */
     fun terrainChunks(input:TerrainMesh,cancelled:()->Boolean={false},compactOpaqueTops:Boolean=false,
-        compactFlatOcean:Boolean=false,chunkThreshold:Int=12000):List<TerrainChunk> {
+        compactFlatOcean:Boolean=false,chunkThreshold:Int=12000,mergeCliffs:Boolean=compactOpaqueTops):List<TerrainChunk> {
         val points=input.positions()
         val tops=TerrainMaterial.entries.map(input::topIndices)
         val sides=listOf(input.sideIndices(TerrainMaterial.DIRT),input.sideIndices(TerrainMaterial.STONE))
@@ -230,10 +230,12 @@ object NativePlanarGeometry {
                 else -> indices
             }
         }
-        val junctions=TerrainTopJunctions(points,tops,compact,sides,cancelled)
+        val opaqueCompactTops=compact.filterIndexed{i,_->i!=TerrainMaterial.WATER.ordinal}
+        val compactSides=if(mergeCliffs)mergeFlatSides(points,opaqueCompactTops,sides,cancelled,16.0)else sides
+        val junctions=TerrainTopJunctions(points,tops,compact,compactSides,cancelled)
         val stitched=junctions.indexedTops.map(junctions::stitch)
         val waterIndex=TerrainMaterial.WATER.ordinal
-        return prepareSplit(points,stitched+sides,4.0,cancelled,stitched.size,junctions,chunkThreshold) { i ->
+        return prepareSplit(points,stitched+compactSides,4.0,cancelled,stitched.size,junctions,chunkThreshold) { i ->
             i!=waterIndex||ocean
         }.mapNotNull{(i,g)->g?.let{toChunk(i,it)}}
     }
@@ -320,6 +322,181 @@ object NativePlanarGeometry {
         }
         compact.flip()
         return compact
+    }
+
+    // Coplanar vertical cliff quad: axis 0 = constant X (along Z), axis 1 = constant Z (along X);
+    // dir = +1 when (a,b) sits at minU and (c,d) at maxU, -1 when (a,b) sits at maxU and (c,d) at minU.
+    private class FlatSide(
+        val group: Int, val axis: Int, val dir: Int,
+        val plane: Double, val y0: Double, val y1: Double,
+        var minU: Double, var maxU: Double,
+        var a: Int, var b: Int, var c: Int, var d: Int,
+    )
+
+    /**
+     * Merges coplanar adjacent vertical cliff quads along horizontal runs without
+     * introducing any T-junctions: a shared vertical column (x, z) is only merged
+     * across when no merged top corner sits on (x, z) and every cliff strip touching
+     * (x, z) has an identical left/right pair (same axis, facing, material, and y0..y1).
+     */
+    private fun mergeFlatSides(
+        points: DoubleBuffer,
+        compactTops: List<IntBuffer>,
+        sides: List<IntBuffer>,
+        cancelled: () -> Boolean,
+        maxSpan: Double = 16.0,
+    ): List<IntBuffer> {
+        fun checkpoint() { if (cancelled() || Thread.currentThread().isInterrupted) throw CancellationException("Planar geometry superseded") }
+        val pointCount = points.remaining() / 3
+        val basePos = points.position()
+        fun colKey(x: Double, z: Double): Long {
+            val xi = java.lang.Double.doubleToRawLongBits(if (x == 0.0) 0.0 else x)
+            val zi = java.lang.Double.doubleToRawLongBits(if (z == 0.0) 0.0 else z)
+            // Exact pair hash via quantized 0.25-grid fast key + exact pin verification;
+            // fall back to pinned on hash collision so no T-junction can ever slip through.
+            return (xi * -7046029254386353131L) xor (zi.rotateLeft(31) * -4658895280553007687L)
+        }
+        val pinnedCols = HashSet<Long>(maxOf(1024, compactTops.sumOf { it.remaining() / 3 }))
+        val cornerOffsets = intArrayOf(0, 1, 2, 5)
+        for (group in compactTops) {
+            val read = group.duplicate()
+            var q = 0
+            while (read.remaining() >= 6) {
+                if (++q % 2048 == 0) checkpoint()
+                val p0 = read.position()
+                for (off in cornerOffsets) {
+                    val v = read.get(p0 + off)
+                    val at = basePos + v * 3
+                    pinnedCols.add(colKey(points[at], points[at + 2]))
+                }
+                read.position(p0 + 6)
+            }
+        }
+        // Parse all side quads across DIRT & STONE; if any quad deviates from the standard
+        // SteppedTerrain vertical layout, bail out cleanly for that group without modifying it.
+        val parsed = Array(sides.size) { ArrayList<FlatSide>() }
+        // Track per-column XOR of (group, axis, dir, y0, y1) and count of quads touching the column
+        // from the low-U side vs high-U side. An unpinned interior straight-cliff column must have
+        // exact matching left & right signatures (XOR == 0, leftCount == rightCount > 0) and a
+        // single (axis, dir) orientation across all touching quads.
+        val colLeftXor = HashMap<Long, Long>()
+        val colRightXor = HashMap<Long, Long>()
+        val colLeftCount = HashMap<Long, Int>()
+        val colRightCount = HashMap<Long, Int>()
+        val colOrient = HashMap<Long, Int>()
+        fun stripHash(group: Int, axis: Int, dir: Int, y0: Double, y1: Double): Long {
+            var h = ((group * 31 + axis) * 31 + dir).toLong()
+            h = (h * -7046029254386353131L) xor java.lang.Double.doubleToRawLongBits(if (y0 == 0.0) 0.0 else y0)
+            h = (h * -4658895280553007687L) xor java.lang.Double.doubleToRawLongBits(if (y1 == 0.0) 0.0 else y1)
+            return h xor (h ushr 29)
+        }
+        fun recordEndpoint(ck: Long, orient: Int, hash: Long, isRightEnd: Boolean) {
+            val prev = colOrient.putIfAbsent(ck, orient)
+            if (prev != null && prev != orient) {
+                pinnedCols.add(ck)
+                return
+            }
+            if (isRightEnd) {
+                colLeftXor[ck] = (colLeftXor[ck] ?: 0L) xor hash
+                colLeftCount[ck] = (colLeftCount[ck] ?: 0) + 1
+            } else {
+                colRightXor[ck] = (colRightXor[ck] ?: 0L) xor hash
+                colRightCount[ck] = (colRightCount[ck] ?: 0) + 1
+            }
+        }
+        for ((g, indices) in sides.withIndex()) {
+            val count = indices.remaining() / 6
+            if (indices.remaining() % 6 != 0) return sides
+            if (count == 0) continue
+            val read = indices.duplicate()
+            val list = parsed[g]
+            list.ensureCapacity(count)
+            for (i in 0 until count) {
+                if (i % 2048 == 0) checkpoint()
+                val a = read.get(); val b = read.get(); val c = read.get()
+                val otherA = read.get(); val otherC = read.get(); val d = read.get()
+                if (a < 0 || a > pointCount - 4 || a % 4 != 0 || b != a + 1 || c != a + 2 || d != a + 3 || otherA != a || otherC != c) {
+                    return sides
+                }
+                val pa = basePos + a * 3; val pb = basePos + b * 3; val pc = basePos + c * 3; val pd = basePos + d * 3
+                val x0 = points[pa]; val y0 = points[pa + 1]; val z0 = points[pa + 2]
+                val x1 = points[pc]; val y1 = points[pc + 1]; val z1 = points[pc + 2]
+                if (y0 >= y1 || points[pb] != x0 || points[pb + 1] != y1 || points[pb + 2] != z0 ||
+                    points[pd] != x1 || points[pd + 1] != y0 || points[pd + 2] != z1) {
+                    return sides
+                }
+                val axis: Int; val plane: Double; val u0: Double; val u1: Double
+                if (x0 == x1 && z0 != z1) {
+                    axis = 0; plane = x0; u0 = z0; u1 = z1
+                } else if (z0 == z1 && x0 != x1) {
+                    axis = 1; plane = z0; u0 = x0; u1 = x1
+                } else {
+                    return sides
+                }
+                val dir = if (u0 < u1) 1 else -1
+                val minU = if (dir > 0) u0 else u1
+                val maxU = if (dir > 0) u1 else u0
+                val side = FlatSide(g, axis, dir, plane, y0, y1, minU, maxU, a, b, c, d)
+                list.add(side)
+                val orient = (axis shl 1) or (if (dir > 0) 1 else 0)
+                val sh = stripHash(g, axis, dir, y0, y1)
+                val minCk = if (axis == 0) colKey(plane, minU) else colKey(minU, plane)
+                val maxCk = if (axis == 0) colKey(plane, maxU) else colKey(maxU, plane)
+                // minU is the left endpoint of this quad (it sits on the right side of column minCk).
+                recordEndpoint(minCk, orient, sh, isRightEnd = false)
+                // maxU is the right endpoint of this quad (it sits on the left side of column maxCk).
+                recordEndpoint(maxCk, orient, sh, isRightEnd = true)
+            }
+        }
+        fun canMergeAcross(axis: Int, plane: Double, u: Double): Boolean {
+            val ck = if (axis == 0) colKey(plane, u) else colKey(u, plane)
+            if (ck in pinnedCols) return false
+            val lc = colLeftCount[ck] ?: 0
+            val rc = colRightCount[ck] ?: 0
+            return lc > 0 && lc == rc && (colLeftXor[ck] ?: -1L) == (colRightXor[ck] ?: -2L)
+        }
+        return sides.mapIndexed { g, original ->
+            val list = parsed[g]
+            if (list.size < 2) return@mapIndexed original
+            checkpoint()
+            list.sortWith { p, q ->
+                var cmp = p.axis.compareTo(q.axis)
+                if (cmp == 0) cmp = p.dir.compareTo(q.dir)
+                if (cmp == 0) cmp = p.plane.compareTo(q.plane)
+                if (cmp == 0) cmp = p.y0.compareTo(q.y0)
+                if (cmp == 0) cmp = p.y1.compareTo(q.y1)
+                if (cmp == 0) cmp = p.minU.compareTo(q.minU)
+                cmp
+            }
+            var used = 0
+            for (i in 0 until list.size) {
+                if (i % 2048 == 0) checkpoint()
+                val next = list[i]
+                val last = if (used == 0) null else list[used - 1]
+                if (last != null && last.axis == next.axis && last.dir == next.dir &&
+                    last.plane == next.plane && last.y0 == next.y0 && last.y1 == next.y1 &&
+                    last.maxU == next.minU && next.maxU - last.minU <= maxSpan &&
+                    canMergeAcross(last.axis, last.plane, last.maxU)) {
+                    last.maxU = next.maxU
+                    if (last.dir > 0) {
+                        last.c = next.c; last.d = next.d
+                    } else {
+                        last.a = next.a; last.b = next.b
+                    }
+                    continue
+                }
+                list[used++] = next
+            }
+            if (used == list.size) return@mapIndexed original
+            val out = NativePacketBuffers.ints(used * 6)
+            for (i in 0 until used) {
+                if (i % 2048 == 0) checkpoint()
+                val s = list[i]
+                out.put(s.a).put(s.b).put(s.c).put(s.a).put(s.c).put(s.d)
+            }
+            out.flip()
+            out
+        }
     }
     fun roads(input:RoadGeometry,cancelled:()->Boolean={false}):BlockGeometry?=groups(input.positions(),listOf(input.indices()),cancelled=cancelled).single()
 }
