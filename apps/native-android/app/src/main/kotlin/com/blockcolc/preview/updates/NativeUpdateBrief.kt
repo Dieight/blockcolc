@@ -13,12 +13,17 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.8", 155),
+    BriefBuild("3.3.0-beta.9", 156),
     listOf(
         BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("聚落远景旋转", "部分设备在旋转复杂聚落的远景时更流畅，画质设置保持不变。"),
-            BriefCopy("Wide settlement views", "Rotating wide views of large settlements is smoother on some devices, with the same graphics settings."),
+            BriefCopy("大世界远景旋转", "优化大世界远景与雨雪天气的旋转流畅度，画质与画面效果保持不变。"),
+            BriefCopy("Valley orbit smoothness", "Wide settlement rotation stays smoother in clear and rainy weather with the same visual quality."),
+        ),
+        BriefItem(
+            BriefKind.EXPERIENCE_FIX,
+            BriefCopy("部分机型三维兼容", "修复部分机型因深度缓冲格式不兼容导致的三维场景显示异常。"),
+            BriefCopy("3D device compatibility", "Fixed 3D scene rendering issues on devices that require an alternate depth format."),
         ),
     ),
 )
