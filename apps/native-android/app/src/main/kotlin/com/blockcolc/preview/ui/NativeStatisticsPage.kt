@@ -24,17 +24,32 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.drawText
 import com.blockcolc.presentation.*
 import com.blockcolc.preview.WorkspaceUiState
+import com.blockcolc.preview.world.WorldBuildingGallery
 import java.time.LocalDate
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable fun NativeStatisticsPage(s:WorkspaceUiState,runtime:WorkspaceActions,onViewMonument:(String)->Unit={}){
+    NativeStatisticsPage(s,runtime,null,null,onViewMonument=onViewMonument)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable internal fun NativeStatisticsPage(
+    s:WorkspaceUiState,
+    runtime:WorkspaceActions,
+    worldSelection:Pair<String,String>?,
+    onOpenGallery:(()->Unit)?,
+    onOpenPeriod:((String?)->Unit)? = null,
+    onViewMonument:(String)->Unit={},
+    onRange:(String,String)->Unit={_,_->},
+){
     val ui=LocalNativeUi.current;val workspace=s.workspace?:return
     val colors=MaterialTheme.colorScheme
-    var first by rememberNativePageState("statistics/first"){workspace.today};var last by rememberNativePageState("statistics/last"){workspace.today}
+    var localFirst by rememberNativePageState("statistics/first"){workspace.today}
+    var localLast by rememberNativePageState("statistics/last"){workspace.today}
+    val (first,last)=worldSelection?:Pair(localFirst,localLast)
     var seenToday by rememberNativePageState("statistics/seenToday"){workspace.today}
     LaunchedEffect(workspace.today){
         if(workspace.today!=seenToday){
-            if(first==seenToday&&last==seenToday){first=workspace.today;last=workspace.today}
+            if(localFirst==seenToday&&localLast==seenToday){localFirst=workspace.today;localLast=workspace.today}
             seenToday=workspace.today
         }
     }
@@ -88,7 +103,9 @@ import java.time.LocalDate
                     NativeText(ui.text("活跃日"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
                 }
             }
-            NativeHeatmap(workspace,first,last,selectionGoalReached){a,b->first=a;last=b}
+            NativeHeatmap(workspace,first,last,selectionGoalReached,onGlass=worldSelection!=null){a,b->
+                if(worldSelection!=null)onRange(a,b)else{localFirst=a;localLast=b}
+            }
         }
     }
 
@@ -96,21 +113,47 @@ import java.time.LocalDate
         if(workspace.details!=WorkspaceDetails.READY){
             FormalCard{NativeHistoryDetailsStatus(s,runtime)}
         }else{
+
+            val exhibits = remember(workspace,summary,onOpenPeriod != null) {
+                if (onOpenPeriod == null) emptyMap()
+                else WorldBuildingGallery(s,null,summary).buildings.associateBy { it.id }
+            }
+            if (onOpenGallery != null) {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    if (onOpenPeriod != null && exhibits.isNotEmpty()) {
+                        FormalTextAction(ui.text("本段建筑"),"cube",{ onOpenPeriod(null) },
+                            Modifier.weight(1f).heightIn(min=48.dp))
+                    } else {
+                        NativeText(ui.text("这段时间没有对应的建筑"),
+                            NativeTextRole.CAPTION,Modifier.weight(1f),colors.onSurfaceVariant)
+                    }
+                    FormalTextAction(ui.text("全部建筑"),"",onOpenGallery,
+                        Modifier.weight(1f).heightIn(min=48.dp))
+                }
+            }
             // Frameless L14 Golden-Angle Constellation
             FormalCard(padding=if(compactLandscape)12.dp else 16.dp){
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                     NativeText(ui.text("时间花在了哪里"),NativeTextRole.CAPTION,Modifier.weight(1f),color=if(selectionGoalReached)goalAccent else colors.onSurfaceVariant)
                     NativeInfoAction(ui.text("时间花在了哪里"),ui.text("每个像素约占 1%；文字为实际投入。"))
                 }
-                val groups=summary.targets.groupBy{it.projectId}.values.map{items->items.first() to items.sumOf{it.durationMs}}.sortedWith(compareBy<Pair<TimeTarget,Long>>{it.first.unknown}.thenByDescending{it.second})
+                val groups = summary.targets.groupBy { if (onOpenPeriod == null) it.projectId else it.buildingId ?: it.projectId }
+                    .values.map { items ->
+                        val first = items.first()
+                        val cycle = exhibits[first.buildingId]?.cycleNumber
+                        val label = if (cycle == null) first else first.copy(projectTitle = first.projectTitle +
+                            if (ui.language == "en") " · No. $cycle" else " · 第 $cycle 座")
+                        label to items.sumOf { it.durationMs }
+                    }.sortedWith(compareBy<Pair<TimeTarget,Long>> { it.first.unknown }.thenByDescending { it.second })
                 if(groups.isEmpty())NativeText(ui.text("开始一次专注，投入会在这里留下记录。"),NativeTextRole.CAPTION,Modifier.padding(vertical=12.dp),colors.onSurfaceVariant)
                 else {
                     val visible=if(groups.size<=6)groups else {
                         val unknown=groups.filter{it.first.unknown};val known=groups.filterNot{it.first.unknown};val limit=if(unknown.isEmpty())5 else 4
                         val rest=known.drop(limit)
-                        known.take(limit)+if(rest.isEmpty())emptyList()else listOf(rest.first().first.copy(key="other",projectId="other",projectTitle=ui.text("其他 {0} 项任务",rest.size)) to rest.sumOf{it.second})+unknown
+                        known.take(limit)+if(rest.isEmpty())emptyList()else listOf(rest.first().first.copy(key="other",projectId="other",buildingId=null,projectTitle=ui.text("其他 {0} 项任务",rest.size)) to rest.sumOf{it.second})+unknown
                     }
-                    NativeAllocationField(visible,goalReached=selectionGoalReached)
+                    NativeAllocationField(visible,goalReached=selectionGoalReached,exhibits=exhibits.keys,openBuilding=onOpenPeriod)
                 }
             }
 
@@ -171,14 +214,16 @@ import java.time.LocalDate
 
     if(twoPane){
         val leftScroll=LocalNativePageScroll.current?:rememberScrollState()
-        val rightScroll=rememberScrollState()
+        val rightScroll by rememberNativePageState("statistics/detail-scroll",stateSaver=androidx.compose.foundation.ScrollState.Saver){
+            androidx.compose.foundation.ScrollState(0)
+        }
         Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
             Column(
                 Modifier.fillMaxSize().widthIn(max=layout.maxTwoPaneWidth)
                     .padding(start=layout.pageHorizontalPadding,end=layout.pageHorizontalPadding,top=6.dp),
                 verticalArrangement=Arrangement.spacedBy(if(compactLandscape)10.dp else 16.dp),
             ){
-                NativePageTitle(ui.text("统计"))
+                if(worldSelection==null)NativePageTitle(ui.text("统计"))
                 Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(if(compactLandscape)20.dp else 28.dp)){
                     Column(
                         Modifier.weight(1.18f).fillMaxHeight().verticalScroll(leftScroll).padding(bottom=28.dp),
@@ -195,7 +240,7 @@ import java.time.LocalDate
         }
     }else{
         NativePageScroll{
-            NativePageTitle(ui.text("统计"))
+            if(worldSelection==null)NativePageTitle(ui.text("统计"))
             heroAndHeatmap()
             detailBreakdown()
         }
@@ -271,7 +316,7 @@ import java.time.LocalDate
 
 /** Same 26-week calendar as the formal page, rendered framelessly on canvas. */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun NativeHeatmap(workspace:WorkspaceProjection,first:String,last:String,selectionGoalReached:Boolean=false,onSelection:(String,String)->Unit){
+@Composable private fun NativeHeatmap(workspace:WorkspaceProjection,first:String,last:String,selectionGoalReached:Boolean=false,onGlass:Boolean=false,onSelection:(String,String)->Unit){
     val ui=LocalNativeUi.current;val today=LocalDate.parse(workspace.today)
     val start=remember(today){today.minusDays((today.dayOfWeek.value-1).toLong()+25*7)}
     val dates=remember(start){List(26*7){start.plusDays(it.toLong()).toString()}}
@@ -287,7 +332,7 @@ import java.time.LocalDate
             }
         }
     }
-    var band by rememberNativePageState<Int?>("statistics/band"){null};var cursor by rememberNativePageState("statistics/cursor"){workspace.today};var keyboardAnchor by rememberNativePageState<String?>("statistics/keyboard-anchor"){null}
+    var band by rememberNativePageState<Int?>("statistics/band"){null};var cursor by rememberNativePageState("statistics/cursor"){last};var keyboardAnchor by rememberNativePageState<String?>("statistics/keyboard-anchor"){null}
     var width by remember{mutableFloatStateOf(1f)}
     val progress=remember{Animatable(if(ui.reduceMotion)26f else 0f)};val active=LocalNativePageActive.current
     LaunchedEffect(active,ui.reduceMotion){if(active)progress.animateTo(26f,tween(if(ui.reduceMotion)0 else ((26f-progress.value).coerceAtLeast(0f)/26f*900).toInt(),easing=LinearEasing))}
@@ -302,6 +347,7 @@ import java.time.LocalDate
     val ink=MaterialTheme.colorScheme.onSurface;val muted=MaterialTheme.colorScheme.onSurfaceVariant
     val todayMark=if(workspace.todayGoal.isComplete)goalJewel else MaterialTheme.colorScheme.primary
     val selectionInk=if(selectionGoalReached)NativePalette.goalGoldDeep(dark)else ink
+    val emptyInk=ink.copy(alpha=.14f)
     val selectedFrom=minOf(first,last);val selectedTo=maxOf(first,last)
     val text=androidx.compose.ui.text.rememberTextMeasurer();val textStyle=MaterialTheme.typography.bodySmall
     val density=androidx.compose.ui.platform.LocalDensity.current
@@ -344,9 +390,15 @@ import java.time.LocalDate
         for((index,mark)in monthMarks.withIndex()){
             val (column,month)=mark
             val label=if(ui.language=="en")java.time.Month.of(month).getDisplayName(java.time.format.TextStyle.SHORT,java.util.Locale.ENGLISH)else ui.text("{0}月",month)
-            val layout=text.measure(label,textStyle.copy(color=muted));val x=left+column*step
+            val layout=text.measure(label,textStyle.copy(color=muted))
+            val isLatestMonth=index==monthMarks.lastIndex
+            val leftEdge=left+column*step
+            val x=if(isLatestMonth)(size.width-layout.size.width).coerceAtMost(leftEdge)else leftEdge
             val span=((monthMarks.getOrNull(index+1)?.first?:26)-column)*step
-            if(layout.size.width<=span&&x>=previousEnd&&x+layout.size.width<=size.width){drawText(layout,topLeft=Offset(x,0f));previousEnd=x+layout.size.width+4.dp.toPx()}
+            if((isLatestMonth||layout.size.width<=span)&&x>=maxOf(left,previousEnd)&&x+layout.size.width<=size.width){
+                drawText(layout,topLeft=Offset(x,0f))
+                previousEnd=x+layout.size.width+4.dp.toPx()
+            }
         }
         labels.forEachIndexed{index,layout->drawText(layout,color=muted,topLeft=Offset(left-8.dp.toPx()-layout.size.width,top+rowHeight*index+(rowHeight-layout.size.height)/2))}
         val side=minOf(11.dp.toPx(),step*.72f,rowHeight*.72f)
@@ -361,7 +413,8 @@ import java.time.LocalDate
             val origin=Offset(left+column*step+(step-side)/2,top+row*rowHeight+(rowHeight-side)/2)
             val opacity=if(band==null||band==actual)1f else .18f
             if(column<progress.value){
-                drawFocusHeatmapCell(palette,actual,origin,side,opacity)
+                if(onGlass&&actual==0)drawRect(emptyInk.copy(alpha=emptyInk.alpha*opacity),origin,Size(side,side))
+                else drawFocusHeatmapCell(palette,actual,origin,side,opacity)
                 if(date in goalReachedDates&&actual>0){
                     val cap=maxOf(1.5f,side*0.24f)
                     val jewel=maxOf(2.2f,side*0.36f)
@@ -378,7 +431,8 @@ import java.time.LocalDate
             if(band==4&&date==longest&&actual==4){val path=androidx.compose.ui.graphics.Path().apply{moveTo(origin.x,origin.y-2.dp.toPx());lineTo(origin.x+side,origin.y-2.dp.toPx());lineTo(origin.x+side/2,origin.y-side/2-2.dp.toPx());close()};drawPath(path,ink)}
         }
     }
-    NativeFocusHeatmapLegend(palette,band,{value->band=if(band==value)null else value}){
+    NativeFocusHeatmapLegend(if(onGlass)listOf(emptyInk)+palette.drop(1)else palette,band,
+        {value->band=if(band==value)null else value},showEmptySample=onGlass){
         NativeInfoAction(ui.text("专注日历"),ui.text("按住拖动，可选多天；金标表示当日达成目标"))
     }
     if(band==4&&longest!=null)NativeText(ui.text("最长一天 ·")+longest,NativeTextRole.CAPTION)

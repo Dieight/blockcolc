@@ -7,8 +7,9 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
 
-class AndroidSceneryCache(context:Context,directory:File=File(context.cacheDir,"native-world"),maximumBytes:Int=SceneryCodec.MAX_BYTES):SceneryCachePort,AutoCloseable {
-    private val files=AndroidDerivedFile(context,directory,Format,maximumBytes)
+class AndroidSceneryCache(context:Context,directory:File=File(context.cacheDir,"native-world"),maximumBytes:Int=SceneryCodec.MAX_BYTES,
+    retainPrevious:Boolean=false):SceneryCachePort,AutoCloseable {
+    private val files=AndroidDerivedFile(context,directory,Format,maximumBytes,retainPrevious=retainPrevious)
     val stats get()=files.stats
     override fun readScenery(key:String,cancelled:()->Boolean)=files.read(key,cancelled)
     override fun writeScenery(key:String,scene:WorldScenery)=files.write(key,scene)

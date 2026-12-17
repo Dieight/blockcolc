@@ -10,6 +10,25 @@ import java.security.MessageDigest
 class WorldMemoryProjectionTest {
     private val oracle by lazy{JSONObject(javaClass.getResource("/building-memory-oracle.json")!!.readText())}
     private fun minutes(value:Long)=(value+30000)/60000
+    @Test fun actualSavedHabitKeepsItsCompletedCycleAndCurrentConstructionSeparate() {
+        val cases=oracle.getJSONArray("cases")
+        val data=(0 until cases.length()).map { cases.getJSONObject(it) }.single { it.getString("name")=="habit-false:200" }
+        val doc=DomainDocument.parse(data.getString("canonical"))
+        val raw=doc.projectionJson()
+        val old=raw.getJSONArray("habitBuildings").getJSONObject(0)
+        val ids=old.getJSONArray("focusSessionIds").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
+        val history=raw.getJSONArray("focusHistory").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        val workspace=WorkspaceProjection.from(doc,java.time.Instant.parse("2026-10-01T12:00:00Z").toEpochMilli())
+        val amounts=workspace.days.flatMap { it.targets }.groupBy { it.buildingId }
+            .mapValues { (_, values) -> values.sumOf { it.durationMs } }
+        val archived=history.filter { it.getString("id") in ids }.sumOf { it.getLong("actualDurationMs") }
+        val current=history.filterNot { it.getString("id") in ids }.sumOf { it.getLong("actualDurationMs") }
+        assertTrue(archived>0 && current>0)
+        assertEquals(archived,amounts[old.getString("id")])
+        assertEquals(current,amounts[old.getString("habitProjectId")])
+        assertEquals(2,amounts.size)
+    }
+
     @Test fun referenceIsTheActualFormalMemoryAndAttributionSource(){
         val root=generateSequence(File(System.getProperty("user.dir"))){it.parentFile}.first{File(it,"packages/application/src/focus-attribution.ts").exists()}
         val hashes=oracle.getJSONObject("sourceHashes");hashes.keys().forEach{file->assertEquals(file,hashes.getString(file),MessageDigest.getInstance("SHA-256").digest(File(root,file).readBytes()).joinToString(""){"%02x".format(it.toInt()and 255)})}

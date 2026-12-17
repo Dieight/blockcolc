@@ -46,7 +46,7 @@ internal fun DrawScope.drawFocusHeatmapCell(palette:List<Color>,band:Int,origin:
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun NativeFocusHeatmapLegend(
-    palette:List<Color>,selectedBand:Int?=null,onBand:((Int)->Unit)?=null,extra:@Composable ()->Unit={},
+    palette:List<Color>,selectedBand:Int?=null,onBand:((Int)->Unit)?=null,showEmptySample:Boolean=false,extra:@Composable ()->Unit={},
 ){
     val ui=LocalNativeUi.current
     FlowRow(Modifier.fillMaxWidth().padding(top=4.dp),horizontalArrangement=Arrangement.spacedBy(6.dp,Alignment.End)){
@@ -58,7 +58,7 @@ internal fun DrawScope.drawFocusHeatmapCell(palette:List<Color>,band:Int,origin:
                 .semantics{contentDescription=ui.text("高亮 {0}",label);selected=band==selectedBand}
             Row(action.nativePressMotion(interaction,onBand!=null).padding(horizontal=2.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(3.dp)){
-                Box(Modifier.size(8.dp).then(if(band==0)Modifier else Modifier.background(palette[band])))
+                Box(Modifier.size(8.dp).then(if(band==0&&!showEmptySample)Modifier else Modifier.background(palette[band])))
                 NativeText(label,NativeTextRole.CAPTION)
             }
         }

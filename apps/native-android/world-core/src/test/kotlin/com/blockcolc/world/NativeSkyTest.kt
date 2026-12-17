@@ -9,6 +9,20 @@ import java.util.TimeZone
 import java.util.concurrent.CancellationException
 
 class NativeSkyTest {
+    @Test fun architecturalDaylightSeparatesHorizonAndZenithAtTheActualSunAngle() {
+        val clear = NativeAtmosphereInputs("UTC", weather = NativeWeatherOverride(NativeWeatherKind.CLEAR), timeMinutes = 720)
+        val noon = clear.sample(1_792_886_400_000L)
+        val view = NativeSky.forArchitecturalView(noon)
+        assertNotEquals(noon.sun.skyZenithColor, view.sun.skyZenithColor)
+        assertNotEquals(view.sun.skyZenithColor, view.sun.skyHorizonColor)
+        assertEquals(noon.sun.sunPosition, view.sun.sunPosition)
+        assertEquals(noon.weather, view.weather)
+        assertEquals(noon.visualTime, view.visualTime)
+        for (input in listOf(clear.copy(timeMinutes = 0), clear.copy(weather = NativeWeatherOverride(NativeWeatherKind.RAIN)))) {
+            val facts = input.sample(noon.time)
+            assertSame(facts, NativeSky.forArchitecturalView(facts))
+        }
+    }
     private val oracle by lazy{JSONObject(javaClass.getResource("/native-sky-oracle.json")!!.readText())}
     private fun coordinates(row:JSONObject)=if(row.isNull("coordinates"))null else row.getJSONObject("coordinates").let{NativeCoordinates(it.getDouble("latitude"),it.getDouble("longitude"))}
     private fun floats(a:JSONArray)=FloatArray(a.length()){a.getDouble(it).toFloat()}

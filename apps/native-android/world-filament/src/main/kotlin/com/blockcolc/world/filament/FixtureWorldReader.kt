@@ -101,7 +101,7 @@ internal class FixtureWorldReader(
         for (material in input.materials) {
             val value = JSONObject(material)
             require(value.get("fog") is Boolean)
-            require(value.getInt("billboard") in 0..2)
+            require(value.getInt("billboard") in 0..3)
             if (value.getBoolean("transparent")) require(value.getInt("blending") == 1 || value.getInt("blending") == 2 && value.getBoolean("unlit")) {
                 "Unreviewed transparent blend mode"
             }

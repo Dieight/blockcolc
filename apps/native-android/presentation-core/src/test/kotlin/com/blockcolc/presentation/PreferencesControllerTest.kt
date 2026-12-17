@@ -4,6 +4,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PreferencesControllerTest {
+    @Test fun switchingInterfaceKeepsPreferencesAndRollsBackOnWriteFailure(){
+        val original=ClientPreferences(language="en",minimalMode=true,focusGlassTransparency=62,themeMode="dark")
+        val oldWire=org.json.JSONObject(original.canonical())
+        for(key in listOf("interfaceStyle","reduceTransparency","reduceMotion"))assertFalse(oldWire.has(key))
+        val memory=Memory(oldWire.toString())
+        val controller=PreferencesController(memory)
+        assertEquals(original,controller.load().value)
+        val immersive=original.copy(interfaceStyle="immersive",reduceTransparency=true,reduceMotion=true)
+        controller.update{immersive}
+        assertEquals(immersive,PreferencesController(memory).load().value)
+        memory.fail=true
+        assertTrue(runCatching{controller.update{it.copy(interfaceStyle="classic")}}.isFailure)
+        assertEquals(immersive,controller.load().value)
+        memory.fail=false
+        controller.update{original}
+        assertEquals(original.canonical(),memory.text)
+        assertEquals(original,ClientPreferences.parse(oldWire.put("interfaceStyle","unknown").put("reduceMotion","true")))
+        assertTrue(runCatching{controller.update{it.copy(interfaceStyle="unknown")}}.isFailure)
+    }
     private class Memory(var text:String?=null):PreferencesStorage {
         var writes=0;var fail=false
         override fun read()=text

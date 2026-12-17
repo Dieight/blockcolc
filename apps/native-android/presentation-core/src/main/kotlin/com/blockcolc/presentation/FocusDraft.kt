@@ -27,7 +27,7 @@ sealed interface DraftSchedule {
     data class EndAt(val epochMs:Long):DraftSchedule
 }
 data class FocusDraft(val projectId:String,val subtaskId:String?,val mode:PlanMode,val schedule:DraftSchedule,
-    val replacingUnstartedPlanId:String?=null) {
+    val replacingUnstartedPlanId:String?=null, val focusMinutes:Int?=null) {
     /** Called again at confirmation against the latest saved state. Building
      * this request never switches a project, commits a plan or starts a timer. */
     fun prepare(id:String,domain:DomainDocument,recovery:RecoveryContext,preferences:ClientPreferences,now:Long):PlanRequest {
@@ -42,7 +42,8 @@ data class FocusDraft(val projectId:String,val subtaskId:String?,val mode:PlanMo
             val candidate=subtaskId?:if(mode==PlanMode.MARATHON)owner.tasks.firstOrNull()?.id else null
             candidate?.takeIf{id->owner.tasks.any{it.id==id}}?:error("Choose an unfinished subtask")
         }
-        val minutes=if(owner.habit&&mode==PlanMode.ROUNDS)preferences.habitFocusMinutes else preferences.focusMinutes
+        val minutes=focusMinutes?.also{require(it in 1..180 && mode==PlanMode.ROUNDS)}
+            ?:if(owner.habit&&mode==PlanMode.ROUNDS)preferences.habitFocusMinutes else preferences.focusMinutes
         val end=(schedule as? DraftSchedule.EndAt)?.epochMs
         require(end==null||mode!=PlanMode.ROUNDS){"End-time plans use marathon/minimal settlement"}
         val rounds=when(val plan=schedule){

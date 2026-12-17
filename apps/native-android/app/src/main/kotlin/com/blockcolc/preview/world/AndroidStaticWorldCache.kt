@@ -8,11 +8,11 @@ import com.blockcolc.world.NativeStaticWorldCodec
 import java.io.File
 import java.nio.ByteBuffer
 
-/** One optional packet entry per world-cache directory. APK replacement,
- * layout, generation inputs and baked lighting changes all invalidate it. */
-internal class AndroidStaticWorldCache(context: Context, directory: File) : AutoCloseable {
+/** Optional packet cache. APK replacement, layout, generation inputs and
+ * baked lighting changes all participate in its key. */
+internal class AndroidStaticWorldCache(context: Context, directory: File, retainPrevious: Boolean = false) : AutoCloseable {
     private val install = context.applicationInfo.sourceDir
-    private val files = AndroidDerivedFile(context, directory, Format, mapReadOnly = true)
+    private val files = AndroidDerivedFile(context, directory, Format, mapReadOnly = true, retainPrevious = retainPrevious)
     internal val stats get() = files.stats
 
     fun key(world: WorldTerrainPlan, occlusion: Float, compactGeometry: Boolean = false): String = StrictJson.sha(

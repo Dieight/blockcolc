@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
+import java.security.cert.Certificate
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -27,11 +28,13 @@ data class CloudSession(val token:String,val account:String,val username:String,
 
 /** Only this client's HTTPS connection trusts the deployment CA. Weather,
  * updates and other apps retain the platform trust store and hostname check. */
-class CloudTransport(context:Context,private val base:String="https://107.150.98.105:8443",private val proxy:Proxy?=null,
-    private val totalTimeoutMillis:Long=120000) {
+class CloudTransport private constructor(context:Context,private val base:String,private val proxy:Proxy?,
+    private val totalTimeoutMillis:Long,private val isolatedRoot:Certificate?) {
+    constructor(context:Context,base:String="https://107.150.98.105:8443",proxy:Proxy?=null,
+        totalTimeoutMillis:Long=120000):this(context,base,proxy,totalTimeoutMillis,null)
     init {require(totalTimeoutMillis in 1000..600000)}
     private val ssl by lazy {
-        val ca=context.assets.open("blockcolc-cloud-ca.pem").use{CertificateFactory.getInstance("X.509").generateCertificate(it)}
+        val ca=isolatedRoot?:context.assets.open("blockcolc-cloud-ca.pem").use{CertificateFactory.getInstance("X.509").generateCertificate(it)}
         val roots=KeyStore.getInstance(KeyStore.getDefaultType()).apply{load(null);setCertificateEntry("blockcolc-cloud",ca)}
         val trust=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply{init(roots)}
         SSLContext.getInstance("TLS").apply{init(null,trust.trustManagers,null)}.socketFactory
@@ -73,6 +76,11 @@ class CloudTransport(context:Context,private val base:String="https://107.150.98
         finally{deadline.cancel(false);release?.invoke(connection);connection.disconnect()}
     }
     companion object {
+        fun isolatedPageTest(context:Context,port:Int,certificate:ByteArray):CloudTransport {
+            require(context.packageName=="com.blockcolc.preview.pages"&&port in 1024..65535)
+            val root=certificate.inputStream().use{CertificateFactory.getInstance("X.509").generateCertificate(it)}
+            return CloudTransport(context.applicationContext,"https://127.0.0.1:$port",Proxy.NO_PROXY,10_000,root)
+        }
         private val deadlines=ScheduledThreadPoolExecutor(1){work->Thread(work,"blockcolc-cloud-deadlines").apply{isDaemon=true}}.apply{removeOnCancelPolicy=true}
     }
 }

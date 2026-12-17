@@ -34,6 +34,7 @@ class PacketRenderer(
     private var closed = false
     data class GeneratedEnvironment(val uniforms: NativeSceneEnvironment, val camera: NativeSceneCamera)
     private var nativeEnvironment: GeneratedEnvironment? = null
+    val currentEnvironment: NativeSceneEnvironment? get() = nativeEnvironment?.uniforms
     private var nativeInventory: NativeSceneInventory? = null
     lateinit var metadata: JSONObject; private set
     var payloadBytes = 0; private set
@@ -81,6 +82,39 @@ class PacketRenderer(
     private var cloudPackets = emptyList<PacketGpu>()
     private var stormPackets = emptyList<PacketGpu>()
     private var paperPackets = emptyList<PacketGpu>()
+    private var inkPackets=emptyList<PacketGpu>()
+    private var inkReveal=1f
+    private var readoutReveal=1f
+    val inkVisibility get()=com.blockcolc.world.WorldInkVisibility(inkReveal,readoutReveal)
+    private var selectionPackets=emptyList<PacketGpu>()
+    private var selectionLight=com.blockcolc.world.WorldContourLight.Sample(0f,.4f)
+    fun lightContour(sample:com.blockcolc.world.WorldContourLight.Sample,force:Boolean=false){
+        if(!force && sample==selectionLight)return
+        selectionLight=sample
+        for(draw in selectionPackets){
+            if(draw.paper)draw.material.setParameter("opacity",sample.opacity)
+            else {
+                draw.material.setParameter("baseColor",1f,.98f-.08f*sample.warmth,.96f-.19f*sample.warmth,sample.opacity)
+                draw.material.setParameter("uvRowU",1f/sample.featherWidth,0f,0f)
+            }
+            attach(draw,sample.opacity>.002f,false)
+        }
+    }
+    fun revealWorldInk(value:com.blockcolc.world.WorldInkVisibility,force:Boolean=false){
+        if(!force && value==inkVisibility)return
+        inkReveal=value.structure;readoutReveal=value.readout
+        for(draw in inkPackets){
+            val alpha=if(draw.packet.owner==PacketOwners.INTERFACE_READOUT)readoutReveal else inkReveal
+            draw.material.setParameter("pointSize",alpha)
+            attach(draw,alpha>.002f,false)
+        }
+    }
+    private fun updateWorldInk(draws:List<PacketGpu>){
+        inkPackets=draws.filter{it.packet.owner==PacketOwners.INTERFACE || it.packet.owner==PacketOwners.INTERFACE_READOUT}
+        selectionPackets=draws.filter{it.packet.owner==PacketOwners.INTERFACE_CONTOUR}
+        lightContour(selectionLight,true)
+        revealWorldInk(inkVisibility,true)
+    }
     private val stormUploads = mutableMapOf<Int, InstanceRowUploads>()
     private var stormElapsedMs = 0.0
     private var stormPose = -1L
@@ -302,6 +336,7 @@ class PacketRenderer(
             stormPackets = staged.filter { it.coverage.optics.lightning }
             cloudPackets = staged.filter { it.coverage.optics.cloud != null }
             paperPackets = staged.filter { it.paper }
+            updateWorldInk(staged)
             lodPackets = staged.filter { it.packet.lod != null }.groupBy { it.packet.lod!!.id }
             lodSelector = ScenerySelector(sources.flatMap { it.world.packets })
             weatherPackets = staged.filter { it.weather != null }
@@ -736,6 +771,7 @@ class PacketRenderer(
         stormPackets = draws.filter { it.coverage.optics.lightning }
         cloudPackets = draws.filter { it.coverage.optics.cloud != null }
         paperPackets = draws.filter { it.paper }
+        updateWorldInk(draws)
         animalPackets = draws.filter { it.entity in animalSlots }
         animalPending = true
         hasAnimation = draws.any { it.coverage.optics.let { o -> o.night.stars > 0 || o.cloud != null || o.precipitation != null || o.cascade != null || o.atlas?.animated == true } || it.entity in animalSlots } || stormWeather?.thunderstorm == true
@@ -1100,6 +1136,8 @@ class PacketRenderer(
         nativeInventory = null
         weatherPackets = emptyList(); weatherContext = null; weatherState = null; weatherFrame = null
         paperPackets = emptyList()
+        inkPackets = emptyList()
+        selectionPackets = emptyList()
         step { animalRuntime?.close() }; animalRuntime = null; nativeAnimalPrepared = null; nativeAnimalPicking = null; animalPackets = emptyList(); animalSlots.clear()
         for (upload in animalUploads.values) step { upload.close() }; animalUploads.clear()
         step { stormRuntime?.close() }; stormRuntime = null; stormWeather = null; stormPackets = emptyList()

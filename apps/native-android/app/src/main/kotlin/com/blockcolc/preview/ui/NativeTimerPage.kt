@@ -67,6 +67,7 @@ import kotlin.math.roundToInt
     minimalFriends: (@Composable (Boolean) -> Unit)? = null,
     clockNow: () -> Long = System::currentTimeMillis,
     worldInteraction: NativeWorldInteractionState? = null,
+    onWorldStyle: (() -> Unit)? = null,
     hasRoom: Boolean = false,
     onSelectTask: (String?) -> Unit = {},
     onFocusLaunch: (Boolean) -> Unit = {},
@@ -447,7 +448,9 @@ import kotlin.math.roundToInt
         }
 
         NativeTimerFocusWorldHud(
-            allowed = immersive && minimalHabitPickerId == null && pool == null && timer.surface in setOf(TimerSurface.FOCUS, TimerSurface.REST, TimerSurface.WAITING),
+            allowed = immersive && minimalHabitPickerId == null &&
+                (pool != null || timer.surface in setOf(TimerSurface.FOCUS, TimerSurface.REST, TimerSurface.WAITING, TimerSurface.REPORT)),
+            onWorldStyle = onWorldStyle,
             planId = timer.planId,
             singleMode = singleMode,
             maquetteMode = maquetteMode,

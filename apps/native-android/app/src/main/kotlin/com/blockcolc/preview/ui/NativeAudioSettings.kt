@@ -64,7 +64,7 @@ import com.blockcolc.presentation.*
             NativeAction(ui.text("重试"),onRefresh,primary=false,icon="reset")}
         playback.error?.let{Text(ui.text("音频暂未播放，请重试"),color=MaterialTheme.colorScheme.error);NativeAction(ui.text("重试"),onRetry,primary=false,icon="reset")}
     }
-    NativeSheet(library.items.find{it.id==deleting},{ui.text("删除音频")},{deleting=null},!library.busy){item->
+    NativeSheet(library.items.find{it.id==deleting},{ui.text("删除音频")},{deleting=null},!library.busy,editing=true){item->
         Text(item.name);Text(ui.text("删除后需重新导入；当前选中的录音会关闭。"),style=MaterialTheme.typography.bodySmall)
         NativeAction(ui.text("删除"),{deleting=null;onDelete(item.id)},Modifier.fillMaxWidth(),danger=true,enabled=available)
     }

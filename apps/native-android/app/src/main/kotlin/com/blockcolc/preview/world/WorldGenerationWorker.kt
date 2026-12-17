@@ -24,6 +24,7 @@ class WorldGenerationWorker(
     private val resourcePreparation:((com.blockcolc.preview.resources.ResourceWorldSelection?,()->Boolean)->com.blockcolc.world.NativeResourceWorldAssets?)?=null,
     private val closeResourcePreparation:(()->Unit)?=null,
     private val packetAllocator:com.blockcolc.world.NativePacketAllocator?=null,
+    private val onTiming:((String)->Unit)?=null,
     private val packetCompilerFactory:(()->NativeWorldPacketCompiler)?=null
 ):AutoCloseable {
     constructor(deliver:(Runnable)->Unit,builderFactory:()->WorldPlanBuilder={WorldPlanBuilder()}):this(deliver,null,builderFactory)
@@ -58,6 +59,7 @@ class WorldGenerationWorker(
                 fun cancelled()=closed||sequence!=ticket
                 if(cancelled())return@schedule
                 val result=try { com.blockcolc.world.NativePacketBuffers.using(packetAllocator){
+                    val started=System.nanoTime()
                     reportProgress(0.22f)
                     val planner=builder?:builderFactory().also{builder=it}
                     val facts=com.blockcolc.preview.NativeStartupTrace.measure("world-facts",benchmark=true){WorldFacts.from(document)}
@@ -65,8 +67,10 @@ class WorldGenerationWorker(
                     val plan=com.blockcolc.preview.NativeStartupTrace.measure("world-layout",benchmark=true){
                         planner.prepare(facts,options.buildingCondition,!paper,::cancelled)
                     }
+                    val laidOut=System.nanoTime()
                     reportProgress(0.46f)
                     val terrain=com.blockcolc.preview.NativeStartupTrace.measure("world-terrain",benchmark=true){planner.terrain(plan,options,::cancelled)}
+                    val terrainReady=System.nanoTime()
                     com.blockcolc.preview.NativeStartupTrace.point("cache-${terrain.reuse.name}-${terrain.sceneryReuse.name}")
                     reportProgress(0.68f)
                     val frame=options.rendering?.let{renderOptions->
@@ -77,6 +81,9 @@ class WorldGenerationWorker(
                         com.blockcolc.preview.NativeStartupTrace.measure("world-packets",benchmark=true){compiler.prepare(identity,terrain,actual,::cancelled)}
                     }
                     reportProgress(0.90f)
+                    onTiming?.invoke(
+                        "${facts.environment} r${identity.revision} layoutMs=${(laidOut-started)/1_000_000} terrainMs=${(terrainReady-laidOut)/1_000_000} " +
+                        "packetsMs=${(System.nanoTime()-terrainReady)/1_000_000} terrain=${terrain.reuse} scenery=${terrain.sceneryReuse}")
                     PreparedWorldRequest(identity,document.sha256,plan,terrain,frame)
                 }} catch(_:CancellationException) { return@schedule }
                 catch(error:OutOfMemoryError) {

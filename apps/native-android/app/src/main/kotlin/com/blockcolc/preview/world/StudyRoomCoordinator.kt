@@ -14,6 +14,8 @@ import com.blockcolc.world.NativeInteriorItem
 import com.blockcolc.world.NativeInteriorScene
 import com.blockcolc.world.NativeOrbitTarget
 import com.blockcolc.world.NativeSceneCamera
+import com.blockcolc.world.NativePacketSource
+import com.blockcolc.world.NativePrecipitationGround
 import com.blockcolc.world.filament.NativeWorldView
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -26,6 +28,7 @@ internal class StudyRoomCoordinator(
     private val currentView: () -> NativeWorldView?,
     private val currentSelection: () -> ResourceWorldSelection?,
     private val currentDimensions: () -> Pair<Int, Int>,
+    private val onRoomChanged: () -> Unit = {},
 ) {
     private data class StudyInputs(
         val camera: NativeSceneCamera,
@@ -33,13 +36,19 @@ internal class StudyRoomCoordinator(
         val items: List<NativeInteriorItem>,
         val selection: ResourceWorldSelection?,
         val aspect: Double,
+        val ground: NativePrecipitationGround?,
+        val surroundings: NativePacketSource?,
     )
 
     var indoors: Boolean = false
         private set
     private var furniture: List<NativeInteriorItem> = emptyList()
-    private var roomCamera: NativeSceneCamera? = null
-    private var roomTargets: List<NativeOrbitTarget> = emptyList()
+    private var ground: NativePrecipitationGround? = null
+    private var surroundings: NativePacketSource? = null
+    var roomCamera: NativeSceneCamera? = null
+        private set
+    var roomTargets: List<NativeOrbitTarget> = emptyList()
+        private set
     private val roomWorker = Executors.newSingleThreadExecutor { work -> Thread(work, "blockcolc-study-preparation") }
     private val roomCompiler by lazy { NativeInteriorCompiler() }
     private val roomResources = NativeWorldResourcePreparation(
@@ -48,7 +57,8 @@ internal class StudyRoomCoordinator(
     )
     private var roomTask: Future<*>? = null
     private var roomEpoch: Long = 0L
-    private var roomScene: NativeInteriorScene? = null
+    var roomScene: NativeInteriorScene? = null
+        private set
     private var preparedStudy: Pair<StudyInputs, NativeInteriorScene>? = null
     var roomLoading by mutableStateOf(false)
         private set
@@ -62,8 +72,16 @@ internal class StudyRoomCoordinator(
         prepare()
     }
 
-    fun onSceneCameraUpdated(camera: NativeSceneCamera, targets: List<NativeOrbitTarget>) {
-        val changed = roomCamera?.target != camera.target || roomTargets != targets
+    fun onSceneCameraUpdated(
+        camera: NativeSceneCamera,
+        targets: List<NativeOrbitTarget>,
+        ground: NativePrecipitationGround? = null,
+        surroundings: NativePacketSource? = null,
+    ) {
+        val changed = roomCamera?.target != camera.target || roomTargets != targets ||
+            this.ground?.texture?.identity != ground?.texture?.identity || this.surroundings !== surroundings
+        this.ground = ground
+        this.surroundings = surroundings
         roomCamera = camera
         roomTargets = targets
         if (indoors && changed) prepare()
@@ -114,6 +132,7 @@ internal class StudyRoomCoordinator(
         if (!indoors) {
             val previous = roomScene
             roomScene = null
+            onRoomChanged()
             val current = currentView()
             if (previous != null && current != null) {
                 roomLoading = true
@@ -131,11 +150,12 @@ internal class StudyRoomCoordinator(
         roomLoading = true
         val (width, projectionHeight) = currentDimensions()
         val roomAspect = if (width > 0 && projectionHeight > 0) width.toDouble() / projectionHeight else camera.aspect
-        val inputs = StudyInputs(camera, targets, items, currentSelection(), roomAspect)
+        val inputs = StudyInputs(camera, targets, items, currentSelection(), roomAspect, ground, surroundings)
         fun adopt(candidate: NativeInteriorScene) {
             if (isClosed() || !indoors || roomEpoch != ticket) return
             preparedStudy = inputs to candidate
             roomScene = candidate
+            onRoomChanged()
             val current = currentView() ?: return
             current.interior(candidate, onPresented = {
                 if (!isClosed() && roomEpoch == ticket && currentView() === current) roomLoading = false
@@ -149,7 +169,9 @@ internal class StudyRoomCoordinator(
         roomTask = roomWorker.submit {
             runCatching {
                 val cancelled = { Thread.currentThread().isInterrupted }
-                roomCompiler.prepare(camera, targets, items, roomResources.prepare(inputs.selection, cancelled), cancelled, aspect = roomAspect)
+                roomCompiler.onLandscape(inputs.ground, inputs.surroundings).prepare(
+                    camera, targets, items, roomResources.prepare(inputs.selection, cancelled), cancelled, aspect = roomAspect,
+                )
             }.onSuccess { candidate ->
                 main.post { adopt(candidate) }
             }.onFailure { failure ->
