@@ -167,7 +167,20 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     val resourcePacks = remember(context.applicationContext) { NativeResourceController.get(context) }
     val updates = remember(context.applicationContext) { NativeUpdateController.get(context) }
     val cloud = remember(runtime) { NativeCloudController.get(context, runtime) }
-    DisposableEffect(realWeather,cloud){val stop=realWeather.bindCloud(cloud);onDispose{stop()}}
+    DisposableEffect(realWeather, cloud, snapshot.ready) {
+        if (snapshot.ready) cloud.start()
+        val stop = realWeather.bindCloud(cloud)
+        onDispose { stop() }
+    }
+    // Seed real-weather state synchronously before NativeEnvironmentSession acquires so
+    // cold-start 3D world compilation immediately gets the cached weather & season latitude.
+    DisposableEffect(realWeather, snapshot.ready, snapshot.preferencesReadFailed, snapshot.preferences.realWeatherEnabled, snapshot.preferences.language) {
+        if (snapshot.ready) {
+            if (snapshot.preferencesReadFailed) realWeather.preferencesUnavailable()
+            else realWeather.configure(snapshot.preferences.realWeatherEnabled, snapshot.preferences.language)
+        }
+        onDispose {}
+    }
     var directConsent by remember(realWeather){mutableStateOf(realWeather.consented())}
     var updateView by remember(updates) { mutableStateOf(updates.snapshot()) }
     DisposableEffect(updates) {
@@ -262,12 +275,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             audio.configure(AudioSelection(value.enabled, value.primary, value.rainEnabled, value.volume, snapshot.preferences.language))
         }
     }
-    LaunchedEffect(snapshot.ready, snapshot.preferencesReadFailed, snapshot.preferences.realWeatherEnabled, snapshot.preferences.language) {
-        if (snapshot.ready) {
-            if (snapshot.preferencesReadFailed) realWeather.preferencesUnavailable()
-            else realWeather.configure(snapshot.preferences.realWeatherEnabled, snapshot.preferences.language)
-        }
-    }
+    // Real-weather configuration is driven synchronously above before environment.acquire().
     var askWeatherPermission by remember { mutableStateOf(false) }
     val weatherPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { realWeather.permissionsChanged() }
     LaunchedEffect(askWeatherPermission, snapshot.preferences.realWeatherEnabled, snapshot.preferencesSaving, weatherView.clearing, weatherView.clearFailed) {
@@ -287,6 +295,26 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     val blueprintImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) blueprintImport.import(uri) }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> if (uri != null) runtime.export(uri) }
     val countdown = rememberCountdownPreference()
+    val currentWeatherKind = if (snapshot.preferences.realWeatherEnabled && !worldDebug.enabled) {
+        weatherView.current?.let { com.blockcolc.weather.WeatherAppearance.from(it)?.kind }
+    } else null
+    SideEffect { runtime.currentRealWeatherKind = { currentWeatherKind } }
+    DisposableEffect(runtime) { onDispose { runtime.currentRealWeatherKind = null } }
+    LaunchedEffect(snapshot.ready, snapshot.workspace?.countdown, snapshot.error, snapshot.refreshRequired) {
+        val ws = snapshot.workspace
+        if (snapshot.ready && snapshot.error == null && !snapshot.refreshRequired && ws != null) {
+            countdown.syncFromDomain(ws.countdown)
+        }
+    }
+    LaunchedEffect(snapshot.ready, snapshot.workspace?.countdown, snapshot.generation, snapshot.busy, snapshot.error, snapshot.refreshRequired) {
+        if (snapshot.ready && !snapshot.busy && snapshot.error == null && !snapshot.refreshRequired) {
+            val legacy = countdown.pendingMigration(snapshot.workspace)
+            if (legacy != null) {
+                countdown.markMigrated()
+                runtime.dispatch(WorkspaceMutation.ConfigureCountdown(legacy), "countdown-migrate:${legacy.id}")
+            }
+        }
+    }
     CompositionLocalProvider(LocalNativeBackdrop provides backdrop, LocalNativeAtmosphere provides atmosphere, LocalDateCountdownPreference provides countdown) {
         NativeWorkspace(
             snapshot,
@@ -562,6 +590,10 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     var villagePlanner2DOpen by rememberSaveable(s.generation) { mutableStateOf(false) }
     var tutorial by rememberSaveable { mutableStateOf(false) }
     var about by rememberSaveable { mutableStateOf(false) }
+    var countdownSettleOpen by rememberSaveable(s.generation, s.roomContext) { mutableStateOf(false) }
+    var settlingCountdown by remember(s.generation, s.roomContext) { mutableStateOf<CountdownItem?>(null) }
+    var autoOfferedCountdownId by rememberSaveable(s.generation, s.roomContext) { mutableStateOf<String?>(null) }
+    var settingsJumpGroup by rememberSaveable { mutableStateOf<String?>(null) }
     val brief = updates.brief.presentation
     val briefOpen = remember(brief) { mutableStateOf(false) }
     var tutorialReturnPage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -823,7 +855,14 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     CompositionLocalProvider(LocalDurationConstruction provides (construction ?: LocalDurationConstruction.current),
         LocalNativeWindowLayout provides windowLayout, LocalSettlementReader provides settlementReader,
         LocalDesignAccount provides submissions, LocalFriendHouses provides houses, LocalGlassFriends provides glassFriends,
-        LocalOpenSandboxPlanner provides openSandbox) {
+        LocalOpenSandboxPlanner provides openSandbox,
+        LocalDiscoveryAction provides { flag -> runtime.recordDiscovery(flag) },
+        LocalCountdownSettleAction provides {
+            s.workspace?.countdown?.let {
+                settlingCountdown = it
+                countdownSettleOpen = true
+            }
+        }) {
     Box(
         Modifier
             .fillMaxSize()
@@ -1155,6 +1194,8 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                                                                 { feed = it; updates.selectFeed(it) },
                                                             )
                                                         },
+                                                        requestedGroup = settingsJumpGroup,
+                                                        onRequestedGroupConsumed = { settingsJumpGroup = null },
                                                     )
                                                 }
                                             }
@@ -1245,7 +1286,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             runtime.celebrations,
             foreground,
             worldReady && celebrationRoute && !briefOpen.value,
-            allowMilestone = celebrationRoute && achievementSafe && !accountOpen && !friendsOpen && worldInteraction.memory == null &&
+            allowMilestone = celebrationRoute && achievementSafe && !countdownSettleOpen && !accountOpen && !friendsOpen && worldInteraction.memory == null &&
                 (displayedCommittedWorld || backdrop?.failed == true),
             minimal = minimal,
             dailyTargets = s.workspace?.dailyTargets.orEmpty(),
@@ -1257,7 +1298,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         NativeAchievementUnlock(
             entries = s.workspace?.achievements.orEmpty(),
             runtime = runtime,
-            canPresent = achievementSafe && (page != "timer" || !runtime.celebrations.hasMilestone()),
+            canPresent = achievementSafe && !countdownSettleOpen && (page != "timer" || !runtime.celebrations.hasMilestone()),
             includeHistorical = page == "statistics",
             eligible = s.achievementAttention,
             minimal = minimal && page == "timer",
@@ -1289,12 +1330,48 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         tutorial = false
         if (s.tutorialPending) runtime.finishTutorial()
     }
+    val activeCountdown = s.workspace?.countdown
+    val currentWorkspace = s.workspace
+    val dueCountdown = if (activeCountdown != null && currentWorkspace != null && currentWorkspace.today >= activeCountdown.targetDate) activeCountdown else null
+    val canOfferCountdown = dueCountdown != null && foreground && !briefOpen.value && !countdownSettleOpen &&
+        achievementSafe && page == "timer" && !pageMoving && !worldOpening &&
+        !accountOpen && !friendsOpen && !sandboxActive && worldInteraction.memory == null &&
+        runtime.celebrations.presenting == null && !runtime.celebrations.hasMilestone() &&
+        dueCountdown.id != autoOfferedCountdownId
+    LaunchedEffect(canOfferCountdown, dueCountdown?.id) {
+        if (canOfferCountdown && dueCountdown != null) {
+            autoOfferedCountdownId = dueCountdown.id
+            settlingCountdown = dueCountdown
+            countdownSettleOpen = true
+        }
+    }
+    val modalCountdown = settlingCountdown ?: activeCountdown
+    if (countdownSettleOpen && modalCountdown != null) {
+        NativeCountdownSettlementDialog(
+            countdown = modalCountdown,
+            replayTrophy = null,
+            s = s,
+            runtime = runtime,
+            onClose = {
+                countdownSettleOpen = false
+                settlingCountdown = null
+            },
+            onSetNext = {
+                countdownSettleOpen = false
+                settlingCountdown = null
+                minimalSelection.value = false
+                pagesPrepared = pagesPrepared + "settings"
+                settingsJumpGroup = "extras"
+                page = "settings"
+            },
+        )
+    }
     NativeBackupConfirmation(s, onConfirmImport, onImport)
     NativeAboutSheet(about && !briefOpen.value, updateView, updates) { about = false }
     brief.issue?.let { issue ->
         val host = remember(brief, issue) { Any() }
         DisposableEffect(brief, host) { onDispose { brief.release(host) } }
-        val eligible = brief.available && achievementSafe && canPresentUpdate && corePresented && worldReady && !worldOpening &&
+        val eligible = brief.available && achievementSafe && !countdownSettleOpen && canPresentUpdate && corePresented && worldReady && !worldOpening &&
             page == "timer" && !pageMoving && !pageTouchActive && worldInteraction.memory == null &&
             !accountOpen && !friendsOpen && !cloudView.choiceRequired && !cloudView.busy &&
             s.backupOperation == null && requestedWidgetPage == null && !s.preferencesReadFailed &&

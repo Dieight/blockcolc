@@ -157,6 +157,42 @@ class ReportDraftTest {
         assertTrue(afterFinal.error,afterFinal.ok)
         assertTrue(ReportPool.from(afterFinal.state,recovery)!!.sessions.isEmpty())
     }
+    @Test fun habitOverflowSubmitsDirectlyAndCreditsNextBlueprintChosenOutsideReport(){
+        var doc=DomainEngine.initial("UTC");var at=now
+        fun run(cmd:JSONObject){val r=DomainEngine.execute(doc,cmd,at);check(r.ok){r.error!!};doc=r.state}
+        run(DomainEngine.command("CreateProject","projectId" to "host","title" to "Host","blueprintId" to "cottage","subtasks" to JSONArray().put(JSONObject().put("id","t1").put("title","T1"))))
+        run(DomainEngine.command("CreateHabitProject","projectId" to "habit","title" to "Walk","blueprintId" to "cottage","targetRounds" to 10))
+        for(i in 0 until 8){
+            run(DomainEngine.command("StartFocus","sessionId" to "h$i","projectId" to "habit","subtaskId" to null,"plannedDurationMs" to 600000L))
+            at+=600000L;run(DomainEngine.command("CompleteFocus"))
+        }
+        run(DomainEngine.command("SwitchActiveProject","projectId" to "host"))
+        val sessionIds=(1..5).map{idx->
+            val id="m$idx"
+            run(DomainEngine.command("StartFocus","sessionId" to id,"projectId" to "host","subtaskId" to null,"plannedDurationMs" to 600000L,"marathon" to true,"deferredSettlement" to true))
+            at+=600000L;run(DomainEngine.command("CompleteFocus"))
+            id
+        }
+        val recovery=RecoveryContext(SavedPlan("ov-plan","host",null,PlanMode.MINIMAL,5,sessionIds,PlanPhase.REPORT,600000L,0))
+        val pool=ReportPool.from(doc,recovery)!!
+        val habitTarget=pool.targets.single{it.projectId=="habit"}
+        assertEquals(5,habitTarget.maxRounds)
+        val draft=ReportDraft("ov-plan",habits=listOf(HabitAllocation("habit",5)),allocationOrder=List(5){"habit:habit"})
+        val submitted=DomainEngine.execute(doc,draft.command(pool){"rep"},at+1000)
+        assertTrue(submitted.error,submitted.ok)
+        val wsAfterSubmit=WorkspaceProjection.from(submitted.state,at+1000)
+        val habitDetailsAfterSubmit=wsAfterSubmit.projects.single{it.id=="habit"}
+        assertTrue(habitDetailsAfterSubmit.awaitingBuilding)
+        assertEquals(3,habitDetailsAfterSubmit.habitApplied)
+        // Select next blueprint outside the report: all 3 overflow rounds automatically credit to the new building!
+        val selected=DomainEngine.execute(submitted.state,WorkspaceCommands.encode(WorkspaceMutation.NextHabitBuilding("habit","tower",10)).command,at+2000)
+        assertTrue(selected.error,selected.ok)
+        val wsAfterSelect=WorkspaceProjection.from(selected.state,at+2000)
+        val habitDetailsAfterSelect=wsAfterSelect.projects.single{it.id=="habit"}
+        assertFalse(habitDetailsAfterSelect.awaitingBuilding)
+        assertEquals(3,habitDetailsAfterSelect.habitApplied)
+        assertEquals(2,habitDetailsAfterSelect.habitCycle)
+    }
     @Test fun advancingWithoutRoundsIsRejectedButKeepingProgressWithoutRoundsAndDiscardingAreValid(){
         val(doc,recovery)=state();val pool=ReportPool.from(doc,recovery)!!
         assertTrue(runCatching{ReportDraft("plan",listOf(TaskAllocation("first","one",2500,0))).validate(pool)}.isFailure)

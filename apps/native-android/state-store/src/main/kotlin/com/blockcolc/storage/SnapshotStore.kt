@@ -155,7 +155,8 @@ internal object SnapshotStore {
             }
             val referencedAssets = HashSet<String>()
             val domain = RecordLayout.join(values, rows) { sha -> check(sha in assetIds); referencedAssets.add(sha); block(sha) }
-            check(used == links && referencedAssets == assetIds.toSet() && domain.sha256 == root[2])
+            val expectedSha = if (RecordLayout.isLegacyV15(values, rows)) RecordLayout.legacyV15Sha(values, rows, assetBodies) else domain.sha256
+            check(used == links && referencedAssets == assetIds.toSet() && expectedSha == root[2])
             return SnapshotContents(domain, preferences)
         } catch (e: BackupRejected) { throw e } catch (e: StorageCorruption) { throw e }
         catch (e: Exception) { throw StorageCorruption("Recovery data invalid; current state unchanged", e) }

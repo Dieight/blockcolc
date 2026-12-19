@@ -1,6 +1,8 @@
 package com.blockcolc.preview.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -169,16 +171,55 @@ import com.blockcolc.world.importing.NativeLitematicLimits
     }
 }
 
-@Composable fun NativeBlueprintPicker(library:NativeBlueprintLibrary,selected:String,enabled:Boolean,previewHeight:androidx.compose.ui.unit.Dp=280.dp,onSelect:(String)->Unit){
-    val ui=LocalNativeUi.current;val entry=library.items.firstOrNull{it.id==selected&&it.selectable}
-    if(entry!=null){NativeBlueprintPreview(entry,previewHeight=previewHeight);Text(ui.text(entry.description),style=MaterialTheme.typography.bodySmall)}
-    else Text(ui.text("请选择可用的建筑蓝图。"),color=if(selected.isEmpty())MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+@Composable fun NativeBlueprintPicker(
+    library:NativeBlueprintLibrary,
+    selected:String,
+    enabled:Boolean,
+    previewHeight:androidx.compose.ui.unit.Dp=280.dp,
+    lastSelectedId:String?=library.lastUsedBlueprintId,
+    onSelect:(String)->Unit,
+){
+    val ui=LocalNativeUi.current;val colors=MaterialTheme.colorScheme
+    val entry=library.items.firstOrNull{it.id==selected&&it.selectable}
+    val effectiveLastId=lastSelectedId?:library.lastUsedBlueprintId
+    val lastEntry=remember(library.items,effectiveLastId){effectiveLastId?.let{id->library.items.firstOrNull{it.id==id&&it.selectable}}}
+    if(entry!=null){
+        NativeBlueprintPreview(entry,previewHeight=previewHeight)
+        val owned=library.ownedCount(entry.id)
+        val inProgress=library.inProgressCount(entry.id)
+        val ownedLabel=if(inProgress>0)ui.text("已有 {0} 栋（含 {1} 栋建造中）",owned,inProgress)else ui.text("已有 {0} 栋",owned)
+        NativeText(ownedLabel,NativeTextRole.CAPTION,color=if(owned>0)colors.primary else colors.onSurfaceVariant)
+        Text(ui.text(entry.description),style=MaterialTheme.typography.bodySmall)
+    }else Text(ui.text("请选择可用的建筑蓝图。"),color=if(selected.isEmpty())colors.onSurface else colors.error)
+    if(lastEntry!=null){
+        val lastName=if(lastEntry.localized)ui.text(lastEntry.displayName)else lastEntry.displayName
+        val lastOwned=library.ownedCount(lastEntry.id)
+        val chosen=lastEntry.id==selected
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .testTag("blueprint-last-selected")
+                .border(1.dp,if(chosen)colors.primary else colors.outlineVariant)
+                .background(if(chosen)colors.surfaceVariant else colors.surfaceContainer)
+                .clickable(enabled=enabled,role=Role.Button){onSelect(lastEntry.id)}
+                .padding(horizontal=12.dp,vertical=10.dp),
+            verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(8.dp),
+        ){
+            PixelGlyph("clock",Modifier.size(16.dp),if(chosen)colors.primary else colors.onSurfaceVariant)
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                NativeText(ui.text("上次选择：{0}",lastName),NativeTextRole.CAPTION,color=if(chosen)colors.primary else colors.onSurface,maxLines=1)
+                NativeText(ui.text("已有 {0} 栋",lastOwned),NativeTextRole.CAPTION,color=colors.onSurfaceVariant,maxLines=1)
+            }
+            NativeText(ui.text(if(chosen)"已选中"else"点击选中"),NativeTextRole.CAPTION,color=if(chosen)colors.primary else colors.onSurfaceVariant,accent=chosen)
+        }
+    }
     val sections=remember(library.items){library.selectableSections()}
     Column{
         sections.forEachIndexed { index, section ->
             key(section.key) {
                 if (index > 0) NativeSeparator()
-                NativeBlueprintPickerSection(section, selected, enabled, onSelect)
+                NativeBlueprintPickerSection(library, section, selected, effectiveLastId, enabled, onSelect)
             }
         }
     }
@@ -187,8 +228,10 @@ import com.blockcolc.world.importing.NativeLitematicLimits
 
 
 @Composable private fun NativeBlueprintPickerSection(
+    library: NativeBlueprintLibrary,
     section: NativeBlueprintSection,
     selected: String,
+    lastSelectedId: String?,
     enabled: Boolean,
     onSelect: (String) -> Unit,
 ) {
@@ -202,7 +245,7 @@ import com.blockcolc.world.importing.NativeLitematicLimits
                 section.collections.forEachIndexed { index, collection ->
                     key(collection.key) {
                         if (index > 0) NativeSeparator()
-                        NativeBlueprintPickerSection(collection, selected, enabled, onSelect)
+                        NativeBlueprintPickerSection(library, collection, selected, lastSelectedId, enabled, onSelect)
                     }
                 }
             }
@@ -211,7 +254,10 @@ import com.blockcolc.world.importing.NativeLitematicLimits
         } else items.forEachIndexed { index, item ->
             if (index > 0) NativeSeparator()
             val complexity = ui.text(when (item.complexity) { "simple" -> "紧凑"; "moderate" -> "适中"; else -> "丰富" })
-            val description = "${item.width} × ${item.depth} ${ui.text("方块 ·")} $complexity"
+            val owned = library.ownedCount(item.id)
+            val countTag = ui.text("已有 {0} 栋", owned)
+            val lastTag = if (item.id == lastSelectedId) " · ${ui.text("上次选择")}" else ""
+            val description = "${item.width} × ${item.depth} ${ui.text("方块 ·")} $complexity · $countTag$lastTag"
             NativeChoice(if (item.localized) ui.text(item.displayName) else item.displayName,
                 item.id == selected, enabled, "cube", description) { onSelect(item.id) }
         }

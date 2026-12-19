@@ -80,6 +80,9 @@ internal class WorldEnvironmentSampler(
         task = null
     }
 
+    fun needsImmediateWeatherUpgrade(): Boolean =
+        environmentContext?.weather == null && atmosphere?.inputs?.weather != null
+
     fun start(presentation: Long, isMaquette: Boolean, darkForMaquette: Boolean) {
         if (task != null || isClosed() || !isActive() || presentation != pendingPresentation()) return
         val before = environmentContext ?: return

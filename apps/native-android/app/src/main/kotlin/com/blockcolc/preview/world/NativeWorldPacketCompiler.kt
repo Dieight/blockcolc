@@ -203,8 +203,14 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             val p=reward.support.placement
             NativePrecipitationShelter(reward.source.recipe.key,reward.source.recipe.intact,placement(p.worldPosition,p.rotationY,p.blueprintOffset))
         }
-        val visible=camera.volume.visibility;val precipitationContext=NativePrecipitationContext(
-            listOf(visible[0][0],visible[1][0],visible[0][2],visible[1][2]),listOf(cloudContext.view.contentWidth,cloudContext.view.contentDepth),ground,shelters=roofs)
+        val visible=camera.volume.visibility
+        // Aspect-invariant portrait reference distance so rotating the screen never invalidates precipitation packets.
+        val portraitFitted=core/sin(atan(tan(camera.fov*PI/360.0)*0.45))*1.04
+        val maxFlatEyeY=camera.target.y+portraitFitted*0.90*sin(camera.minPitch)
+        val maxOrbitEyeY=camera.target.y+portraitFitted*0.60*sin(camera.defaultPitch)
+        val valleySpan=max(40.0,ceil((max(maxFlatEyeY,maxOrbitEyeY)-ground.minY+32.0)/10.0)*10.0).coerceAtMost(240.0)
+        val precipitationContext=NativePrecipitationContext(
+            listOf(visible[0][0],visible[1][0],visible[0][2],visible[1][2]),listOf(cloudContext.view.contentWidth,cloudContext.view.contentDepth),ground,shelters=roofs,verticalSpan=valleySpan)
         val rain=com.blockcolc.preview.NativeStartupTrace.measure("packets-rain"){precipitation.prepare(precipitationContext,sample.weather,options.quality.cloudDensity,cloud.randomTail,cancelled,paper)};inputs+=rain.source
         if(!paper)inputs+=sky.prepare(world.input.spatial.environment==WorldEnvironment.FLOATING,cancelled)
         val stormContext=NativeStormContext(camera.target,cloudContext.view.contentWidth,cloudContext.view.contentDepth,cloudContext.baseY)
@@ -351,7 +357,9 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             cancelled,
         ).also{singleGround=groundKey to it}
         val roofs=listOf(NativePrecipitationShelter(recipe.key,recipe.intact,pose))
-        val precipitationContext=NativePrecipitationContext(listOf(-extent,extent,-extent,extent),listOf(padWidth*2.0,padDepth*2.0),plinthGround,shelters=roofs)
+        val singlePortraitFitted=framing/sin(atan(tan(vertical/2)*0.45))*1.04
+        val singleSpan=max(40.0,ceil((target.y+singlePortraitFitted*tan(vertical/2)+16.0)/10.0)*10.0).coerceAtMost(120.0)
+        val precipitationContext=NativePrecipitationContext(listOf(-extent,extent,-extent,extent),listOf(padWidth*2.0,padDepth*2.0),plinthGround,shelters=roofs,verticalSpan=singleSpan)
         val rain=precipitation.prepare(precipitationContext,sample.weather,options.quality.cloudDensity,cloud.randomTail,cancelled,paper)
         inputs+=rain.source
 

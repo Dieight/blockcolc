@@ -97,6 +97,7 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
     private var achievementReceipts = AchievementReceipts(AndroidAchievementReceiptStorage(context))
     private var achievementAttention = AchievementAttention(AndroidAchievementReceiptStorage.attention(context.filesDir))
     private val observingBirthday = AtomicBoolean(false)
+    @Volatile var currentRealWeatherKind: (() -> String?)? = null
     @Volatile var committedWorld: CommittedWorldInput? = null
         private set
     @Volatile var latest = PreviewSnapshot()
@@ -276,6 +277,37 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
                     val single = completionEvents.getOrNull(i) ?: continue
                     target.accept(listOf(single), false, completions[i])
                 }
+            }
+            val focused = result.events.any { raw ->
+                val type = runCatching { JSONObject(raw).optString("type") }.getOrNull()
+                type == "FocusCompleted" || type == "FocusCompletedEarly"
+            }
+            if (focused) {
+                when (currentRealWeatherKind?.invoke()) {
+                    "rain" -> recordDiscovery("weather-rain-focus")
+                    "snow" -> recordDiscovery("weather-snow-focus")
+                }
+            }
+        }
+    }
+
+    override fun recordDiscovery(flag: String) {
+        if (flag !in com.blockcolc.domain.DomainEngine.discoveryFlags) return
+        if (latest.workspace?.discoveryFlags?.contains(flag) == true) return
+        actor.execute {
+            runCatching {
+                val c = open(prepareAssets = false)
+                val before = c.load()
+                val existing = before.domain.projectionJson().optJSONArray("discoveryFlags")
+                if (existing != null && (0 until existing.length()).any { existing.optString(it) == flag }) return@runCatching
+                val result = WorkspaceCommands.commit(c, "discovery:$flag:${id()}", WorkspaceMutation.RecordDiscovery(flag), focusNow())
+                if (!result.replayed && result.state.domain != before.domain) {
+                    committedEvents(result)
+                    adopt(result.state, events = result.events + result.signals)
+                    testHarness.record(result)
+                }
+            }.onFailure { error ->
+                android.util.Log.w("BlockcolcP3", "Discovery flag $flag deferred", error)
             }
         }
     }
@@ -710,6 +742,7 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
             dailyBackupFailed = latest.dailyBackupFailed,
             automaticAuthorized = state.recovery.keepDeadlineService(),
             blueprints = library,
+            lastSelectedBlueprintId = uiPrefs.getString("last_selected_blueprint_id", null) ?: library.lastUsedBlueprintId,
             returnReminderKey = state.recovery.returnReminder?.takeIf { it.database == c.databaseIdentity }?.key,
             achievementAttention = attention.getOrDefault(emptySet()),
             achievementAttentionFailed = attention.isFailure,
@@ -802,9 +835,15 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
 
     override fun dispatch(mutation: WorkspaceMutation, uiRequest: String) {
         val captured = WorkspaceCommands.freeze(mutation)
+        val pickedBlueprintId = when (captured) {
+            is WorkspaceMutation.CreateProject -> captured.blueprint
+            is WorkspaceMutation.CreateHabit -> captured.blueprint
+            is WorkspaceMutation.NextHabitBuilding -> captured.blueprint
+            else -> null
+        }
         val prepareRewards = captured is WorkspaceMutation.DailyGoal && captured.rounds > 0
         enqueue("workspace:${captured.javaClass.simpleName}", uiRequest, lockUi = captured !is WorkspaceMutation.Note, prepareRewardsBefore = prepareRewards) {
-            WorkspaceCommands.commit(it, uiRequest, captured, System.currentTimeMillis()) { id ->
+            val result = WorkspaceCommands.commit(it, uiRequest, captured, System.currentTimeMillis()) { id ->
                 val resource = latest.blueprints.items.firstOrNull { entry -> entry.id == id && entry.selectable }
                     ?: error("Blueprint selection is no longer available")
                 when (resource.category) {
@@ -813,6 +852,10 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
                     else -> JSONObject(checkNotNull(resource.previewCanonical()))
                 }
             }
+            if (pickedBlueprintId != null) {
+                uiPrefs.edit().putString("last_selected_blueprint_id", pickedBlueprintId).apply()
+            }
+            result
         }
     }
 

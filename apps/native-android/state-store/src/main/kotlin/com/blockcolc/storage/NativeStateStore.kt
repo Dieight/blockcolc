@@ -31,6 +31,7 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
     }
     private data class Validated(val rows:ReadProof?,val digest:String?,val content:ValidatedRecordContent,val assetRanges:AssetRanges?=null){val domain get()=content.domain}
     private var validated:Validated?=null
+    private var legacyLoaded=false
     private data class FocusBase(val values:Map<String,String>,val records:List<StateRecord>,val assets:AssetRanges)
     private data class ReadCheckpoint(val stamp:SqlReadStamp,val token:StateToken,val local:String,val focusBase:FocusBase?)
     private var readCheckpoint:ReadCheckpoint?=null
@@ -228,7 +229,7 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
         if (intentSha != null) require(Regex("[a-f0-9]{64}").matches(intentSha))
         val digest = StrictJson.sha("$kind\n${domain.sha256}\n$local\n${rollback?.reason.orEmpty()}\n${rollback?.source.orEmpty()}")
         val before = load() ?: throw StorageConflict("NOT_INITIALIZED")
-        val focusUpdate=if(!replacement&&rollback==null)domain.activeFocusWireFrom(before.domain)else null
+        val focusUpdate=if(!replacement&&rollback==null&&!legacyLoaded)domain.activeFocusWireFrom(before.domain)else null
         val preparedLayout=if(domain==before.domain||focusUpdate!=null)null else RecordLayout.split(domain)
         var committedLayout:RecordLayout?=null
         var committedAssetDigest:String?=null
@@ -403,7 +404,7 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
         // Every body is still read and validated inside this transaction.
         val keys=sql.query("SELECT sha FROM blueprint_assets ORDER BY sha").map{it.single() as String}
         val prior=validated
-        if(prior==null&&controls.values["schemaVersion"]=="15"&&keys.size in 8..256&&Runtime.getRuntime().availableProcessors()>=3){
+        if(prior==null&&controls.values["schemaVersion"]=="16"&&keys.size in 8..256&&Runtime.getRuntime().availableProcessors()>=3){
             val assetDigest=RecordLayout.verifiedAssetKeysDigest(keys.toSet())
             val contentDigest=RecordLayout.contentDigest(controls.values,controls.records,assetDigest)
             val miss=try{readCache?.indexesAbsent(contentDigest,meta.sha,assetDigest)?:true}catch(_:Exception){false}
@@ -428,11 +429,13 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
             // Both the optional checkpoint and the full reconstruction use
             // the same verified inputs. A bad asset cannot become a cache miss.
             val contentDigest=proof.contentDigest
-            val cached=try{PipelineCost.section("storage.checkpoint-read"){
+            val legacyV15=RecordLayout.isLegacyV15(values,records)
+            val cached=if(legacyV15)null else try{PipelineCost.section("storage.checkpoint-read"){
                 readCache?.read(contentDigest,meta.sha){RecordLayout.checkpointParts(values,records,assets)}?.takeIf{it.sha256==meta.sha}
             }}catch(_:Exception){null}
+            if(legacyV15&&RecordLayout.legacyV15Sha(values,records,assets)!=meta.sha)throw StorageCorruption("Domain digest mismatch")
             val domain = cached?:PipelineCost.section("storage.decode-domain"){
-                val blueprintProofs=if(proof.assetCharacters>cacheCharacters){
+                val blueprintProofs=if(!legacyV15&&proof.assetCharacters>cacheCharacters){
                     val signed=try{
                         PipelineCost.section("storage.blueprint-checkpoint-read"){readCache?.readBlueprints(proof.assetDigest)}
                     }catch(_:Exception){null}
@@ -440,17 +443,19 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
                 }else null
                 RecordLayout.join(values,records,blueprintProofs,proof.rawCandidate){sha->assets[sha]?:throw StorageCorruption("Missing blueprint asset")}
             }
-            if (domain.sha256 != meta.sha) throw StorageCorruption("Domain digest mismatch")
+            if (!legacyV15&&domain.sha256 != meta.sha) throw StorageCorruption("Domain digest mismatch")
             val context = RecoveryContext.parse(local,domain); context.validate(domain, meta.token.replacementGeneration)
-            remember(proof,domain)
+            remember(proof,domain,legacy=legacyV15)
             return StoredState(meta.token, domain, context)
         } catch (e: StorageCorruption) { throw e }
         catch (e: Exception) { throw StorageCorruption("Stored state is invalid; retain database for recovery", e) }
     }
-    private fun remember(proof:ReadProof,domain:DomainDocument,assetDigest:String?=null) {
+    private fun remember(proof:ReadProof,domain:DomainDocument,assetDigest:String?=null,legacy:Boolean=false) {
         // General writes still require a complete read of actual rows.
         readCheckpoint=null
         focusReadback=null
+        legacyLoaded=legacy
+        if(legacy){validated=null;return}
         val size=proof.controlCharacters+proof.assetCharacters+proof.assets.keys.sumOf{it.length.toLong()}
         val contentDigest=assetDigest?.let{RecordLayout.contentDigest(proof.values,proof.records,it)}?:proof.contentDigest
         val content=ValidatedRecordContent(contentDigest,domain)

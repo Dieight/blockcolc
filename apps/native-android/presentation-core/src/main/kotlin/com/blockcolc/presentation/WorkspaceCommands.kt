@@ -34,6 +34,9 @@ object WorkspaceCommands {
             is WorkspaceMutation.Calendar->Encoded(command("ConfigureCalendar","timeZone" to value.timeZone,"restWeekdays" to JSONArray(value.restWeekdays)))
             is WorkspaceMutation.Birthday->Encoded(command("ConfigureBirthday","enabled" to value.enabled,"month" to value.month,"day" to value.day))
             WorkspaceMutation.ObserveBirthday->Encoded(command("ObserveBirthday"))
+            is WorkspaceMutation.ConfigureCountdown->Encoded(command("ConfigureCountdown","countdown" to value.countdown?.json()))
+            is WorkspaceMutation.SettleCountdown->Encoded(command("SettleCountdown","trophy" to value.trophy.json()))
+            is WorkspaceMutation.RecordDiscovery->Encoded(command("RecordDiscovery","flag" to value.flag))
             is WorkspaceMutation.RegisterDailyReward->{
                 val blueprint=JSONObject(value.blueprintCanonical);require(blueprint.getString("id")==value.id)
                 Encoded(command("ImportDecorationBlueprint","blueprint" to blueprint))

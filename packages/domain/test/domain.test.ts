@@ -1205,6 +1205,53 @@ describe("V22 marathon settlement report", () => {
     })).toMatchObject({ ok: false, code: "HABIT_ROUNDS_EXCEED_TARGET" });
   });
 
+  it("banks overflow habit rounds on report submit and credits them when selecting the next building", () => {
+    const f = fixture();
+    f.create("p1", ["a"]);
+    f.run({ type: "CreateHabitProject", projectId: "habit", title: "Read", blueprintId: "cottage", targetRounds: 10 });
+    for (let round = 1; round <= 8; round += 1) {
+      f.run({ type: "StartFocus", sessionId: `pre-${round}`, subtaskId: null, plannedDurationMs: 1 });
+      f.clock.advance(1);
+      f.run({ type: "CompleteFocus" });
+    }
+    f.run({ type: "SwitchActiveProject", projectId: "p1" });
+    const ids: string[] = [];
+    for (let i = 1; i <= 5; i += 1) {
+      const id = `ov-${i}`;
+      ids.push(id);
+      f.completeMarathon(id, "a", "p1");
+    }
+    // 8 + 5 = 13 rounds on a 10-round habit: completes cycle 1 and banks 3 overflow rounds!
+    const submitted = f.run({
+      type: "ReportMarathonFocus",
+      entries: [],
+      habitAllocations: [{ projectId: "habit", rounds: 5 }],
+      focusSessionIds: ids,
+    });
+    expect(submitted.ok).toBe(true);
+    const habitAfterReport = f.state().projects.find((p) => p.id === "habit")!;
+    expect(f.state().habitBuildings).toHaveLength(1);
+    expect(habitAfterReport.habit?.cycleNumber).toBe(2);
+    expect(habitAfterReport.habit?.awaitingNextBuilding).toBe(true);
+    expect(habitAfterReport.habit?.completedFocusSessionIds).toEqual(["ov-3", "ov-4", "ov-5"]);
+    // Allocating more rounds to an already-awaiting habit appends to banked rounds.
+    f.completeMarathon("ov-6", "a", "p1");
+    expect(f.run({
+      type: "ReportMarathonFocus",
+      entries: [],
+      habitAllocations: [{ projectId: "habit", rounds: 1 }],
+      focusSessionIds: ["ov-6"],
+    }).ok).toBe(true);
+    expect(f.state().projects.find((p) => p.id === "habit")!.habit?.completedFocusSessionIds).toEqual(["ov-3", "ov-4", "ov-5", "ov-6"]);
+    // Selecting the next building outside the report credits all 4 banked rounds immediately.
+    const selected = f.run({ type: "SelectNextHabitBuilding", projectId: "habit", blueprintId: "tower", targetRounds: 10 });
+    expect(selected.ok).toBe(true);
+    const habitAfterSelect = f.state().projects.find((p) => p.id === "habit")!;
+    expect(habitAfterSelect.habit?.awaitingNextBuilding).toBe(false);
+    expect(habitAfterSelect.habit?.completedFocusSessionIds).toEqual(["ov-3", "ov-4", "ov-5", "ov-6"]);
+    expect(habitAfterSelect.blueprintId).toBe("tower");
+  });
+
   it("leaves switch blocked for regular unreported rounds but not marathon rounds", () => {
     const f = fixture();
     f.create("p1", ["a", "b"]);

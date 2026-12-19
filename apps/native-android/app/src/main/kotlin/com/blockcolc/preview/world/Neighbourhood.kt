@@ -3,7 +3,7 @@ package com.blockcolc.preview.world
 import com.blockcolc.world.generation.*
 import kotlin.math.*
 
-internal enum class HouseLand { SKY, SEA, HILLSIDE, GROUND, MAQUETTE, SINGLE_SKY }
+internal enum class HouseLand { SKY, SEA, HILLSIDE, GROUND, MAQUETTE }
 internal data class HouseSite(
     val point: BlockPoint,
     val land: HouseLand,
@@ -44,33 +44,28 @@ class Neighbourhood private constructor(
             return Neighbourhood(paper, if (paper) world.surfaces else null, world.terrain.bounds.maxY, sites, anchor, span)
         }
 
-        /** Compact museum-plinth pedestals (maquette) or distant companion islets (sky)
-         * for Single-Building mode. Deterministic and O(1) without touching terrain. */
+        /** Museum gallery companion study lamps arranged cleanly on the outer rim
+         * of the single-building plinth/island (y = 0.0) for all single-building
+         * backdrops. Deterministic and O(1) without touching terrain. */
         fun forSingle(hx: Int, hz: Int, maquette: Boolean, darkSurface: Boolean, paper: Boolean): Neighbourhood {
-            val sites = if (maquette) {
-                val fx = hx + 1.45
-                val fz = hz + 1.45
-                val sideZ = max(1.0, hz - 1.2)
-                val sideX = max(1.0, hx - 1.2)
-                // Keep the front-right architectural sightline open; flank sides & rear rim.
-                listOf(
-                    HouseSite(BlockPoint(-fx, -0.5, sideZ), HouseLand.MAQUETTE),
-                    HouseSite(BlockPoint(fx, -0.5, -sideZ), HouseLand.MAQUETTE),
-                    HouseSite(BlockPoint(-fx, -0.5, -sideZ), HouseLand.MAQUETTE),
-                    HouseSite(BlockPoint(-sideX, -0.5, -fz), HouseLand.MAQUETTE),
-                    HouseSite(BlockPoint(sideX, -0.5, -fz), HouseLand.MAQUETTE),
-                    HouseSite(BlockPoint(fx, -0.5, sideZ), HouseLand.MAQUETTE),
-                )
-            } else {
-                val r = max(hx, hz) + 10.5
-                listOf(
-                    HouseSite(BlockPoint(-r * 0.86, 1.5, -r * 0.72), HouseLand.SINGLE_SKY),
-                    HouseSite(BlockPoint(r * 0.88, 2.2, -r * 0.68), HouseLand.SINGLE_SKY),
-                    HouseSite(BlockPoint(-r * 0.96, 0.8, r * 0.25), HouseLand.SINGLE_SKY),
-                    HouseSite(BlockPoint(r * 0.45, 2.8, -r * 0.95), HouseLand.SINGLE_SKY),
-                )
-            }
-            return Neighbourhood(paper, null, 0.0, sites, companionAnchor = null, companionSpan = 0.0, darkSurface = darkSurface)
+            val rx = hx - 0.15
+            val rz = hz - 0.15
+            val midZ = max(1.0, hz * 0.45)
+            val midX = max(1.0, hx * 0.45)
+            val sideZ = max(1.0, hz - 1.5)
+            val sideX = max(1.0, hx - 1.5)
+            // Distribute the first 4 gallery study lamps across all 4 distinct plinth edges
+            // so no two lamps visually overlap from the 45-degree isometric camera, and stay
+            // clear of sky-island corner cutouts (|x|==hx && |z|==hz) so every lamp rests on y = 0.
+            val sites = listOf(
+                HouseSite(BlockPoint(midX, 0.0, rz), HouseLand.MAQUETTE),
+                HouseSite(BlockPoint(-rx, 0.0, midZ), HouseLand.MAQUETTE),
+                HouseSite(BlockPoint(rx, 0.0, -midZ), HouseLand.MAQUETTE),
+                HouseSite(BlockPoint(-midX, 0.0, -rz), HouseLand.MAQUETTE),
+                HouseSite(BlockPoint(-rx, 0.0, -sideZ), HouseLand.MAQUETTE),
+                HouseSite(BlockPoint(sideX, 0.0, -rz), HouseLand.MAQUETTE),
+            )
+            return Neighbourhood(paper, null, 0.0, sites, companionAnchor = null, companionSpan = 0.0, darkSurface = maquette && darkSurface)
         }
     }
 }

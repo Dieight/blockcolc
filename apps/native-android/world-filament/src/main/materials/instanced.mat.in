@@ -89,20 +89,23 @@ vertex {
         // Bit 256 = identity translation-only white precipitation instance:
         // transform[3] cancels out in the precipitation path, saving 5 texelFetches/vertex.
         if ((materialParams.motionKind == 2 || materialParams.motionKind == 3) && (materialParams.vertexFlags & 256) != 0) {
-            float4 localPos = getPosition();
-            if (materialParams.motionKind == 3) localPos.xyz *= materialParams.motionData[1].x * (0.65 + auxiliary.x * 0.9);
-            else localPos.xz *= materialParams.motionData[1].x;
             float elapsed = materialParams.motionData[0].x + texelFetch(materialParams_runtimeData, ivec2(0), 0).a;
-            vec3 p = localPos.xyz;
-            p.xz += materialParams.motionData[1].yz + auxiliary.yz * materialParams.motionData[2].xy;
+            vec3 anchor = vec3(0.0);
+            anchor.xz = materialParams.motionData[1].yz + auxiliary.yz * materialParams.motionData[2].xy;
             if (materialParams.motionKind == 3) {
                 float drift = auxiliary.x * 6.28318530718 + elapsed * 0.00055;
-                p.x += sin(drift) * 1.35; p.z += cos(drift * 0.72) * 0.8;
+                anchor.x += sin(drift) * 1.35; anchor.z += cos(drift * 0.72) * 0.8;
             }
-            vec2 groundUv = clamp((p.xz - materialParams.motionData[2].zw) / materialParams.motionData[3].xy, vec2(0.0), vec2(1.0));
+            vec2 groundUv = clamp((anchor.xz - materialParams.motionData[2].zw) / materialParams.motionData[3].xy, vec2(0.0), vec2(1.0));
             float groundY = textureLod(materialParams_weatherGround, groundUv, 0.0).r;
-            float fall = materialParams.motionKind == 3 ? 0.00022 : 0.00078 * materialParams.motionData[0].w;
-            p.y += groundY + materialParams.motionData[0].y + fract(auxiliary.x - elapsed * fall) * materialParams.motionData[0].z;
+            float tallScale = materialParams.motionData[1].w;
+            float fall = (materialParams.motionKind == 3 ? 0.00022 : 0.00078 * materialParams.motionData[0].w) * (tallScale > 0.0 ? tallScale : 1.0);
+            anchor.y = groundY + materialParams.motionData[0].y + fract(auxiliary.x - elapsed * fall) * materialParams.motionData[0].z;
+            float sizeScale = materialParams.motionData[1].x;
+            float4 localPos = getPosition();
+            if (materialParams.motionKind == 3) localPos.xyz *= sizeScale * (0.65 + auxiliary.x * 0.9);
+            else localPos.xz *= sizeScale;
+            vec3 p = anchor + localPos.xyz;
             material.sourcePosition.w = auxiliary.w < materialParams.motionData[3].z ? 1.0 : 0.0;
             if (material.sourcePosition.w < 0.5) p = vec3(0.0);
             material.worldPosition = getWorldFromModelMatrix() * vec4(p, 1.0);
@@ -221,7 +224,8 @@ vertex {
             }
             vec2 groundUv = clamp((p.xz-materialParams.motionData[2].zw) / materialParams.motionData[3].xy,vec2(0.0),vec2(1.0));
             float groundY = textureLod(materialParams_weatherGround,groundUv,0.0).r;
-            float fall = materialParams.motionKind == 3 ? 0.00022 : 0.00078 * materialParams.motionData[0].w;
+            float tallScale = materialParams.motionData[1].w;
+            float fall = (materialParams.motionKind == 3 ? 0.00022 : 0.00078 * materialParams.motionData[0].w) * (tallScale > 0.0 ? tallScale : 1.0);
             p.y += groundY + materialParams.motionData[0].y + fract(auxiliary.x-elapsed*fall) * materialParams.motionData[0].z - transform[3].y;
             material.sourcePosition.w = auxiliary.w < materialParams.motionData[3].z ? 1.0 : 0.0;
             // At most the last partially active <=1024-instance packet has

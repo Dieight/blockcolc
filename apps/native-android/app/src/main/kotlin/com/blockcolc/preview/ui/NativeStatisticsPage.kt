@@ -51,6 +51,8 @@ import java.time.LocalDate
     val gildedPhase=rememberGildedPhase(selectionGoalReached)
     var achievementsOpen by rememberSaveable{mutableStateOf(false)}
     var monumentsOpen by rememberSaveable{mutableStateOf(false)}
+    var trophiesOpen by rememberSaveable{mutableStateOf(false)}
+    val onDiscovery=LocalDiscoveryAction.current
     val layout=LocalNativeWindowLayout.current
     val twoPane=layout.useTwoPaneContent
     val compactLandscape=layout.windowClass==NativeWindowClass.PHONE_LANDSCAPE
@@ -61,8 +63,10 @@ import java.time.LocalDate
                 var winding by remember{mutableIntStateOf(0)}
                 val clockInteraction=remember{MutableInteractionSource()}
                 NativePixelSecretMark(NativePixelSecret.STATISTICS_CLOCK,winding,
-                    Modifier.size(15.dp).clickable(role=Role.Button,interactionSource=clockInteraction,indication=null){winding++}
-                        .semantics{contentDescription=ui.text("统计时钟")},if(selectionGoalReached)goalAccent else colors.primary)
+                    Modifier.size(15.dp).clickable(role=Role.Button,interactionSource=clockInteraction,indication=null){
+                        winding++
+                        if(winding>=3)onDiscovery("egg-stats-clock")
+                    }.semantics{contentDescription=ui.text("统计时钟")},if(selectionGoalReached)goalAccent else colors.primary)
                 NativeText(ui.text("{0}的投入",label),NativeTextRole.CAPTION,Modifier.weight(1f),if(selectionGoalReached)goalAccent else colors.onSurfaceVariant,maxLines=1)
                 if(selectionGoalReached){
                     GildedGoalSeal(
@@ -135,7 +139,7 @@ import java.time.LocalDate
                     }
                     if(totalCount>0){
                         Canvas(Modifier.fillMaxWidth().height(5.dp).clearAndSetSemantics{}){
-                            val gap=3.dp.toPx()
+                            val gap=(if(totalCount>24)1.5.dp else 3.dp).toPx()
                             val cell=((size.width-gap*(totalCount-1))/totalCount).coerceAtLeast(1f)
                             workspace.achievements.forEachIndexed{i,entry->
                                 drawRect(if(entry.unlocked)colors.primary else colors.outlineVariant,Offset(i*(cell+gap),0f),Size(cell,size.height))
@@ -155,7 +159,7 @@ import java.time.LocalDate
                         .testTag("monuments-open")
                         .combinedClickable(role=Role.Button,interactionSource=monInteraction,indication=null,
                             onLongClickLabel=if(ui.language=="en")"Knock on the chest"else"敲敲箱盖",
-                            onLongClick={knock++},onClick={monumentsOpen=true})
+                            onLongClick={knock++;onDiscovery("egg-monument-chest")},onClick={monumentsOpen=true})
                         .nativePressMotion(monInteraction)
                         .padding(vertical=6.dp),
                     verticalAlignment=Alignment.CenterVertically,
@@ -164,6 +168,26 @@ import java.time.LocalDate
                     NativeMonumentChest(knock,Modifier.size(20.dp),colors.primary)
                     NativeText(ui.text("纪念建筑"),NativeTextRole.SECTION,Modifier.weight(1f))
                     NativeText(ui.text("{0} 座已完成",workspace.memories.archives.size+(com.blockcolc.preview.LocalDurationConstruction.current?.buildings?.size?:0)),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+                    PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(10.dp))
+                NativeSeparator()
+                Spacer(Modifier.height(10.dp))
+                val trophyInteraction=remember{MutableInteractionSource()}
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min=48.dp)
+                        .testTag("trophies-open")
+                        .clickable(role=Role.Button,interactionSource=trophyInteraction,indication=null){trophiesOpen=true}
+                        .nativePressMotion(trophyInteraction)
+                        .padding(vertical=6.dp),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(10.dp),
+                ){
+                    PixelStageTrophy(workspace.countdownTrophies.maxByOrNull{when(it.tier){"gold"->3;"silver"->2;"bronze"->1;else->0}}?.tier?:"stone",Modifier.size(20.dp))
+                    NativeText(ui.text("倒计时奖杯柜"),NativeTextRole.SECTION,Modifier.weight(1f))
+                    NativeText(ui.text("{0} 座奖杯",workspace.countdownTrophies.size),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
                     PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)
                 }
             }
@@ -212,39 +236,74 @@ import java.time.LocalDate
             NativeText("/ $totalCount",NativeTextRole.TITLE,Modifier.padding(bottom=6.dp),color=colors.onSurfaceVariant,accent=true)
         }
         NativeSegments(
-            listOf("all" to ui.text("全部"),"unlocked" to ui.text("已解锁"),"locked" to ui.text("未解锁")),
+            listOf("all" to ui.text("全部"),"unlocked" to ui.text("已解锁"),"locked" to ui.text("未解锁"),"hidden" to ui.text("隐藏")),
             filter,
             {filter=it},
         )
         Spacer(Modifier.height(8.dp))
         val filtered=workspace.achievements.filter{
-            when(filter){"unlocked"->it.unlocked;"locked"->!it.unlocked;else->true}
+            when(filter){
+                "unlocked"->it.unlocked
+                "locked"->!it.unlocked
+                "hidden"->it.definition.hidden
+                else->true
+            }
         }
         for((idx,achievement) in filtered.withIndex())key(achievement.definition.id){
             if(idx>0)NativeSeparator()
+            val mystery=achievement.definition.hidden&&!achievement.unlocked
             Row(Modifier.fillMaxWidth().heightIn(min=64.dp).padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                PixelGlyph("trophy",Modifier.size(20.dp),if(achievement.unlocked)colors.primary else colors.onSurfaceVariant)
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                    NativeText(ui.text(achievement.definition.title),NativeTextRole.BODY)
-                    NativeText(ui.text(achievement.definition.description),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
-                    RoomPresentationProjection.items.firstOrNull{it.achievementId==achievement.definition.id}?.let{item->
-                        NativeText(ui.text("解锁摆设：{0}",if(ui.language=="en")item.englishTitle else item.title),NativeTextRole.CAPTION,color=colors.primary)
+                if(mystery){
+                    Box(
+                        Modifier.size(24.dp).border(1.dp,colors.outlineVariant).background(colors.surfaceVariant.copy(alpha=0.5f)),
+                        contentAlignment=Alignment.Center,
+                    ){
+                        NativeText("?",NativeTextRole.BODY,color=colors.onSurfaceVariant,accent=true)
                     }
-                    if(achievement.unlocked){
-                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                            PixelGlyph("check",Modifier.size(14.dp),colors.primary)
-                            NativeText(achievement.unlockedAt?.let{sourceDisplayDate(it,workspace.settings.timeZone,ui.language)}?:ui.text("已解锁"),NativeTextRole.CAPTION,color=colors.primary)
-                        }
+                }else{
+                    PixelGlyph("trophy",Modifier.size(20.dp),if(achievement.unlocked)if(achievement.definition.hidden)NativePalette.achievementInk(dark) else colors.primary else colors.onSurfaceVariant)
+                }
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    if(mystery){
+                        NativeText(ui.text("隐藏成就")+" · ???",NativeTextRole.BODY,color=colors.onSurfaceVariant)
+                        NativeText(ui.text(achievement.definition.hint),NativeTextRole.CAPTION,color=colors.onSurfaceVariant.copy(alpha=0.82f))
                     }else{
-                        Column(Modifier.widthIn(max=220.dp).fillMaxWidth().padding(top=2.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                            FormalProgress(achievement.progress,max=achievement.definition.target,height=3.dp)
-                            NativeText("${achievement.progress} / ${achievement.definition.target} "+ui.text(achievement.definition.unit),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                            NativeText(ui.text(achievement.definition.title),NativeTextRole.BODY,Modifier.weight(1f,fill=false))
+                            if(achievement.definition.hidden){
+                                Box(Modifier.border(1.dp,NativePalette.achievementBorder(dark)).background(NativePalette.achievementTint(dark)).padding(horizontal=5.dp,vertical=1.dp)){
+                                    NativeText(ui.text("隐藏"),NativeTextRole.CAPTION,color=NativePalette.achievementInk(dark))
+                                }
+                            }
+                        }
+                        NativeText(ui.text(achievement.definition.description),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+                        RoomPresentationProjection.items.firstOrNull{it.achievementId==achievement.definition.id}?.let{item->
+                            NativeText(ui.text("解锁摆设：{0}",if(ui.language=="en")item.englishTitle else item.title),NativeTextRole.CAPTION,color=colors.primary)
+                        }
+                        if(achievement.unlocked){
+                            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                PixelGlyph("check",Modifier.size(14.dp),colors.primary)
+                                NativeText(achievement.unlockedAt?.let{sourceDisplayDate(it,workspace.settings.timeZone,ui.language)}?:ui.text("已解锁"),NativeTextRole.CAPTION,color=colors.primary)
+                            }
+                        }else{
+                            Column(Modifier.widthIn(max=220.dp).fillMaxWidth().padding(top=2.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                FormalProgress(achievement.progress,max=achievement.definition.target,height=3.dp)
+                                NativeText("${achievement.progress} / ${achievement.definition.target} "+ui.text(achievement.definition.unit),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+                            }
                         }
                     }
                 }
             }
         }
     }
+
+    // Countdown Stage Trophy Cabinet Sheet
+    NativeCountdownTrophyCabinet(
+        open=trophiesOpen,
+        s=s,
+        runtime=runtime,
+        onClose={trophiesOpen=false},
+    )
 
     // Timeline Stele Forest Monuments Sheet with interactive 3D preview & settlement jump
     NativeMonumentsSheet(

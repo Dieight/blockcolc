@@ -13,17 +13,22 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.9", 156),
+    BriefBuild("3.3.0-beta.10", 157),
     listOf(
         BriefItem(
-            BriefKind.IMPROVED,
-            BriefCopy("大世界远景旋转", "优化大世界远景与雨雪天气的旋转流畅度，画质与画面效果保持不变。"),
-            BriefCopy("Valley orbit smoothness", "Wide settlement rotation stays smoother in clear and rainy weather with the same visual quality."),
+            BriefKind.NEW,
+            BriefCopy("倒计时结算与奖杯柜", "倒计时到达目标日后可结算阶段数据与建筑，领取四阶像素奖杯并收入奖杯柜。"),
+            BriefCopy("Countdown settlement and trophies", "Settle countdowns at target date for a full ledger and an animated four-tier pixel trophy cabinet."),
         ),
         BriefItem(
-            BriefKind.EXPERIENCE_FIX,
-            BriefCopy("部分机型三维兼容", "修复部分机型因深度缓冲格式不兼容导致的三维场景显示异常。"),
-            BriefCopy("3D device compatibility", "Fixed 3D scene rendering issues on devices that require an alternate depth format."),
+            BriefKind.NEW,
+            BriefCopy("新成就与隐藏彩蛋", "新增六项进阶成就与十二项神秘隐藏成就，涵盖界面彩蛋、节日、生日与真实雨雪专注。"),
+            BriefCopy("New and hidden achievements", "Added six milestone badges and twelve mystery achievements across easter eggs, holidays, birthdays and weather."),
+        ),
+        BriefItem(
+            BriefKind.IMPROVED,
+            BriefCopy("体验与天气优化", "优化习惯超轮次结转、蓝图计数与单体伴学灯，修复冷启动天气与平视雨雪缺失。"),
+            BriefCopy("Habit flow and weather fixes", "Bank extra habit rounds, view blueprint counts, unify study lamps and fix launch weather and flat-angle rain or snow."),
         ),
     ),
 )

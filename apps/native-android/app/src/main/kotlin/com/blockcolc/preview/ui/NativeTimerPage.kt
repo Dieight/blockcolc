@@ -99,7 +99,7 @@ import kotlin.math.roundToInt
             delay(step.coerceAtLeast(50L))
         }
     }
-    val countdown = LocalDateCountdownPreference.current?.value
+    val countdown = s.workspace?.countdown?.let(DateCountdown::fromItem) ?: LocalDateCountdownPreference.current?.value
     val project = s.choices.find { it.id == timer.projectId } ?: s.choices.find { it.id == s.activeProject }
     val orderedChoices = remember(s.projects, s.choices) {
         val byId = s.choices.associateBy { it.id }
@@ -387,7 +387,7 @@ import kotlin.math.roundToInt
                             .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        NativeReportPanel(pool, reportPending, delivered, onSubmit, onPartialHabit = onPartialHabit, onNextBlueprint = onNextBlueprint, partialPending = partialHabitPending)
+                        NativeReportPanel(pool, reportPending, delivered, onSubmit, onPartialHabit = onPartialHabit, onNextBlueprint = onNextBlueprint, partialPending = partialHabitPending, reportNoteEnabled = s.preferences.reportNoteEnabled)
                     }
                 }
             } else {

@@ -30,6 +30,7 @@ import kotlin.math.cos
 
 @Composable fun NativeBrand(modifier:Modifier=Modifier){
     val reduced=LocalNativeUi.current.reduceMotion
+    val onDiscovery=LocalDiscoveryAction.current
     val scale=remember{Animatable(1f)}
     val sprout=remember{Animatable(0f)}
     var taps by remember{mutableIntStateOf(0)}
@@ -56,7 +57,7 @@ import kotlin.math.cos
         val now=SystemClock.uptimeMillis()
         if(taps==0||now-firstTap>850){firstTap=now;taps=0}
         taps++
-        if(taps==3){taps=0;seed++}
+        if(taps==3){taps=0;seed++;onDiscovery("egg-brand-sprout")}
     }.semantics{contentDescription="blockcolc"},contentAlignment=Alignment.Center){
         Image(painterResource(R.drawable.native_brand),null,Modifier.fillMaxSize().padding(6.dp).graphicsLayer{
             transformOrigin=TransformOrigin(.5f,1f)

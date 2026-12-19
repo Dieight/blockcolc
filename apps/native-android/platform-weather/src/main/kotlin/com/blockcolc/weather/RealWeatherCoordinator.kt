@@ -10,6 +10,9 @@ data class RealWeatherView(val enabled:Boolean=false,val weather:WeatherSync=Wea
  * network requests have independent results and cancellation handles. */
 interface RealWeatherPorts {
     fun accessFailure():WeatherFailure?=null
+    fun accessPending():Boolean=false
+    fun cachedSnapshot(now:Long):CachedWeatherSnapshot?=null
+    fun saveSnapshot(location:WeatherLocationFix,current:CurrentWeather?,calendar:WeatherCalendar?){}
     fun permissionGranted():Boolean
     fun locate(done:(WeatherResult<WeatherLocationFix>)->Unit):()->Unit
     fun weather(location:WeatherLocationFix,language:String,done:(WeatherResult<CurrentWeather>)->Unit):()->Unit
@@ -24,6 +27,7 @@ class RealWeatherCoordinator(private val ports:RealWeatherPorts,private val elap
     private val schedule:(Long,Runnable)->(()->Unit),private val changed:(RealWeatherView)->Unit):AutoCloseable {
     var latest=RealWeatherView();private set
     private var initialized=false;private var enabled=false;private var foreground=false;private var language="zh-CN"
+    private var hydrated=false
     private var closed=false;private var epoch=0L;private var clearEpoch=0L;private var hadPermission:Boolean?=null
     private var lastWeather:Long?=null;private var lastAstronomy:Long?=null
     private var lastLocationAttempt:Long?=null
@@ -39,13 +43,37 @@ class RealWeatherCoordinator(private val ports:RealWeatherPorts,private val elap
         val becameForeground=foreground&&!this.foreground;val permission=ports.permissionGranted();val granted=hadPermission==false&&permission
         initialized=true;this.enabled=enabled;this.foreground=foreground;this.language=language;hadPermission=permission
         if(!enabled){
+            hydrated=false
             invalidate();lastWeather=null;lastAstronomy=null;lastLocationAttempt=null
             emit(RealWeatherView(clearing=latest.clearing,clearFailed=latest.clearFailed))
             if(first||turnOff)clear()
             return
         }
+        val failure=ports.accessFailure()
+        val pendingAccess=failure==WeatherFailure.WEATHER_LOGIN_REQUIRED&&ports.accessPending()
+        if(permission&&(failure==null||pendingAccess)&&!hydrated&&latest.location==null&&latest.current==null){
+            hydrated=true
+            ports.cachedSnapshot(wall())?.let{seed->
+                val cur=seed.current
+                val cal=seed.calendar
+                emit(latest.copy(
+                    enabled=true,
+                    location=seed.location,
+                    current=cur,
+                    calendar=cal,
+                    weather=if(cur!=null)WeatherSync.AVAILABLE else WeatherSync.NOT_SYNCED,
+                    astronomy=if(cal!=null)AstronomySync.CALENDAR else AstronomySync.EPHEMERIS_ONLY,
+                    weatherFailure=null,
+                    astronomyFailure=null,
+                ))
+            }
+        }
         emit(latest.copy(enabled=true))
-        ports.accessFailure()?.let{blocked(it);return}
+        if(pendingAccess){
+            if(!permission){invalidate();permissionDenied()}
+            return
+        }
+        failure?.let{blocked(it);return}
         if(!permission){invalidate();permissionDenied();return}
         if(!foreground){invalidate();settle();return}
         if(first||turnOn||granted){invalidate();lastWeather=null;lastAstronomy=null;kick(force=true);return}
@@ -69,18 +97,24 @@ class RealWeatherCoordinator(private val ports:RealWeatherPorts,private val elap
     }
     private fun settle(){emit(latest.copy(weather=if(latest.current!=null)WeatherSync.AVAILABLE else WeatherSync.NOT_SYNCED,
         astronomy=if(latest.calendar!=null)AstronomySync.CALENDAR else if(latest.location!=null)AstronomySync.EPHEMERIS_ONLY else AstronomySync.NOT_SYNCED))}
-    fun accessChanged(){
+    fun accessChanged(preserveCached:Boolean=false){
         if(closed||!initialized)return
         invalidate();lastWeather=null;lastAstronomy=null;lastLocationAttempt=null
-        emit(RealWeatherView(enabled=enabled,clearing=latest.clearing,clearFailed=latest.clearFailed))
+        val keep=preserveCached&&enabled&&ports.permissionGranted()&&ports.accessFailure()==null&&latest.location!=null
+        if(!keep){
+            hydrated=false
+            emit(RealWeatherView(enabled=enabled,clearing=latest.clearing,clearFailed=latest.clearFailed))
+        }
         configure(enabled,foreground,language)
     }
     private fun blocked(reason:WeatherFailure){
+        hydrated=false
         invalidate()
         emit(RealWeatherView(enabled=enabled,weather=WeatherSync.FALLBACK,astronomy=AstronomySync.UNAVAILABLE,
             weatherFailure=reason,astronomyFailure=reason,clearing=latest.clearing,clearFailed=latest.clearFailed))
     }
     private fun permissionDenied(){
+        hydrated=false
         lastWeather=elapsed();lastAstronomy=lastWeather
         emit(latest.copy(location=null,current=null,calendar=null,weather=WeatherSync.FALLBACK,astronomy=AstronomySync.UNAVAILABLE,
             weatherFailure=WeatherFailure.LOCATION_PERMISSION_DENIED,astronomyFailure=WeatherFailure.LOCATION_PERMISSION_DENIED))
@@ -154,7 +188,10 @@ class RealWeatherCoordinator(private val ports:RealWeatherPorts,private val elap
             when(result){
                 is WeatherResult.Available->if(WeatherAppearance.from(result.value)==null)
                     emit(latest.copy(current=null,weather=WeatherSync.FALLBACK,weatherFailure=WeatherFailure.UNKNOWN_CONDITION))
-                else emit(latest.copy(current=result.value,weather=WeatherSync.AVAILABLE,weatherFailure=null))
+                else{
+                    emit(latest.copy(current=result.value,weather=WeatherSync.AVAILABLE,weatherFailure=null))
+                    ports.saveSnapshot(location,result.value,latest.calendar)
+                }
                 is WeatherResult.Unavailable->emit(latest.copy(current=null,weather=WeatherSync.FALLBACK,weatherFailure=result.reason))
             };wake()
         }}
@@ -162,7 +199,10 @@ class RealWeatherCoordinator(private val ports:RealWeatherPorts,private val elap
             if(!accept(version))return@astronomy
             astronomyPending=false;cancelAstronomy=null
             when(result){
-                is WeatherResult.Available->emit(latest.copy(calendar=result.value,astronomy=AstronomySync.CALENDAR,astronomyFailure=null))
+                is WeatherResult.Available->{
+                    emit(latest.copy(calendar=result.value,astronomy=AstronomySync.CALENDAR,astronomyFailure=null))
+                    ports.saveSnapshot(location,latest.current,result.value)
+                }
                 is WeatherResult.Unavailable->emit(latest.copy(calendar=null,astronomy=AstronomySync.EPHEMERIS_ONLY,astronomyFailure=result.reason))
             };wake()
         }}

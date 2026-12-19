@@ -7,7 +7,7 @@ import java.util.concurrent.CancellationException
 
 private fun precipitationIdentity(value:String)=MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 255)}
 class NativePrecipitationContext(bounds:List<Double>,framing:List<Double>,val ground:NativePrecipitationGround,val preview:Boolean=false,
-    shelters:List<NativePrecipitationShelter> = emptyList()) {
+    shelters:List<NativePrecipitationShelter> = emptyList(),val verticalSpan:Double?=null) {
     val bounds:List<Double> = Collections.unmodifiableList(bounds.toList())
     val framing:List<Double> = Collections.unmodifiableList(framing.toList())
     val identity:String
@@ -16,13 +16,15 @@ class NativePrecipitationContext(bounds:List<Double>,framing:List<Double>,val gr
     init {
         require(bounds.size==4&&bounds.all{it.isFinite()&&kotlin.math.abs(it)<=1e6}&&bounds[1]>bounds[0]&&bounds[3]>bounds[2])
         require(framing.size==2&&framing.all{it.isFinite()&&it>0&&it<=1e6})
+        require(verticalSpan==null||(verticalSpan.isFinite()&&verticalSpan in 0.01..1000.0))
         val roofs=this.shelters.map{it.key to it.placement}
-        identity=precipitationIdentity("ground-v2:$bounds:$framing:$preview:${ground.texture.identity}:${ground.minX}:${ground.minZ}:${ground.spanX}:${ground.spanZ}:${ground.minY}:${ground.maxY}:$roofs")
+        val spanTag=verticalSpan?.let{":span=$it"}.orEmpty()
+        identity=precipitationIdentity("ground-v2:$bounds:$framing:$preview:${ground.texture.identity}:${ground.minX}:${ground.minZ}:${ground.spanX}:${ground.spanZ}:${ground.minY}:${ground.maxY}:$roofs$spanTag")
     }
 
     internal fun withShelters(cancelled:()->Boolean):NativePrecipitationContext {
         if(shelters.isEmpty())return this
-        return shelteredContext ?: NativePrecipitationContext(bounds,framing,ground.withShelters(shelters,cancelled),preview)
+        return shelteredContext ?: NativePrecipitationContext(bounds,framing,ground.withShelters(shelters,cancelled),preview,verticalSpan=verticalSpan)
             .also{shelteredContext=it}
     }
 }
@@ -38,7 +40,8 @@ class NativePrecipitationRuntime internal constructor(val input:NativePrecipitat
         val ground=input.ground;val bounds=Collections.unmodifiableList(listOf(ground.minX,ground.minZ,ground.spanX,ground.spanZ))
         val center=Collections.unmodifiableList(listOf((input.bounds[0]+input.bounds[1])/2,(input.bounds[2]+input.bounds[3])/2))
         val field=Collections.unmodifiableList(listOf(minOf(4096.0,input.bounds[1]-input.bounds[0]),minOf(4096.0,input.bounds[3]-input.bounds[2])))
-        descriptor=SourcePrecipitation(snow,0.0,.2,if(input.preview)24.0 else 40.0,if(snow)1.0 else .72+visual*.58,1.0,center,field,0,bounds)
+        val span=input.verticalSpan ?: if(input.preview)24.0 else 40.0
+        descriptor=SourcePrecipitation(snow,0.0,.2,span,if(snow)1.0 else .72+visual*.58,1.0,center,field,0,bounds)
         context=SourceWeatherContext(input.bounds,input.framing,Collections.unmodifiableList(listOf(ground.minY,ground.maxY)),density,
             Collections.unmodifiableList(listOf(WeatherPopulation(if(snow)"snow"else"rain",capacity,referenceCount.toDouble(),baseCrossSection))))
     }

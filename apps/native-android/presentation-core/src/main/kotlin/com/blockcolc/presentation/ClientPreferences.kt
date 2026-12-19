@@ -19,6 +19,7 @@ data class ClientPreferences(
     val ambience:Ambience=Ambience(),val language:String="zh-CN",val quickNotesEnabled:Boolean=false,
     val autoExtendFocus:Boolean=false,
     val worldDisplayMode:String="settlement",val singleBuildingBackdrop:String="maquette",
+    val reportNoteEnabled:Boolean=true,
 ) {
     fun validate(){
         require(focusMinutes in 1..180&&habitFocusMinutes in 1..180&&habitTargetRounds in 10..30&&breakMinutes in 0..60)
@@ -42,6 +43,7 @@ data class ClientPreferences(
                 if(autoExtendFocus)it.put("autoExtendFocus",true)
                 if(worldDisplayMode!="settlement")it.put("worldDisplayMode",worldDisplayMode)
                 if(singleBuildingBackdrop!="maquette")it.put("singleBuildingBackdrop",singleBuildingBackdrop)
+                if(!reportNoteEnabled)it.put("reportNoteEnabled",false)
             })
     }
     companion object {
@@ -69,7 +71,8 @@ data class ClientPreferences(
                 bool(x,"showWorldCoordinates",true),integer(x,"focusGlassTransparency",100,0,100),choice(x,"themeMode","system","light","dark"),choice(x,"fontStyle","pixel","system","mixed"),
                 bool(x,"returnToFocusReminders",true),bool(x,"autoContinueFocus"),bool(x,"autoCheckUpdates"),bool(x,"realWeatherEnabled"),bool(x,"minimalMode"),
                 Ambience(bool(sound,"enabled")&&!retired,primary,bool(sound,"rainEnabled"),integer(sound,"volume",30,0,100),bool(sound,"spatial")),choice(x,"language","zh-CN","en"),bool(x,"quickNotesEnabled"),bool(x,"autoExtendFocus"),
-                choice(x,"worldDisplayMode","settlement","single"),choice(x,"singleBuildingBackdrop","maquette","sky"))
+                choice(x,"worldDisplayMode","settlement","single"),choice(x,"singleBuildingBackdrop","maquette","sky"),
+                bool(x,"reportNoteEnabled",true))
         }
         fun parseText(text:String)=parse(StrictJson.parse(text,1024*1024))
         // Only used for the formal retired-recording migration's String(value).

@@ -34,8 +34,9 @@ internal object DomainValidation {
     private val itemPattern=Regex("[a-z0-9_.-]+:[a-z0-9_./-]+")
     private val voxelMaterials=setOf("stone","wood","plank","roof","glass","accent")
     private val voxelStages=setOf("foundation","frame","walls","roof","details")
-    const val ARRAYS = "projects habitBuildings retiredSubtaskIds focusHistory progressReports dailyGoals projectConditions decorationBlueprintResources decorationRewards holidayRewards buildingBlueprintResources quickNotes birthdayRewards"
-    const val SINGLETONS = "schemaVersion activeProjectId activeFocusSession calendar decayPolicy focusIntegrityPolicy worldSettings birthday"
+    const val ARRAYS = "projects habitBuildings retiredSubtaskIds focusHistory progressReports dailyGoals projectConditions decorationBlueprintResources decorationRewards holidayRewards buildingBlueprintResources quickNotes birthdayRewards countdownTrophies discoveryFlags"
+    const val SINGLETONS = "schemaVersion activeProjectId activeFocusSession calendar decayPolicy focusIntegrityPolicy worldSettings birthday countdown"
+    val discoveryFlags = setOf("egg-brand-sprout", "egg-monument-chest", "egg-stats-clock", "egg-countdown-icon", "weather-rain-focus", "weather-snow-focus")
     /** A decoder may share an immutable asset object between several owners.
      * Validate each such body once in this traversal, with separate limits for
      * buildings and decorations. Nothing survives a later validation call. */
@@ -56,7 +57,7 @@ internal object DomainValidation {
         proofs:java.util.IdentityHashMap<JSONObject,BlueprintProof>?=null) {
         val blueprints=BlueprintChecks(canonicalBodies,proofs)
         shape(root, "$", "$ARRAYS $SINGLETONS")
-        int(root.get("schemaVersion"), "$.schemaVersion", 15, 15)
+        int(root.get("schemaVersion"), "$.schemaVersion", 16, 16)
         each(root, "projects") { v,p->project(v,p,blueprints) }; each(root, "habitBuildings") { v,p->habitBuilding(v,p,blueprints) }
         nullable(root.get("activeProjectId"), "$.activeProjectId")
         arr(root.get("retiredSubtaskIds"), "$.retiredSubtaskIds").forEach { text(it, "$.retiredSubtaskIds[]") }
@@ -115,6 +116,35 @@ internal object DomainValidation {
         requireInput(root.getJSONArray("quickNotes").length() <= 100, "$.quickNotes", "At most 100 notes")
         unique(objects(root, "quickNotes").map { it.getString("id") }, "$.quickNotes")
         unique(objects(root, "birthdayRewards").map { it.getLong("year") }, "$.birthdayRewards")
+        if (!root.isNull("countdown")) {
+            val cd = shape(root.get("countdown"), "$.countdown", "id title targetDate createdDate")
+            requireInput(text(cd.get("id"), "$.countdown.id").length <= 128, "$.countdown.id", "Too long")
+            requireInput(string(cd.get("title"), "$.countdown.title").length <= 48, "$.countdown.title", "Too long")
+            date(cd.get("targetDate"), "$.countdown.targetDate"); date(cd.get("createdDate"), "$.countdown.createdDate")
+        }
+        each(root, "countdownTrophies") { v, p ->
+            val x = shape(v, p, "id title startDate endDate settledAt tier durationMs completedRounds activeDays goalDays buildingsCount habitBuildingsCount longestDayDate longestDayMs highlights")
+            requireInput(text(x.get("id"), "$p.id").length <= 128, "$p.id", "Too long")
+            requireInput(string(x.get("title"), "$p.title").length <= 48, "$p.title", "Too long")
+            val start = date(x.get("startDate"), "$p.startDate"); val end = date(x.get("endDate"), "$p.endDate")
+            requireInput(start <= end, p, "startDate must not exceed endDate")
+            instant(x.get("settledAt"), "$p.settledAt")
+            choice(x.get("tier"), "$p.tier", "stone bronze silver gold")
+            for (k in listOf("durationMs", "completedRounds", "activeDays", "goalDays", "buildingsCount", "habitBuildingsCount", "longestDayMs")) int(x.get(k), "$p.$k")
+            if (!x.isNull("longestDayDate")) date(x.get("longestDayDate"), "$p.longestDayDate")
+            val highlights = arr(x.get("highlights"), "$p.highlights")
+            requireInput(highlights.size <= 4, "$p.highlights", "At most 4 highlights")
+            highlights.forEachIndexed { idx, item -> requireInput(text(item, "$p.highlights[$idx]").length <= 80, "$p.highlights[$idx]", "Too long") }
+        }
+        requireInput(root.getJSONArray("countdownTrophies").length() <= 200, "$.countdownTrophies", "At most 200 trophies")
+        unique(objects(root, "countdownTrophies").map { it.getString("id") }, "$.countdownTrophies")
+        val flags = arr(root.get("discoveryFlags"), "$.discoveryFlags").map { item ->
+            val f = string(item, "$.discoveryFlags[]")
+            requireInput(f in discoveryFlags, "$.discoveryFlags[]", "Unknown discovery flag")
+            f
+        }
+        requireInput(flags.size <= 64, "$.discoveryFlags", "At most 64 discovery flags")
+        unique(flags, "$.discoveryFlags")
         DomainReferences.validate(root)
     }
     fun each(x: JSONObject, key: String, visit: (Any, String) -> Unit) = arr(x.get(key), "$.${key}").forEachIndexed { i, v -> visit(v, "$.$key[$i]") }
@@ -136,7 +166,7 @@ internal object DomainValidation {
             int(h.get("cycleNumber"), "$p.habit.cycleNumber", 1); val target = int(h.get("targetRounds"), "$p.habit.targetRounds", 10, 30)
             val ids = arr(h.get("completedFocusSessionIds"), "$p.habit.completedFocusSessionIds").map { text(it, "$p.habit.completedFocusSessionIds[]") }; unique(ids, "$p.habit.completedFocusSessionIds")
             val awaiting = bool(h.get("awaitingNextBuilding"), "$p.habit.awaitingNextBuilding")
-            requireInput(if (awaiting) ids.isEmpty() else ids.size < target, "$p.habit", "Invalid habit cycle")
+            requireInput(awaiting || ids.size < target, "$p.habit", "Invalid habit cycle")
         } else {
             requireInput(x.isNull("habit") && subtasks.isNotEmpty() && locked == subtasks.any { it > 0 } && (status == "monument") == subtasks.all { it == 10000L }, p, "Invalid finite project progress/status")
         }

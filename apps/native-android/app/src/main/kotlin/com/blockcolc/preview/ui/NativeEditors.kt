@@ -127,8 +127,18 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
                   }
               }
           }else Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+              val nextDetails=s.workspace?.projects?.find{it.id==(entry.nextHabitProject?:s.activeProject)}
+              val bankedRounds=if(nextDetails?.awaitingBuilding==true)nextDetails.habitApplied else 0
               NativeText(ui.text("每座建筑"),NativeTextRole.CAPTION)
               NativeText("$effectiveTarget "+ui.text("轮专注"),NativeTextRole.TITLE,accent=true)
+              if(bankedRounds>0){
+                  val carryoverText=when{
+                      bankedRounds<effectiveTarget->ui.text("已暂存 {0} 轮，选定后将自动计入新建筑（{0} / {1} 轮）",bankedRounds,effectiveTarget)
+                      bankedRounds>effectiveTarget->ui.text("已暂存 {0} 轮，选定后将立即落成此建筑并继续暂存 {1} 轮",bankedRounds,bankedRounds-effectiveTarget)
+                      else->ui.text("已暂存 {0} 轮，选定后将立即落成此建筑",bankedRounds)
+                  }
+                  NativeText(carryoverText,NativeTextRole.CAPTION,color=colors.primary)
+              }
               NativeText(ui.text("沿用该习惯设定；选定蓝图后，本周期内不会改变。"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
           }
       }
@@ -139,7 +149,9 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
                   FormalTextAction(if(site==null) ui.text("自动选址") else "(${site.x}, ${site.z}) · ${site.turns*90}°",
                       "map",{ choosingSite=true },enabled=!request.busy&&blueprint.isNotEmpty())
               }
-              NativeBlueprintPicker(s.blueprints,blueprint,!request.busy,previewHeight=if(layout.windowClass==NativeWindowClass.PHONE_LANDSCAPE)196.dp else 280.dp){blueprint=it}
+              val nextProjectRow=if(entry.nextHabit)s.projects.find{it.id==(entry.nextHabitProject?:s.activeProject)}else null
+              val lastBlueprintId=s.lastSelectedBlueprintId?:s.blueprints.lastUsedBlueprintId?:nextProjectRow?.blueprint
+              NativeBlueprintPicker(s.blueprints,blueprint,!request.busy,previewHeight=if(layout.windowClass==NativeWindowClass.PHONE_LANDSCAPE)196.dp else 280.dp,lastSelectedId=lastBlueprintId){blueprint=it}
           }
       }
       NativeVillagePlanner(choosingSite,s,runtime, NewBuildingSite(blueprint,habit,if(entry.nextHabit)entry.nextHabitProject?:s.activeProject else null,site),

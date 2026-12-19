@@ -60,7 +60,7 @@ object RoomPresentationProjection {
     })
     init{
         require(items.map{it.id}.toSet().size==items.size&&slots.map{it.id}.toSet().size==slots.size)
-        require(items.map{it.achievementId}.toSet()==AchievementProjection.definitions.map{it.id}.toSet())
+        require(items.all { item -> AchievementProjection.definitions.any { it.id == item.achievementId } })
         require(items.all{item->slots.any{it.id==item.preferredSlot&&it.mount==item.mount&&item.size.fits(it.capacity)}})
     }
     fun from(achievements:List<AchievementProgress>):RoomPresentation {

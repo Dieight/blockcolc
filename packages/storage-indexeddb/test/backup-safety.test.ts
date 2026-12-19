@@ -128,6 +128,9 @@ describe("backup safety", () => {
     await source.save(initial, 0);
     const old = JSON.parse(await source.exportBackup());
     old.payload.schemaVersion = 11;
+    delete old.payload.countdown;
+    delete old.payload.countdownTrophies;
+    delete old.payload.discoveryFlags;
     delete old.payload.quickNotes;
     delete old.payload.birthday;
     delete old.payload.birthdayRewards;
@@ -155,7 +158,7 @@ describe("backup safety", () => {
     const destination = createRepository("minimal-destination");
     await destination.replaceFromImport(await source.exportBackup(), 0);
     const restored = await destination.load();
-    expect(restored.state?.schemaVersion).toBe(15);
+    expect(restored.state?.schemaVersion).toBe(16);
     expect(restored.state?.activeFocusSession).toEqual(started.state.activeFocusSession);
     clock.advance(60_000);
     const completed = execute(restored.state!, {type:"CompleteFocus"}, clock);
@@ -212,6 +215,9 @@ describe("backup safety", () => {
     await source.save(state, 0);
     const legacyEnvelope = JSON.parse(await source.exportBackup()) as any;
     legacyEnvelope.payload.schemaVersion = 10;
+    delete legacyEnvelope.payload.countdown;
+    delete legacyEnvelope.payload.countdownTrophies;
+    delete legacyEnvelope.payload.discoveryFlags;
     delete legacyEnvelope.payload.quickNotes;
     delete legacyEnvelope.payload.birthday;
     delete legacyEnvelope.payload.birthdayRewards;
@@ -270,6 +276,9 @@ describe("backup safety", () => {
     await source.save(projectState("Old v1"), 0);
     const oldEnvelope = JSON.parse(await source.exportBackup()) as any;
     oldEnvelope.payload.schemaVersion = 1;
+    delete oldEnvelope.payload.countdown;
+    delete oldEnvelope.payload.countdownTrophies;
+    delete oldEnvelope.payload.discoveryFlags;
     delete oldEnvelope.payload.quickNotes;
     delete oldEnvelope.payload.birthday;
     delete oldEnvelope.payload.birthdayRewards;
@@ -290,12 +299,12 @@ describe("backup safety", () => {
     const destination = createRepository("old-v1-destination");
     await expect(destination.previewImport(JSON.stringify(oldEnvelope))).resolves.toMatchObject({ schemaVersion: 1 });
     await destination.replaceFromImport(JSON.stringify(oldEnvelope), 0);
-    expect((await destination.load()).state?.schemaVersion).toBe(15);
+    expect((await destination.load()).state?.schemaVersion).toBe(16);
     expect((await destination.load()).state?.focusIntegrityPolicy).toEqual({ enabled: true, maxEffectiveExcursions: 3, excursionThresholdSeconds: 3 });
     expect((await destination.load()).state?.projects[0]!.importedBlueprint).toBeNull();
     const normalized = JSON.parse(await destination.exportBackup()) as any;
     expect(normalized.schemaVersion).toBe(1);
-    expect(normalized.payload.schemaVersion).toBe(15);
+    expect(normalized.payload.schemaVersion).toBe(16);
     expect(normalized.payload.worldSettings).toEqual({ worldSeed: "legacy-project-1", terrainGenerationVersion: 4, environmentStyle: "natural-valley" });
     expect(normalized.payload.projects[0]).toHaveProperty("importedBlueprint", null);
   });

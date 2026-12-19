@@ -5,11 +5,11 @@ import org.junit.Test
 
 class OwnedDocumentTest {
     @Test fun mutableNumbersCannotChangeASmallDocumentSnapshot(){
-        val source=DomainEngine.initial().json();val number=java.util.concurrent.atomic.AtomicInteger(15);source.put("schemaVersion",number)
+        val source=DomainEngine.initial().json();val number=java.util.concurrent.atomic.AtomicInteger(16);source.put("schemaVersion",number)
         val doc=DomainDocument.fromOwnedJson(source);number.set(999)
-        assertEquals(15,doc.json().getInt("schemaVersion"));assertEquals(doc,DomainDocument.parse(doc.canonical))
+        assertEquals(16,doc.json().getInt("schemaVersion"));assertEquals(doc,DomainDocument.parse(doc.canonical))
         val outward=doc.json();val mutable=java.util.concurrent.atomic.AtomicInteger(999);outward.put("schemaVersion",mutable);mutable.set(3)
-        assertEquals(15,doc.json().getInt("schemaVersion"))
+        assertEquals(16,doc.json().getInt("schemaVersion"))
     }
     @Test fun smallDocumentsCopyAPrivateSnapshotWithoutReparsingOrSharingChildren(){
         val original=DomainEngine.initial("Asia/Shanghai");val source=original.json()
@@ -50,7 +50,7 @@ class OwnedDocumentTest {
         val original=DomainEngine.initial("Asia/Shanghai");val fresh=original.json()
         val consumed=DomainDocument.fromOwnedJson(fresh);assertEquals(original,consumed)
         fresh.put("schemaVersion",999);fresh.getJSONArray("projects").put("changed")
-        assertEquals(original,consumed);assertEquals(15,consumed.json().getInt("schemaVersion"))
+        assertEquals(original,consumed);assertEquals(16,consumed.json().getInt("schemaVersion"))
     }
     @Test fun largeViewsReadExactFieldSpansAndBlueprintHeadersWithoutKeepingHistoryCopies(){
         val root=DomainEngine.initial().json()

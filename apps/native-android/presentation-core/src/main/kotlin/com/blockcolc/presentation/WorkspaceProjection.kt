@@ -15,13 +15,83 @@ data class DailyTarget(val date:String,val target:Int,val enabled:Boolean,val co
 }
 data class IntegritySettings(val enabled:Boolean,val excursions:Int,val thresholdSeconds:Int)
 data class BirthdaySettings(val enabled:Boolean,val month:Int?,val day:Int?)
+data class CountdownItem(val id:String,val title:String,val targetDate:String,val createdDate:String){
+    fun json():JSONObject = JSONObject().put("id",id).put("title",title).put("targetDate",targetDate).put("createdDate",createdDate)
+}
+data class CountdownTrophyItem(
+    val id:String,val title:String,val startDate:String,val endDate:String,val settledAt:String,val tier:String,
+    val durationMs:Long,val completedRounds:Int,val activeDays:Int,val goalDays:Int,
+    val buildingsCount:Int,val habitBuildingsCount:Int,val longestDayDate:String?,val longestDayMs:Long,
+    val highlights:List<String>,
+){
+    fun json():JSONObject = JSONObject()
+        .put("id",id).put("title",title).put("startDate",startDate).put("endDate",endDate)
+        .put("settledAt",settledAt).put("tier",tier).put("durationMs",durationMs)
+        .put("completedRounds",completedRounds).put("activeDays",activeDays).put("goalDays",goalDays)
+        .put("buildingsCount",buildingsCount).put("habitBuildingsCount",habitBuildingsCount)
+        .put("longestDayDate",longestDayDate?:JSONObject.NULL).put("longestDayMs",longestDayMs)
+        .put("highlights",org.json.JSONArray(highlights))
+}
+object CountdownStageSummary {
+    fun tierFor(durationMs:Long,completedRounds:Int,totalBuildings:Int):String = when {
+        durationMs>=20L*60L*60L*1000L||completedRounds>=40||totalBuildings>=3 -> "gold"
+        durationMs>=8L*60L*60L*1000L||completedRounds>=16||totalBuildings>=2 -> "silver"
+        durationMs>=2L*60L*60L*1000L||completedRounds>=4||totalBuildings>=1 -> "bronze"
+        else -> "stone"
+    }
+    fun compute(workspace:WorkspaceProjection,countdown:CountdownItem,settledAt:String):CountdownTrophyItem {
+        val start=minOf(countdown.createdDate,countdown.targetDate)
+        val end=maxOf(countdown.createdDate,countdown.targetDate)
+        val rangeDays=workspace.days.filter{it.date in start..end}
+        val durationMs=rangeDays.sumOf{it.durationMs}.coerceAtLeast(0L)
+        val completedRounds=rangeDays.sumOf{it.completed}.coerceAtLeast(0)
+        val activeDays=rangeDays.count{it.durationMs>0L||it.completed>0}
+        val explicitGoals=workspace.dailyTargets.associateBy{it.date}
+        val goalDays=rangeDays.count{day->
+            val target=explicitGoals[day.date]
+            if(target!=null)target.isComplete else day.goal>0&&day.completed>=day.goal
+        }
+        val longestDay=rangeDays.filter{it.durationMs>0L}.maxByOrNull{it.durationMs}
+        val zone=runCatching{ZoneId.of(workspace.settings.timeZone)}.getOrDefault(ZoneId.systemDefault())
+        val inRangeArchives=workspace.memories.archives.filter{archive->
+            val completedAt=archive.completedAt
+            val localDate=if(completedAt.isNullOrBlank())null else runCatching{DomainTime.localDate(completedAt,zone.id)}.getOrNull()
+            localDate!=null&&localDate in start..end
+        }
+        val habitBuildings=inRangeArchives.count{it.cycleNumber!=null}
+        val finiteBuildings=inRangeArchives.size-habitBuildings
+        val highlights=inRangeArchives
+            .sortedByDescending{it.completedAt.orEmpty()}
+            .map{it.title.trim().take(80)}
+            .filter{it.isNotEmpty()}
+            .distinct()
+            .take(4)
+        return CountdownTrophyItem(
+            id=countdown.id,
+            title=countdown.title.trim().take(48),
+            startDate=start,
+            endDate=end,
+            settledAt=settledAt,
+            tier=tierFor(durationMs,completedRounds,inRangeArchives.size),
+            durationMs=durationMs,
+            completedRounds=completedRounds,
+            activeDays=activeDays,
+            goalDays=goalDays,
+            buildingsCount=finiteBuildings,
+            habitBuildingsCount=habitBuildings,
+            longestDayDate=longestDay?.date,
+            longestDayMs=longestDay?.durationMs?:0L,
+            highlights=highlights,
+        )
+    }
+}
 data class WorkspaceSettings(val timeZone:String,val restWeekdays:List<Int>,val integrity:IntegritySettings,val birthday:BirthdaySettings,val environment:String)
 data class ProjectDetails(val id:String,val structureLocked:Boolean,val habitTarget:Int?,val habitApplied:Int,val habitCycle:Int?,val awaitingBuilding:Boolean)
 data class TimeTarget(val key:String,val projectId:String?,val taskId:String?,val projectTitle:String,val title:String?,val durationMs:Long,val unknown:Boolean)
 data class DayStatistics(val date:String,val durationMs:Long,val completed:Int,val interrupted:Int,val goal:Int,val targets:List<TimeTarget>)
 data class StatisticsRange(val start:String,val end:String,val durationMs:Long,val completed:Int,val interrupted:Int,val goal:Long,val activeDays:Int,val targets:List<TimeTarget>)
 enum class WorkspaceDetails { PREPARING, READY, FAILED }
-data class WorkspaceProjection(val today:String,val settings:WorkspaceSettings,val projects:List<ProjectDetails>,val dailyTargets:List<DailyTarget>,val days:List<DayStatistics>,val achievements:List<AchievementProgress> = emptyList(),val memories:WorldMemories=WorldMemories(emptyList(),emptyList(),emptyList()),val todayTimeline:TodayFocusTimeline?=null,val details:WorkspaceDetails=WorkspaceDetails.READY){
+data class WorkspaceProjection(val today:String,val settings:WorkspaceSettings,val projects:List<ProjectDetails>,val dailyTargets:List<DailyTarget>,val days:List<DayStatistics>,val achievements:List<AchievementProgress> = emptyList(),val memories:WorldMemories=WorldMemories(emptyList(),emptyList(),emptyList()),val todayTimeline:TodayFocusTimeline?=null,val details:WorkspaceDetails=WorkspaceDetails.READY,val countdown:CountdownItem?=null,val countdownTrophies:List<CountdownTrophyItem> = emptyList(),val discoveryFlags:Set<String> = emptySet()){
     val todayGoal get()=dailyTargets.find{it.date==today}?:DailyTarget(today,8,true,days.find{it.date==today}?.completed?:0,false)
     fun range(first:String,last:String):StatisticsRange{
         LocalDate.parse(first);LocalDate.parse(last)
@@ -77,7 +147,21 @@ data class WorkspaceProjection(val today:String,val settings:WorkspaceSettings,v
                 DayStatistics(date,day?.duration?:0,day?.completed?:0,day?.interrupted?:0,
                     goalsByDate[date]?.let{if(it.enabled)it.target else 0}?:8,emptyList())
             }
-            return WorkspacePreparation(WorkspaceProjection(today,settings,projects,goals,days,details=WorkspaceDetails.PREPARING),s,sessionDates,externalTime)
+            val countdown=s.optJSONObject("countdown")?.let{cd->
+                CountdownItem(cd.getString("id"),cd.getString("title"),cd.getString("targetDate"),cd.getString("createdDate"))
+            }
+            val trophies=if(s.has("countdownTrophies"))rows("countdownTrophies").map{t->
+                val hl=t.getJSONArray("highlights")
+                CountdownTrophyItem(
+                    t.getString("id"),t.getString("title"),t.getString("startDate"),t.getString("endDate"),
+                    t.getString("settledAt"),t.getString("tier"),t.getLong("durationMs"),t.getInt("completedRounds"),
+                    t.getInt("activeDays"),t.getInt("goalDays"),t.getInt("buildingsCount"),t.getInt("habitBuildingsCount"),
+                    if(t.isNull("longestDayDate"))null else t.getString("longestDayDate"),t.getLong("longestDayMs"),
+                    List(hl.length()){hl.getString(it)},
+                )
+            }else emptyList()
+            val discoveries=if(s.has("discoveryFlags"))s.getJSONArray("discoveryFlags").let{a->(0 until a.length()).map{a.getString(it)}.toSet()}else emptySet()
+            return WorkspacePreparation(WorkspaceProjection(today,settings,projects,goals,days,details=WorkspaceDetails.PREPARING,countdown=countdown,countdownTrophies=trophies,discoveryFlags=discoveries),s,sessionDates,externalTime)
         }
         private fun splitTimeByDay(start: Long, duration: Long, zone: ZoneId): Map<String,Long> {
             var cursor = start

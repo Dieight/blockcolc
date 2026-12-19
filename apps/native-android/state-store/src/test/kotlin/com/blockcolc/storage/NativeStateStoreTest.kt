@@ -380,7 +380,7 @@ class NativeStateStoreTest {
         database().use { db ->
             val broken = NativeStateStore(db) { if (it == "before-commit") error("Disk full") }
             assertTrue(runCatching { broken.initialize(state("notes")) }.isFailure); assertNull(NativeStateStore(db).load())
-            db.transaction { it.execute("INSERT INTO domain_values(name,canonical) VALUES('schemaVersion','15')") }
+            db.transaction { it.execute("INSERT INTO domain_values(name,canonical) VALUES('schemaVersion','16')") }
             assertTrue(runCatching { NativeStateStore(db).initialize(state("empty")) }.exceptionOrNull() is StorageCorruption)
             assertEquals(1L, db.transaction { (it.query("SELECT COUNT(*) FROM domain_values").single()[0] as Number).toLong() })
         }
@@ -454,5 +454,52 @@ class NativeStateStoreTest {
         val report = RecoveryContext(SavedPlan("finished", "host", "write", PlanMode.ROUNDS, 2, completed, PlanPhase.REPORT, 60000, 300000))
         report.validate(doc, 0)
         assertTrue(runCatching { report.copy(plan = report.plan!!.copy(phase = PlanPhase.READY)).validate(doc, 0) }.isFailure)
+    }
+    @Test fun legacyV15DatabaseLoadsUpgradesToV16AndRejectsTampering() {
+        fun downgradeToV15(db: SqlDatabase) {
+            db.transaction { sql ->
+                sql.execute("DELETE FROM domain_values WHERE name='countdown'")
+                sql.execute("DELETE FROM domain_records WHERE section IN ('countdownTrophies','discoveryFlags')")
+                sql.execute("UPDATE domain_values SET canonical='15' WHERE name='schemaVersion'")
+                val values = sql.query("SELECT name,canonical FROM domain_values").associate { (it[0] as String) to (it[1] as String) }
+                val records = sql.query("SELECT section,record_key,ordinal,canonical FROM domain_records ORDER BY section,ordinal,record_key")
+                    .map { StateRecord(it[0] as String, it[1] as String, (it[2] as Number).toInt(), it[3] as String) }
+                val assets = sql.query("SELECT sha,canonical FROM blueprint_assets").associate { (it[0] as String) to (it[1] as String) }
+                val sha = RecordLayout.legacyV15Sha(values, records, assets)
+                sql.execute("UPDATE state_meta SET domain_sha=?", listOf(sha))
+            }
+        }
+        database().use { db ->
+            val store = NativeStateStore(db)
+            store.initialize(state("goal"))
+            downgradeToV15(db)
+            val fresh = NativeStateStore(db)
+            val loaded = fresh.load()!!
+            assertEquals(16, loaded.domain.json().getInt("schemaVersion"))
+            assertTrue(loaded.domain.json().isNull("countdown"))
+            assertEquals(0, loaded.domain.json().getJSONArray("countdownTrophies").length())
+            assertEquals(0, loaded.domain.json().getJSONArray("discoveryFlags").length())
+            val next = loaded.domain.json().put(
+                "countdown",
+                JSONObject()
+                    .put("id", "cd-v15-upgrade")
+                    .put("title", "Winter Sprint")
+                    .put("targetDate", "2026-12-20")
+                    .put("createdDate", "2026-10-01"),
+            )
+            val upgraded = DomainDocument.fromJson(next)
+            fresh.commit(loaded.token, "upgrade-v15-to-v16", upgraded, RecoveryContext())
+            val row = db.transaction { it.query("SELECT canonical FROM domain_values WHERE name='countdown'") }
+            assertEquals(1, row.size)
+            assertEquals("16", db.transaction { it.query("SELECT canonical FROM domain_values WHERE name='schemaVersion'") }.single()[0])
+            assertEquals(upgraded, NativeStateStore(db).load()!!.domain)
+        }
+        val tamperedPath = temporary.root.toPath().resolve("tampered-v15.db")
+        JdbcStateDatabase(tamperedPath).use { db ->
+            NativeStateStore(db).initialize(state("goal"))
+            downgradeToV15(db)
+            db.transaction { it.execute("UPDATE domain_values SET canonical='\"UTC\"' WHERE name='activeProjectId'") }
+            assertTrue(runCatching { NativeStateStore(db).load() }.exceptionOrNull() is StorageCorruption)
+        }
     }
 }

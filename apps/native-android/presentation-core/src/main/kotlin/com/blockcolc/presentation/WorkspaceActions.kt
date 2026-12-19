@@ -25,6 +25,9 @@ sealed interface WorkspaceMutation {
     data class Calendar(val timeZone:String,val restWeekdays:List<Int>):WorkspaceMutation
     data class Birthday(val enabled:Boolean,val month:Int,val day:Int):WorkspaceMutation
     data object ObserveBirthday:WorkspaceMutation
+    data class ConfigureCountdown(val countdown:CountdownItem?):WorkspaceMutation
+    data class SettleCountdown(val trophy:CountdownTrophyItem):WorkspaceMutation
+    data class RecordDiscovery(val flag:String):WorkspaceMutation
     /** Opaque, immutable packaged asset; only startup supplies this intent. */
     data class RegisterDailyReward(val id:String,val blueprintCanonical:String):WorkspaceMutation
     data class PlanVillage(val previous:com.blockcolc.domain.SettlementPlan,val plan:com.blockcolc.domain.SettlementPlan):WorkspaceMutation
@@ -63,6 +66,7 @@ interface WorkspaceActions {
     fun refreshBackups(uiRequest:String)
     fun refreshWorkspace(uiRequest:String)
     fun finishTutorial()
+    fun recordDiscovery(flag:String){}
 }
 
 /** Local presentation receipts do not become business or backup facts. */

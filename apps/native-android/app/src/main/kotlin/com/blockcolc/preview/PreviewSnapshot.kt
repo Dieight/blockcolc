@@ -74,6 +74,7 @@ data class PreviewSnapshot(
     val dailyBackupFailed: Boolean = false,
     val automaticAuthorized: Boolean = false,
     val blueprints: NativeBlueprintLibrary = NativeBlueprintLibrary(),
+    val lastSelectedBlueprintId: String? = null,
     val returnReminderKey: String? = null,
     val achievementAttention: Set<String> = emptySet(),
     val achievementAttentionFailed: Boolean = false,

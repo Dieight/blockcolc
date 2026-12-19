@@ -58,9 +58,17 @@ internal object TaskCommands {
                 val bp = if (!c.has("importedBlueprint") || c.isNull("importedBlueprint")) JSONObject.NULL else blueprint(c.get("importedBlueprint"))
                 if (bp is JSONObject) require(bp.getString("id") == bpId)
                 siteFor(p)
+                val bankedIds = ids(h.getJSONArray("completedFocusSessionIds"))
                 p.put("blueprintId", bpId).put("importedBlueprint", bp); h.put("targetRounds", target).put("completedFocusSessionIds", JSONArray()).put("awaitingNextBuilding", false)
                 condition(p.getString("id")).put("conditionBasisPoints", 10000).put("inactivityAnchorAt", if (s.getJSONObject("decayPolicy").getBoolean("enabled")) now else JSONObject.NULL).put("assessedMissedPlannedDays", 0)
                 event("HabitBuildingSelected", "projectId" to p.getString("id"), "cycleNumber" to h.getLong("cycleNumber"), "targetRounds" to target)
+                if (bankedIds.isNotEmpty()) {
+                    val byId = objects("focusHistory").associateBy { it.getString("id") }
+                    for (bankedId in bankedIds) {
+                        val session = byId[bankedId] ?: error("Unknown banked habit focus session")
+                        RewardRules.advanceHabit(this, p, session)
+                    }
+                }
             }
             "SwitchActiveProject" -> {
                 val id = text("projectId")

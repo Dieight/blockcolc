@@ -49,6 +49,8 @@ internal object GuestHouses {
     private const val MAQUETTE_LIGHT = 0xdcd9cf
     private const val MAQUETTE_DARK = 0x2c3330
     private const val MAQUETTE_IDLE = 0x798486
+    private const val LAMP_STEM_LIGHT = 0x4c4640
+    private const val LAMP_STEM_DARK = 0x757b77
     private const val TURF = 0x81a759
     private const val BEACH = 0xdfbf83
 
@@ -62,7 +64,7 @@ internal object GuestHouses {
         for ((index, guest) in lights.take(layout.sites.size).withIndex()) {
             val site = layout.sites[index]
             val p = site.point
-            val scale = if (site.land == HouseLand.SINGLE_SKY) 0.56 else 1.0
+            val scale = 1.0
             fun box(
                 x: Double, y: Double, z: Double,
                 w: Double, h: Double, d: Double,
@@ -78,7 +80,7 @@ internal object GuestHouses {
                 if (clickable) picks.box(index, px, py, pz, sw, sh, sd)
             }
             fun solid(tag: String, half: Double, bottom: Double, top: Double, x: Double = 0.0, z: Double = 0.0) {
-                if (site.land == HouseLand.MAQUETTE || site.land == HouseLand.SINGLE_SKY) return
+                if (site.land == HouseLand.MAQUETTE) return
                 val owner = PacketOwners.NEIGHBOURS
                 solids += AnimalSolid("$owner:$index:$tag", owner,
                     p.x + x - half, p.x + x + half, p.y + bottom, p.y + top,
@@ -86,29 +88,38 @@ internal object GuestHouses {
             }
 
             if (site.land == HouseLand.MAQUETTE) {
-                // Museum gallery plinth-edge companion study beacon: ultra-clean
-                // architectural stone pedestal that lights up cleanly when focusing.
+                // Museum gallery companion study lamp resting cleanly on the single-building
+                // rim (y = 0.0): architectural pedestal, friend-color brass collar, slender
+                // stem, and warm glowing study lantern when focusing (matte glass when idle).
                 val plinthColor = if (layout.darkSurface) MAQUETTE_DARK else MAQUETTE_LIGHT
-                box(0.0, 0.24, 0.0, 1.08, 0.48, 1.08, plinthColor)
-                box(0.0, 0.54, 0.0, 1.14, 0.14, 1.14, guest.roof, glow = guest.lit)
+                val stemColor = if (layout.darkSurface) LAMP_STEM_DARK else LAMP_STEM_LIGHT
+                box(0.0, 0.27, 0.0, 0.96, 0.54, 0.96, plinthColor)
+                box(0.0, 0.61, 0.0, 1.04, 0.14, 1.04, guest.roof, glow = guest.lit)
+                box(0.0, 1.03, 0.0, 0.24, 0.70, 0.24, stemColor)
+                box(0.0, 1.41, 0.0, 0.58, 0.10, 0.58, guest.roof)
                 if (guest.lit) {
-                    // Luminous vertical study beacon + warm lantern crown — unmistakable at a glance.
-                    box(0.0, 1.14, 0.0, 0.54, 1.06, 0.54, LAMP, glow = true)
-                    box(0.0, 1.76, 0.0, 0.72, 0.18, 0.72, guest.roof)
-                    box(0.0, 2.28, 0.0, 0.28, 0.28, 0.28, if (guest.together) STAR else GOLD, clickable = false, glow = true)
+                    box(0.0, 1.84, 0.0, 0.62, 0.76, 0.62, LAMP, glow = true)
+                    box(0.0, 2.30, 0.0, 0.86, 0.16, 0.86, guest.roof)
+                    box(0.0, 2.45, 0.0, 0.32, 0.14, 0.32, GOLD, clickable = false, glow = true)
                     if (guest.together) {
-                        box(-0.34, 2.38, 0.0, 0.20, 0.20, 0.20, EMBER, clickable = false, glow = true)
-                        box(0.34, 2.38, 0.0, 0.20, 0.20, 0.20, STAR, clickable = false, glow = true)
+                        box(-0.36, 2.74, 0.0, 0.22, 0.22, 0.22, EMBER, clickable = false, glow = true)
+                        box(0.36, 2.74, 0.0, 0.22, 0.22, 0.22, STAR, clickable = false, glow = true)
+                    } else {
+                        box(0.0, 2.72, 0.0, 0.20, 0.20, 0.20, GOLD, clickable = false, glow = true)
                     }
                 } else {
-                    // Quiet low-profile matte stone cap when idle.
-                    box(0.0, 0.76, 0.0, 0.58, 0.30, 0.58, MAQUETTE_IDLE)
+                    box(0.0, 1.77, 0.0, 0.54, 0.62, 0.54, MAQUETTE_IDLE)
+                    box(0.0, 2.15, 0.0, 0.78, 0.14, 0.78, guest.roof)
+                }
+                if (guest.goalReached) {
+                    box(-0.36, 0.75, 0.36, 0.16, 0.16, 0.16, GOLD, clickable = false, glow = true)
+                    box(0.36, 0.75, 0.36, 0.16, 0.16, 0.16, GOLD, clickable = false, glow = true)
                 }
                 continue
             }
 
             when (site.land) {
-                HouseLand.SKY, HouseLand.SEA, HouseLand.SINGLE_SKY -> {
+                HouseLand.SKY, HouseLand.SEA -> {
                     val sky = site.land != HouseLand.SEA
                     box(0.0, -.21, 0.0, 7.0, .42, 7.0, TURF)
                     val rim = if (sky) TIMBER else BEACH

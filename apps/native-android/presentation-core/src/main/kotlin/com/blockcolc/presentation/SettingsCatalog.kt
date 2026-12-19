@@ -36,6 +36,7 @@ object SettingsCatalog {
         SettingsEntry("休息时长","timing","休息时长","Break duration",keywords="分钟 minutes"),
         SettingsEntry("自动连续专注","timing","自动连续专注","Automatic continuation"),
         SettingsEntry("自动续专注时间","timing","自动续专注时间","Extend focus after plan",keywords="加时 延长 overtime extend"),
+        SettingsEntry("汇报时留一句话","timing","汇报时留一句话","Leave a note in reports",keywords="汇报 留话 备注 笔记 next step note report"),
         SettingsEntry("计时闹钟","timing","计时闹钟","Timer alarms",keywords="轮次 休息 振动 震动 铃声 round break sound vibrate"),
         SettingsEntry("专注完整性","timing","专注完整性","Focus integrity",keywords="离开次数 阈值 excursions threshold"),
         SettingsEntry("计划专注日","timing","计划专注日","Planned focus days",keywords="星期 rest weekdays"),

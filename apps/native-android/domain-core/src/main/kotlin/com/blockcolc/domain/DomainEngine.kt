@@ -8,9 +8,10 @@ internal class CommandFailure(val code: String) : RuntimeException(code)
 
 /** One pure executor; foreground, scheduler and notifications use exactly these commands. */
 object DomainEngine {
+    val discoveryFlags: Set<String> get() = DomainValidation.discoveryFlags
     fun initial(timeZone: String = "UTC", restWeekdays: List<Int> = listOf(0, 6)): DomainDocument {
         DomainTime.zone(timeZone); require(restWeekdays.all { it in 0..6 } && restWeekdays.toSet().size == restWeekdays.size)
-        val s = JSONObject().put("schemaVersion", 15).put("activeProjectId", JSONObject.NULL).put("activeFocusSession", JSONObject.NULL)
+        val s = JSONObject().put("schemaVersion", 16).put("activeProjectId", JSONObject.NULL).put("activeFocusSession", JSONObject.NULL).put("countdown", JSONObject.NULL)
         for (name in DomainValidation.ARRAYS.split(' ')) s.put(name, JSONArray())
         s.put("calendar", JSONObject().put("timeZone", timeZone).put("restWeekdays", JSONArray(restWeekdays.sorted())))
         s.put("decayPolicy", JSONObject().put("enabled", false).put("gracePlannedDays", 2).put("repairMultiplierBasisPoints", 20000).put("damagePerMissedPlannedDayBasisPoints", JSONObject.NULL))
@@ -38,6 +39,7 @@ object DomainEngine {
             "AddQuickNote", "SetQuickNoteCompleted", "RenameQuickNote", "DeleteQuickNote",
             "RenameProject", "AddSubtask", "RemoveSubtask", "RenameSubtask", "ReorderSubtasks",
             "ConfigureCalendar", "ConfigureBirthday", "ObserveBirthday",
+            "ConfigureCountdown", "SettleCountdown", "RecordDiscovery",
             "ConfigureWorldEnvironment", "PlanVillage", "EnableDecay", "DisableDecay", "AssessDecay",
             "RenameBuildingBlueprint" -> {
                 var events = emptyList<String>()

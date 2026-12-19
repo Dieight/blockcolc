@@ -67,8 +67,9 @@ step('retired-subtask',{type:'RemoveSubtask',subtaskId:'retire'});
 step('deleted-project',{type:'DeleteActiveProject',projectId:'retired-host'});
 
 // Legacy inputs are derived explicitly. Expected migrations always run the formal parser.
-for(let schema=1;schema<=14;schema++){
+for(let schema=1;schema<=15;schema++){
   const x=createInitialState('UTC');x.schemaVersion=schema;
+  if(schema<16){delete x.countdown;delete x.countdownTrophies;delete x.discoveryFlags;}
   if(schema<15){delete x.birthday;delete x.birthdayRewards;}
   if(schema<14)delete x.quickNotes;
   if(schema<13)delete x.holidayRewards;
@@ -80,8 +81,9 @@ for(let schema=1;schema<=14;schema++){
   if(schema<2){delete x.focusIntegrityPolicy;delete x.decorationBlueprintResources;delete x.decorationRewards;}
   assert(add(`legacy-${schema}`,x));
 }
-for(let schema=1;schema<=14;schema++){
+for(let schema=1;schema<=15;schema++){
   const x=structuredClone(states.reported);x.schemaVersion=schema;
+  if(schema<16){delete x.countdown;delete x.countdownTrophies;delete x.discoveryFlags;}
   if(schema<15){delete x.birthday;delete x.birthdayRewards;}
   if(schema<14)delete x.quickNotes;
   if(schema<13)delete x.holidayRewards;

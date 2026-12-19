@@ -51,7 +51,8 @@ class WorkspaceOracleTest {
                 assertEquals(label,original,targets)
             }
             val achievements=expected.getJSONArray("achievements")
-            assertEquals(20,projection.achievements.size)
+            assertEquals(38,projection.achievements.size)
+            assertEquals(20,achievements.length())
             for(j in 0 until achievements.length()){
                 val truth=achievements.getJSONObject(j);val actual=projection.achievements[j]
                 assertEquals(label,truth.getString("id"),actual.definition.id);assertEquals(label,truth.getString("title"),actual.definition.title)

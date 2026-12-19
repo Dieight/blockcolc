@@ -125,7 +125,7 @@ export class IndexedDbStateRepository implements StateRepository, DailyBackupRep
       if (!current?.state) throw new Error('Reload before saving notes');
       // load() exposes a migrated snapshot before a full save has necessarily
       // rewritten the old record. The first bounded write must migrate too.
-      const currentState=current.state.schemaVersion===15?current.state:cloneAndParseState(current.state);
+      const currentState=current.state.schemaVersion===16?current.state:cloneAndParseState(current.state);
       const revision = current.revision + 1;
       store.put({ ...current, revision, state: { ...currentState, quickNotes: safeNotes } } satisfies CurrentStateRecord);
       await done;

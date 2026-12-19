@@ -51,11 +51,10 @@ data class ReportPool(val planId:String,val mode:PlanMode,val sessions:List<Repo
                 else if(p.getString("kind")=="habit"){
                     val h=p.getJSONObject("habit")
                     val awaiting=h.getBoolean("awaitingNextBuilding")
+                    val completed=h.getJSONArray("completedFocusSessionIds").length()
                     if(plan.mode==PlanMode.ROUNDS)emptyList()
-                    else if(awaiting)listOf(ReportTarget(projectId,title,null,title,0,0,
-                        habitCycle=h.getInt("cycleNumber"),habitCompleted=0,habitTarget=h.getInt("targetRounds"),awaitingBuilding=true))
-                    else listOf(ReportTarget(projectId,title,null,title,0,minOf(sessions.size,h.getInt("targetRounds")-h.getJSONArray("completedFocusSessionIds").length()),
-                        habitCycle=h.getInt("cycleNumber"),habitCompleted=h.getJSONArray("completedFocusSessionIds").length(),habitTarget=h.getInt("targetRounds")))
+                    else listOf(ReportTarget(projectId,title,null,title,0,sessions.size,
+                        habitCycle=h.getInt("cycleNumber"),habitCompleted=completed,habitTarget=h.getInt("targetRounds"),awaitingBuilding=awaiting))
                 }else p.getJSONArray("subtasks").let{a->
                     val tasks=List(a.length()){a.getJSONObject(it)}
                     val progress=if(tasks.isEmpty())0 else tasks.sumOf{it.getLong("progressBasisPoints")}.div(tasks.size).toInt()
@@ -127,7 +126,7 @@ data class ReportDraft(
             require(task.rounds>0||task.progress==target.progress){"Advancing progress requires an explicit round"}
         }
         for(habit in habits){
-            val target=pool.targets.find{it.projectId==habit.projectId&&it.taskId==null&&!it.awaitingBuilding}?:error("Habit is no longer available")
+            val target=pool.targets.find{it.projectId==habit.projectId&&it.taskId==null}?:error("Habit is no longer available")
             require(habit.rounds<=target.maxRounds){"The habit building cannot receive these rounds"}
         }
         if(pool.mode==PlanMode.ROUNDS){

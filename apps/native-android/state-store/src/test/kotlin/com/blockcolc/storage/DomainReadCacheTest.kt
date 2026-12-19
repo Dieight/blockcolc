@@ -54,7 +54,7 @@ class DomainReadCacheTest {
             store.initialize(domain());val before=store.load()!!
             db.transaction{it.execute("UPDATE domain_values SET canonical='999' WHERE name='schemaVersion'")}
             assertThrows(StorageCorruption::class.java){NativeStateStore(db,cache).load()};assertEquals(0,cache.hits)
-            db.transaction{it.execute("UPDATE domain_values SET canonical='15' WHERE name='schemaVersion'")}
+            db.transaction{it.execute("UPDATE domain_values SET canonical='16' WHERE name='schemaVersion'")}
             val writer=NativeStateStore(db,cache);assertEquals(before,writer.load())
             db.transaction{it.execute("CREATE TRIGGER corrupt_cache AFTER UPDATE ON state_meta BEGIN UPDATE domain_values SET canonical='999' WHERE name='schemaVersion'; END")}
             writer.commit(before.token,"post-write",before.domain,RecoveryContext())

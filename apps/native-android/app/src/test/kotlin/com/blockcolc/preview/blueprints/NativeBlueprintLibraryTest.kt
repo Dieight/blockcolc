@@ -65,4 +65,33 @@ class NativeBlueprintLibraryTest {
         assertTrue(JSONObject(item.previewCanonical()!!).getJSONArray("voxels").getJSONObject(0).has("stage"))
         assertTrue(item.content.materialized)
     }
+    @Test fun ownedCountsExcludeAwaitingHabitDuplicatesAndDeletedProjectsAndTrackLastUsedBlueprint(){
+        val catalog=BuiltinBlueprintCatalog.load()
+        var state=DomainEngine.initial("UTC")
+        var at=DomainTime.millis("2026-10-01T08:00:00.000Z")
+        fun run(cmd:JSONObject){val r=DomainEngine.execute(state,cmd,at);assertTrue(r.error,r.ok);state=r.state;at+=1000}
+        val cottage="builtin-small-workshop"
+        val tower="builtin-stone-tower"
+        run(DomainEngine.command("CreateProject","projectId" to "p1","title" to "P1","blueprintId" to cottage,"subtasks" to JSONArray().put(JSONObject().put("id","t1").put("title","T1"))))
+        run(DomainEngine.command("CreateHabitProject","projectId" to "h1","title" to "H1","blueprintId" to cottage,"targetRounds" to 10))
+        repeat(10){i->
+            run(DomainEngine.command("StartFocus","sessionId" to "s$i","projectId" to "h1","subtaskId" to null,"plannedDurationMs" to 1000L))
+            at+=1000
+            run(DomainEngine.command("CompleteFocus"))
+        }
+        // p1 (in-progress finite cottage) + h1 cycle 1 monument (cottage) = 2 cottages; h1 is now awaitingNextBuilding so must NOT be counted a 3rd time!
+        val afterComplete=NativeBlueprintLibrary.from(state,catalog)
+        assertEquals(2,afterComplete.ownedCount(cottage))
+        assertEquals(1,afterComplete.inProgressCount(cottage))
+        assertEquals(0,afterComplete.ownedCount(tower))
+        assertEquals(cottage,afterComplete.lastUsedBlueprintId)
+        // Select tower for h1 cycle 2, then create & delete a tower project -> tower count stays 1!
+        run(DomainEngine.command("SelectNextHabitBuilding","projectId" to "h1","blueprintId" to tower,"targetRounds" to 10))
+        run(DomainEngine.command("CreateProject","projectId" to "p2","title" to "P2","blueprintId" to tower,"subtasks" to JSONArray().put(JSONObject().put("id","t2").put("title","T2"))))
+        run(DomainEngine.command("DeleteActiveProject","projectId" to "p2"))
+        val afterSelect=NativeBlueprintLibrary.from(state,catalog)
+        assertEquals(2,afterSelect.ownedCount(cottage))
+        assertEquals(1,afterSelect.ownedCount(tower))
+        assertEquals(1,afterSelect.inProgressCount(tower))
+    }
 }

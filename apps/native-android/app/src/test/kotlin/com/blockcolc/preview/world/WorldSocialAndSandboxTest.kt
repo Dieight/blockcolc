@@ -15,24 +15,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WorldSocialAndSandboxTest {
-    @Test fun singleMaquetteAndSkyHarboursRenderFriendBeaconsWithDistinctLitState() {
+    @Test fun singleMaquetteAndSkyHarboursRenderGalleryStudyLampsWithDistinctLitState() {
         val maquette = Neighbourhood.forSingle(hx = 7, hz = 6, maquette = true, darkSurface = false, paper = false)
         assertEquals(6, maquette.sites.size)
-        assertTrue(maquette.sites.all { it.land == HouseLand.MAQUETTE })
+        assertTrue(maquette.sites.all { it.land == HouseLand.MAQUETTE && it.point.y == 0.0 })
 
         val idle = GuestHouses.prepare(maquette, listOf(VisitorLight(0x528f70, lit = false, together = false, variant = 0)))
-        val focusing = GuestHouses.prepare(maquette, listOf(VisitorLight(0x528f70, lit = true, together = true, variant = 0)))
+        val focusing = GuestHouses.prepare(maquette, listOf(VisitorLight(0x528f70, lit = true, together = true, variant = 0, goalReached = true)))
         assertNotNull(idle.source.world)
         assertNotNull(focusing.source.world)
-        // Focusing study beacon adds luminous glass + crown halo geometry compared to matte idle stone
+        // Focusing study lamp adds glowing lantern core + crown sparks compared to unlit frosted shade
         assertTrue(focusing.source.world!!.packets.size > idle.source.world!!.packets.size)
         assertNotSame(NativeHousePicks.EMPTY, focusing.picks)
 
+        // Single-building sky backdrop also uses museum gallery study lamps (no floating friend islands).
         val sky = Neighbourhood.forSingle(hx = 7, hz = 6, maquette = false, darkSurface = false, paper = false)
-        assertEquals(4, sky.sites.size)
-        assertTrue(sky.sites.all { it.land == HouseLand.SINGLE_SKY })
+        assertEquals(6, sky.sites.size)
+        assertTrue(sky.sites.all { it.land == HouseLand.MAQUETTE && it.point.y == 0.0 })
         val skyLayer = GuestHouses.prepare(sky, listOf(VisitorLight(0xb26d52, lit = true, together = false, variant = 2)))
         assertNotNull(skyLayer.source.world)
+        assertNotSame(NativeHousePicks.EMPTY, skyLayer.picks)
     }
 
     @Test fun focusTapGateBlocksOpeningFriendHouseDuringFocus() {

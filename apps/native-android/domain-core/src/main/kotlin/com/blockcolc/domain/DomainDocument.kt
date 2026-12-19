@@ -221,7 +221,7 @@ class DomainDocument private constructor(private val wire:CanonicalWire, private
                                verifiedBlueprintProofs:BlueprintReadProofs?=null,rawCandidate:CanonicalReadCandidate?=null):DomainDocument {
             val parsed=HashMap<String,JSONObject>();val reusable=java.util.IdentityHashMap<JSONObject,String>()
             val consumed=HashSet<Pair<String,String>>()
-            val currentSchema=(value.opt("schemaVersion") as? Number)?.toDouble()==15.0
+            val currentSchema=(value.opt("schemaVersion") as? Number)?.toDouble()==16.0
             val streamBlueprints=currentSchema&&renderCapacityHint>SNAPSHOT_CHARACTERS
             val decorations=owners.filterKeys{it.first=="decorationBlueprintResources"}.values.toSet()
             val cached=if(currentSchema&&verifiedBlueprintProofs!=null)PipelineCost.section("blueprint.checkpoint-reuse"){
@@ -296,7 +296,7 @@ class DomainDocument private constructor(private val wire:CanonicalWire, private
                 // Migrations remain authoritative. Reuse is restricted to the
                 // current schema and blueprint validation revokes it whenever
                 // a normalizer changes the privately parsed body.
-                if((raw as? JSONObject)?.opt("schemaVersion")?.let{it is Number&&it.toDouble()==15.0}!=true)canonicalBodies?.clear()
+                if((raw as? JSONObject)?.opt("schemaVersion")?.let{it is Number&&it.toDouble()==16.0}!=true)canonicalBodies?.clear()
                 val normalized = PipelineCost.section("domain.migrate") { DomainMigrations.current(JsonChecks.obj(raw, "$")) }
                 PipelineCost.section("domain.validate") { DomainValidation.validate(normalized,canonicalBodies,blueprintProofs) }
                 val spans=java.util.IdentityHashMap<JSONObject,StrictJson.ObjectSpan>()

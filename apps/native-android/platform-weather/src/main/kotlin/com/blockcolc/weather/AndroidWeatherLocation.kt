@@ -93,6 +93,10 @@ class AndroidWeatherLocation(context:Context):AutoCloseable {
             }
         }
     }
+    fun readCachedIfPermitted():WeatherLocationFix? {
+        if(closed||!permissionGranted())return null
+        return read()?.let{WeatherLocationFix(it,WeatherLocationSource.CACHED,true)}
+    }
     private fun read():WeatherCoordinates?=try{
         cache.openRead().use{input->
             val out=ByteArrayOutputStream();val buffer=ByteArray(65)

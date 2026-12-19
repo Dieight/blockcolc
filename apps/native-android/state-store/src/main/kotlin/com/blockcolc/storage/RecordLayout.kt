@@ -19,9 +19,20 @@ internal data class StateRecord(val section: String, val key: String, val ordina
 internal data class ValidatedRecordContent(val digest:String,val domain:DomainDocument)
 internal data class RecordLayout(val values: Map<String, String>, val records: List<StateRecord>, val assets: Map<String, String>) {
     companion object {
-        val arrays = "projects habitBuildings retiredSubtaskIds focusHistory progressReports dailyGoals projectConditions decorationBlueprintResources decorationRewards holidayRewards buildingBlueprintResources quickNotes birthdayRewards".split(' ').toSet()
-        val singletons = "schemaVersion activeProjectId activeFocusSession calendar decayPolicy focusIntegrityPolicy worldSettings birthday".split(' ').toSet()
+        val arrays = "projects habitBuildings retiredSubtaskIds focusHistory progressReports dailyGoals projectConditions decorationBlueprintResources decorationRewards holidayRewards buildingBlueprintResources quickNotes birthdayRewards countdownTrophies discoveryFlags".split(' ').toSet()
+        val singletons = "schemaVersion activeProjectId activeFocusSession calendar decayPolicy focusIntegrityPolicy worldSettings birthday countdown".split(' ').toSet()
+        private val v15Singletons = singletons - "countdown"
+        private val v15Arrays = arrays - setOf("countdownTrophies", "discoveryFlags")
         private val orderedSections=(arrays+singletons).sorted()
+        fun isLegacyV15(values: Map<String, String>, records: List<StateRecord>): Boolean =
+            values["schemaVersion"] == "15" && values.keys == v15Singletons && records.all { it.section in v15Arrays }
+        fun legacyV15Sha(values: Map<String, String>, records: List<StateRecord>, assets: Map<String, String>): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            for (part in checkpointParts(values, records, assets, v15Singletons, v15Arrays)) {
+                digest.update(part.toByteArray(Charsets.UTF_8))
+            }
+            return DigestHex.encode(digest.digest())
+        }
         private fun assetSlot(section: String): String? = when (section) {
             "projects", "habitBuildings" -> "importedBlueprint"
             "buildingBlueprintResources", "decorationBlueprintResources" -> "blueprint"
@@ -99,17 +110,24 @@ internal data class RecordLayout(val values: Map<String, String>, val records: L
         /** Candidate canonical wire from the current SQL inputs. Use it only
          * after authentication, or after comparing to the fully validated wire.
          * Legacy spellings that differ from canonical JSON fall back to join. */
-        fun checkpointParts(values:Map<String,String>,records:List<StateRecord>,assets:Map<String,String>):List<String> {
-            require(values.keys==singletons)
+        fun checkpointParts(
+            values:Map<String,String>,
+            records:List<StateRecord>,
+            assets:Map<String,String>,
+            sectionSingletons:Set<String> = singletons,
+            sectionArrays:Set<String> = arrays,
+        ):List<String> {
+            require(values.keys==sectionSingletons)
             val grouped=records.groupBy{it.section}
-            require(grouped.keys.all{it in arrays})
+            require(grouped.keys.all{it in sectionArrays})
+            val sections = if (sectionSingletons === singletons && sectionArrays === arrays) orderedSections else (sectionSingletons + sectionArrays).sorted()
             val parts=ArrayList<String>()
             val text=StringBuilder()
             text.append('{')
-            for((index,section) in orderedSections.withIndex()){
+            for((index,section) in sections.withIndex()){
                 if(index>0)text.append(',')
                 text.append('"').append(section).append("\":")
-                if(section in singletons){
+                if(section in sectionSingletons){
                     val wire=values.getValue(section)
                     if(wire.length>=8192){parts.add(text.toString());text.setLength(0);parts.add(wire)}else text.append(wire)
                     continue
@@ -142,12 +160,14 @@ internal data class RecordLayout(val values: Map<String, String>, val records: L
         fun join(values: Map<String, String>, records: List<StateRecord>, blueprintProofs:BlueprintReadProofs?=null,
                  rawCandidate:CanonicalReadCandidate?=null,
                  verifiedAsset: (String) -> String): DomainDocument {
-            if (values.keys != singletons) throw StorageCorruption("Missing/unknown domain singleton")
+            val legacyV15 = isLegacyV15(values, records)
+            if (values.keys != singletons && !legacyV15) throw StorageCorruption("Missing/unknown domain singleton")
+            val activeArrays = if (legacyV15) v15Arrays else arrays
             val root = JSONObject(); values.forEach { (k, v) -> root.put(k, StrictJson.parse(v, StrictJson.EXPANDED_LIMIT)) }
             var characterHint=2L+values.entries.sumOf{(name,wire)->name.length+wire.length+4L}
-            if (records.any { it.section !in arrays }) throw StorageCorruption("Unknown domain record section")
+            if (records.any { it.section !in activeArrays }) throw StorageCorruption("Unknown domain record section")
             val grouped = records.groupBy { it.section }; val bodies=HashMap<String,String>();val owners=HashMap<Pair<String,String>,String>()
-            for (section in arrays) {
+            for (section in activeArrays) {
                 // Include the field separator even when the array is empty.
                 // Being a few characters short doubles a multi-MiB buffer.
                 characterHint+=section.length+6L

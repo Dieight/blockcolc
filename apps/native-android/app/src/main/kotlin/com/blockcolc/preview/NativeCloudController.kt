@@ -178,6 +178,7 @@ internal class NativeCloudController private constructor(
 
     // The weather controller gets a process-local scope, never a Blockcolc bearer.
     internal fun weatherScope()=signedIn?.weatherScope
+    internal fun isWeatherSessionLoading():Boolean = started && !value.ready
     internal fun requestWeatherToken(scope:Any,request:com.blockcolc.weather.WeatherRequest):String{
         val active=signedIn?.takeIf{it.weatherScope===scope}?:throw com.blockcolc.weather.WeatherTokenFailure.fromCloud("UNAUTHORIZED")
         try{

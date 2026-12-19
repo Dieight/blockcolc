@@ -93,4 +93,21 @@ class SourcePrecipitationTest {
         val legacy=WorldPackets.read(javaClass.getResource("/codec-v3.json")!!.readText(),ByteBuffer.wrap(javaClass.getResource("/codec-v3.bin")!!.readBytes()))
         assertEquals(listOf("cloudCenter","cloudVelocity"),legacy.packets.single().auxChannels)
     }
+    @Test fun tallValleySpanCoversFlatPitchUpperHalfWithoutExplodingField() {
+        val spec=SourcePrecipitation(true,0.0,.2,160.0,1.0,1.0,listOf(0.0,0.0),listOf(1440.0,1440.0),0,listOf(-720.0,-720.0,1440.0,1440.0))
+        val input=JSONObject("""{"schema":1,"rootRotationY":0,"bounds":[-720,720,-720,720],"framing":[140,140],"groundY":[-2,68],"qualityDensity":1,
+            "animations":[{"kind":"snow","capacity":49152,"referenceCount":96,"baseCrossSection":0.36,"activeCount":0}]}""")
+        val context=SourceWeatherContext.read(input);val state=WeatherFieldState(context)
+        // Valley minPitch = 24 deg, distance = 220 m -> eye.y ≈ 94 m (above old 40 m ceiling)
+        val d=220.0;val pitch=24.0*kotlin.math.PI/180.0
+        val eye=doubleArrayOf(d*kotlin.math.cos(pitch)*0.7071,4.0+d*kotlin.math.sin(pitch),d*kotlin.math.cos(pitch)*0.7071)
+        val target=doubleArrayOf(0.0,4.0,0.0)
+        val frame=state.update(spec,context.populations.single(),eye,target,40.0,0.46,1.5,960.0,880.0)
+        assertTrue("Expected non-empty active snow count",frame.count in 1000..49152)
+        assertTrue("Expected bounded XZ span instead of full 1440m explosion, got ${frame.field.spanX}x${frame.field.spanZ}",
+            frame.field.spanX<900.0&&frame.field.spanZ<900.0)
+        val data=spec.motionData(frame)
+        assertEquals(160f,data[2],0f)
+        assertEquals(0.25f,data[7],1e-6f)
+    }
 }

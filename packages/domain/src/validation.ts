@@ -1,11 +1,14 @@
 import { assertISODate, assertValidTimeZone, localDateOf } from "./calendar.js";
-import { countsAsFocusRound, MAX_BUILDING_BLUEPRINTS, SIGN_DYE_COLORS } from "./model.js";
+import { countsAsFocusRound, DISCOVERY_FLAGS, MAX_BUILDING_BLUEPRINTS, SIGN_DYE_COLORS } from "./model.js";
 import { HOLIDAY_IDS, holidaysOnDate } from './holidays.js';
 import { DEFAULT_BIRTHDAY, isBirthdayDateValid } from './birthday.js';
 import type {
   ActiveFocusSession,
+  CountdownTrophy,
+  DateCountdown,
   DailyGoal,
   DecayPolicy,
+  DiscoveryFlag,
   DomainState,
   FocusCalendar,
   FocusSession,
@@ -39,17 +42,17 @@ function migrateV13State(raw: unknown): unknown {
 
 export function parseDomainState(raw: unknown): DomainState {
   const migrated = withoutWithdrawnTodayNextSteps(migrateV9State(migrateV8State(migrateV7State(migrateTerrainV4State(migrateV6State(migrateV5State(migrateV4State(withBuildingBlueprintDefaults(migrateV2State(withDecorationDefaults(migrateV1State(raw))))))))))));
-  const root = object(migrateV14State(migrateV13State(migrateV12State(migrateV11State(migrateV10State(migrated))))), "$", [
+  const root = object(migrateV15State(migrateV14State(migrateV13State(migrateV12State(migrateV11State(migrateV10State(migrated)))))), "$", [
     "schemaVersion", "projects", "habitBuildings", "activeProjectId", "retiredSubtaskIds", "activeFocusSession",
     "focusHistory", "progressReports", "dailyGoals", "calendar", "decayPolicy", "projectConditions", "focusIntegrityPolicy",
     "decorationBlueprintResources", "decorationRewards", "holidayRewards", "buildingBlueprintResources", "worldSettings", "quickNotes",
-    'birthday', 'birthdayRewards',
+    'birthday', 'birthdayRewards', 'countdown', 'countdownTrophies', 'discoveryFlags',
   ]);
-  if (root.schemaVersion !== 15) invalid("$.schemaVersion", "must equal 15");
+  if (root.schemaVersion !== 16) invalid("$.schemaVersion", "must equal 16");
   const birthday = object(root.birthday, '$.birthday', ['enabled', 'month', 'day']);
   if (!isBirthdayDateValid(Number(birthday.month), Number(birthday.day))) invalid('$.birthday', 'invalid month/day');
   const state: DomainState = {
-    schemaVersion: 15,
+    schemaVersion: 16,
     birthday: { enabled: boolean(birthday.enabled, '$.birthday.enabled'), month: integer(birthday.month, '$.birthday.month', 1, 12), day: integer(birthday.day, '$.birthday.day', 1, 31) },
     birthdayRewards: array(root.birthdayRewards, '$.birthdayRewards', (raw, path) => {
       const reward = object(raw, path, ['year', 'date', 'awardedAt', 'settlementIndex']);
@@ -63,6 +66,9 @@ export function parseDomainState(raw: unknown): DomainState {
       if (id.length > 128 || text.length > 200) invalid(path, 'note is too long');
       return { id, text, completed: boolean(note.completed,path+'.completed'), createdAt: instant(note.createdAt,path+'.createdAt') };
     }),
+    countdown: root.countdown === null ? null : parseDateCountdown(root.countdown, '$.countdown'),
+    countdownTrophies: array(root.countdownTrophies, '$.countdownTrophies', parseCountdownTrophy),
+    discoveryFlags: array(root.discoveryFlags, '$.discoveryFlags', (raw, path) => enumeration(raw, path, DISCOVERY_FLAGS)),
     projects: array(root.projects, "$.projects", parseProject),
     habitBuildings: array(root.habitBuildings, "$.habitBuildings", parseHabitBuilding),
     activeProjectId: nullableString(root.activeProjectId, "$.activeProjectId"),
@@ -84,8 +90,71 @@ export function parseDomainState(raw: unknown): DomainState {
   if (state.quickNotes.length > 100) invalid('$.quickNotes','at most 100 notes');
   unique(state.quickNotes.map(note => note.id), '$.quickNotes');
   unique(state.birthdayRewards.map(reward => String(reward.year)), '$.birthdayRewards');
+  if (state.countdownTrophies.length > 200) invalid('$.countdownTrophies', 'at most 200 trophies');
+  unique(state.countdownTrophies.map(trophy => trophy.id), '$.countdownTrophies');
+  if (state.discoveryFlags.length > 64) invalid('$.discoveryFlags', 'at most 64 discovery flags');
+  unique(state.discoveryFlags, '$.discoveryFlags');
   validateReferences(state);
   return state;
+}
+
+function parseDateCountdown(raw: unknown, path: string): DateCountdown {
+  const x = object(raw, path, ['id', 'title', 'targetDate', 'createdDate']);
+  const id = nonBlankString(x.id, path + '.id');
+  if (id.length > 128) invalid(path + '.id', 'too long');
+  if (typeof x.title !== 'string' || x.title.length > 48) invalid(path + '.title', 'must be a string up to 48 characters');
+  return {
+    id,
+    title: x.title,
+    targetDate: isoDate(x.targetDate, path + '.targetDate'),
+    createdDate: isoDate(x.createdDate, path + '.createdDate'),
+  };
+}
+
+function parseCountdownTrophy(raw: unknown, path: string): CountdownTrophy {
+  const x = object(raw, path, [
+    'id', 'title', 'startDate', 'endDate', 'settledAt', 'tier',
+    'durationMs', 'completedRounds', 'activeDays', 'goalDays',
+    'buildingsCount', 'habitBuildingsCount', 'longestDayDate', 'longestDayMs', 'highlights',
+  ]);
+  const id = nonBlankString(x.id, path + '.id');
+  if (id.length > 128) invalid(path + '.id', 'too long');
+  if (typeof x.title !== 'string' || x.title.length > 48) invalid(path + '.title', 'must be a string up to 48 characters');
+  const startDate = isoDate(x.startDate, path + '.startDate');
+  const endDate = isoDate(x.endDate, path + '.endDate');
+  if (startDate > endDate) invalid(path, 'startDate must not exceed endDate');
+  const highlights = array(x.highlights, path + '.highlights', (item, itemPath) => {
+    const text = nonBlankString(item, itemPath);
+    if (text.length > 80) invalid(itemPath, 'too long');
+    return text;
+  });
+  if (highlights.length > 4) invalid(path + '.highlights', 'at most 4 highlights');
+  return {
+    id,
+    title: x.title,
+    startDate,
+    endDate,
+    settledAt: instant(x.settledAt, path + '.settledAt'),
+    tier: enumeration(x.tier, path + '.tier', ['stone', 'bronze', 'silver', 'gold'] as const),
+    durationMs: integer(x.durationMs, path + '.durationMs', 0),
+    completedRounds: integer(x.completedRounds, path + '.completedRounds', 0),
+    activeDays: integer(x.activeDays, path + '.activeDays', 0),
+    goalDays: integer(x.goalDays, path + '.goalDays', 0),
+    buildingsCount: integer(x.buildingsCount, path + '.buildingsCount', 0),
+    habitBuildingsCount: integer(x.habitBuildingsCount, path + '.habitBuildingsCount', 0),
+    longestDayDate: x.longestDayDate === null ? null : isoDate(x.longestDayDate, path + '.longestDayDate'),
+    longestDayMs: integer(x.longestDayMs, path + '.longestDayMs', 0),
+    highlights,
+  };
+}
+
+function migrateV15State(raw: unknown): unknown {
+  const candidate = record(raw, '$');
+  if (candidate.schemaVersion !== 15) return raw;
+  if (Object.hasOwn(candidate, 'countdown') || Object.hasOwn(candidate, 'countdownTrophies') || Object.hasOwn(candidate, 'discoveryFlags')) {
+    invalid('$.countdown', 'requires schema 16');
+  }
+  return { ...candidate, schemaVersion: 16, countdown: null, countdownTrophies: [], discoveryFlags: [] };
 }
 
 function migrateV14State(raw: unknown): unknown {
@@ -141,7 +210,6 @@ function parseHabitState(raw: unknown, path: string): NonNullable<Project["habit
   const completedFocusSessionIds = array(x.completedFocusSessionIds, path + ".completedFocusSessionIds", nonBlankString);
   unique(completedFocusSessionIds, path + ".completedFocusSessionIds");
   const awaitingNextBuilding = boolean(x.awaitingNextBuilding, path + ".awaitingNextBuilding");
-  if (awaitingNextBuilding && completedFocusSessionIds.length !== 0) invalid(path + ".completedFocusSessionIds", "must be empty while awaiting the next building");
   if (!awaitingNextBuilding && completedFocusSessionIds.length >= targetRounds) invalid(path + ".completedFocusSessionIds", "must remain below targetRounds");
   return {
     cycleNumber: integer(x.cycleNumber, path + ".cycleNumber", 1),

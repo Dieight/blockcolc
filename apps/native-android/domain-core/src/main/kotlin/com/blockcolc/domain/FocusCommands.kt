@@ -169,8 +169,7 @@ internal object FocusCommands {
         val habitRounds = habits.sumOf { it.getLong("rounds") }; if (habitRounds > sessions.size) fail("HABIT_ROUNDS_EXCEED_TARGET")
         for (a in habits) {
             val p = project(a.getString("projectId")); if (p == null || p.getString("kind") != "habit" || p.getString("status") == "deleted") fail("PROJECT_NOT_FOUND")
-            val h = habit(p); if (h.getBoolean("awaitingNextBuilding")) fail("HABIT_BUILDING_SELECTION_REQUIRED")
-            if (a.getLong("rounds") > h.getLong("targetRounds") - h.getJSONArray("completedFocusSessionIds").length()) fail("HABIT_ROUNDS_EXCEED_TARGET")
+            habit(p)
         }
         val entries = (c.opt("entries") as? JSONArray)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
         if (habitRounds == sessions.size.toLong() && entries.isNotEmpty()) fail("MARATHON_SPLIT_INVALID")

@@ -5,7 +5,7 @@ const clock = { now: () => new Date('2026-10-18T04:00:00Z') };
 describe('birthday keepsakes', () => {
   it('is off for old and new users, migrating schema 14 without rewriting facts', () => {
     const state = createInitialState('Asia/Shanghai');
-    const { birthday: _birthday, birthdayRewards: _rewards, ...old } = state;
+    const { birthday: _birthday, birthdayRewards: _rewards, countdown: _countdown, countdownTrophies: _trophies, discoveryFlags: _flags, ...old } = state;
     expect(parseDomainState({ ...old, schemaVersion: 14 })).toEqual(state);
     expect(execute(state, { type: 'ObserveBirthday' }, clock).state).toBe(state);
   });

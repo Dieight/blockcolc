@@ -179,7 +179,12 @@ import java.util.concurrent.atomic.AtomicBoolean
     }
     val subtitle = if (batch.size == 1) ui.text(first.definition.description) else ui.text("另有 {0} 项已同步解锁", batch.size - 1)
     val detailLine = if (batch.size == 1) furnishingLine else furnishingLine ?: ui.text(first.definition.description)
-    val sealLabel = if (batch.size > 1) ui.text("{0} 项成就", batch.size) else null
+    val sealLabel = when {
+        batch.size > 1 -> ui.text("{0} 项成就", batch.size)
+        first.definition.hidden -> ui.text("隐藏")
+        else -> null
+    }
+    val eyebrow = ui.text(if (first.definition.hidden) "隐藏成就" else "新的成就")
 
     Box(Modifier.fillMaxSize()) {
         if (hasFreshUnlock && !fireworksFinished && !foldingOut) {
@@ -219,7 +224,7 @@ import java.util.concurrent.atomic.AtomicBoolean
             CelebrationTopPlate(
                 minimal = minimal,
                 style = CelebrationPlateStyle.ACHIEVEMENT,
-                eyebrow = ui.text("新的成就"),
+                eyebrow = eyebrow,
                 title = firstTitle,
                 subtitle = subtitle,
                 detailLine = detailLine,

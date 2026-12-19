@@ -19,6 +19,65 @@ internal object PolicyCommands {
                 array("birthdayRewards").put(JSONObject().put("year", date.year).put("date", date.toString()).put("awardedAt", now).put("settlementIndex", owner?.get("settlementIndex") ?: JSONObject.NULL))
                 event("BirthdayRewardGranted", "year" to date.year, "date" to date.toString())
             }
+            "ConfigureCountdown" -> {
+                if (c.isNull("countdown")) {
+                    if (s.isNull("countdown")) return true
+                    s.put("countdown", JSONObject.NULL); event("CountdownConfigured"); return true
+                }
+                val next = JsonChecks.obj(c.get("countdown"), "$.command.countdown")
+                val id = JsonChecks.text(next.get("id"), "$.command.countdown.id")
+                val title = JsonChecks.string(next.get("title"), "$.command.countdown.title").trim()
+                require(id.length <= 128 && title.length <= 48)
+                val targetDate = DomainTime.date(JsonChecks.string(next.get("targetDate"), "$.command.countdown.targetDate"))
+                val createdDate = DomainTime.date(JsonChecks.string(next.get("createdDate"), "$.command.countdown.createdDate"))
+                s.put("countdown", JSONObject().put("id", id).put("title", title).put("targetDate", targetDate).put("createdDate", createdDate))
+                event("CountdownConfigured")
+            }
+            "SettleCountdown" -> {
+                val t = JsonChecks.obj(c.get("trophy"), "$.command.trophy")
+                val id = JsonChecks.text(t.get("id"), "$.command.trophy.id")
+                val title = JsonChecks.string(t.get("title"), "$.command.trophy.title").trim()
+                require(id.length <= 128 && title.length <= 48)
+                if (array("countdownTrophies").length() >= 200) fail("INVALID_INPUT")
+                if (objects("countdownTrophies").any { it.getString("id") == id }) fail("DUPLICATE_ID")
+                val startDate = DomainTime.date(JsonChecks.string(t.get("startDate"), "$.command.trophy.startDate"))
+                val endDate = DomainTime.date(JsonChecks.string(t.get("endDate"), "$.command.trophy.endDate"))
+                require(startDate <= endDate)
+                val settledAt = JsonChecks.instant(t.get("settledAt"), "$.command.trophy.settledAt")
+                val tier = JsonChecks.choice(t.get("tier"), "$.command.trophy.tier", "stone bronze silver gold")
+                val durationMs = JsonChecks.int(t.get("durationMs"), "$.command.trophy.durationMs")
+                val completedRounds = JsonChecks.int(t.get("completedRounds"), "$.command.trophy.completedRounds")
+                val activeDays = JsonChecks.int(t.get("activeDays"), "$.command.trophy.activeDays")
+                val goalDays = JsonChecks.int(t.get("goalDays"), "$.command.trophy.goalDays")
+                val buildingsCount = JsonChecks.int(t.get("buildingsCount"), "$.command.trophy.buildingsCount")
+                val habitBuildingsCount = JsonChecks.int(t.get("habitBuildingsCount"), "$.command.trophy.habitBuildingsCount")
+                val longestDayDate = if (t.isNull("longestDayDate")) JSONObject.NULL else DomainTime.date(JsonChecks.string(t.get("longestDayDate"), "$.command.trophy.longestDayDate"))
+                val longestDayMs = JsonChecks.int(t.get("longestDayMs"), "$.command.trophy.longestDayMs")
+                val rawHighlights = JsonChecks.arr(t.get("highlights"), "$.command.trophy.highlights")
+                require(rawHighlights.size <= 4)
+                val highlights = JSONArray(rawHighlights.mapIndexed { idx, item ->
+                    val name = JsonChecks.text(item, "$.command.trophy.highlights[$idx]")
+                    require(name.length <= 80); name
+                })
+                array("countdownTrophies").put(
+                    JSONObject().put("id", id).put("title", title).put("startDate", startDate).put("endDate", endDate)
+                        .put("settledAt", settledAt).put("tier", tier).put("durationMs", durationMs)
+                        .put("completedRounds", completedRounds).put("activeDays", activeDays).put("goalDays", goalDays)
+                        .put("buildingsCount", buildingsCount).put("habitBuildingsCount", habitBuildingsCount)
+                        .put("longestDayDate", longestDayDate).put("longestDayMs", longestDayMs).put("highlights", highlights)
+                )
+                if (!s.isNull("countdown") && s.getJSONObject("countdown").getString("id") == id) s.put("countdown", JSONObject.NULL)
+                event("CountdownSettled", "trophyId" to id)
+            }
+            "RecordDiscovery" -> {
+                val flag = str("flag")
+                require(flag in DomainValidation.discoveryFlags)
+                val existing = ids(array("discoveryFlags"))
+                if (flag in existing) return true
+                if (existing.size >= 64) fail("INVALID_INPUT")
+                array("discoveryFlags").put(flag)
+                event("DiscoveryRecorded", "flag" to flag)
+            }
             "SetDailyGoal" -> {
                 val date = DomainTime.date(str("date")); val target = number("targetPomodoros", 1); val goal = ensureGoal(date)
                 goal.put("targetPomodoros", target).put("enabled", true); event("DailyGoalSet", "date" to date, "targetPomodoros" to target)
@@ -97,9 +156,13 @@ internal object RewardRules {
         if (after != before) event("BuildingConditionRepaired", "projectId" to projectId, "conditionBasisPoints" to after)
     }
     fun advanceHabit(m: DomainMutation, project: JSONObject, session: JSONObject) = with(m) {
-        val h = habit(project); require(!h.getBoolean("awaitingNextBuilding"))
+        val h = habit(project)
         val id = session.getString("id"); val supported = h.getJSONArray("completedFocusSessionIds")
         require(id !in ids(supported) && objects("habitBuildings").none { id in ids(it.getJSONArray("focusSessionIds")) })
+        if (h.getBoolean("awaitingNextBuilding")) {
+            supported.put(id)
+            return
+        }
         supported.put(id); val count = supported.length(); val target = h.getInt("targetRounds"); val projectId = project.getString("id")
         event("HabitBuildingProgressed", "projectId" to projectId, "completedRounds" to count, "targetRounds" to target)
         if (count < target) return; require(count == target)

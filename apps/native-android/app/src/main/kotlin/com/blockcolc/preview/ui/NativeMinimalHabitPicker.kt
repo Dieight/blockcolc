@@ -73,8 +73,15 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
     }
     val habitTitle = project?.title ?: choice?.title.orEmpty()
     val nextCycle = details?.habitCycle ?: 1
+    val bankedRounds = if (details?.awaitingBuilding == true) details.habitApplied else 0
     val inheritedTarget = remember(habitId, details?.habitTarget, s.preferences.habitTargetRounds) {
         (details?.habitTarget ?: s.preferences.habitTargetRounds).coerceIn(10, 30)
+    }
+    val lastBlueprintId = remember(s.lastSelectedBlueprintId, s.blueprints.lastUsedBlueprintId, project?.blueprint) {
+        s.lastSelectedBlueprintId ?: s.blueprints.lastUsedBlueprintId ?: project?.blueprint
+    }
+    val lastBlueprintEntry = remember(s.blueprints.items, lastBlueprintId) {
+        lastBlueprintId?.let { id -> s.blueprints.items.firstOrNull { it.id == id && it.selectable } }
     }
     val sections = remember(s.blueprints.items) {
         s.blueprints.selectableSections().filterNot { it.key == "user" && it.items.isEmpty() }
@@ -159,6 +166,20 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                             color = ink.copy(alpha = 0.80f),
                             maxLines = 1,
                         )
+                        if (bankedRounds > 0) {
+                            val carryoverText = when {
+                                bankedRounds < inheritedTarget -> ui.text("已暂存 {0} 轮，选定后将自动计入新建筑（{0} / {1} 轮）", bankedRounds, inheritedTarget)
+                                bankedRounds > inheritedTarget -> ui.text("已暂存 {0} 轮，选定后将立即落成此建筑并继续暂存 {1} 轮", bankedRounds, bankedRounds - inheritedTarget)
+                                else -> ui.text("已暂存 {0} 轮，选定后将立即落成此建筑", bankedRounds)
+                            }
+                            Text(
+                                carryoverText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = accentInk,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                     NativeIconAction(ui.text("返回"), "close", onClose, enabled = !request.busy)
                 }
@@ -183,8 +204,11 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                                     style = MaterialTheme.typography.labelLarge, color = accentInk,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
-                                Text("${selectedEntry.width} × ${selectedEntry.depth}", style = MaterialTheme.typography.bodySmall,
-                                    color = ink.copy(alpha = 0.78f), maxLines = 1)
+                                val owned = s.blueprints.ownedCount(selectedEntry.id)
+                                val inProgress = s.blueprints.inProgressCount(selectedEntry.id)
+                                val ownedText = if (inProgress > 0) ui.text("已有 {0} 栋（含 {1} 栋建造中）", owned, inProgress) else ui.text("已有 {0} 栋", owned)
+                                Text("${selectedEntry.width} × ${selectedEntry.depth} · $ownedText", style = MaterialTheme.typography.bodySmall,
+                                    color = ink.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (settlement) {
                                 val label = if (site == null) ui.text("自动选址") else "(${site.x}, ${site.z}) · ${site.turns * 90}°"
@@ -221,6 +245,39 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                             style = MaterialTheme.typography.bodySmall,
                             color = ink.copy(alpha = 0.86f),
                             maxLines = 2,
+                        )
+                    }
+                }
+                if (lastBlueprintEntry != null) {
+                    val lastName = if (lastBlueprintEntry.localized) ui.text(lastBlueprintEntry.displayName) else lastBlueprintEntry.displayName
+                    val lastOwned = s.blueprints.ownedCount(lastBlueprintEntry.id)
+                    val lastChosen = lastBlueprintEntry.id == selectedBlueprint
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .testTag("minimal-habit-last-selected")
+                            .border(1.dp, if (lastChosen) accentInk else ink.copy(alpha = 0.22f))
+                            .clickable(enabled = !request.busy, role = Role.Button) {
+                                NativeTactileAudio.tick(context, 1220f)
+                                selectedBlueprint = lastBlueprintEntry.id
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PixelGlyph("clock", Modifier.size(15.dp), if (lastChosen) accentInk else ink.copy(alpha = 0.78f))
+                        Text(
+                            "${ui.text("上次选择：{0}", lastName)} · ${ui.text("已有 {0} 栋", lastOwned)}",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (lastChosen) accentInk else ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            ui.text(if (lastChosen) "已选中" else "点击选中"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (lastChosen) accentInk else ink.copy(alpha = 0.75f),
                         )
                     }
                 }
@@ -317,11 +374,14 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                        val owned = s.blueprints.ownedCount(item.id)
+                                        val lastTag = if (item.id == lastBlueprintId) " · ${ui.text("上次选择")}" else ""
                                         Text(
-                                            "${item.width} × ${item.depth} ${ui.text("方块 ·")} $complexity",
+                                            "${item.width} × ${item.depth} ${ui.text("方块 ·")} $complexity · ${ui.text("已有 {0} 栋", owned)}$lastTag",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = ink.copy(alpha = 0.76f),
                                             maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                     if (chosen) PixelGlyph("check", Modifier.size(16.dp), accentInk)

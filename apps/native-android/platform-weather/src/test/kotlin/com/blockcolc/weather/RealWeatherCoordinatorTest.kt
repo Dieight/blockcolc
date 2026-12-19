@@ -118,4 +118,56 @@ class RealWeatherCoordinatorTest {
         assertEquals(.3,WeatherAppearance.from(input("305",measure=WeatherMeasure(5.0,"unknown")))!!.precipitationIntensity,0.0)
         assertEquals("mist",WeatherAppearance.from(input("509"))!!.kind);assertNull(WeatherAppearance.from(input("999")))
     }
+    @Test fun coldStartHydratesCachedWeatherWhileCloudLoadsAndDropsItOnSignOut(){
+        val wall=1_767_225_600_000L
+        val coords=WeatherCoordinates(45.75,126.63)
+        val cachedLocation=WeatherLocationFix(coords,WeatherLocationSource.CACHED,true)
+        val cachedSnow=CurrentWeather("401","小雪",.9,"snow",WeatherMeasure(1.2,"mm/h"),null,wall-600_000L,listOf("QWeather"),"zh-CN")
+        var pending=true;var failure:WeatherFailure?=WeatherFailure.WEATHER_LOGIN_REQUIRED;var saved=0
+        val locations=ArrayList<Pending<WeatherLocationFix>>();val weathers=ArrayList<Pending<CurrentWeather>>();val astronomies=ArrayList<Pending<WeatherCalendar>>()
+        val ports=object:RealWeatherPorts {
+            override fun accessFailure()=failure
+            override fun accessPending()=pending
+            override fun cachedSnapshot(now:Long)=CachedWeatherSnapshot(cachedLocation,cachedSnow,null,wall-600_000L)
+            override fun saveSnapshot(location:WeatherLocationFix,current:CurrentWeather?,calendar:WeatherCalendar?){saved++}
+            override fun permissionGranted()=true
+            override fun locate(done:(WeatherResult<WeatherLocationFix>)->Unit):()->Unit {val p=Pending(done);locations+=p;return p::cancel}
+            override fun weather(location:WeatherLocationFix,language:String,done:(WeatherResult<CurrentWeather>)->Unit):()->Unit {val p=Pending(done);weathers+=p;return p::cancel}
+            override fun astronomy(location:WeatherLocationFix,done:(WeatherResult<WeatherCalendar>)->Unit):()->Unit {val p=Pending(done);astronomies+=p;return p::cancel}
+            override fun clear(done:(Boolean)->Unit){done(true)}
+        }
+        val coordinator=RealWeatherCoordinator(ports,{0L},{wall},{_,_-> {}},{})
+        coordinator.configure(true,true,"zh-CN")
+        // Immediately hydrated on frame 0 before cloud finishes loading, with zero network calls yet.
+        assertEquals("401",coordinator.latest.current?.conditionCode)
+        assertEquals(45.75,coordinator.latest.location?.coordinates?.latitude)
+        assertTrue(locations.isEmpty())
+        // Cloud finishes loading as signed in: preserve cached snow while refreshing in background.
+        pending=false;failure=null
+        coordinator.accessChanged(preserveCached=true)
+        assertEquals("401",coordinator.latest.current?.conditionCode)
+        assertEquals(1,locations.size)
+        locations.single().done(WeatherResult.Available(WeatherLocationFix(coords,WeatherLocationSource.FRESH,true)))
+        weathers.single().done(WeatherResult.Available(cachedSnow))
+        assertEquals(1,saved)
+        // Sign out clears cached view immediately.
+        failure=WeatherFailure.WEATHER_LOGIN_REQUIRED
+        coordinator.accessChanged(preserveCached=false)
+        assertNull(coordinator.latest.current)
+        assertNull(coordinator.latest.location)
+        assertEquals(WeatherFailure.WEATHER_LOGIN_REQUIRED,coordinator.latest.weatherFailure)
+    }
+    @Test fun weatherSnapshotCacheRoundTripsAndExpiresStaleCurrentWeather(){
+        val wall=1_767_225_600_000L
+        val coords=WeatherCoordinates(45.75,126.63)
+        val loc=WeatherLocationFix(coords,WeatherLocationSource.FRESH,true)
+        val snow=CurrentWeather("402","中雪",.95,"snow",WeatherMeasure(2.0,"mm/h"),"2026-12-18T12:00+08:00",wall-1_000L,listOf("QWeather"),"zh-CN")
+        val encoded=AndroidWeatherSnapshotCache.encode(loc,snow,null,wall)
+        val fresh=checkNotNull(AndroidWeatherSnapshotCache.parse(encoded,wall+30*60_000L))
+        assertEquals(45.75,fresh.location.coordinates.latitude,1e-6)
+        assertEquals("402",fresh.current?.conditionCode)
+        val stale=checkNotNull(AndroidWeatherSnapshotCache.parse(encoded,wall+AndroidWeatherSnapshotCache.MAX_WEATHER_AGE_MS+60_000L))
+        assertEquals(45.75,stale.location.coordinates.latitude,1e-6)
+        assertNull(stale.current)
+    }
 }

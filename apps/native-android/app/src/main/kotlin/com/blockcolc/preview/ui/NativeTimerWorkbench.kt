@@ -475,8 +475,10 @@ private val TIME_QUOTES = listOf(
                         ui.text("当前推进 · {0}/{1}", stepIdx, totalSubs.coerceAtLeast(1))
                     }
                 }
+                val bankedRounds = if (waitingHabit != null) details?.habitApplied ?: 0 else 0
                 val leftVal = when {
                     draftMode == PlanMode.MARATHON -> ui.text("结束后统一分配")
+                    waitingHabit != null && bankedRounds > 0 -> ui.text("已暂存 {0} 轮 · 选下一栋", bankedRounds)
                     waitingHabit != null -> ui.text("先选择下一栋建筑")
                     project.habit -> s.blueprintNames[projectRow?.blueprint] ?: project.title
                     else -> task?.title ?: project.title
@@ -511,11 +513,15 @@ private val TIME_QUOTES = listOf(
             } else if (countdown != null) {
                 val today = remember(now / 60_000L) { Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate() }
                 val daysLeft = ChronoUnit.DAYS.between(today, countdown.date)
+                val due = daysLeft <= 0L
                 val daysText = when {
                     daysLeft > 0 -> ui.text("还有 {0} 天", daysLeft)
-                    daysLeft == 0L -> ui.text("就是今天")
-                    else -> ui.text("已过 {0} 天", -daysLeft)
+                    daysLeft == 0L -> ui.text("已到达目标日 · 结算")
+                    else -> ui.text("已过 {0} 天 · 结算", -daysLeft)
                 }
+                val discovery = LocalDiscoveryAction.current
+                val settle = LocalCountdownSettleAction.current
+                val accentColor = if (due) NativePalette.goalText(dark) else colors.primary
                 var cdMotion by remember { mutableIntStateOf(0) }
                 var showNote by remember(nextNote) { mutableStateOf(false) }
                 val noteTitle = if (nextNote != null) ui.text("上次留言") else null
@@ -523,16 +529,17 @@ private val TIME_QUOTES = listOf(
                     Modifier
                         .weight(0.92f)
                         .fillMaxHeight()
-                        .clickable(role = Role.Button, onClickLabel = noteTitle,
+                        .clickable(role = Role.Button, onClickLabel = if (due) ui.text("结算倒计时") else noteTitle,
                             interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                            showNote = nextNote != null
                             cdMotion++
+                            if (cdMotion >= 3) discovery("egg-countdown-icon")
+                            if (due) settle() else showNote = nextNote != null
                             NativeTactileAudio.tick(context, 1200f)
                         },
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        NativeMotionGlyph("countdown", cdMotion, Modifier.size(12.dp), colors.primary)
+                        NativeMotionGlyph("countdown", cdMotion, Modifier.size(12.dp), accentColor)
                         NativeText(ui.text("日期倒计时"), NativeTextRole.CAPTION, Modifier.weight(1f), color = colors.onSurfaceVariant, maxLines = 1)
                         if (noteTitle != null) PixelGlyph("note", Modifier.size(16.dp).semantics {
                             contentDescription = noteTitle
@@ -541,7 +548,7 @@ private val TIME_QUOTES = listOf(
                     Spacer(Modifier.height(3.dp))
                     Text(countdown.title.ifBlank { ui.text("目标日期") }, style = MaterialTheme.typography.bodyMedium, color = colors.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(3.dp))
-                    NativeText(daysText, NativeTextRole.CAPTION, color = colors.primary, maxLines = 1, accent = true)
+                    NativeText(daysText, NativeTextRole.CAPTION, color = accentColor, maxLines = 1, accent = true)
                     if (nextNote != null && showNote) WorkbenchNoteDetail(nextNote.text) { showNote = false }
                 }
             } else {
@@ -575,6 +582,7 @@ private val TIME_QUOTES = listOf(
         // 3. Pending habit banner and primary CTA bar.
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (waitingHabit == null && pendingHabit != null && s.planId == null) {
+                val pendingBanked = s.workspace?.projects?.find { it.id == pendingHabit.id }?.habitApplied ?: 0
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -586,7 +594,9 @@ private val TIME_QUOTES = listOf(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     PixelGlyph("cube", Modifier.size(14.dp), colors.primary)
-                    NativeText(ui.text("习惯「{0}」已落成，选择下一栋", pendingHabit.title), NativeTextRole.CAPTION, Modifier.weight(1f), color = colors.onSurface, maxLines = 1)
+                    val bannerText = if (pendingBanked > 0) ui.text("习惯「{0}」已暂存 {1} 轮，选择下一栋", pendingHabit.title, pendingBanked)
+                        else ui.text("习惯「{0}」已落成，选择下一栋", pendingHabit.title)
+                    NativeText(bannerText, NativeTextRole.CAPTION, Modifier.weight(1f), color = colors.onSurface, maxLines = 1)
                     PixelGlyph("chevron", Modifier.size(12.dp).graphicsLayer { rotationZ = -90f }, colors.primary)
                 }
             }

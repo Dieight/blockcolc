@@ -18,7 +18,7 @@ data class SourcePrecipitation(val snow:Boolean,val elapsedMs:Double,val base:Do
     /** Column-major motion block, read alongside the single visible-time texel. */
     fun motionData(view:WeatherRenderFrame?=null):FloatArray = floatArrayOf(
         elapsedMs.toFloat(),base.toFloat(),span.toFloat(),speed.toFloat(),
-        (view?.size?:size).toFloat(),(view?.field?.centerX?:center[0]).toFloat(),(view?.field?.centerZ?:center[1]).toFloat(),0f,
+        (view?.size?:size).toFloat(),(view?.field?.centerX?:center[0]).toFloat(),(view?.field?.centerZ?:center[1]).toFloat(),if(span>40.0)(40.0/span).toFloat() else 0f,
         (view?.field?.spanX?:field[0]).toFloat(),(view?.field?.spanZ?:field[1]).toFloat(),groundBounds[0].toFloat(),groundBounds[1].toFloat(),
         groundBounds[2].toFloat(),groundBounds[3].toFloat(),(view?.count?:0).toFloat(),0f)
     companion object {
@@ -173,13 +173,16 @@ class WeatherFieldState(private val context:SourceWeatherContext) {
                near:Double,far:Double,cssHeight:Double):WeatherRenderFrame {
         require(eye.size==3&&target.size==3&&(eye.toList()+target.toList()).all{it.isFinite()})
         val maxX=min(4096.0,context.bounds[1]-context.bounds[0]);val maxZ=min(4096.0,context.bounds[3]-context.bounds[2])
-        val proposed=PrecipitationMath.field(WeatherFieldInput(eye.toList(),List(3){target[it]-eye[it]},listOf(0.0,1.0,0.0),fov,aspect,near,far,0.0,
-            context.groundY[0]+.2,context.groundY[1]+source.base+source.span,target.toList(),context.bounds,
+        val distance=sqrt(eye.indices.sumOf{(eye[it]-target[it]).pow(2)})
+        val precipFar=if(source.span>40.0)min(far,max(distance*2.1+64.0,200.0)) else far
+        val precipMaxY=if(source.span>40.0)max(context.groundY[1]+source.base+source.span,eye[1]+16.0) else context.groundY[1]+source.base+source.span
+        val proposed=PrecipitationMath.field(WeatherFieldInput(eye.toList(),List(3){target[it]-eye[it]},listOf(0.0,1.0,0.0),fov,aspect,near,precipFar,0.0,
+            context.groundY[0]+.2,precipMaxY,target.toList(),context.bounds,
             min(maxX,max(24.0,context.framing[0]*.65)),min(maxZ,max(24.0,context.framing[1]*.65)),maxX,maxZ,6.0))
         val old=current
         if(old==null||abs(old.centerX-proposed.centerX)>=.75||abs(old.centerZ-proposed.centerZ)>=.75
             ||abs(old.spanX-proposed.spanX)>=1||abs(old.spanZ-proposed.spanZ)>=1||old.usedFallback!=proposed.usedFallback){current=proposed;syncs++}
-        val field=current!!;val distance=sqrt(eye.indices.sumOf{(eye[it]-target[it]).pow(2)})
+        val field=current!!
         val size=PrecipitationMath.crossSection(population.baseCrossSection,if(source.snow)distance else max(near,distance),fov,cssHeight,
             if(source.snow)1.8 else 1.2,if(source.snow)2.8 else 3.0).first
         return WeatherRenderFrame(field,PrecipitationMath.count(population.referenceCount,context.qualityDensity,field.spanX,field.spanZ,source.span,population.capacity),size)

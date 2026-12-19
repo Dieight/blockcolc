@@ -269,7 +269,7 @@ class NativeWorldPacketCompilerTest : HostWorldTraceTest() {
                     HouseLand.SEA -> assertTrue(checkNotNull(ground).water)
                     HouseLand.HILLSIDE -> assertTrue(p.y >= 4.5 && !checkNotNull(ground).water)
                     HouseLand.GROUND -> assertFalse(checkNotNull(ground).water)
-                    HouseLand.MAQUETTE, HouseLand.SINGLE_SKY -> fail("Settlement harbour must not emit single-building land type ${site.land}")
+                    HouseLand.MAQUETTE -> fail("Settlement harbour must not emit single-building land type ${site.land}")
                 }
                 assertTrue(world.input.spatial.roads.none { kotlin.math.abs(it.x - p.x) < 3 && kotlin.math.abs(it.z - p.z) < 3 })
                 assertTrue(harbour.sites.take(slot).none {

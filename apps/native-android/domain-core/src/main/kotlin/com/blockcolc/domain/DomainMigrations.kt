@@ -98,6 +98,10 @@ internal object DomainMigrations {
             requireInput(!root.has("birthday") && !root.has("birthdayRewards"), "$.birthday", "Requires schema 15")
             root.put("birthday", JSONObject().put("enabled", false).put("month", 1).put("day", 1)); root.put("birthdayRewards", JSONArray()); bump(15)
         }
+        if (version() == 15) {
+            requireInput(!root.has("countdown") && !root.has("countdownTrophies") && !root.has("discoveryFlags"), "$.countdown", "Requires schema 16")
+            root.put("countdown", JSONObject.NULL).put("countdownTrophies", JSONArray()).put("discoveryFlags", JSONArray()); bump(16)
+        }
         return root
     }
 }

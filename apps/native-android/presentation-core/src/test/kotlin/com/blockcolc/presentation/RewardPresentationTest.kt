@@ -77,7 +77,7 @@ class RewardPresentationTest {
 
     @Test fun historicalBatchIsAcknowledgedOnceThenOnlyNewUnlocksRemainAcrossRestart(){
         val storage=Storage();val receipts=AchievementReceipts(storage);val historical=entries("goals-seven")
-        val batch=receipts.pending(historical,receipts.read());assertEquals(19,batch.size);assertTrue(batch.all{it.unlockedAt==null})
+        val batch=receipts.pending(historical,receipts.read());assertEquals(AchievementProjection.definitions.size-1,batch.size);assertTrue(batch.all{it.unlockedAt==null})
         val seen=receipts.acknowledge(batch.map{it.definition.id});assertEquals(1,storage.writes)
         assertTrue(receipts.pending(historical,seen).isEmpty())
         val reopened=AchievementReceipts(storage);assertEquals(seen,reopened.read())

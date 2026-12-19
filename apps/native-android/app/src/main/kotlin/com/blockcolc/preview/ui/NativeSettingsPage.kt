@@ -41,6 +41,8 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
     blueprintSettings:@Composable ()->Unit={},
     cloudSettings:@Composable ()->Unit={},
     updateSettings:@Composable ()->Unit={},
+    requestedGroup:String?=null,
+    onRequestedGroupConsumed:()->Unit={},
 ){
     val ui=LocalNativeUi.current;val prefs=s.preferences;val workspace=s.workspace?:return
     val domain=rememberNativeRequest(s)
@@ -54,6 +56,12 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
     val layout=LocalNativeWindowLayout.current
     val masterDetail=layout.useMasterDetailSettings
     var selectedGroup by rememberNativePageState("settings/selectedGroup"){SETTINGS_GROUP_IDS.first()}
+    LaunchedEffect(requestedGroup){
+        if(requestedGroup!=null&&requestedGroup in SETTINGS_GROUP_IDS){
+            selectedGroup=requestedGroup
+            onRequestedGroupConsumed()
+        }
+    }
     LaunchedEffect(jump.serial){
         val targetGroup=jump.target?.group
         if(targetGroup!=null&&targetGroup in SETTINGS_GROUP_IDS)selectedGroup=targetGroup
@@ -251,6 +259,8 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
             NativeSeparator()
             NativeSettingAnchor("自动续专注时间"){NativeToggle(ui.text("自动续专注时间"),value=prefs.autoExtendFocus,enabled=!s.preferencesReadFailed){v->update{it.copy(autoExtendFocus=v)}}}
             NativeSeparator()
+            NativeSettingAnchor("汇报时留一句话"){NativeToggle(ui.text("汇报时留一句话"),description=ui.text("在专注汇报中显示「给下次留一句话」输入框"),value=prefs.reportNoteEnabled,enabled=!s.preferencesReadFailed){v->update{it.copy(reportNoteEnabled=v)}}}
+            NativeSeparator()
             NativeSettingGroup("计时闹钟"){NativePhaseAlarmSettings()}
             NativeSeparator()
             NativeSettingGroup("专注完整性"){
@@ -285,7 +295,7 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
             NativeSettingAnchor("简易便签"){NativeToggle(ui.text("简易便签"),value=prefs.quickNotesEnabled,enabled=!s.preferencesReadFailed){v->update{it.copy(quickNotesEnabled=v)}}}
             NativeSeparator()
             LocalDateCountdownPreference.current?.let{
-                NativeCountdownSettings(it)
+                NativeCountdownSettings(it, s, runtime)
                 NativeSeparator()
             }
             audioSettings()

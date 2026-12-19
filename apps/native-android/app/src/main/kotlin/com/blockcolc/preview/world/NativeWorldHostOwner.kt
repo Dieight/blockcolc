@@ -316,8 +316,9 @@ internal class NativeWorldHostOwner(
 
     private fun startEnvironment(presentation: Long) {
         // The packet already contains the initial atmosphere. Avoid restaging
-        // a changed sample while the visible cold-start camera is gliding.
-        if (opening) return
+        // a changed sample while the visible cold-start camera is gliding,
+        // unless the initial frame had no real-weather override and live weather just arrived.
+        if (opening && !environment.needsImmediateWeatherUpgrade()) return
         environment.start(
             presentation = presentation,
             isMaquette = narrative == WorldDisplayNarrative.SINGLE && singleBackdrop == SingleBuildingBackdrop.MAQUETTE,

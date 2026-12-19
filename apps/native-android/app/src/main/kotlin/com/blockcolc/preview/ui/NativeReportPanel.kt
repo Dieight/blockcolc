@@ -43,6 +43,7 @@ import com.blockcolc.storage.PlanMode
     onPartialHabit:(String,Int,String)->Unit={_,_,_->},
     onNextBlueprint:(String)->Unit={},
     partialPending:Boolean=false,
+    reportNoteEnabled:Boolean=true,
 ){
     val ui=LocalNativeUi.current
     val reportColors=MaterialTheme.colorScheme.readingSurface(LocalNativeGlassLightInk.current)
@@ -72,7 +73,7 @@ import com.blockcolc.storage.PlanMode
         }
         val needsPrune=draft.allocated>pool.totalRounds||
             draft.habits.any{h->
-                val t=pool.targets.find{it.projectId==h.projectId&&it.taskId==null&&!it.awaitingBuilding}
+                val t=pool.targets.find{it.projectId==h.projectId&&it.taskId==null}
                 t==null||h.rounds<=0||h.rounds>t.maxRounds
             }||
             draft.tasks.any{taskAlloc->
@@ -83,7 +84,7 @@ import com.blockcolc.storage.PlanMode
             val maxTotal=pool.totalRounds
             var used=0
             val keptHabits=draft.habits.mapNotNull{h->
-                val target=pool.targets.find{it.projectId==h.projectId&&it.taskId==null&&!it.awaitingBuilding}?:return@mapNotNull null
+                val target=pool.targets.find{it.projectId==h.projectId&&it.taskId==null}?:return@mapNotNull null
                 val r=minOf(h.rounds,target.maxRounds,(maxTotal-used).coerceAtLeast(0))
                 if(r>0){used+=r;h.copy(rounds=r)}else null
             }
@@ -96,7 +97,7 @@ import com.blockcolc.storage.PlanMode
             }
             val cleaned=ReportDraft(pool.planId,keptTasks,keptHabits,draft.allocationOrder,
                 draft.nextSteps.filterKeys { step ->
-                    pool.targets.any { t -> !t.awaitingBuilding && t.noteKey() == step }
+                    pool.targets.any { t -> t.noteKey() == step }
                 })
             draft=cleaned.copy(allocationOrder=cleaned.resolvedOrder())
         }
@@ -113,6 +114,7 @@ import com.blockcolc.storage.PlanMode
         return if(ms%60_000L==0L)formatDuration(ms)else formalClock(ms,countUp=true)
     }
     @Composable fun stepEditor(target: ReportTarget) {
+        if (!reportNoteEnabled) return
         val id = target.noteKey()
         key(pool.planId, id) {
             ReportStepEditor(draft.nextSteps[id].orEmpty(), !busy && !delivered) { next ->
@@ -144,7 +146,7 @@ import com.blockcolc.storage.PlanMode
                     label=label,
                     onClick={
                         selected=value
-                        onSubmit(ReportDraft(pool.planId,listOf(TaskAllocation(target.projectId,target.taskId!!,value,pool.totalRounds)),nextSteps=draft.nextSteps))
+                        onSubmit(ReportDraft(pool.planId,listOf(TaskAllocation(target.projectId,target.taskId!!,value,pool.totalRounds)),nextSteps=if(reportNoteEnabled)draft.nextSteps else emptyMap()))
                     },
                     modifier=(if(rowSelected)feedbackDraw else Modifier).semantics{
                         if(rowPending||rowDelivered)liveRegion=LiveRegionMode.Polite
@@ -184,41 +186,51 @@ import com.blockcolc.storage.PlanMode
             if(expandedPlan!=pool.planId){expandedPlan=pool.planId;expanded=false}
             val head=targets.first();val habit=head.taskId==null
             val description=when{
+                habit&&head.awaitingBuilding&&(head.habitCompleted?:0)>0->ui.text("习惯 · 第")+" ${head.habitCycle?:1} "+ui.text("座建筑 ·")+" "+ui.text("已暂存 {0} 轮",head.habitCompleted?:0)
                 habit&&head.awaitingBuilding->ui.text("习惯 · 第")+" ${head.habitCycle?:1} "+ui.text("座建筑 ·")+" "+ui.text("等待下一座建筑")
                 habit->ui.text("习惯 · 第")+" ${head.habitCycle?:1} "+ui.text("座建筑 ·")+" ${head.habitCompleted?:0} / ${head.habitTarget?:head.maxRounds} "+ui.text("轮")
                 else->"${(head.projectProgress+50)/100}"+ui.text("% 总进度")
             }
             NativeSeparator()
-            NativeDisclosure(head.projectTitle,description,expanded,{expanded=it},titleStyle=MaterialTheme.typography.bodyLarge,indicator={NativeText(ui.text(if(expanded)"收起"else if(habit&&head.awaitingBuilding)"选择蓝图"else if(habit)"计入轮数"else"展开"),NativeTextRole.CAPTION,Modifier.padding(start=8.dp))}){
+            NativeDisclosure(head.projectTitle,description,expanded,{expanded=it},titleStyle=MaterialTheme.typography.bodyLarge,indicator={NativeText(ui.text(if(expanded)"收起"else if(habit)"计入轮数"else"展开"),NativeTextRole.CAPTION,Modifier.padding(start=8.dp))}){
                 for(target in targets){key(target.taskId?:target.projectId){
                     if(target.taskId==null){
-                        if(target.awaitingBuilding){
-                            NativeText(ui.text("请先为这项习惯选择下一栋建筑"),NativeTextRole.CAPTION)
-                            FormalTextAction(ui.text("选择下一栋建筑"),"cube",{onNextBlueprint(project)},Modifier.fillMaxWidth(),enabled=!busy&&!delivered)
-                        }else{
-                            val current=draft.habits.find{it.projectId==project}?.rounds?:0
-                            val maximum=minOf(target.maxRounds,pool.totalRounds-(draft.allocated-current).toInt()).coerceAtLeast(0)
-                            val buildingCap=(target.habitTarget?:0)-(target.habitCompleted?:0)
-                            val reachedBuildingCap=current>0&&buildingCap>0&&current>=buildingCap
-                            val remainingPoolAfterHabit=pool.totalRounds-current
-                            FormalRoundStepper(ui.text("计入轮数"),current,0,maximum,!busy&&!delivered){next->
-                                draft=draft.copy(
-                                    habits=draft.habits.filterNot{it.projectId==project}+if(next==0)emptyList()else listOf(HabitAllocation(project,next)),
-                                    allocationOrder=draft.withOrderAdjusted("habit:$project",next),
-                                )
-                            }
-                            NativeText((if(current>0)ui.text("预计实际投入 {0}",assignedTime("habit:$project"))else ui.text("默认 0 轮；展开不会自动分配"))+" · "+if(draft.allocated>=pool.totalRounds)ui.text("全部轮次已分配")else ui.text("还剩 {0} 轮",pool.totalRounds-draft.allocated),NativeTextRole.CAPTION)
-                            if(current>0) stepEditor(target)
-                            if(reachedBuildingCap&&draft.allocated<pool.totalRounds&&remainingPoolAfterHabit>0){
-                                FormalTextAction(
-                                    if(partialPending)ui.text("保存中…") else ui.text("落成并选下一栋，继续分配剩余 {0} 轮",remainingPoolAfterHabit),
-                                    "cube",
-                                    { onPartialHabit(project,current,draft.nextSteps[target.noteKey()].orEmpty()) },
-                                    Modifier.fillMaxWidth().testTag("report-habit-continue-$project"),
-                                    enabled=!busy&&!delivered,
-                                )
-                            }
+                        val current=draft.habits.find{it.projectId==project}?.rounds?:0
+                        val maximum=minOf(target.maxRounds,pool.totalRounds-(draft.allocated-current).toInt()).coerceAtLeast(0)
+                        val bankedBefore=if(target.awaitingBuilding)target.habitCompleted?:0 else 0
+                        val buildingRemaining=if(target.awaitingBuilding)0 else ((target.habitTarget?:0)-(target.habitCompleted?:0)).coerceAtLeast(0)
+                        val overflowRounds=if(target.awaitingBuilding)current else (current-buildingRemaining).coerceAtLeast(0)
+                        FormalRoundStepper(ui.text("计入轮数"),current,0,maximum,!busy&&!delivered){next->
+                            draft=draft.copy(
+                                habits=draft.habits.filterNot{it.projectId==project}+if(next==0)emptyList()else listOf(HabitAllocation(project,next)),
+                                allocationOrder=draft.withOrderAdjusted("habit:$project",next),
+                            )
                         }
+                        NativeText((if(current>0)ui.text("预计实际投入 {0}",assignedTime("habit:$project"))else ui.text("默认 0 轮；展开不会自动分配"))+" · "+if(draft.allocated>=pool.totalRounds)ui.text("全部轮次已分配")else ui.text("还剩 {0} 轮",pool.totalRounds-draft.allocated),NativeTextRole.CAPTION)
+                        when{
+                            target.awaitingBuilding&&current>0->NativeText(
+                                if(bankedBefore>0)ui.text("将暂存 {0} 轮（累计 {1} 轮），选定下一栋建筑后自动计入",current,bankedBefore+current)
+                                else ui.text("将暂存 {0} 轮，选定下一栋建筑后自动计入",current),
+                                NativeTextRole.CAPTION,color=reportColors.primary,
+                            )
+                            target.awaitingBuilding&&bankedBefore>0->NativeText(
+                                ui.text("已暂存 {0} 轮，提交后可在外选择下一栋建筑并自动计入",bankedBefore),
+                                NativeTextRole.CAPTION,color=reportColors.primary,
+                            )
+                            target.awaitingBuilding->NativeText(
+                                ui.text("当前等待下一栋建筑；计入的轮次会先暂存，选定蓝图后自动计入"),
+                                NativeTextRole.CAPTION,
+                            )
+                            overflowRounds>0->NativeText(
+                                ui.text("将落成当前建筑，并暂存超出 {0} 轮（选定下一栋后自动计入）",overflowRounds),
+                                NativeTextRole.CAPTION,color=reportColors.primary,
+                            )
+                            current>0&&buildingRemaining>0&&current==buildingRemaining->NativeText(
+                                ui.text("将落成当前建筑，提交后可在外选择下一栋建筑"),
+                                NativeTextRole.CAPTION,color=reportColors.primary,
+                            )
+                        }
+                        if(current>0) stepEditor(target)
                     }else{
                         NativeSeparator();NativeText(target.title,NativeTextRole.BODY);NativeText(ui.text("当前")+" ${target.progress/100}%（"+ui.text(if(target.progress==0)"尚未推进"else"已有建筑进度")+"）",NativeTextRole.CAPTION)
                         val allocation=draft.tasks.find{it.taskId==target.taskId}
@@ -265,7 +277,7 @@ import com.blockcolc.storage.PlanMode
     }
     FormalReportSubmitButton(
         label=ui.text(if(delivered)"材料已送达！" else if(pending)"正在保存…" else "一次提交本次推进"),
-        onClick={onSubmit(draft)},
+        onClick={onSubmit(if(reportNoteEnabled)draft else draft.copy(nextSteps=emptyMap()))},
         modifier=feedbackDraw.semantics{liveRegion=LiveRegionMode.Polite},
         pending=pending,
         delivered=delivered,

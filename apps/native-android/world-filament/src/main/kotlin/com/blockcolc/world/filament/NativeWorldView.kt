@@ -1156,6 +1156,27 @@ class NativeWorldView(
             val moving = (cached && cameraInput != CameraInput.NONE) ||
                 (openingPlaying && limitHiddenRows && normalView)
             if (moving && frameQueue == null) frameQueue = WorldFrameQueue(e)
+            if (animalProbe != null && runtimeEnabled) {
+                val point = packets!!.animalCenter(animalProbe)
+                if ((0..2).any { target[it] != point[it] }) { for (i in 0..2) target[i] = point[i]; cameraDirty = true }
+            }
+            val visibleWindow = NativeViewportWindow.clamped(viewportHeight, presentationTop, if (presentationHeight > 0) presentationHeight else viewportHeight)
+            val visibleAspect = viewportWidth.toDouble() / visibleWindow.height
+            val visibleLogicalHeight = if (viewportHeight > 0) logicalHeight * (visibleWindow.height.toDouble() / viewportHeight) else logicalHeight
+            val cosPitch = cos(pitch)
+            val sinAz = sin(azimuth)
+            val cosAz = cos(azimuth)
+            val eyeX = target[0] + radius * cosPitch * sinAz
+            val eyeY = target[1] + radius * sin(pitch)
+            val eyeZ = target[2] + radius * cosPitch * cosAz
+            // Apply MaterialInstance uniform updates (motionData) and projection before beginFrame():
+            // Filament 1.56.0 Vulkan can drop MAT4 updates made inside beginFrame()..render().
+            if (cameraDirty) {
+                project()
+                val eye = doubleArrayOf(eyeX, eyeY, eyeZ)
+                packets?.selectLod(eye, target, fov, logicalHeight)
+                packets?.updateWeather(eye, target, fov, visibleAspect, frame.near, frame.far, visibleLogicalHeight)
+            }
             val accepted = r.beginFrame(chain, timestamp)
             if (accepted || (moving && frameQueue?.canContinueMotion == true &&
                     cameraInput.allowOverride(normalView, openingPlaying, navigation?.transitionActive == true))) {
@@ -1171,25 +1192,6 @@ class NativeWorldView(
                         runtimeEnabled && stormMotionAllowed && !weatherOnly && !animalOnly,
                         waitForCamera = limitHiddenRows && cameraDirty,
                     )
-                }
-                if (animalProbe != null && runtimeEnabled) {
-                    val point = packets!!.animalCenter(animalProbe)
-                    if ((0..2).any { target[it] != point[it] }) { for (i in 0..2) target[i] = point[i]; cameraDirty = true }
-                }
-                val visibleWindow = NativeViewportWindow.clamped(viewportHeight, presentationTop, if (presentationHeight > 0) presentationHeight else viewportHeight)
-                val visibleAspect = viewportWidth.toDouble() / visibleWindow.height
-                val visibleLogicalHeight = if (viewportHeight > 0) logicalHeight * (visibleWindow.height.toDouble() / viewportHeight) else logicalHeight
-                val cosPitch = cos(pitch)
-                val sinAz = sin(azimuth)
-                val cosAz = cos(azimuth)
-                val eyeX = target[0] + radius * cosPitch * sinAz
-                val eyeY = target[1] + radius * sin(pitch)
-                val eyeZ = target[2] + radius * cosPitch * cosAz
-                if (cameraDirty) {
-                    project()
-                    val eye = doubleArrayOf(eyeX, eyeY, eyeZ)
-                    packets?.selectLod(eye, target, fov, logicalHeight)
-                    packets?.updateWeather(eye, target, fov, visibleAspect, frame.near, frame.far, visibleLogicalHeight)
                 }
                 packets?.advanceAnimals(
                     timestamp,

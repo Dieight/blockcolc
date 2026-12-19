@@ -62,8 +62,13 @@ class NativeBlueprintContent(private val document:DomainDocument,private val sec
 data class NativeBlueprintLibrary(
     val items:List<NativeBlueprintItem> = emptyList(),
     val monumentPreviews:Map<String,NativeBlueprintItem> = emptyMap(),
+    val ownedCounts:Map<String,Int> = emptyMap(),
+    val inProgressCounts:Map<String,Int> = emptyMap(),
+    val lastUsedBlueprintId:String? = null,
 ) {
     val buildingCount get()=items.count{it.category=="user"}
+    fun ownedCount(blueprintId:String):Int = ownedCounts[blueprintId] ?: 0
+    fun inProgressCount(blueprintId:String):Int = inProgressCounts[blueprintId] ?: 0
     private fun originalSection(defaultExpanded: Boolean): NativeBlueprintSection {
         val originals = items.filter { it.original && it.selectable }
         val byCollection = originals.groupBy { originalBlueprintCollection(it.id) }
@@ -135,9 +140,36 @@ data class NativeBlueprintLibrary(
                     content=committed?.let{NativeBlueprintContent(it,section,ownerId)},
                 )
             }
-            for(project in rows("projects"))if(project.getString("status")!="deleted")registerEmbedded("projects",project)
-            for(habit in rows("habitBuildings"))registerEmbedded("habitBuildings",habit)
-            return NativeBlueprintLibrary(Collections.unmodifiableList(result),Collections.unmodifiableMap(previews))
+            val owned=HashMap<String,Int>()
+            val inProgress=HashMap<String,Int>()
+            var latestAt=""
+            var latestBlueprint:String?=null
+            fun noteLatest(at:String,bpId:String){
+                if(at>=latestAt){latestAt=at;latestBlueprint=bpId}
+            }
+            for(project in rows("projects"))if(project.getString("status")!="deleted"){
+                registerEmbedded("projects",project)
+                val bpId=project.getString("blueprintId")
+                val awaiting=project.getString("kind")=="habit"&&project.optJSONObject("habit")?.optBoolean("awaitingNextBuilding")==true
+                if(!awaiting){
+                    owned[bpId]=(owned[bpId]?:0)+1
+                    if(project.getString("status")!="monument")inProgress[bpId]=(inProgress[bpId]?:0)+1
+                }
+                noteLatest(project.optString("createdAt",""),bpId)
+            }
+            for(habit in rows("habitBuildings")){
+                registerEmbedded("habitBuildings",habit)
+                val bpId=habit.getString("blueprintId")
+                owned[bpId]=(owned[bpId]?:0)+1
+                noteLatest(habit.optString("completedAt",""),bpId)
+            }
+            return NativeBlueprintLibrary(
+                Collections.unmodifiableList(result),
+                Collections.unmodifiableMap(previews),
+                Collections.unmodifiableMap(owned),
+                Collections.unmodifiableMap(inProgress),
+                latestBlueprint,
+            )
         }
         fun importedSnapshot(raw:JSONObject):JSONObject {
             val voxels=raw.getJSONArray("voxels")

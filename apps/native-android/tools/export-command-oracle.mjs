@@ -25,7 +25,14 @@ const report=(ids,entries=[],habitAllocations=[])=>({type:'ReportMarathonFocus',
 function seed(name,tz='UTC',at=epoch){begin(name,tz,at);step(create());step(create('other',['build']));step({type:'CreateHabitProject',projectId:'habit',title:'习惯',blueprintId:'cottage',targetRounds:10});step({type:'SwitchActiveProject',projectId:'host'});}
 seed('task-crud');
 for(const cmd of [{type:'AddQuickNote',noteId:'note',text:' 中间中文 😀 '},{type:'SetQuickNoteCompleted',noteId:'note',completed:true},{type:'RenameQuickNote',noteId:'note',text:'已改'},
-{type:'DeleteQuickNote',noteId:'note'},{type:'DeleteQuickNote',noteId:'note'},{type:'RenameProject',title:' 新标题 '},{type:'AddSubtask',subtaskId:'third',title:' 第三件事 '},
+{type:'DeleteQuickNote',noteId:'note'},{type:'DeleteQuickNote',noteId:'note'},
+{type:'ConfigureCountdown',countdown:{id:'cd-1',title:' 考研冲刺 ',targetDate:'2026-12-20',createdDate:'2026-10-01'}},
+{type:'ConfigureCountdown',countdown:{id:'cd-bad',title:'x'.repeat(49),targetDate:'2026-12-20',createdDate:'2026-10-01'}},
+{type:'RecordDiscovery',flag:'egg-brand-sprout'},{type:'RecordDiscovery',flag:'egg-brand-sprout'},{type:'RecordDiscovery',flag:'unknown-flag'},
+{type:'SettleCountdown',trophy:{id:'cd-1',title:' 考研冲刺 ',startDate:'2026-10-01',endDate:'2026-12-20',settledAt:'2026-12-20T08:00:00.000Z',tier:'bronze',durationMs:7200000,completedRounds:4,activeDays:2,goalDays:1,buildingsCount:1,habitBuildingsCount:0,longestDayDate:'2026-10-02',longestDayMs:3600000,highlights:['任务 host']}},
+{type:'SettleCountdown',trophy:{id:'cd-1',title:'重复',startDate:'2026-10-01',endDate:'2026-12-20',settledAt:'2026-12-20T08:00:00.000Z',tier:'stone',durationMs:0,completedRounds:0,activeDays:0,goalDays:0,buildingsCount:0,habitBuildingsCount:0,longestDayDate:null,longestDayMs:0,highlights:[]}},
+{type:'ConfigureCountdown',countdown:null},
+{type:'RenameProject',title:' 新标题 '},{type:'AddSubtask',subtaskId:'third',title:' 第三件事 '},
 {type:'RenameSubtask',subtaskId:'third',title:'新子项'},{type:'ReorderSubtasks',orderedSubtaskIds:['third','write','read']},{type:'RemoveSubtask',subtaskId:'third'},
 {type:'AddSubtask',subtaskId:'third',title:'不能复用旧 ID'},{type:'RemoveSubtask',subtaskId:'missing'},{type:'SwitchActiveProject',projectId:'missing'},
 {type:'CreateHabitProject',projectId:'habit',title:'重复',blueprintId:'cottage',targetRounds:10}])step(cmd);
@@ -54,6 +61,12 @@ for(const deferred of [false,true]){
   if(deferred)step(report(Array.from({length:10},(_,i)=>'h'+i),[],[{projectId:'habit',rounds:10}]));
   step({type:'SwitchActiveProject',projectId:'habit'});step({type:'SelectNextHabitBuilding',blueprintId:'tower',targetRounds:12});step(start('next',1000,'habit',false),1);step({type:'CompleteFocus'},1000);
 }
+seed('habit-overflow-carryover');
+for(let i=0;i<13;i++){step(start('ov'+i,1000,'host',true),1);step({type:'CompleteFocus'},1000);}
+step(report(Array.from({length:13},(_,i)=>'ov'+i),[],[{projectId:'habit',rounds:13}]));
+step(start('ov13',1000,'host',true),1);step({type:'CompleteFocus'},1000);
+step(report(['ov13'],[],[{projectId:'habit',rounds:1}]));
+step({type:'SelectNextHabitBuilding',projectId:'habit',blueprintId:'tower',targetRounds:10});
 for(const mode of ['early','cancel']){
   seed('manual-'+mode);step(start('manual'));step(mode==='early'?{type:'CompleteFocusEarly',reportId:'early'}:{type:'CancelFocus',interruptionCategory:'other',interruptionNote:' 简短原因 '},1000);step(report(['manual']));
 }

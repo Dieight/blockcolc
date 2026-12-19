@@ -8,7 +8,7 @@ import {
   localDateOf,
 } from "./calendar.js";
 import { parseDecorationBlueprint, parseImportedBlueprint } from "./validation.js";
-import { countsAsFocusRound, FOCUS_INTEGRITY_GRACE_MS, MAX_BUILDING_BLUEPRINTS } from "./model.js";
+import { countsAsFocusRound, DISCOVERY_FLAGS, FOCUS_INTEGRITY_GRACE_MS, MAX_BUILDING_BLUEPRINTS } from "./model.js";
 import type {
   Clock,
   CommandResult,
@@ -27,10 +27,13 @@ import type {
 export function createInitialState(timeZone = "UTC", restWeekdays: number[] = [0, 6]): DomainState {
   assertCalendar(timeZone, restWeekdays);
   return {
-    schemaVersion: 15,
+    schemaVersion: 16,
     birthday: { ...DEFAULT_BIRTHDAY },
     birthdayRewards: [],
     quickNotes: [],
+    countdown: null,
+    countdownTrophies: [],
+    discoveryFlags: [],
     projects: [],
     habitBuildings: [],
     activeProjectId: null,
@@ -63,6 +66,9 @@ export function execute(state: DomainState, command: DomainCommand, clock: Clock
     if (command.type === 'ObserveBirthday') {
       const date = localDateOf(validNow(clock), state.calendar.timeZone);
       if (!birthdayOnDate(state.birthday, date) || state.birthdayRewards.some(reward => reward.year === Number(date.slice(0, 4)))) return ok(state, []);
+    }
+    if (command.type === 'RecordDiscovery') {
+      if (DISCOVERY_FLAGS.includes(command.flag) && state.discoveryFlags.includes(command.flag)) return ok(state, []);
     }
     // These exact lifecycle states perform no mutation. Validate the clock
     // even on this path, and complete an elapsed session before deduplicating.
@@ -183,6 +189,8 @@ export function settleExternalFocus(previous: DomainState, settlement: ExternalF
       if (pending === roundMs) {
         if (habit.awaitingNextBuilding) {
           if (project.id.startsWith(defaultId + ":")) project.blueprintId = settlement.defaultBlueprint();
+          const bankedIds = [...habit.completedFocusSessionIds];
+          habit.completedFocusSessionIds = [];
           habit.targetRounds = targetRounds;
           habit.awaitingNextBuilding = false;
           // Delayed records may predate the previous building's completion.
@@ -190,6 +198,13 @@ export function settleExternalFocus(previous: DomainState, settlement: ExternalF
             building.habitProjectId === project.id && building.cycleNumber === habit.cycleNumber - 1);
           const selectedAt = previousBuilding && previousBuilding.completedAt > endedAt ? previousBuilding.completedAt : endedAt;
           resetSelectedBuildingCondition(state, project.id, selectedAt);
+          if (bankedIds.length > 0) {
+            const byId = new Map(state.focusHistory.map((item) => [item.id, item]));
+            for (const bankedId of bankedIds) {
+              const banked = byId.get(bankedId);
+              if (banked) advanceHabitBuilding(state, project, banked, events);
+            }
+          }
         }
         advanceHabitBuilding(state, project, row, events);
         if (!completedDays.has(day)) grantHolidayRewards(state, row, events);
@@ -224,6 +239,84 @@ function handle(state: DomainState, command: DomainCommand, clock: Clock): Comma
         ?? state.projects.find(project => project.status !== 'deleted');
       state.birthdayRewards.push({ year, date, awardedAt: now, settlementIndex: owner?.settlementIndex ?? null });
       return ok(state, [{ type: 'BirthdayRewardGranted', year, date }]);
+    }
+    case 'ConfigureCountdown': {
+      if (command.countdown === null) {
+        if (state.countdown === null) return ok(state, []);
+        state.countdown = null;
+        return ok(state, [{ type: 'CountdownConfigured' }]);
+      }
+      const next = command.countdown;
+      requireNonBlank(next.id, 'countdown.id');
+      if (next.id.length > 128 || typeof next.title !== 'string' || next.title.trim().length > 48) {
+        return fail(state, 'INVALID_INPUT', 'Invalid countdown');
+      }
+      assertISODate(next.targetDate);
+      assertISODate(next.createdDate);
+      state.countdown = {
+        id: next.id,
+        title: next.title.trim(),
+        targetDate: next.targetDate,
+        createdDate: next.createdDate,
+      };
+      return ok(state, [{ type: 'CountdownConfigured' }]);
+    }
+    case 'SettleCountdown': {
+      const trophy = command.trophy;
+      requireNonBlank(trophy.id, 'trophy.id');
+      if (trophy.id.length > 128 || typeof trophy.title !== 'string' || trophy.title.trim().length > 48) {
+        return fail(state, 'INVALID_INPUT', 'Invalid countdown trophy');
+      }
+      if (state.countdownTrophies.length >= 200) return fail(state, 'INVALID_INPUT', 'At most 200 trophies');
+      if (state.countdownTrophies.some(item => item.id === trophy.id)) return fail(state, 'DUPLICATE_ID', 'Duplicate trophy');
+      assertISODate(trophy.startDate);
+      assertISODate(trophy.endDate);
+      if (trophy.startDate > trophy.endDate) return fail(state, 'INVALID_INPUT', 'Invalid trophy range');
+      if (!['stone', 'bronze', 'silver', 'gold'].includes(trophy.tier)) return fail(state, 'INVALID_INPUT', 'Invalid trophy tier');
+      const settledAt = trophy.settledAt;
+      if (typeof settledAt !== 'string' || !Number.isFinite(Date.parse(settledAt)) || new Date(settledAt).toISOString() !== settledAt) {
+        return fail(state, 'INVALID_INPUT', 'Invalid trophy settledAt');
+      }
+      if (!Number.isSafeInteger(trophy.durationMs) || trophy.durationMs < 0
+        || !Number.isSafeInteger(trophy.completedRounds) || trophy.completedRounds < 0
+        || !Number.isSafeInteger(trophy.activeDays) || trophy.activeDays < 0
+        || !Number.isSafeInteger(trophy.goalDays) || trophy.goalDays < 0
+        || !Number.isSafeInteger(trophy.buildingsCount) || trophy.buildingsCount < 0
+        || !Number.isSafeInteger(trophy.habitBuildingsCount) || trophy.habitBuildingsCount < 0
+        || !Number.isSafeInteger(trophy.longestDayMs) || trophy.longestDayMs < 0) {
+        return fail(state, 'INVALID_INPUT', 'Invalid trophy metrics');
+      }
+      if (trophy.longestDayDate !== null) assertISODate(trophy.longestDayDate);
+      if (!Array.isArray(trophy.highlights) || trophy.highlights.length > 4
+        || trophy.highlights.some(name => typeof name !== 'string' || name.trim().length === 0 || name.trim().length > 80)) {
+        return fail(state, 'INVALID_INPUT', 'Invalid trophy highlights');
+      }
+      state.countdownTrophies.push({
+        id: trophy.id,
+        title: trophy.title.trim(),
+        startDate: trophy.startDate,
+        endDate: trophy.endDate,
+        settledAt,
+        tier: trophy.tier,
+        durationMs: trophy.durationMs,
+        completedRounds: trophy.completedRounds,
+        activeDays: trophy.activeDays,
+        goalDays: trophy.goalDays,
+        buildingsCount: trophy.buildingsCount,
+        habitBuildingsCount: trophy.habitBuildingsCount,
+        longestDayDate: trophy.longestDayDate,
+        longestDayMs: trophy.longestDayMs,
+        highlights: trophy.highlights.map(name => name.trim()),
+      });
+      if (state.countdown?.id === trophy.id) state.countdown = null;
+      return ok(state, [{ type: 'CountdownSettled', trophyId: trophy.id }]);
+    }
+    case 'RecordDiscovery': {
+      if (!DISCOVERY_FLAGS.includes(command.flag)) return fail(state, 'INVALID_INPUT', 'Unknown discovery flag');
+      if (state.discoveryFlags.includes(command.flag)) return ok(state, []);
+      if (state.discoveryFlags.length >= 64) return fail(state, 'INVALID_INPUT', 'Too many discovery flags');
+      state.discoveryFlags.push(command.flag);
+      return ok(state, [{ type: 'DiscoveryRecorded', flag: command.flag }]);
     }
     case 'AddQuickNote': {
       requireNonBlank(command.noteId, 'noteId');
@@ -346,7 +439,13 @@ function handle(state: DomainState, command: DomainCommand, clock: Clock): Comma
       return ok(state, events);
     }
     case "SelectNextHabitBuilding": {
-      const project = activeProject(state);
+      const project = command.projectId != null
+        ? (() => {
+            requireNonBlank(command.projectId, "projectId");
+            return state.projects.find((candidate) => candidate.id === command.projectId && candidate.status !== "deleted");
+          })()
+        : activeProject(state);
+      if (!project) return fail(state, "PROJECT_NOT_FOUND", "Project does not exist");
       const habit = requireHabit(project);
       if (!habit.awaitingNextBuilding) throw new Error("The current habit building must be completed before selecting another");
       if (state.activeFocusSession !== null) return fail(state, "FOCUS_ALREADY_ACTIVE", "A focus session is already active");
@@ -354,13 +453,23 @@ function handle(state: DomainState, command: DomainCommand, clock: Clock): Comma
       requireHabitTargetRounds(command.targetRounds);
       const importedBlueprint = command.importedBlueprint == null ? null : parseImportedBlueprint(command.importedBlueprint, "$.command.importedBlueprint");
       if (importedBlueprint !== null && importedBlueprint.id !== command.blueprintId) throw new Error("Imported blueprint ID must match blueprintId");
+      const bankedIds = [...habit.completedFocusSessionIds];
       project.blueprintId = command.blueprintId;
       project.importedBlueprint = importedBlueprint;
       habit.targetRounds = command.targetRounds;
       habit.completedFocusSessionIds = [];
       habit.awaitingNextBuilding = false;
       resetSelectedBuildingCondition(state, project.id, now);
-      return ok(state, [{ type: "HabitBuildingSelected", projectId: project.id, cycleNumber: habit.cycleNumber, targetRounds: habit.targetRounds }]);
+      const events: DomainEvent[] = [{ type: "HabitBuildingSelected", projectId: project.id, cycleNumber: habit.cycleNumber, targetRounds: habit.targetRounds }];
+      if (bankedIds.length > 0) {
+        const byId = new Map(state.focusHistory.map((item) => [item.id, item]));
+        for (const bankedId of bankedIds) {
+          const banked = byId.get(bankedId);
+          if (!banked) throw new Error("Unknown banked habit focus session");
+          advanceHabitBuilding(state, project, banked, events);
+        }
+      }
+      return ok(state, events);
     }
     case "SwitchActiveProject": {
       requireNonBlank(command.projectId, "projectId");
@@ -721,13 +830,7 @@ function handle(state: DomainState, command: DomainCommand, clock: Clock): Comma
         if (!project || project.kind !== "habit" || project.status === "deleted") {
           return fail(state, "PROJECT_NOT_FOUND", "Habit allocation must reference an existing habit project");
         }
-        const habit = requireHabit(project);
-        if (habit.awaitingNextBuilding) {
-          return fail(state, "HABIT_BUILDING_SELECTION_REQUIRED", "Select the next habit building before allocating rounds");
-        }
-        if (entry.rounds > habit.targetRounds - habit.completedFocusSessionIds.length) {
-          return fail(state, "HABIT_ROUNDS_EXCEED_TARGET", "Habit allocation exceeds the rounds still needed for the current building");
-        }
+        requireHabit(project);
       }
       const entries = Array.isArray(command.entries) ? command.entries : [];
       if (habitRounds === totalRounds && entries.length > 0) {
@@ -1005,10 +1108,13 @@ function resetSelectedBuildingCondition(state: DomainState, projectId: string, s
 
 function advanceHabitBuilding(state: DomainState, project: Project, session: FocusSession, events: DomainEvent[]): void {
   const habit = requireHabit(project);
-  if (habit.awaitingNextBuilding) throw new Error("Habit focus completed without a selected building");
   if (habit.completedFocusSessionIds.includes(session.id)
     || state.habitBuildings.some((building) => building.focusSessionIds.includes(session.id))) {
     throw new Error("Habit focus session was already applied to a building");
+  }
+  if (habit.awaitingNextBuilding) {
+    habit.completedFocusSessionIds.push(session.id);
+    return;
   }
   habit.completedFocusSessionIds.push(session.id);
   events.push({
@@ -1023,10 +1129,9 @@ function advanceHabitBuilding(state: DomainState, project: Project, session: Foc
   if (state.habitBuildings.some((building) => building.id === buildingId)) throw new Error("Habit building ID already exists");
   const completedSettlementIndex = project.settlementIndex;
   project.settlementIndex = nextSettlementIndex(state);
-  const completedAt = session.external
-    ? state.focusHistory.filter(row => habit.completedFocusSessionIds.includes(row.id))
-      .reduce((latest, row) => { const end = row.status === "interrupted" ? row.interruptedAt : row.completedAt; return end > latest ? end : latest; }, session.endsAt)
-    : session.status === "interrupted" ? session.interruptedAt : session.completedAt;
+  const completedAt = state.focusHistory.filter((row) => habit.completedFocusSessionIds.includes(row.id))
+    .reduce((latest, row) => { const end = row.status === "interrupted" ? row.interruptedAt : row.completedAt; return end > latest ? end : latest; },
+      session.status === "interrupted" ? session.interruptedAt : session.completedAt);
   state.habitBuildings.push({
     id: buildingId,
     habitProjectId: project.id,

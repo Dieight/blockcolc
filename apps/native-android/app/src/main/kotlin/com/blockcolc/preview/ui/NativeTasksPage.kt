@@ -268,10 +268,15 @@ import kotlin.math.*
                     )
                 }
                 if(current.kind=="habit"&&details?.awaitingBuilding==true){
+                    val banked=details.habitApplied
+                    if(banked>0){
+                        NativeText(ui.text("已暂存 {0} 轮，选定下一栋建筑后自动计入",banked),NativeTextRole.CAPTION,color=colors.primary)
+                    }
                     NativeAction(ui.text("选择下一栋建筑"),{onNextHabitFor(current.id)},Modifier.fillMaxWidth(),enabled=!s.busy)
                 }
                 val otherAwaitingHabits=s.choices.filter{it.habit&&!it.canStart&&it.id!=current.id}
                 for(awaiting in otherAwaitingHabits){
+                    val otherBanked=workspace?.projects?.find{it.id==awaiting.id}?.habitApplied?:0
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -283,7 +288,9 @@ import kotlin.math.*
                         horizontalArrangement=Arrangement.spacedBy(8.dp),
                     ){
                         PixelGlyph("cube",Modifier.size(15.dp),colors.primary)
-                        NativeText(ui.text("习惯「{0}」已落成，选择下一栋",awaiting.title),NativeTextRole.CAPTION,Modifier.weight(1f),color=colors.onSurface,maxLines=1)
+                        val label=if(otherBanked>0)ui.text("习惯「{0}」已暂存 {1} 轮，选择下一栋",awaiting.title,otherBanked)
+                            else ui.text("习惯「{0}」已落成，选择下一栋",awaiting.title)
+                        NativeText(label,NativeTextRole.CAPTION,Modifier.weight(1f),color=colors.onSurface,maxLines=1)
                         NativeText(ui.text("选择蓝图"),NativeTextRole.CAPTION,color=colors.primary,accent=true)
                     }
                 }

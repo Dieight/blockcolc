@@ -315,11 +315,51 @@ export interface WorldSettings {
 
 export interface QuickNote { id: string; text: string; completed: boolean; createdAt: ISOInstant }
 
+export interface DateCountdown {
+  id: string;
+  title: string;
+  targetDate: ISODate;
+  createdDate: ISODate;
+}
+
+export type CountdownTrophyTier = "stone" | "bronze" | "silver" | "gold";
+
+export interface CountdownTrophy {
+  id: string;
+  title: string;
+  startDate: ISODate;
+  endDate: ISODate;
+  settledAt: ISOInstant;
+  tier: CountdownTrophyTier;
+  durationMs: number;
+  completedRounds: number;
+  activeDays: number;
+  goalDays: number;
+  buildingsCount: number;
+  habitBuildingsCount: number;
+  longestDayDate: ISODate | null;
+  longestDayMs: number;
+  highlights: string[];
+}
+
+export const DISCOVERY_FLAGS = [
+  "egg-brand-sprout",
+  "egg-monument-chest",
+  "egg-stats-clock",
+  "egg-countdown-icon",
+  "weather-rain-focus",
+  "weather-snow-focus",
+] as const;
+export type DiscoveryFlag = (typeof DISCOVERY_FLAGS)[number];
+
 export interface DomainState {
-  schemaVersion: 15;
+  schemaVersion: 16;
   birthday: import('./birthday.js').BirthdaySettings;
   birthdayRewards: import('./birthday.js').BirthdayReward[];
   quickNotes: QuickNote[];
+  countdown: DateCountdown | null;
+  countdownTrophies: CountdownTrophy[];
+  discoveryFlags: DiscoveryFlag[];
   projects: Project[];
   habitBuildings: HabitBuildingMonument[];
   activeProjectId: string | null;
@@ -342,13 +382,16 @@ export interface DomainState {
 export type DomainCommand =
   | { type: 'ConfigureBirthday'; enabled: boolean; month: number; day: number }
   | { type: 'ObserveBirthday' }
+  | { type: 'ConfigureCountdown'; countdown: DateCountdown | null }
+  | { type: 'SettleCountdown'; trophy: CountdownTrophy }
+  | { type: 'RecordDiscovery'; flag: DiscoveryFlag }
   | { type: 'AddQuickNote'; noteId: string; text: string }
   | { type: 'SetQuickNoteCompleted'; noteId: string; completed: boolean }
   | { type: 'RenameQuickNote'; noteId: string; text: string }
   | { type: 'DeleteQuickNote'; noteId: string }
   | { type: "CreateProject"; projectId: string; title: string; blueprintId: string; importedBlueprint?: ImportedBlueprintV1 | null; subtasks: Array<{ id: string; title: string }> }
   | { type: "CreateHabitProject"; projectId: string; title: string; blueprintId: string; importedBlueprint?: ImportedBlueprintV1 | null; targetRounds: number }
-  | { type: "SelectNextHabitBuilding"; blueprintId: string; importedBlueprint?: ImportedBlueprintV1 | null; targetRounds: number }
+  | { type: "SelectNextHabitBuilding"; projectId?: string; blueprintId: string; importedBlueprint?: ImportedBlueprintV1 | null; targetRounds: number }
   | { type: "SwitchActiveProject"; projectId: string }
   | { type: "RenameProject"; title: string }
   | { type: "DeleteActiveProject"; projectId: string }
@@ -386,6 +429,9 @@ export type DomainCommand =
 export type DomainEvent =
   | { type: 'BirthdayConfigured' }
   | { type: 'BirthdayRewardGranted'; year: number; date: string }
+  | { type: 'CountdownConfigured' }
+  | { type: 'CountdownSettled'; trophyId: string }
+  | { type: 'DiscoveryRecorded'; flag: DiscoveryFlag }
   | { type: 'QuickNotesChanged' }
   | { type: "ProjectCreated"; projectId: string }
   | { type: "HabitBuildingSelected"; projectId: string; cycleNumber: number; targetRounds: number }

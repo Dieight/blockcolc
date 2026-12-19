@@ -373,8 +373,8 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     Spacer(Modifier.height(8.dp))
     when(tab) {
         FriendsTab.SETTINGS -> {
-            NativeToggle(cloudText("显示好友小屋","Show friend houses"),
-                description=cloudText("仅影响本机聚落中的小屋和窗灯，好友分享权限不变。","Show houses and lit windows in this settlement only. Sharing permissions stay the same."),
+            NativeToggle(cloudText("显示世界内好友","Show friends in world"),
+                description=cloudText("大世界显示好友小屋，单体建筑显示美术馆伴学灯；仅影响本机展示，好友分享权限不变。","Shows friend cottages in settlements and gallery study lamps in single-building mode on this device only. Sharing permissions stay the same."),
                 value=view.showFriendHouses, onChange=onHouses)
             NativeSeparator()
             NativeSection(cloudText("默认分享","Default sharing")) { privacy() }

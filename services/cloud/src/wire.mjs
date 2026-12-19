@@ -7,8 +7,8 @@ export class ApiError extends Error {
 }
 export const fail=(ok,code='INVALID_INPUT',status=400)=>{if(!ok)throw new ApiError(status,code);};
 export const hashPattern=/^[a-f0-9]{64}$/;
-export const arrays=new Set('projects habitBuildings retiredSubtaskIds focusHistory progressReports dailyGoals projectConditions decorationBlueprintResources decorationRewards holidayRewards buildingBlueprintResources quickNotes birthdayRewards'.split(' '));
-export const singletons=new Set('schemaVersion activeProjectId activeFocusSession calendar decayPolicy focusIntegrityPolicy worldSettings birthday'.split(' '));
+export const arrays=new Set('projects habitBuildings retiredSubtaskIds focusHistory progressReports dailyGoals projectConditions decorationBlueprintResources decorationRewards holidayRewards buildingBlueprintResources quickNotes birthdayRewards countdownTrophies discoveryFlags'.split(' '));
+export const singletons=new Set('schemaVersion activeProjectId activeFocusSession calendar decayPolicy focusIntegrityPolicy worldSettings birthday countdown'.split(' '));
 export const assetSlot=section=>({projects:'importedBlueprint',habitBuildings:'importedBlueprint',buildingBlueprintResources:'blueprint',decorationBlueprintResources:'blueprint'})[section];
 export function validateKey(key){
   fail(typeof key==='string'&&key.length<=600);
@@ -71,7 +71,7 @@ export function assetKeys(entries){
 export function validateExtra(key,wire){
   fail(wire.length<=65536);const object=JSON.parse(wire);fail(object&&typeof object==='object'&&!Array.isArray(object));
   if(key==='@preferences'){
-    const allowed=new Set('focusMinutes habitFocusMinutes habitTargetRounds breakMinutes lightingQuality constructionOutlineVisibility worldColorAdjustment showWorldCoordinates focusGlassTransparency themeMode fontStyle returnToFocusReminders autoContinueFocus autoCheckUpdates realWeatherEnabled minimalMode ambience language quickNotesEnabled resourceSelection autoExtendFocus worldDisplayMode singleBuildingBackdrop'.split(' '));
+    const allowed=new Set('focusMinutes habitFocusMinutes habitTargetRounds breakMinutes lightingQuality constructionOutlineVisibility worldColorAdjustment showWorldCoordinates focusGlassTransparency themeMode fontStyle returnToFocusReminders autoContinueFocus autoCheckUpdates realWeatherEnabled minimalMode ambience language quickNotesEnabled resourceSelection autoExtendFocus worldDisplayMode singleBuildingBackdrop reportNoteEnabled'.split(' '));
     fail(Object.keys(object).every(name=>allowed.has(name)));
     const ranges={focusMinutes:[1,180],habitFocusMinutes:[1,180],habitTargetRounds:[10,30],breakMinutes:[0,60],focusGlassTransparency:[0,100]};
     for(const [name,[low,high]]of Object.entries(ranges))fail(Number.isInteger(object[name])&&object[name]>=low&&object[name]<=high);
@@ -79,6 +79,7 @@ export function validateExtra(key,wire){
     if(Object.hasOwn(object,'autoExtendFocus'))fail(typeof object.autoExtendFocus==='boolean');
     if(Object.hasOwn(object,'worldDisplayMode'))fail(['settlement','single'].includes(object.worldDisplayMode));
     if(Object.hasOwn(object,'singleBuildingBackdrop'))fail(['maquette','sky'].includes(object.singleBuildingBackdrop));
+    if(Object.hasOwn(object,'reportNoteEnabled'))fail(typeof object.reportNoteEnabled==='boolean');
     const choices={lightingQuality:['auto','performance','balanced','cinematic'],constructionOutlineVisibility:['off','current','all'],themeMode:['system','light','dark'],fontStyle:['pixel','system','mixed'],language:['zh-CN','en']};
     for(const [name,values]of Object.entries(choices))fail(values.includes(object[name]));
     const sound=object.ambience;fail(sound&&typeof sound.enabled==='boolean'&&typeof sound.rainEnabled==='boolean'&&Number.isInteger(sound.volume)&&sound.volume>=0&&sound.volume<=100);

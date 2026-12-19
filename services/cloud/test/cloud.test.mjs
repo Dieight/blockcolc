@@ -357,7 +357,7 @@ test('v2 preferences reuse checked blueprint files without reading their bodies;
 test('single-building worldDisplayMode and singleBuildingBackdrop preferences sync alongside domain edits and reject invalid values',async t=>{
   const {store}=fixture(t),{session}=await user(store),{domain,entries}=seed(store,session);
   const withNote=splitDomain(note(domain,'note-sync','saved with single sky')).entries;
-  const singleSkyPrefs={...basePrefs,worldDisplayMode:'single',singleBuildingBackdrop:'sky'};
+  const singleSkyPrefs={...basePrefs,worldDisplayMode:'single',singleBuildingBackdrop:'sky',reportNoteEnabled:false};
   push(store,session,{...withNote,'@preferences':canonical(singleSkyPrefs)},entries);
   const saved=store.workspace(session).entries;
   assert.deepEqual(JSON.parse(saved['@preferences']),singleSkyPrefs);
@@ -368,6 +368,7 @@ test('single-building worldDisplayMode and singleBuildingBackdrop preferences sy
     {...basePrefs,worldDisplayMode:'gallery'},
     {...basePrefs,singleBuildingBackdrop:'void'},
     {...basePrefs,worldDisplayMode:123},
+    {...basePrefs,reportNoteEnabled:'no'},
   ]){
     assert.throws(
       ()=>push(store,session,{...splitDomain(note(domain,'note-bad','rejected')).entries,'@preferences':canonical(bad)},saved),
@@ -468,4 +469,26 @@ test('hardening: rejects non-object JSON, limits password changes, caps commit c
   const limited=await post('/v1/password',JSON.stringify({currentPassword:'wrong',password:'still wrong password'}),login.token);
   assert.equal(limited.status,429);
 });
+
+test('countdown, countdownTrophies and discoveryFlags sync row-by-row via schema 16',async t=>{
+  const {store}=fixture(t),{session}=await user(store),{domain,entries}=seed(store,session);
+  const next={
+    ...domain,
+    countdown:{id:'cd-cloud',title:'期末冲刺',targetDate:'2026-12-30',createdDate:'2026-12-01'},
+    countdownTrophies:[{
+      id:'cd-done',title:'秋招',startDate:'2026-09-01',endDate:'2026-11-30',settledAt:'2026-11-30T10:00:00.000Z',
+      tier:'gold',durationMs:90000000,completedRounds:45,activeDays:22,goalDays:15,buildingsCount:2,habitBuildingsCount:1,
+      longestDayDate:'2026-10-15',longestDayMs:10800000,highlights:['算法题库','晨读'],
+    }],
+    discoveryFlags:['egg-brand-sprout','weather-snow-focus'],
+  };
+  const nextEntries=splitDomain(next).entries;
+  push(store,session,nextEntries,entries);
+  const saved=store.workspace(session).entries;
+  assert.deepEqual(JSON.parse(saved['$/countdown']),next.countdown);
+  assert.deepEqual(JSON.parse(saved['countdownTrophies/cd-done']).value,next.countdownTrophies[0]);
+  assert.equal(JSON.parse(saved['discoveryFlags/egg-brand-sprout']).value,'egg-brand-sprout');
+  assert.equal(JSON.parse(saved['discoveryFlags/weather-snow-focus']).value,'weather-snow-focus');
+});
+
 

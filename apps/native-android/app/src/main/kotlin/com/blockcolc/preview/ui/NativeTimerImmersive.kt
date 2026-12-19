@@ -119,13 +119,17 @@ import kotlinx.coroutines.launch
                             context = {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     NativeDateCountdown(countdown, now)
-                                    if (waitingHabit != null) Text(
-                                        ui.text("先选择下一栋建筑，再继续这项习惯。"),
-                                        textAlign = TextAlign.Center,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onSurface,
-                                        maxLines = 2,
-                                    )
+                                    if (waitingHabit != null) {
+                                        val banked = s.workspace?.projects?.find { it.id == waitingHabit.id }?.habitApplied ?: 0
+                                        Text(
+                                            if (banked > 0) ui.text("已暂存 {0} 轮，先选择下一栋建筑将自动计入。", banked)
+                                            else ui.text("先选择下一栋建筑，再继续这项习惯。"),
+                                            textAlign = TextAlign.Center,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurface,
+                                            maxLines = 2,
+                                        )
+                                    }
                                 }
                             },
                             timer = {
@@ -165,8 +169,11 @@ import kotlinx.coroutines.launch
                                             if (revealed) NativeIconAction(ui.text("返回普通模式"), "expand", { onMinimal(false) })
                                         }
                                     } else if (pendingHabit != null) {
+                                        val pendingBanked = s.workspace?.projects?.find { it.id == pendingHabit.id }?.habitApplied ?: 0
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            FormalTextAction(ui.text("为「{0}」选下一栋", pendingHabit.title), "cube", { onNextBlueprint(pendingHabit.id) }, enabled = !s.busy)
+                                            val label = if (pendingBanked > 0) ui.text("为「{0}」选下一栋（+{1}轮）", pendingHabit.title, pendingBanked)
+                                                else ui.text("为「{0}」选下一栋", pendingHabit.title)
+                                            FormalTextAction(label, "cube", { onNextBlueprint(pendingHabit.id) }, enabled = !s.busy)
                                             if (revealed) NativeIconAction(ui.text("返回普通模式"), "expand", { onMinimal(false) })
                                         }
                                     } else if (revealed) {
