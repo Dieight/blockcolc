@@ -66,9 +66,14 @@ async function fixture(t) {
   const wire = plan => canonical({...settings,...(plan==null ? {} : {villagePlan:plan})});
   const request = (head, changes, known=head.packages) =>
     ({requestId:randomUUID(),epoch:head.epoch,execution:head.execution.generation,knownEpoch:head.epoch,known,changes});
-  const seed = async () => {
+  const seed = async (version = 16) => {
     const head = await call('sync/head');
-    return call('sync/commit',request(head,Object.entries({...entries,[W]:wire(basic)})
+    const initial = {...entries,[W]:wire(basic)};
+    if (version === 15) {
+      initial['$/schemaVersion'] = '15';
+      delete initial['$/countdown'];
+    }
+    return call('sync/commit',request(head,Object.entries(initial)
       .map(([key,canonical])=>({key,canonical,before:null}))));
   };
   const upgrade = async () => {
@@ -208,7 +213,7 @@ test('code-only rollback accepts legacy data but fences old readers if a backup 
   const check=()=>spawnSync(process.execPath,
     [fileURLToPath(new URL('../src/check-rollback.mjs',import.meta.url)),join(root,'cloud.db'),target],
     {encoding:'utf8'});
-  await seed();
+  await seed(15);
   assert.equal(check().status,0);
   await upgrade();
   await call('backup/capture',{},{version:2});

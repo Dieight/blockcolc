@@ -31,6 +31,18 @@ class BlueprintPartAssemblyTest {
         root.getJSONArray("buildingBlueprintResources").getJSONObject(0).put("blueprint",JSONObject.NULL)
         return DomainDocument.fromBlueprintParts(root,owners,mapOf("body" to wire),hint,proofs,candidate)
     }
+    @Test fun legacyMetadataMigratesBeforeLargeBlueprintValidation() {
+        val (root, body) = fixture(4096)
+        val expected = DomainDocument.fromJson(root)
+        root.put("schemaVersion", 15)
+        listOf("countdown", "countdownTrophies", "discoveryFlags").forEach { root.remove(it) }
+        val wire = StrictJson.render(body)
+        val actual = assemble(root, wire)
+        assertEquals(expected, actual)
+        assertSame(wire, actual.blueprintCanonical("projects", "work"))
+        assertSame(wire, actual.blueprintCanonical("buildingBlueprintResources", "parts-test"))
+    }
+
     @Test fun speculativeProofsCannotReplaceValidationOfDifferentActualText(){
         val (root,body)=fixture(80)
         val wire=StrictJson.render(body)

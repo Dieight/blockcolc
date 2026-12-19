@@ -32,6 +32,7 @@ object DomainEngine {
             state.updateActiveFocus(view,before)?.let{return@section DomainOutcome(true,it,mutation.events.map(StrictJson::render))}
         }
         when(type) {
+            "CreateProject", "CreateHabitProject", "SelectNextHabitBuilding",
             "SwitchActiveProject", "CompleteFocus", "CompleteFocusEarly", "FinishExtendedRound", "CancelFocus",
             "ReportSubtaskProgress", "ReportMarathonFocus",
             "RecordFocusBackgrounded", "RecordFocusForegrounded", "ConfigureFocusIntegrity", "GrantFocusLifecycleExemption",
@@ -43,7 +44,8 @@ object DomainEngine {
             "ConfigureWorldEnvironment", "PlanVillage", "EnableDecay", "DisableDecay", "AssessDecay",
             "RenameBuildingBlueprint" -> {
                 var events = emptyList<String>()
-                val result = state.editRetainingBlueprints { view ->
+                val changesBlueprint = type == "CreateProject" || type == "CreateHabitProject" || type == "SelectNextHabitBuilding"
+                val result = state.editRetainingBlueprints(allowProjectBlueprintChange = changesBlueprint) { view ->
                     val mutation = DomainMutation(view, StrictJson.copy(command) as JSONObject, DomainTime.format(nowMs))
                     check(TaskCommands.run(mutation) || FocusCommands.run(mutation) || PolicyCommands.run(mutation))
                     events = mutation.events.map(StrictJson::render)
@@ -71,7 +73,7 @@ object DomainEngine {
                     val events=ArrayList<String>()
                     val fast=state.editRetainingBlueprints(allowNewDecorations=true){root->
                         for(blueprint in blueprints){
-                            val mutation=DomainMutation(root,command("ImportDecorationBlueprint","blueprint" to blueprint),now)
+                            val mutation=DomainMutation(root,command("ImportDecorationBlueprint","blueprint" to StrictJson.copy(blueprint)),now)
                             check(TaskCommands.run(mutation))
                             events.addAll(mutation.events.map(StrictJson::render))
                         }
@@ -81,7 +83,7 @@ object DomainEngine {
                 val root=state.json()
                 val events=ArrayList<String>()
                 for(blueprint in blueprints){
-                    val mutation=DomainMutation(root,command("ImportDecorationBlueprint","blueprint" to blueprint),now)
+                    val mutation=DomainMutation(root,command("ImportDecorationBlueprint","blueprint" to StrictJson.copy(blueprint)),now)
                     check(TaskCommands.run(mutation))
                     events.addAll(mutation.events.map(StrictJson::render))
                 }
@@ -130,8 +132,12 @@ internal class DomainMutation(val s: JSONObject, val c: JSONObject, val now: Str
     }
     fun ensureGoal(date: String): JSONObject = objects("dailyGoals").find { it.getString("date") == date } ?: JSONObject().put("date", date).put("targetPomodoros", 8).put("reachedAt", JSONObject.NULL).put("enabled", true).also { array("dailyGoals").put(it) }
     fun completions(date: String) = objects("focusHistory").filter { countsAsFocusRound(it) && it.getString("completedLocalDate") == date }
+    // Both execute and bulk decoration import own a detached command. Normalize
+    // that copy in place instead of allocating a third tree of every new voxel.
     fun blueprint(value: Any, decoration: Boolean = false): JSONObject {
-        val bp = StrictJson.copy(value) as JSONObject; DomainValidation.blueprint(bp, "$.command.blueprint", decoration); return bp
+        val bp = value as JSONObject
+        DomainValidation.blueprint(bp, "$.command.blueprint", decoration)
+        return bp
     }
     fun base(active: JSONObject) = (StrictJson.copy(active) as JSONObject).also { it.remove("integrity") }
     fun localeCompare(a: String, b: String): Int = java.text.Collator.getInstance(java.util.Locale.US).compare(a, b)

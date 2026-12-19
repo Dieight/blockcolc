@@ -110,7 +110,11 @@ class DomainDocument private constructor(private val wire:CanonicalWire, private
     /** Focus and task-selection commands can edit records and seal a habit
      * building with its project's existing blueprint. Validate updated records
      * and references while keeping the exact validated blueprint bodies. */
-    internal fun editRetainingBlueprints(allowNewDecorations: Boolean = false, edit: (JSONObject) -> Unit): DomainDocument? {
+    internal fun editRetainingBlueprints(
+        allowNewDecorations: Boolean = false,
+        allowProjectBlueprintChange: Boolean = false,
+        edit: (JSONObject) -> Unit,
+    ): DomainDocument? {
         if (snapshot != null || blueprintSlices.isEmpty()) return null
         val draft = projectionJson()
         fun attachments(root: JSONObject) = sequence {
@@ -132,12 +136,16 @@ class DomainDocument private constructor(private val wire:CanonicalWire, private
         val proofs = java.util.IdentityHashMap<JSONObject, DomainValidation.BlueprintProof>()
         for ((owner, field, row) in attachments(draft)) {
             if (allowNewDecorations && owner.first == "decorationBlueprintResources" && owner !in original) continue
+            val projected = row.getJSONObject(field)
+            // Newly selected bodies (including a cycle completed by banked rounds)
+            // are real inputs. They must pass full validation, never a header proof.
+            if (allowProjectBlueprintChange && projected.has("voxels") &&
+                (owner.first == "projects" || owner.first == "habitBuildings" && owner !in original)) continue
             val source = when {
                 owner in original -> owner
                 owner.first == "habitBuildings" && owner !in blueprintSlices -> "projects" to row.getString("habitProjectId")
                 else -> return null
             }
-            val projected = row.getJSONObject(field)
             val (previous, spelling) = original[source] ?: return null
             if ((owner == source && previous !== projected) || StrictJson.render(projected) != spelling) return null
             val body = blueprintCanonical(source.first, source.second) ?: return null
@@ -221,6 +229,10 @@ class DomainDocument private constructor(private val wire:CanonicalWire, private
                                verifiedBlueprintProofs:BlueprintReadProofs?=null,rawCandidate:CanonicalReadCandidate?=null):DomainDocument {
             val parsed=HashMap<String,JSONObject>();val reusable=java.util.IdentityHashMap<JSONObject,String>()
             val consumed=HashSet<Pair<String,String>>()
+            // The v15 -> v16 migration only adds countdown/discovery metadata.
+            // Run it before attaching voxels so an upgrade uses the streaming
+            // validator as well. Older migrations still require complete bodies.
+            if ((value.opt("schemaVersion") as? Number)?.toDouble() == 15.0) DomainMigrations.current(value)
             val currentSchema=(value.opt("schemaVersion") as? Number)?.toDouble()==16.0
             val streamBlueprints=currentSchema&&renderCapacityHint>SNAPSHOT_CHARACTERS
             val decorations=owners.filterKeys{it.first=="decorationBlueprintResources"}.values.toSet()
@@ -323,10 +335,14 @@ class DomainDocument private constructor(private val wire:CanonicalWire, private
                     }
                 }
                 val rootSpans=linkedMapOf<String,StrictJson.ObjectSpan>()
-                // Split only when every tracked body can be replayed directly.
-                // Mixed legacy inputs keep the original writer and its spans.
-                val segments=if(renderCapacityHint>SNAPSHOT_CHARACTERS&&canonicalBodies!=null&&
-                    canonicalBodies.values.any{it.length>=8192}&&spans.keys.all(canonicalBodies::containsKey))ArrayList<String>()else null
+                // A single new/normalized blueprint must not flatten a large archive.
+                // Serialize only these bodies, after validation, keeping the other
+                // segments and their offsets intact (including shared bodies).
+                val segments = if (renderCapacityHint > SNAPSHOT_CHARACTERS && canonicalBodies != null &&
+                    canonicalBodies.values.any { it.length >= 8192 }) {
+                    for (body in spans.keys) canonicalBodies.getOrPut(body) { StrictJson.render(body) }
+                    ArrayList<String>()
+                } else null
                 val tail=StrictJson.renderTracked(normalized,spans,rootSpans,renderCapacityHint,canonicalBodies,segments)
                 val canonical=if(segments.isNullOrEmpty())CanonicalWire(tail)else CanonicalWire(segments.apply{add(tail)})
                 val slices=java.util.Collections.unmodifiableMap(sources.mapValues{(_,span)->

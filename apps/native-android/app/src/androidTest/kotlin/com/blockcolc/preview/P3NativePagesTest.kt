@@ -2354,7 +2354,15 @@ class P3NativePagesTest {
         val old=countdown.value
         val stage=if(withCountdown)"countdown"else"long"
         try{
-            countdown.save(if(withCountdown)com.blockcolc.preview.ui.DateCountdown("定稿",java.time.LocalDate.now().plusDays(7))else null)
+            // Current countdowns live in the workspace. The widget preference
+            // is only a mirror and is cleared if the saved workspace is empty.
+            countdown.save(null)
+            if(withCountdown){
+                val today=java.time.LocalDate.now()
+                apply("ConfigureCountdown","countdown" to JSONObject()
+                    .put("id","workbench-due").put("title","定稿")
+                    .put("targetDate",today.plusDays(7).toString()).put("createdDate",today.toString()))
+            }
             run(doc,configure={it.copy(lightingQuality="performance",themeMode="light")}){
                 val action=if(withCountdown)hasContentDescription("上次留言")else hasText(note)
                 compose.waitUntilAtLeastOneExists(action and hasClickAction(),30000)
@@ -3649,10 +3657,11 @@ class P3NativePagesTest {
         val progress=compose.onNodeWithContentDescription("习惯周期进度")
         progress.performScrollTo().assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(10f,0f..10f))
         compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertCountEquals(2)
-        compose.onNodeWithText("等待下一座建筑").assertIsDisplayed();compose.onNodeWithText("待选择").assertIsDisplayed()
+        compose.onNodeWithText("等待下一座建筑").assertIsDisplayed()
+        compose.onNodeWithText("100%").assertIsDisplayed()
         compose.onNodeWithText("1 座").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("点击上方按钮选择").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("选择下一栋建筑").performScrollTo().assertIsDisplayed();screen("habit104-awaiting-blueprint")
+        compose.onNodeWithText("选择下一栋建筑").performScrollTo().assertIsDisplayed().assertIsEnabled();screen("habit104-awaiting-blueprint")
         assertNull(runtime.latest.planId)
         assertTrue(runtime.latest.workspace!!.projects.single{it.id=="single-habit"}.awaitingBuilding)
         val group=InstrumentationRegistry.getArguments().getString("p3Group")?:"local"
@@ -3667,7 +3676,14 @@ class P3NativePagesTest {
         compose.onNodeWithText("选择下一栋建筑").performClick()
         compose.onNodeWithText("确认选择").assertIsDisplayed().assertIsNotEnabled()
         val blueprint=runtime.latest.blueprints.items.first{it.category=="native"&&it.selectable}
-        compose.onNodeWithText(blueprint.displayName).performScrollTo().performClick()
+        val section=runtime.latest.blueprints.selectableSections().flatMap{it.collections}.single{blueprint in it.items}
+        val list=compose.onNodeWithTag("minimal-habit-list")
+        val collectionTag="minimal-habit-section-${section.key}"
+        list.performScrollToNode(hasTestTag(collectionTag))
+        compose.onNodeWithTag(collectionTag).performClick()
+        val itemTag="minimal-habit-blueprint-${blueprint.id}"
+        list.performScrollToNode(hasTestTag(itemTag))
+        compose.onNodeWithTag(itemTag).assertTextContains(blueprint.displayName).performClick()
         compose.onNodeWithText("确认选择").assertIsDisplayed().assertIsEnabled().performClick()
         compose.waitUntil(15000){!runtime.latest.workspace!!.projects.single{it.id=="single-habit"}.awaitingBuilding}
         clock.assertIsEnabled()

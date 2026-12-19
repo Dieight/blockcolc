@@ -82,6 +82,13 @@ test('unknown migrations, ambiguous DB state, invalid declarations and unreadabl
   assert.equal(f.check(currentRelease).status, 1);
 });
 
+function legacyEntries(state) {
+  const { entries } = splitDomain(state);
+  entries['$/schemaVersion'] = '15';
+  delete entries['$/countdown'];
+  return entries;
+}
+
 test('legacy V3 server can roll back before use, but never over new settlement records or their backups', async t => {
   const f = fixture(t);
   const store = new CloudStore(f.dir);
@@ -91,7 +98,7 @@ test('legacy V3 server can roll back before use, but never over new settlement r
       deviceId:'rollback-device-01',deviceName:'Test',timeZone:'UTC' });
     const s = store.authenticate(login.token);
     const base = createInitialState('UTC');
-    const write = (revision, state) => store.replace(s,{revision,entries:splitDomain(state).entries,requestId:'layout-save-'+revision});
+    const write = (revision, state) => store.replace(s,{revision,entries:legacyEntries(state),requestId:'layout-save-'+revision});
     write(0,base);
     assert.equal(f.check().status,0);
     const planned = structuredClone(base);
@@ -124,7 +131,7 @@ test('spatial settings including false block a 3.2 rollback from live or backup 
       ambience: { enabled: false, primary: 'forest-birds', rainEnabled: false, volume: 30 },
     };
     const write=revision=>store.replace(s,{revision,requestId:'sound-save-'+revision,
-      entries:{...splitDomain(createInitialState('UTC')).entries,'@preferences':JSON.stringify(prefs)}});
+      entries:{...legacyEntries(createInitialState('UTC')),'@preferences':JSON.stringify(prefs)}});
     write(0);
     assert.equal(f.check().status,0);
     prefs.ambience.spatial=false;
@@ -157,4 +164,21 @@ test('duration-only rows require a declaring reader, independently of settlement
     assert.match(f.check().stderr,/duration/);
     assert.equal(f.check(currentRelease).status,0);
   } finally { store.close(); }
+});
+
+test('countdown data in a live workspace or its daily backup requires a compatible rollback target', t => {
+  const f = fixture(t);
+  writeFileSync(join(f.previous, 'src/workspace-formats.json'), JSON.stringify({ supportedMigrations:[0,2,3] }));
+  const db = new DatabaseSync(f.dbPath);
+  try {
+    db.exec("CREATE TABLE sync_v2_migrations(version INTEGER); INSERT INTO sync_v2_migrations VALUES(2),(3);"+
+      "CREATE TABLE sync_entries(key TEXT, canonical TEXT); CREATE TABLE backups(manifest TEXT);");
+    assert.equal(f.check().status, 0);
+    db.exec("INSERT INTO sync_entries VALUES('$/countdown','null')");
+    assert.match(f.check().stderr, /cannot read countdown/);
+    db.exec('DELETE FROM sync_entries');
+    db.prepare('INSERT INTO backups VALUES(?)').run(JSON.stringify({entries:{'$/countdown':'digest'}}));
+    assert.match(f.check().stderr, /cannot read countdown/);
+    assert.equal(f.check(currentRelease).status, 0);
+  } finally { db.close(); }
 });

@@ -230,14 +230,16 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
         val digest = StrictJson.sha("$kind\n${domain.sha256}\n$local\n${rollback?.reason.orEmpty()}\n${rollback?.source.orEmpty()}")
         val before = load() ?: throw StorageConflict("NOT_INITIALIZED")
         val focusUpdate=if(!replacement&&rollback==null&&!legacyLoaded)domain.activeFocusWireFrom(before.domain)else null
-        val preparedLayout=if(domain==before.domain||focusUpdate!=null)null else RecordLayout.split(domain)
+        // A recovery-only write also advances the metadata digest. Persist the
+        // v16 rows in the same transaction, even if the logical state is unchanged.
+        val preparedLayout=if(!legacyLoaded && (domain==before.domain||focusUpdate!=null))null else RecordLayout.split(domain)
         var committedLayout:RecordLayout?=null
         var committedAssetDigest:String?=null
         var committedAssetRanges:AssetRanges?=null
         var committedFocusBase:FocusBase?=null
         var committedFocusStamp:SqlReadStamp?=null
         if (rollback?.reason == "before-delete") {
-            val old = before.domain.json(); val next = domain.json(); val id = rollback.source
+            val old = before.domain.focusControlJson(); val next = domain.focusControlJson(); val id = rollback.source
             fun project(s: org.json.JSONObject) = s.getJSONArray("projects").let { a -> (0 until a.length()).map { a.getJSONObject(it) }.find { it.getString("id") == id } }
             require(!replacement && old.opt("activeProjectId") == id && old.isNull("activeFocusSession") && project(old)?.getString("status") == "active"
                 && next.isNull("activeProjectId") && next.isNull("activeFocusSession") && project(next)?.getString("status") == "deleted") { "Delete rollback target does not match the confirmed deletion" }
@@ -455,7 +457,6 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
         readCheckpoint=null
         focusReadback=null
         legacyLoaded=legacy
-        if(legacy){validated=null;return}
         val size=proof.controlCharacters+proof.assetCharacters+proof.assets.keys.sumOf{it.length.toLong()}
         val contentDigest=assetDigest?.let{RecordLayout.contentDigest(proof.values,proof.records,it)}?:proof.contentDigest
         val content=ValidatedRecordContent(contentDigest,domain)
@@ -466,7 +467,9 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
                 assetRanges(proof,domain,assetDigest?:proof.assetDigest))
             else->null
         }
-        offerCheckpoint(contentDigest,domain)
+        // The digest on disk still identifies v15 until the next real commit.
+        // Reuse the validated in-memory projection only for identical input rows.
+        if (!legacy) offerCheckpoint(contentDigest,domain)
     }
     private fun offerCheckpoint(contentDigest:String,domain:DomainDocument){
         val blueprints=validated?.assetRanges?.let{BlueprintCheckpointSource(it.digest,it.owners)}

@@ -17,7 +17,7 @@ data class ProjectCompletion(val projectId:String,val title:String,val habit:Boo
             if(replayed)return emptyList()
             val sealed=events.map{JSONObject(it)}.filter(::isSeal)
             if(sealed.isEmpty())return emptyList()
-            val projects=domain.json().getJSONArray("projects")
+            val projects=domain.focusControlJson().getJSONArray("projects")
             val byId=(0 until projects.length()).map{projects.getJSONObject(it)}.associateBy{it.getString("id")}
             return sealed.mapNotNull{ev->
                 val id=ev.optString("projectId")
@@ -32,7 +32,7 @@ data class ProjectCompletion(val projectId:String,val title:String,val habit:Boo
 
         private fun resolve(domain:DomainDocument,ev:JSONObject):ProjectCompletion? {
             val id=ev.optString("projectId")
-            val projects=domain.json().getJSONArray("projects")
+            val projects=domain.focusControlJson().getJSONArray("projects")
             val project=(0 until projects.length()).map{projects.getJSONObject(it)}.firstOrNull{it.getString("id")==id}?:return null
             return ProjectCompletion(id,project.getString("title"),ev.optString("type")=="HabitBuildingCompleted")
         }

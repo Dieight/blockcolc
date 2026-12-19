@@ -312,3 +312,23 @@ test('an expired run never blocks restore or applies pending credit to the resto
   assert.equal(f.workspace().focusHistory.length, 0);
   assert.equal(record.mock.callCount(), 1);
 });
+
+test('v15 workspaces accept native and external writes until the client commits the v16 upgrade', async t => {
+  const f = await fixture(t);
+  const original = splitDomain(createInitialState('UTC')).entries;
+  const legacy = { ...original, '$/schemaVersion': '15' };
+  delete legacy['$/countdown'];
+  f.push(legacy);
+  assert.equal(f.workspace().countdown, null);
+  assert.throws(() => f.push({ ...legacy, '$/countdown': 'null' }), { code: 'DOMAIN_CONFLICT' });
+  assert.throws(() => f.push({ ...legacy, '$/schemaVersion': '16' }), { code: 'INCOMPLETE_WORKSPACE' });
+  f.advance(31 * minute);
+  assert.equal(f.offline('v15-credit', 0, 25, 'Writing').focusMs, 25 * minute);
+  const saved = f.store.entries(f.session.user);
+  assert.equal(saved['$/schemaVersion'], '15');
+  assert.equal(saved['$/countdown'], undefined);
+  const countdown = { id: 'first', title: 'Trip', targetDate: '2026-12-22', createdDate: '2026-12-01' };
+  f.push({ ...saved, '$/schemaVersion': '16', '$/countdown': canonical(countdown) });
+  assert.deepEqual(f.workspace().countdown, countdown);
+  assert.ok(f.workspace().focusHistory.length);
+});

@@ -189,7 +189,7 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
                 if(workspaceContext(current.token.replacementGeneration)!=expected)throw FocusFailure("WORKSPACE_CHANGED")
             }
         }) { m ->
-        if(expectedProjectId!=null&&m.doc.json().opt("activeProjectId")!=expectedProjectId)throw FocusFailure("PROJECT_CONTEXT_CHANGED")
+        if(expectedProjectId!=null&&m.doc.focusControlJson().opt("activeProjectId")!=expectedProjectId)throw FocusFailure("PROJECT_CONTEXT_CHANGED")
         // Source selection is resolved only for a new transaction. Replaying
         // an acknowledged creation must not consult a subsequently deleted
         // library entry, or change the original user-intent receipt identity.
@@ -239,7 +239,7 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
             val ids=command.getJSONArray("focusSessionIds")
             val submitted=List(ids.length()){ids.getString(it)}
             require(submitted.toSet()==m.unsettled(reporting).toSet()&&submitted.size==submitted.distinct().size)
-            if(m.doc.json().opt("activeProjectId")!=reporting.projectId)
+            if(m.doc.focusControlJson().opt("activeProjectId")!=reporting.projectId)
                 m.command(DomainEngine.command("SwitchActiveProject","projectId" to reporting.projectId),now)
         }
         m.command(prepared, now)

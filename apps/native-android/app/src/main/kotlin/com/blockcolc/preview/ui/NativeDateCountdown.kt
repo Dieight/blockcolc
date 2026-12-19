@@ -67,8 +67,9 @@ internal class CountdownPreference(context:Context) {
         return DateCountdown(storage.getString("title","").orEmpty(),date,id,created)
     }
 
-    fun save(countdown:DateCountdown?){
+    fun save(countdown:DateCountdown?, committed:Boolean=false){
         val edit=storage.edit()
+        if(committed)edit.putBoolean("migratedToDomain",true)
         if(countdown==null)edit.remove("date").remove("title").remove("id").remove("createdDate")
         else edit.putString("date",countdown.date.toString()).putString("title",countdown.title)
             .putString("id",countdown.id).putString("createdDate",countdown.createdDate.toString())
@@ -77,25 +78,32 @@ internal class CountdownPreference(context:Context) {
         com.blockcolc.preview.widget.BlockcolcWidgets.notifyCountdownChanged(appContext)
     }
 
-    /** Mirror authoritative cloud-synced domain countdown into local widget prefs. */
-    fun syncFromDomain(item:CountdownItem?){
+    /** A null v16 countdown is also the initial state of an upgraded workspace.
+     * Never erase a v15 local countdown while its database write is pending.
+     * A matching trophy is evidence that the event was already settled. */
+    fun reconcile(workspace:WorkspaceProjection):CountdownItem? {
+        val item=workspace.countdown
+        val legacy=pendingMigration(workspace)
+        if(legacy!=null && workspace.countdownTrophies.none{it.id==legacy.id})return legacy
         val next=item?.let(DateCountdown::fromItem)
-        if(next==value)return
-        save(next)
+        if(next!=value || (next!=null && !storage.getBoolean("migratedToDomain",false))){
+            save(next, committed=true)
+        }
+        return null
     }
 
     /** One-time upgrade path for pre-beta.10 local-only countdowns. */
     fun pendingMigration(workspace:WorkspaceProjection?):CountdownItem? {
-        if(workspace==null||workspace.countdown!=null||storage.getBoolean("migratedToDomain",false))return null
+        if(workspace==null||workspace.countdown!=null)return null
         val legacy=read()?:return null
-        val earliest=workspace.days.firstOrNull{it.durationMs>0L||it.completed>0}?.date?:workspace.today
+        // The old local-only format had no id. Beta 10 could set the flag
+        // before committing its command, leaving this original pair intact.
+        if(storage.getBoolean("migratedToDomain",false)&&storage.contains("id"))return null
+        val earliest=workspace.days.asSequence().filter{it.durationMs>0L||it.completed>0}.minOfOrNull{it.date}?:workspace.today
         val start=minOf(earliest,legacy.date.toString())
         return CountdownItem("cd-legacy-${legacy.date}",legacy.title.trim().take(48),legacy.date.toString(),start)
     }
 
-    fun markMigrated(){
-        storage.edit().putBoolean("migratedToDomain",true).apply()
-    }
 }
 
 @Composable internal fun rememberCountdownPreference():CountdownPreference {
@@ -118,13 +126,19 @@ internal class CountdownPreference(context:Context) {
     var settleOpen by rememberSaveable{mutableStateOf(false)}
     var settlingItem by remember{mutableStateOf<CountdownItem?>(null)}
     val today = LocalDate.now()
-    val saveRequest = s?.let { rememberNativeRequest(it) { sheet=null; editing=false } }
+    val saveRequest = s?.let { rememberNativeRequest(it) {
+        // A user may explicitly remove an old countdown after its migration
+        // failed. A committed empty workspace is authoritative in that case.
+        if(s.workspace?.countdown==null && !s.refreshRequired)preference.save(null, committed=true)
+        sheet=null
+        editing=false
+    } }
     fun applyCountdown(next:DateCountdown?){
-        preference.save(next)
-        preference.markMigrated()
         if(saveRequest!=null&&runtime!=null){
+            // Only the committed workspace updates the widget mirror.
             saveRequest.submit{req->runtime.dispatch(WorkspaceMutation.ConfigureCountdown(next?.toItem()),req)}
         }else{
+            preference.save(next)
             sheet=null;editing=false
         }
     }
@@ -136,7 +150,15 @@ internal class CountdownPreference(context:Context) {
             NativeText(ui.text("创建于 {0}",shown(current.createdDate)),NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(bottom=6.dp))
             if(!today.isBefore(current.date)&&s?.workspace!=null&&runtime!=null){
                 NativeSeparator()
-                NativeInlineAction(ui.text("结算倒计时"),{settlingItem=s.workspace?.countdown;settleOpen=true},"trophy")
+                NativeInlineAction(ui.text("结算倒计时"),{
+                    val stored=s.workspace.countdown
+                    if(stored!=null){
+                        settlingItem=stored
+                        settleOpen=true
+                    }else{
+                        preference.pendingMigration(s.workspace)?.let{applyCountdown(DateCountdown.fromItem(it))}
+                    }
+                },"trophy")
             }
             NativeSeparator()
             NativeInlineAction(ui.text("目标日期"),{editing=true},"edit",shown(current.date))
@@ -157,7 +179,7 @@ internal class CountdownPreference(context:Context) {
         }
     }
     if(saveRequest!=null)NativeRequestError(saveRequest)
-    NativeDateSheet(sheet,ui.text("目标日期"),{sheet=null},caption={draft->draft.date?.let{countdownDays(it,today)}}){draft->
+    NativeDateSheet(sheet,ui.text("目标日期"),{sheet=null},pending=saveRequest?.busy==true,caption={draft->draft.date?.let{countdownDays(it,today)}}){draft->
         val targetDate=checkNotNull(draft.date)
         val created=if(current!=null&&current.date==targetDate)current.createdDate else today
         val id=if(current!=null)current.id else "cd-${UUID.randomUUID().toString().take(12)}"

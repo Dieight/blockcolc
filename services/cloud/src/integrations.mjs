@@ -234,6 +234,12 @@ export class Integrations {
     });
     if (result.focusMs > 0) {
       const { entries } = splitDomain(parseDomainState(state));
+      // External credit cannot opt a pre-Beta.10 client into a new wire format.
+      // Only the native client can publish the upgrade with its local countdown.
+      if (oldEntries['$/schemaVersion'] === '15') {
+        entries['$/schemaVersion'] = '15';
+        delete entries['$/countdown'];
+      }
       const size = Object.values(entries).reduce((bytes, wire) => bytes + Buffer.byteLength(wire), 0);
       fail(size <= 100 * 1024 * 1024, 'WORKSPACE_TOO_LARGE', 413);
       const write = this.db.prepare('INSERT INTO sync_entries VALUES(?,?,?,?) ON CONFLICT(user,key) DO UPDATE SET canonical=excluded.canonical,sha=excluded.sha');

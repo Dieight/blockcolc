@@ -977,8 +977,9 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
             val now = focusNow()
             val current = c.load()
             if (current.recovery.plan == null) {
-                val p = current.domain.json().getJSONArray("projects").let { a -> List(a.length()) { a.getJSONObject(it) } }
-                    .first { it.getString("id") == current.domain.json().getString("activeProjectId") }
+                val controls = current.domain.focusControlJson()
+                val p = controls.getJSONArray("projects").let { a -> List(a.length()) { a.getJSONObject(it) } }
+                    .first { it.getString("id") == controls.getString("activeProjectId") }
                 val task = if (mode == PlanMode.MINIMAL || p.getString("kind") == "habit") null else selected ?: p.getJSONArray("subtasks").getJSONObject(0).getString("id")
                 c.confirm(id(), PlanRequest(id(), p.getString("id"), task, mode, rounds, focusMinutes * 60000L, restMinutes * 60000L, endAt?.let(DomainTime::format)), now)
             }

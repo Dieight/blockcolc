@@ -27,6 +27,13 @@ function needsSandboxReader(db, table) {
     " WHERE json_type(pin.value,'$.site.elevation') IS NOT NULL) LIMIT 1").get());
 }
 
+function needsCountdownReader(db, table) {
+  if (table('sync_entries') && db.prepare("SELECT 1 FROM sync_entries WHERE key='$/countdown' LIMIT 1").get()) return true;
+  return table('backups') && db.prepare(
+    "SELECT 1 FROM backups, json_each(backups.manifest, '$.entries') AS entry WHERE entry.key='$/countdown' LIMIT 1"
+  ).get();
+}
+
 function databaseMigration(path, formats) {
   try { statSync(path); } catch (error) {
     if (error.code === 'ENOENT') return 0; // No database to downgrade.
@@ -51,6 +58,8 @@ function databaseMigration(path, formats) {
       if (formats.versions.includes(versions.at(-1)) && !formats.duration && table('duration_construction_v1') &&
           db.prepare('SELECT 1 FROM duration_construction_v1 LIMIT 1').get())
         throw new Error('Target release cannot serve duration construction data');
+      if (formats.versions.includes(versions.at(-1)) && !formats.countdown && needsCountdownReader(db,table))
+        throw new Error('Target release cannot read countdown workspaces or backups');
       return versions.at(-1);
     }
     if (table('sync_entries') && db.prepare('SELECT 1 FROM sync_entries LIMIT 1').get())
@@ -68,10 +77,10 @@ function supportedMigrations(release) {
     if (error.code === 'ENOENT') return { versions: [0], settlements: false };
     throw error;
   }
-  const { supportedMigrations: versions, settlementExtensions, durationConstruction, settlementSandbox } = JSON.parse(declaration);
+  const { supportedMigrations: versions, countdown, settlementExtensions, durationConstruction, settlementSandbox } = JSON.parse(declaration);
   if (!Array.isArray(versions) || !versions.length || !versions.every(n => Number.isSafeInteger(n) && n >= 0))
     throw new Error('Invalid workspace format declaration');
-  return { versions, settlements: settlementExtensions === 1, duration: durationConstruction === 1, sandbox: settlementSandbox === 2 };
+  return { versions, countdown: countdown === 1, settlements: settlementExtensions === 1, duration: durationConstruction === 1, sandbox: settlementSandbox === 2 };
 }
 
 try {

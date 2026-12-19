@@ -54,8 +54,17 @@ export function assembleDomain(entries,asset,{maxEntryBytes=workspaceLimits.maxE
     }
     (rows[section]??=[]).push({ordinal:row.ordinal,id,value});
   }
-  for(const name of singletons)fail(Object.hasOwn(root,name),'INCOMPLETE_WORKSPACE');
-  for(const name of arrays)root[name]=(rows[name]??=[]).sort((a,b)=>a.ordinal-b.ordinal||(a.id<b.id?-1:a.id>b.id?1:0)).map(row=>row.value);
+  // Legacy rows have no countdown fields. Leave them absent until the
+  // domain migrator validates v15, including its prohibition of mixed writes.
+  const legacy = root.schemaVersion === 15;
+  for (const name of singletons) {
+    if (legacy && name === 'countdown') continue;
+    fail(Object.hasOwn(root,name),'INCOMPLETE_WORKSPACE');
+  }
+  for (const name of arrays) {
+    if (legacy && (name === 'countdownTrophies' || name === 'discoveryFlags') && !rows[name]) continue;
+    root[name]=(rows[name]??[]).sort((a,b)=>a.ordinal-b.ordinal||(a.id<b.id?-1:a.id>b.id?1:0)).map(row=>row.value);
+  }
   let domain;try{domain=parseDomainState(root);}catch{throw new ApiError(409,'DOMAIN_CONFLICT');}
   onSize?.(entryBytes,expanded);
   return domain;

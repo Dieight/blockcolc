@@ -224,26 +224,23 @@ import kotlin.math.*
             }
 
             // Compact Editorial Hero Row: Flush-left Hero Percentage + Spec beside Interactive Magnetic Radial Dot Sculpture
+            val habitTarget=(details?.habitTarget?:10).coerceAtLeast(1)
+            // While waiting, banked rounds belong to the next building. This ring shows the completed one.
+            val habitApplied=if(details?.awaitingBuilding==true) habitTarget else (details?.habitApplied?:0).coerceIn(0,habitTarget)
             val progressFraction=if(current.kind=="habit"){
-                val target=(details?.habitTarget?:10).coerceAtLeast(1)
-                val applied=if(details?.awaitingBuilding==true)target else details?.habitApplied?:0
-                (applied.toFloat()/target.toFloat()).coerceIn(0f,1f)
+                habitApplied.toFloat()/habitTarget
             }else{
                 (current.progress/10000f).coerceIn(0f,1f)
             }
             val heroPercent=if(current.kind=="habit"){
-                val target=(details?.habitTarget?:10).coerceAtLeast(1)
-                val applied=if(details?.awaitingBuilding==true)target else details?.habitApplied?:0
-                ((applied*100+target/2)/target).coerceIn(0,100)
+                (habitApplied*100+habitTarget/2)/habitTarget
             }else{
                 ((current.progress+50)/100).coerceIn(0,100)
             }
             val blueprintTitle=s.blueprintNames[current.blueprint]?:current.blueprint
             val summaryLine=if(current.kind=="habit"){
-                val target=(details?.habitTarget?:10).coerceAtLeast(1)
-                val applied=if(details?.awaitingBuilding==true)target else details?.habitApplied?:0
                 if(details?.awaitingBuilding==true)ui.text("等待下一座建筑")
-                else ui.text("第 {0} 座建筑",details?.habitCycle?:1)+" · "+blueprintTitle+" · $applied"+ui.text(" / {0} 轮",target)
+                else ui.text("第 {0} 座建筑",details?.habitCycle?:1)+" · "+blueprintTitle+" · $habitApplied"+ui.text(" / {0} 轮",habitTarget)
             }else{
                 blueprintTitle+" · "+ui.text("已完成 {0} / {1} 项",current.tasks.count{it.progress>=10000},current.tasks.size)
             }
@@ -260,7 +257,15 @@ import kotlin.math.*
                         }
                         NativeText(summaryLine,NativeTextRole.CAPTION,color=colors.onSurfaceVariant,maxLines=2)
                     }
+                    val ringModifier=if(current.kind=="habit"){
+                        val label=ui.text("习惯周期进度")
+                        Modifier.semantics {
+                            contentDescription=label
+                            progressBarRangeInfo=ProgressBarRangeInfo(habitApplied.toFloat(),0f..habitTarget.toFloat())
+                        }
+                    }else Modifier
                     GalleryRadialDotSculpture(
+                        modifier=ringModifier,
                         projectId=current.id,
                         fraction=progressFraction,
                         diameter=if(compactLandscape)104.dp else 124.dp,
@@ -452,7 +457,13 @@ import kotlin.math.*
  * Gallery DEMO's RadialDotSculpture & editorial reference): touching or dragging
  * inside the circular disc bends & expands nearby dots with spring physics, and
  * tapping or switching projects emits a concentric pine-green wave ripple. */
-@Composable private fun GalleryRadialDotSculpture(projectId:String,fraction:Float,diameter:Dp=124.dp,onTapRipple:()->Unit){
+@Composable private fun GalleryRadialDotSculpture(
+    projectId:String,
+    fraction:Float,
+    modifier:Modifier=Modifier,
+    diameter:Dp=124.dp,
+    onTapRipple:()->Unit,
+){
     val ui=LocalNativeUi.current
     val colors=MaterialTheme.colorScheme
     val activePage=LocalNativePageActive.current
@@ -550,7 +561,7 @@ import kotlin.math.*
         }
     }
 
-    Box(Modifier.size(diameter),contentAlignment=Alignment.Center){
+    Box(modifier.size(diameter),contentAlignment=Alignment.Center){
         Canvas(
             Modifier
                 .fillMaxSize()

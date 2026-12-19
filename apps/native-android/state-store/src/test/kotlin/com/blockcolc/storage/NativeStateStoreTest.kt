@@ -494,6 +494,16 @@ class NativeStateStoreTest {
             assertEquals("16", db.transaction { it.query("SELECT canonical FROM domain_values WHERE name='schemaVersion'") }.single()[0])
             assertEquals(upgraded, NativeStateStore(db).load()!!.domain)
         }
+        JdbcStateDatabase(temporary.root.toPath().resolve("recovery-v15.db")).use { db ->
+            NativeStateStore(db).initialize(state("goal"))
+            downgradeToV15(db)
+            val fresh = NativeStateStore(db)
+            val loaded = fresh.load()!!
+            assertTrue(loaded.domain === fresh.load()!!.domain)
+            fresh.commit(loaded.token, "recovery-only", loaded.domain, loaded.recovery)
+            assertEquals(loaded.domain, NativeStateStore(db).load()!!.domain)
+            assertEquals("16", db.transaction { it.query("SELECT canonical FROM domain_values WHERE name='schemaVersion'") }.single()[0])
+        }
         val tamperedPath = temporary.root.toPath().resolve("tampered-v15.db")
         JdbcStateDatabase(tamperedPath).use { db ->
             NativeStateStore(db).initialize(state("goal"))

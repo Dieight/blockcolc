@@ -40,9 +40,13 @@ class P3Beta10CountdownAndAchievementsTest {
         check(device.takeScreenshot(out)) { "takeScreenshot failed for ${out.name}" }
     }
 
-    @Test fun countdownSettlementCeremonyCabinetAndHiddenAchievementsUi() {
+    @Test fun countdownSettlementCeremonyCabinetAndHiddenAchievementsUi() = verifySettlement(false)
+
+    @Test fun upgradeLocalCountdownAndClaimOnce() = verifySettlement(true)
+
+    private fun verifySettlement(legacy: Boolean) {
         val zone = ZoneId.of("Asia/Shanghai")
-        val today = LocalDate.now(zone)
+        val today = LocalDate.now()
         val start = today.minusDays(14)
         val baseNow = System.currentTimeMillis()
         var doc = DomainEngine.initial("Asia/Shanghai")
@@ -57,7 +61,7 @@ class P3Beta10CountdownAndAchievementsTest {
             "subtasks" to JSONArray().put(JSONObject().put("id", "s1").put("title", "高数"))), projectCreated)
         check(r0.ok) { "CreateProject failed: ${r0.error}" }
         doc = r0.state
-        step("ConfigureCountdown", "countdown" to JSONObject()
+        if (!legacy) step("ConfigureCountdown", "countdown" to JSONObject()
             .put("id", "cd-beta10")
             .put("title", "冬季冲刺计划")
             .put("createdDate", start.toString())
@@ -112,7 +116,16 @@ class P3Beta10CountdownAndAchievementsTest {
         var prefsIsolated = false
         var show by mutableStateOf(true)
         var mounted = false
+        val prefs = context.getSharedPreferences("date-countdown", 0)
+        val countdownKeys = listOf("date", "title", "id", "createdDate", "migratedToDomain")
+        val previous = prefs.all.filterKeys { it in countdownKeys }
         try {
+            if (legacy) {
+                // Exactly the two keys written by beta 9, with no domain record.
+                val event = prefs.edit()
+                countdownKeys.forEach { event.remove(it) }
+                event.putString("date", today.toString()).putString("title", "冬季冲刺计划").apply()
+            }
             runtime.testClientPreferences(true).get(30, TimeUnit.SECONDS)
             prefsIsolated = true
             runtime.testOperation { c ->
@@ -121,7 +134,7 @@ class P3Beta10CountdownAndAchievementsTest {
 
             val desired = AtomicReference<ClientPreferences>()
             runtime.updatePreferences {
-                it.copy(themeMode = "light", fontStyle = "pixel", lightingQuality = "performance", minimalMode = false).also(desired::set)
+                it.copy(themeMode = "light", fontStyle = "pixel", lightingQuality = "performance", minimalMode = legacy).also(desired::set)
             }
             compose.waitUntil(10_000) { runtime.latest.preferences == desired.get() && !runtime.latest.preferencesSaving }
 
@@ -148,6 +161,13 @@ class P3Beta10CountdownAndAchievementsTest {
             }
             compose.onNodeWithText("阶段结算").assertIsDisplayed()
             compose.onAllNodesWithText("冬季冲刺计划").onLast().assertIsDisplayed()
+            if (legacy) {
+                val event = checkNotNull(runtime.latest.workspace?.countdown)
+                assertEquals("cd-legacy-$today", event.id)
+                assertEquals(start.toString(), event.createdDate)
+                assertEquals(event.id, prefs.getString("id", null))
+                assertTrue(prefs.getBoolean("migratedToDomain", false))
+            }
             screen("beta10-countdown-settlement-ledger")
 
             // Claim trophy -> domain countdown becomes null, Act 2 ceremony MUST remain open!
@@ -167,6 +187,12 @@ class P3Beta10CountdownAndAchievementsTest {
             compose.onNodeWithText("关闭").performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithTag("countdown-settlement-dialog").fetchSemanticsNodes().isEmpty()
+            }
+            if (legacy) {
+                assertFalse(prefs.contains("date"))
+                assertNull(com.blockcolc.preview.ui.CountdownPreference(context).reconcile(checkNotNull(runtime.latest.workspace)))
+                assertEquals(1, runtime.latest.workspace?.countdownTrophies?.size)
+                return
             }
             compose.onNodeWithContentDescription("统计").performClick()
             compose.waitUntil(10_000) {
@@ -197,6 +223,15 @@ class P3Beta10CountdownAndAchievementsTest {
                 compose.runOnUiThread { show = false }
                 compose.waitForIdle()
             }
+            val restore = prefs.edit()
+            countdownKeys.forEach { restore.remove(it) }
+            previous.forEach { (key, value) ->
+                when (value) {
+                    is String -> restore.putString(key, value)
+                    is Boolean -> restore.putBoolean(key, value)
+                }
+            }
+            restore.apply()
             if (prefsIsolated) runtime.testClientPreferences(false).get(30, TimeUnit.SECONDS)
             runtime.testDatabase(false).get(30, TimeUnit.SECONDS)
         }

@@ -148,6 +148,21 @@ class StartedFocusSpliceTest {
         assertEquals(10, current.focusControlJson().getJSONArray("focusHistory").length())
         assertEquals(habitBody, current.blueprintCanonical("habitBuildings", "habit-building:habit:1"))
         assertTrue(current.focusControlJson().getJSONArray("projects").getJSONObject(1).getJSONObject("habit").getBoolean("awaitingNextBuilding"))
+
+        // Choose a different body under the same blueprint ID. The previous
+        // cycle and library resource must retain their own independent bodies.
+        val target = JSONObject(checkNotNull(source.blueprintCanonical("buildingBlueprintResources", "glaze")))
+        val pick = DomainEngine.command("SelectNextHabitBuilding", "projectId" to "habit",
+            "targetRounds" to 12, "blueprintId" to "glaze", "importedBlueprint" to target)
+        val picked = DomainEngine.execute(current, pick, now + 620_000)
+        assertTrue(picked.error, picked.ok)
+        assertEquals(whole(current, pick, now + 620_000), picked)
+        assertEquals(StrictJson.render(target), picked.state.blueprintCanonical("projects", "habit"))
+        assertEquals(habitBody, picked.state.blueprintCanonical("habitBuildings", "habit-building:habit:1"))
+        target.getJSONArray("voxels").getJSONObject(0).put("x", -1)
+        assertFalse(DomainEngine.execute(current, pick, now + 620_000).ok)
+        pick.remove("importedBlueprint")
+        assertEquals(whole(current, pick, now + 620_000), DomainEngine.execute(current, pick, now + 620_000))
     }
 
     @Test fun dailyGoalAndDecorationPoolRetainLargeBlueprintsAndMatchWholeExecution() {

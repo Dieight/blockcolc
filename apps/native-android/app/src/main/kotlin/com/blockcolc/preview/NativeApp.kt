@@ -66,6 +66,7 @@ import com.blockcolc.world.NativeWorldDebug
 import com.blockcolc.world.SourceWorldColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import java.time.LocalDate
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -263,8 +264,12 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             setForeground(false)
         }
     }
+    // The countdown on the timer uses the device's local date. A restored
+    // workspace can have a different calendar zone for focus history.
+    var countdownDay by remember { mutableStateOf(LocalDate.now()) }
     LaunchedEffect(foreground, snapshot.ready, snapshot.workspace?.settings?.birthday, snapshot.workspace?.settings?.timeZone, snapshot.generation) {
         while (foreground && snapshot.ready) {
+            countdownDay = LocalDate.now()
             runtime.observeBirthday()
             delay(30000)
         }
@@ -300,19 +305,19 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     } else null
     SideEffect { runtime.currentRealWeatherKind = { currentWeatherKind } }
     DisposableEffect(runtime) { onDispose { runtime.currentRealWeatherKind = null } }
-    LaunchedEffect(snapshot.ready, snapshot.workspace?.countdown, snapshot.error, snapshot.refreshRequired) {
-        val ws = snapshot.workspace
-        if (snapshot.ready && snapshot.error == null && !snapshot.refreshRequired && ws != null) {
-            countdown.syncFromDomain(ws.countdown)
-        }
-    }
-    LaunchedEffect(snapshot.ready, snapshot.workspace?.countdown, snapshot.generation, snapshot.busy, snapshot.error, snapshot.refreshRequired) {
-        if (snapshot.ready && !snapshot.busy && snapshot.error == null && !snapshot.refreshRequired) {
-            val legacy = countdown.pendingMigration(snapshot.workspace)
-            if (legacy != null) {
-                countdown.markMigrated()
-                runtime.dispatch(WorkspaceMutation.ConfigureCountdown(legacy), "countdown-migrate:${legacy.id}")
-            }
+    val countdownMigration = rememberNativeRequest(snapshot)
+    LaunchedEffect(foreground) { if (foreground) countdownMigration.clearError() }
+    LaunchedEffect(
+        foreground, snapshot.ready, snapshot.generation, snapshot.busy, snapshot.error, snapshot.refreshRequired,
+        snapshot.workspace?.countdown, snapshot.workspace?.countdownTrophies, snapshot.setupRequired,
+        countdownMigration.busy, countdownMigration.error,
+    ) {
+        val ws = snapshot.workspace ?: return@LaunchedEffect
+        if (!foreground || !snapshot.ready || snapshot.busy || snapshot.error != null ||
+            snapshot.refreshRequired || countdownMigration.busy) return@LaunchedEffect
+        val legacy = countdown.reconcile(ws) ?: return@LaunchedEffect
+        if (countdownMigration.error == null && !snapshot.setupRequired) {
+            countdownMigration.submit { id -> runtime.dispatch(WorkspaceMutation.ConfigureCountdown(legacy), id) }
         }
     }
     CompositionLocalProvider(LocalNativeBackdrop provides backdrop, LocalNativeAtmosphere provides atmosphere, LocalDateCountdownPreference provides countdown) {
@@ -324,6 +329,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             updates,
             updateView,
             foreground,
+            countdownDay,
             pageSelection,
             minimalSelection,
             onInteractive = onInteractive,
@@ -472,6 +478,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     updates: NativeUpdateController,
     updateView: UpdateView,
     foreground: Boolean,
+    countdownDay: LocalDate,
     pageSelection: MutableState<String>,
     minimalSelection: MutableState<Boolean?>,
     onInteractive: (Boolean) -> Unit,
@@ -592,7 +599,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     var about by rememberSaveable { mutableStateOf(false) }
     var countdownSettleOpen by rememberSaveable(s.generation, s.roomContext) { mutableStateOf(false) }
     var settlingCountdown by remember(s.generation, s.roomContext) { mutableStateOf<CountdownItem?>(null) }
-    var autoOfferedCountdownId by rememberSaveable(s.generation, s.roomContext) { mutableStateOf<String?>(null) }
+    var autoOfferedCountdownKey by rememberSaveable(s.generation, s.roomContext) { mutableStateOf<String?>(null) }
     var settingsJumpGroup by rememberSaveable { mutableStateOf<String?>(null) }
     val brief = updates.brief.presentation
     val briefOpen = remember(brief) { mutableStateOf(false) }
@@ -1331,16 +1338,18 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         if (s.tutorialPending) runtime.finishTutorial()
     }
     val activeCountdown = s.workspace?.countdown
-    val currentWorkspace = s.workspace
-    val dueCountdown = if (activeCountdown != null && currentWorkspace != null && currentWorkspace.today >= activeCountdown.targetDate) activeCountdown else null
+    val dueCountdown = activeCountdown?.takeIf {
+        s.workspace.details == WorkspaceDetails.READY && countdownDay.toString() >= it.targetDate
+    }
+    val offerKey = dueCountdown?.let { "${it.id}:${it.targetDate}" }
     val canOfferCountdown = dueCountdown != null && foreground && !briefOpen.value && !countdownSettleOpen &&
         achievementSafe && page == "timer" && !pageMoving && !worldOpening &&
         !accountOpen && !friendsOpen && !sandboxActive && worldInteraction.memory == null &&
         runtime.celebrations.presenting == null && !runtime.celebrations.hasMilestone() &&
-        dueCountdown.id != autoOfferedCountdownId
-    LaunchedEffect(canOfferCountdown, dueCountdown?.id) {
-        if (canOfferCountdown && dueCountdown != null) {
-            autoOfferedCountdownId = dueCountdown.id
+        offerKey != autoOfferedCountdownKey
+    LaunchedEffect(canOfferCountdown, offerKey) {
+        if (canOfferCountdown) {
+            autoOfferedCountdownKey = offerKey
             settlingCountdown = dueCountdown
             countdownSettleOpen = true
         }

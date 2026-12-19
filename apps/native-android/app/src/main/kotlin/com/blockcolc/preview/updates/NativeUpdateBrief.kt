@@ -13,22 +13,17 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.10", 157),
+    BriefBuild("3.3.0-beta.11", 158),
     listOf(
         BriefItem(
-            BriefKind.NEW,
-            BriefCopy("倒计时结算与奖杯柜", "倒计时到达目标日后可结算阶段数据与建筑，领取四阶像素奖杯并收入奖杯柜。"),
-            BriefCopy("Countdown settlement and trophies", "Settle countdowns at target date for a full ledger and an animated four-tier pixel trophy cabinet."),
+            BriefKind.EXPERIENCE_FIX,
+            BriefCopy("选择下一栋建筑", "修复蓝图较多时，为习惯任务选择下一栋建筑可能提示内存不足的问题。"),
+            BriefCopy("Choosing the next building", "Fixed an out-of-memory error when choosing the next building for a habit in a large collection."),
         ),
         BriefItem(
-            BriefKind.NEW,
-            BriefCopy("新成就与隐藏彩蛋", "新增六项进阶成就与十二项神秘隐藏成就，涵盖界面彩蛋、节日、生日与真实雨雪专注。"),
-            BriefCopy("New and hidden achievements", "Added six milestone badges and twelve mystery achievements across easter eggs, holidays, birthdays and weather."),
-        ),
-        BriefItem(
-            BriefKind.IMPROVED,
-            BriefCopy("体验与天气优化", "优化习惯超轮次结转、蓝图计数与单体伴学灯，修复冷启动天气与平视雨雪缺失。"),
-            BriefCopy("Habit flow and weather fixes", "Bank extra habit rounds, view blueprint counts, unify study lamps and fix launch weather and flat-angle rain or snow."),
+            BriefKind.EXPERIENCE_FIX,
+            BriefCopy("倒计时总结", "升级时保留本机已有的倒计时，到期后按手机日期提醒你查看阶段总结。"),
+            BriefCopy("Countdown summaries", "Updates keep existing local countdowns and use your phone’s date to show each summary when it is due."),
         ),
     ),
 )
