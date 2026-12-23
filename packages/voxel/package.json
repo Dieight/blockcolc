@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "@blockcolc/resource-pack": "file:../resource-pack",
-    "suncalc": "2.0.2",
+    "suncalc": "2.1.4",
     "three": "^0.178.0"
   },
   "devDependencies": {
