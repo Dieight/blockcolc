@@ -1,4 +1,4 @@
-SunCalc 2.0.2
+SunCalc 2.1.4
 https://github.com/mourner/suncalc
 
 Copyright (c) 2026, Volodymyr Agafonkin

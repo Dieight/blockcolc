@@ -57,8 +57,8 @@ The project source is licensed under [Apache-2.0](LICENSE). Dependencies retain 
 | SQLite, Node.js | Local storage and rollback, plus optional accounts, friends and cloud backups | [SQLite](https://www.sqlite.org/) · [Node.js](https://nodejs.org/) |
 | Fusion Pixel | Chinese and English pixel fonts | [Fusion Pixel](https://github.com/TakWolf/fusion-pixel-font) |
 | TypeScript, React, Three.js | Earlier client, migration reference and asset tools | [TypeScript](https://github.com/microsoft/TypeScript) · [React](https://github.com/facebook/react) · [Three.js](https://github.com/mrdoob/three.js) |
-| SunCalc 2.0.2 | Solar/lunar positions, moon phase and illuminated-limb angle | [SunCalc](https://github.com/mourner/suncalc), [BSD-2-Clause license](apps/web/public/licenses/suncalc.txt) |
-| lunar-typescript 1.8.6 | Offline lunar-calendar holiday dates | [lunar-typescript](https://github.com/6tail/lunar-typescript), [MIT license](apps/web/public/licenses/lunar-typescript/LICENSE.txt) |
+| SunCalc 2.1.4 | Solar/lunar positions, moon phase and illuminated-limb angle | [SunCalc](https://github.com/mourner/suncalc), [BSD-2-Clause license](apps/web/public/licenses/suncalc.txt) |
+| lunar-typescript 1.8.8 | Offline lunar-calendar holiday dates | [lunar-typescript](https://github.com/6tail/lunar-typescript), [MIT license](apps/web/public/licenses/lunar-typescript/LICENSE.txt) |
 | fflate | Local ZIP/GZIP decoding for resource packs and Litematic | [fflate](https://github.com/101arrowz/fflate) |
 | Lucide | Interface icons | [Lucide](https://github.com/lucide-icons/lucide) |
 | Vite, Vitest, Playwright | Building, unit tests and browser interaction tests | [Vite](https://github.com/vitejs/vite), [Vitest](https://github.com/vitest-dev/vitest), [Playwright](https://github.com/microsoft/playwright) |

@@ -44,6 +44,6 @@ v2.5.6 字体试版使用可离线分发的缝合像素字体，来源、原件�
 
 v3.0.0 独立原生预览复用这些字形、品牌和词条；Android 字体容器转换、矢量生成及许可副本见[原生资源记录](native-ui-v3.0.0.md)，不另立一套视觉基线。
 
-节日挂件由 `HolidayEmblem.tsx` 的整数 SVG 网格原创绘制，二十种小建筑由 `holiday-buildings.ts` 生成，不下载或封装 MC 节日资产。历法使用 lunar-typescript 1.8.6，完整 MIT 声明在 `apps/web/public/licenses/lunar-typescript/LICENSE.txt`；天空星河与极光为本项目方向场 shader，未移植 Voxy 代码。
+节日挂件由 `HolidayEmblem.tsx` 的整数 SVG 网格原创绘制，二十种小建筑由 `holiday-buildings.ts` 生成，不下载或封装 MC 节日资产。历法使用 lunar-typescript 1.8.8，完整 MIT 声明在 `apps/web/public/licenses/lunar-typescript/LICENSE.txt`；天空星河与极光为本项目方向场 shader，未移植 Voxy 代码。
 
 内置声音为完整林中鸟鸣、贴岸小浪与已批准的轻／重雨双层，来源、许可、处理方法与摘要见[环境录音](ambient-audio.md)。两通道使用同一份工作区成品；旧合成音频、湖畔、晨间鸟鸣、平静海浪和单层雨声已归档，不再封装。用户导入音频不纳入项目资产或公开发布。
