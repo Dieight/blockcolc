@@ -30,6 +30,16 @@ class NativeEnvironmentTest {
             position(c.getJSONObject("sun"),NativeEphemeris.sunPosition(time,coordinates));position(c.getJSONObject("moon"),NativeEphemeris.moonPosition(time,coordinates));lunar(c.getJSONObject("lunar"),NativeEphemeris.illumination(time))
             state(c.getJSONObject("state"),NativeEnvironment.astronomySun(time,coordinates))}
     }
+    @Test fun waxingChangesAtFullMoonEvenWhenTheLimbAngleStaysPositive() {
+        val time = java.time.Instant.parse("2026-01-03T10:00:00Z").toEpochMilli()
+        val before = NativeEphemeris.illumination(time)
+        val after = NativeEphemeris.illumination(time + 3_600_000L)
+        assertTrue(before.angleDeg > 0.0 && after.angleDeg > 0.0)
+        assertEquals(0.49991449373271735, before.phase, 2e-9)
+        assertEquals(0.501518446217915, after.phase, 2e-9)
+        assertTrue(before.waxing)
+        assertFalse(after.waxing)
+    }
     @Test fun localLightingRetainsLocalTimeTwilightNightFloorAndMoonPhase(){
         val cases=oracle.getJSONArray("local");assertTrue(cases.length()>1000)
         repeat(cases.length()){i->val c=cases.getJSONObject(i);state(c.getJSONObject("state"),NativeEnvironment.localSun(c.getLong("time"),TimeZone.getTimeZone(c.getString("zone"))))}

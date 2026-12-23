@@ -13,7 +13,8 @@ tasks.register('exportStateOracle', Exec) {
     commandLine 'node', 'tools/export-state-oracle.mjs', layout.buildDirectory.dir('generated/state-oracle').get().asFile.absolutePath
     inputs.files(fileTree('../../../packages/domain/src') { include '**/*.ts' })
     inputs.file('../tools/export-state-oracle.mjs')
-    inputs.files('../../../package-lock.json', '../../../node_modules/lunar-typescript/dist/index.mjs')
+    inputs.file('../../../package-lock.json')
+    inputs.dir('../../../node_modules/lunar-typescript')
     outputs.dir layout.buildDirectory.dir('generated/state-oracle')
 }
 sourceSets.test.resources.srcDir layout.buildDirectory.dir('generated/state-oracle')

@@ -54,8 +54,8 @@ Minecraft 是 Mojang Studios 的商标。本项目与 Mojang Studios 或 Microso
 | SQLite、Node.js | 本地记录与回滚，以及可选的账号、好友和云备份服务 | [SQLite](https://www.sqlite.org/) · [Node.js](https://nodejs.org/) |
 | Fusion Pixel | 中英文像素字体 | [Fusion Pixel](https://github.com/TakWolf/fusion-pixel-font) |
 | TypeScript、React、Three.js | 旧客户端、迁移对照及现有资源生成工具 | [TypeScript](https://github.com/microsoft/TypeScript) · [React](https://github.com/facebook/react) · [Three.js](https://github.com/mrdoob/three.js) |
-| SunCalc 2.0.2 | 太阳/月亮位置、月相与亮边角度计算 | [SunCalc](https://github.com/mourner/suncalc)、[BSD-2-Clause 许可](apps/web/public/licenses/suncalc.txt) |
-| lunar-typescript 1.8.6 | 离线农历节日日期换算 | [lunar-typescript](https://github.com/6tail/lunar-typescript)、[MIT 许可](apps/web/public/licenses/lunar-typescript/LICENSE.txt) |
+| SunCalc 2.1.4 | 太阳/月亮位置、月相与亮边角度计算 | [SunCalc](https://github.com/mourner/suncalc)、[BSD-2-Clause 许可](apps/web/public/licenses/suncalc.txt) |
+| lunar-typescript 1.8.8 | 离线农历节日日期换算 | [lunar-typescript](https://github.com/6tail/lunar-typescript)、[MIT 许可](apps/web/public/licenses/lunar-typescript/LICENSE.txt) |
 | fflate | 本地 ZIP/GZIP 解压，用于资源包和 Litematic | [fflate](https://github.com/101arrowz/fflate) |
 | Lucide | 界面图标 | [Lucide](https://github.com/lucide-icons/lucide) |
 | Vite、Vitest、Playwright | 构建、单元测试和浏览器交互验证 | [Vite](https://github.com/vitejs/vite)、[Vitest](https://github.com/vitest-dev/vitest)、[Playwright](https://github.com/microsoft/playwright) |

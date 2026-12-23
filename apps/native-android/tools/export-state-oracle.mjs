@@ -8,7 +8,11 @@ import assert from 'node:assert/strict';
 process.on('uncaughtException',error=>{console.error(String(error.stack??error).split('\n').filter(line=>line.length<1200).join('\n'));process.exit(1);});
 
 const root=fileURLToPath(new URL('../../../',import.meta.url));
-const code=buildSync({entryPoints:[path.join(root,'packages/domain/src/index.ts')],bundle:true,write:false,platform:'node',format:'esm'}).outputFiles[0].text;
+const bundle=buildSync({
+  absWorkingDir:root,entryPoints:['packages/domain/src/index.ts'],
+  bundle:true,write:false,platform:'node',format:'esm',metafile:true,
+});
+const code=bundle.outputFiles[0].text;
 const {createInitialState,execute,parseDomainState,holidaysForYear}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const canonical=v=>v===null||typeof v!=='object'?JSON.stringify(v):Array.isArray(v)?'['+v.map(canonical).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}';
@@ -163,7 +167,12 @@ for(const year of [100,999,1000,1582,1900,1960,2000,...Array.from({length:18},(_
 const sourceHashes={};
 for(const file of readdirSync(path.join(root,'packages/domain/src')).filter(f=>f.endsWith('.ts'))){const name='packages/domain/src/'+file;sourceHashes[name]=hash(readFileSync(path.join(root,name)));}
 sourceHashes['apps/native-android/tools/export-state-oracle.mjs']=hash(readFileSync(fileURLToPath(import.meta.url)));
-for(const name of ['package-lock.json','node_modules/lunar-typescript/dist/index.mjs'])sourceHashes[name]=hash(readFileSync(path.join(root,name)));
+// Follow the runtime files that esbuild actually bundled, even if the package moves its entry point.
+const lunarInputs=Object.keys(bundle.metafile.inputs).filter(name=>name.startsWith('node_modules/lunar-typescript/'));
+assert(lunarInputs.length>0,'Expected lunar-typescript in the domain bundle');
+for(const name of ['package-lock.json','node_modules/lunar-typescript/package.json',...lunarInputs]){
+  sourceHashes[name]=hash(readFileSync(path.join(root,name)));
+}
 const output=process.argv[2];assert(output,'Pass generated output directory');mkdirSync(output,{recursive:true});
 writeFileSync(path.join(output,'state-oracle.json'),JSON.stringify({schema:1,sourceHashes,cases,holidayDates,holidayErrors,states}));
 console.log(JSON.stringify({cases:cases.length,valid:cases.filter(c=>c.ok).length,holidayDates:holidayDates.length,holidayErrors,sources:Object.keys(sourceHashes).length}));
