@@ -87,8 +87,7 @@ import kotlin.math.*
                         }
                     }
                 }
-                val openSandbox = LocalOpenSandboxPlanner.current
-                if(settlement)NativeIconAction(ui.text("聚落规划"),"map",{ if(openSandbox!=null) openSandbox() else planning=true },enabled=!s.busy&&s.planId==null)
+                if(settlement)NativeIconAction(ui.text("聚落规划"),"map",{ planning=true },enabled=!s.busy&&s.planId==null)
                 NativeIconAction(ui.text("新增任务"),"plus",onCreate,enabled=!s.busy&&s.planId==null)
                 if(current!=null){
                     val details=workspace?.projects?.find{it.id==current.id}
@@ -295,7 +294,7 @@ import kotlin.math.*
                         PixelGlyph("cube",Modifier.size(15.dp),colors.primary)
                         val label=if(otherBanked>0)ui.text("习惯「{0}」已暂存 {1} 轮，选择下一栋",awaiting.title,otherBanked)
                             else ui.text("习惯「{0}」已落成，选择下一栋",awaiting.title)
-                        NativeText(label,NativeTextRole.CAPTION,Modifier.weight(1f),color=colors.onSurface,maxLines=1)
+                        NativeText(label,NativeTextRole.CAPTION,Modifier.weight(1f),color=colors.onSurface,maxLines=2)
                         NativeText(ui.text("选择蓝图"),NativeTextRole.CAPTION,color=colors.primary,accent=true)
                     }
                 }

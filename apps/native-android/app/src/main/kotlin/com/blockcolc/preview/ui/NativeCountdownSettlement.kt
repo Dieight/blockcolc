@@ -49,7 +49,7 @@ internal fun trophyPalette(tier: String, dark: Boolean): TrophyPalette = when (t
         shade = Color(0xff9c7624),
         rim = Color(0xfffff5d6),
         base = Color(0xff4a3a22),
-        aura = if (dark) Color(0xfff3d078) else Color(0xffb58724),
+        aura = if (dark) Color(0xfff3d078) else Color(0xff825e12),
         label = "灿金穹顶杯",
     )
     "silver" -> TrophyPalette(
@@ -227,15 +227,18 @@ private fun DrawScope.drawTrophyCeremonyBackdrop(elapsedMs: Long, aura: Color, r
         }
     }
 
-    // 2. Slow shimmering pixel sparks drifting upward around the pedestal
-    for (i in 0 until 20) {
-        val phase = ((sec * 0.42 + i * 0.173) % 1.0).toFloat()
-        val spread = ((i * 73 + 17) % 100) / 100f - 0.5f
-        val x = floor((cx + spread * size.width * 0.78f + sin(sec * 1.4 + i).toFloat() * 6f * unit) / unit) * unit
-        val y = floor((size.height * (0.64f - phase * 0.56f)) / unit) * unit
-        val env = sin(phase * PI).toFloat().coerceIn(0f, 1f)
-        val s = (if (i % 3 == 0) 3.5f else 2.2f) * unit
-        drawRect((if (i % 2 == 0) rim else aura).copy(alpha = env * 0.72f), Offset(x, y), Size(s, s))
+    // 2. Slow shimmering pixel sparks drifting upward around the pedestal, gently fading out before 6s
+    val tailFade = if (sec < 4.6) 1f else ((6.0 - sec) / 1.4).toFloat().coerceIn(0f, 1f)
+    if (tailFade > 0.01f) {
+        for (i in 0 until 20) {
+            val phase = ((sec * 0.42 + i * 0.173) % 1.0).toFloat()
+            val spread = ((i * 73 + 17) % 100) / 100f - 0.5f
+            val x = floor((cx + spread * size.width * 0.78f + sin(sec * 1.4 + i).toFloat() * 6f * unit) / unit) * unit
+            val y = floor((size.height * (0.64f - phase * 0.56f)) / unit) * unit
+            val env = sin(phase * PI).toFloat().coerceIn(0f, 1f) * tailFade
+            val s = (if (i % 3 == 0) 3.5f else 2.2f) * unit
+            drawRect((if (i % 2 == 0) rim else aura).copy(alpha = env * 0.72f), Offset(x, y), Size(s, s))
+        }
     }
 }
 
@@ -269,9 +272,13 @@ private fun formatStageDuration(ms: Long, ui: NativeUi): String {
     val view = LocalView.current
 
     val activeId = replayTrophy?.id ?: countdown?.id ?: return
-    var claimedTrophy by remember(activeId) { mutableStateOf(replayTrophy) }
-    var stage by remember(activeId) { mutableStateOf(if (replayTrophy != null) "ceremony" else "summary") }
-    val preview = remember(workspace, countdown, activeId) {
+    val persistedTrophy = workspace.countdownTrophies.firstOrNull { it.id == activeId }
+    var claimedTrophy by remember(activeId, persistedTrophy) { mutableStateOf(replayTrophy ?: persistedTrophy) }
+    var stage by androidx.compose.runtime.saveable.rememberSaveable(activeId) {
+        mutableStateOf(if (replayTrophy != null) "ceremony" else "summary")
+    }
+    val detailsReady = replayTrophy != null || stage == "ceremony" || workspace.details == com.blockcolc.presentation.WorkspaceDetails.READY
+    val preview = remember(workspace, countdown, activeId, workspace.details) {
         replayTrophy ?: countdown?.let {
             CountdownStageSummary.compute(workspace, it, com.blockcolc.domain.DomainTime.format(System.currentTimeMillis()))
         }
@@ -311,19 +318,32 @@ private fun formatStageDuration(ms: Long, ui: NativeUi): String {
 
     Dialog(
         onDismissRequest = { if (!save.busy) onClose() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = !save.busy),
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = !save.busy, decorFitsSystemWindows = false),
     ) {
+        NativeWindowAppearance()
         Box(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = if (dark) 0.72f else 0.50f))
-                .padding(horizontal = 20.dp, vertical = 28.dp),
+                .clickable(
+                    enabled = !save.busy,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClose,
+                )
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 20.dp, vertical = 20.dp),
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 Modifier
                     .widthIn(max = 420.dp)
                     .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
                     .testTag("countdown-settlement-dialog")
                     .border(1.5.dp, pal.aura.copy(alpha = 0.72f))
                     .background(colors.background),
@@ -446,13 +466,16 @@ private fun formatStageDuration(ms: Long, ui: NativeUi): String {
                     }
 
                     NativeRequestError(save)
+                    if (!detailsReady) {
+                        NativeHistoryDetailsStatus(s, runtime)
+                    }
 
                     if (stage == "summary") {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             NativeAction(
                                 ui.text("暂不结算"),
                                 onClose,
-                                Modifier.weight(1f),
+                                Modifier.weight(1f).fillMaxHeight(),
                                 icon = "close",
                                 primary = false,
                                 enabled = !save.busy,
@@ -464,20 +487,20 @@ private fun formatStageDuration(ms: Long, ui: NativeUi): String {
                                         runtime.dispatch(WorkspaceMutation.SettleCountdown(preview), req)
                                     }
                                 },
-                                Modifier.weight(1.4f).testTag("claim-countdown-trophy"),
+                                Modifier.weight(1.4f).fillMaxHeight().testTag("claim-countdown-trophy"),
                                 pending = save.busy,
-                                enabled = !s.busy,
+                                enabled = !s.busy && detailsReady,
                                 icon = "trophy",
                                 primary = true,
                             )
                         }
                     } else {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (replayTrophy == null) {
                                 NativeAction(
                                     ui.text("开启新倒计时"),
                                     { onClose(); onSetNext() },
-                                    Modifier.weight(1.25f),
+                                    Modifier.weight(1.25f).fillMaxHeight(),
                                     icon = "plus",
                                     primary = false,
                                 )
@@ -485,7 +508,7 @@ private fun formatStageDuration(ms: Long, ui: NativeUi): String {
                             NativeAction(
                                 ui.text("关闭"),
                                 onClose,
-                                Modifier.weight(1f),
+                                Modifier.weight(1f).fillMaxHeight(),
                                 icon = "close",
                                 primary = true,
                             )
@@ -515,10 +538,11 @@ private fun formatStageDuration(ms: Long, ui: NativeUi): String {
     val workspace = s.workspace ?: return
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < .5f
-    var selected by remember { mutableStateOf<CountdownTrophyItem?>(null) }
+    var selectedId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val trophies = remember(workspace.countdownTrophies) {
         workspace.countdownTrophies.sortedByDescending { it.settledAt }
     }
+    val selected = selectedId?.let { id -> trophies.firstOrNull { it.id == id } }
 
     NativeSheet(Unit.takeIf { open }, { ui.text("倒计时奖杯柜") }, onClose, initiallyExpanded = true, contentSpacing = 12.dp) {
         if (trophies.isEmpty()) {
@@ -537,6 +561,46 @@ private fun formatStageDuration(ms: Long, ui: NativeUi): String {
                 )
             }
         } else {
+            val totalDurationMs = trophies.sumOf { it.durationMs }
+            val totalBuildings = trophies.sumOf { it.buildingsCount + it.habitBuildingsCount }
+            val tierOrder = listOf("gold" to "金", "silver" to "银", "bronze" to "铜", "stone" to "石")
+            val tierCounts = tierOrder.mapNotNull { (tier, shortLabel) ->
+                val count = trophies.count { it.tier == tier }
+                if (count > 0) Triple(tier, shortLabel, count) else null
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, colors.outlineVariant)
+                    .background(colors.surface.copy(alpha = 0.85f))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .testTag("trophy-cabinet-summary"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    LedgerMetric(ui.text("累计奖杯"), "${trophies.size}", colors.primary, Modifier.weight(0.9f))
+                    LedgerMetric(ui.text("阶段总投入"), formatStageDuration(totalDurationMs, ui), colors.onBackground, Modifier.weight(1.2f))
+                    LedgerMetric(ui.text("落成建筑"), "${totalBuildings} ${ui.text("栋")}", colors.onBackground, Modifier.weight(0.9f))
+                }
+                if (tierCounts.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        for ((tier, shortLabel, count) in tierCounts) {
+                            val pal = trophyPalette(tier, dark)
+                            Row(
+                                Modifier
+                                    .border(1.dp, pal.aura.copy(alpha = 0.55f))
+                                    .background(pal.base.copy(alpha = if (dark) 0.30f else 0.10f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                NativeText(ui.text(shortLabel), NativeTextRole.CAPTION, color = pal.aura, accent = true)
+                                NativeText("×$count", NativeTextRole.CAPTION, color = colors.onBackground)
+                            }
+                        }
+                    }
+                }
+            }
             trophies.forEachIndexed { idx, trophy ->
                 if (idx > 0) NativeSeparator()
                 val pal = trophyPalette(trophy.tier, dark)
@@ -544,7 +608,7 @@ private fun formatStageDuration(ms: Long, ui: NativeUi): String {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable(role = Role.Button, interactionSource = interaction, indication = null) { selected = trophy }
+                        .clickable(role = Role.Button, interactionSource = interaction, indication = null) { selectedId = trophy.id }
                         .nativePressMotion(interaction)
                         .padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -563,7 +627,7 @@ private fun formatStageDuration(ms: Long, ui: NativeUi): String {
                         }
                         NativeText("${trophy.startDate.replace('-', '.')} — ${trophy.endDate.replace('-', '.')}", NativeTextRole.CAPTION, color = colors.onSurfaceVariant)
                         NativeText(
-                            "${formatStageDuration(trophy.durationMs, ui)} · ${trophy.completedRounds} ${ui.text("轮")} · ${trophy.buildingsCount + trophy.habitBuildingsCount} ${ui.text("栋")}",
+                            "${formatStageDuration(trophy.durationMs, ui)} · ${ui.rounds(trophy.completedRounds)} · ${trophy.buildingsCount + trophy.habitBuildingsCount} ${ui.text("栋")}",
                             NativeTextRole.CAPTION,
                             color = colors.onBackground.copy(alpha = 0.85f),
                         )
@@ -580,7 +644,7 @@ private fun formatStageDuration(ms: Long, ui: NativeUi): String {
             replayTrophy = trophy,
             s = s,
             runtime = runtime,
-            onClose = { selected = null },
+            onClose = { selectedId = null },
         )
     }
 }

@@ -60,8 +60,9 @@ import kotlinx.coroutines.delay
 ){
     val ui=LocalNativeUi.current
     val reduce=ui.reduceMotion
-    val colors=MaterialTheme.colorScheme
-    val dark=colors.background.luminance()<.5f
+    val glassLightInk=LocalNativeGlassLightInk.current
+    val colors=MaterialTheme.colorScheme.readingSurface(glassLightInk)
+    val dark=glassLightInk?:(colors.background.luminance()<.5f)
     val context=LocalContext.current
     val view=LocalView.current
     val interaction=remember{MutableInteractionSource()}

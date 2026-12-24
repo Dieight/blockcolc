@@ -78,6 +78,8 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
     sandboxPanMode: Boolean = false,
     sandboxDraftPlan: SettlementPlan? = null,
     sandboxOverlay: PlannerOverlaySpec? = null,
+    sandboxFocusSerial: Int = 0,
+    sandboxFocusPoint: Pair<Double, Double>? = null,
     onSandboxTap: ((Int, Int, String?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -108,6 +110,12 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
             panMode = sandboxPanMode,
             onTap = { gx, gz, hit -> sandboxTapCallback?.invoke(gx, gz, hit) },
         )
+    }
+    LaunchedEffect(owner, sandboxMode, sandboxFocusSerial) {
+        val pt = sandboxFocusPoint
+        if (sandboxMode && sandboxFocusSerial > 0 && pt != null) {
+            owner.focusPlannerPoint(pt.first, pt.second)
+        }
     }
     LaunchedEffect(owner, harbour.first, sandboxMode, sandboxOverlay) {
         if (harbour.first >= 0L) {

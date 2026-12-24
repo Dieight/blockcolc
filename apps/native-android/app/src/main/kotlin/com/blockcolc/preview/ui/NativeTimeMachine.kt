@@ -47,8 +47,10 @@ import kotlin.math.*
             (completion ?: completionDay ?: book.today).coerceIn(it.born,book.today)
         }
         val byId=remember(archives){archives.associateBy { it.id }}
-        NativeAlbumPanel(book,s.blueprints,day ?: LocalDate.parse(first).toEpochDay(),
-            day ?: LocalDate.parse(last).toEpochDay(),focusIndex=plot?.index,
+        val d1=LocalDate.parse(first).toEpochDay()
+        val d2=LocalDate.parse(last).toEpochDay()
+        NativeAlbumPanel(book,s.blueprints,day ?: minOf(d1,d2),
+            day ?: maxOf(d1,d2),focusIndex=plot?.index,
             archives=byId,onArchive=onArchive)
     }
 }
@@ -92,12 +94,12 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
     val minDay=book.beginning
     val maxDay=book.today
     val range=start<end && end>=minDay
-    var day by rememberSaveable { mutableLongStateOf(end.coerceIn(minDay,maxDay)) }
-    var highlight by rememberSaveable { mutableStateOf(range) }
+    var day by rememberSaveable(start,end,focusIndex) { mutableLongStateOf(end.coerceIn(minDay,maxDay)) }
+    var highlight by rememberSaveable(start,end,focusIndex) { mutableStateOf(range) }
     var angle by rememberSaveable { mutableIntStateOf(0) }
     var sky by rememberSaveable { mutableStateOf(AlbumSky.CLEAR) }
-    var selected by rememberSaveable { mutableStateOf(focusIndex) }
-    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    var selected by rememberSaveable(start,end,focusIndex) { mutableStateOf(focusIndex) }
+    var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var playing by remember { mutableStateOf(false) }
     var fraction by remember { mutableFloatStateOf(0f) }
@@ -194,11 +196,34 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
                     val index=picked?.let{book.plots.getOrNull(it)?.index}
                     selected=if(selected==index)null else index
                 }}
-                .pointerInput(album){detectTransformGestures { _,delta,ratio,_->
-                    zoom=(zoom*ratio).coerceIn(1f,4f)
-                    val bound=(zoom-1)*.5f
-                    pan=Offset((pan.x+delta.x/size.width).coerceIn(-bound,bound),(pan.y+delta.y/size.height).coerceIn(-bound,bound))
-                }}
+                .pointerInput(album){
+                    // Allow vertical sheet scrolling with 1 finger when zoom == 1f; claim pan only when zoomed or multi-touch pinching.
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val active = event.changes.filter { it.pressed }
+                            if (active.size >= 2) {
+                                val p0 = active[0].position; val p1 = active[1].position
+                                val prev0 = active[0].previousPosition; val prev1 = active[1].previousPosition
+                                val prevDist = (prev0 - prev1).getDistance()
+                                val curDist = (p0 - p1).getDistance()
+                                val ratio = if (prevDist > 1f) curDist / prevDist else 1f
+                                val delta = ((p0 + p1) * 0.5f) - ((prev0 + prev1) * 0.5f)
+                                zoom = (zoom * ratio).coerceIn(1f, 4f)
+                                val bound = (zoom - 1f) * .5f
+                                pan = Offset((pan.x + delta.x / size.width).coerceIn(-bound, bound), (pan.y + delta.y / size.height).coerceIn(-bound, bound))
+                                active.forEach { it.consume() }
+                            } else if (active.size == 1 && zoom > 1.01f) {
+                                val delta = active[0].position - active[0].previousPosition
+                                if (delta != Offset.Zero) {
+                                    val bound = (zoom - 1f) * .5f
+                                    pan = Offset((pan.x + delta.x / size.width).coerceIn(-bound, bound), (pan.y + delta.y / size.height).coerceIn(-bound, bound))
+                                    active[0].consume()
+                                }
+                            }
+                        }
+                    }
+                }
             if(picture==null)Box(surface,contentAlignment=Alignment.Center){NativeBusy(Modifier.size(28.dp))}
             else Canvas(surface.semantics { contentDescription=imageLabel;role=Role.Image }) {
                 val frame=still?.frame ?: return@Canvas
@@ -266,9 +291,11 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
     }
     if(focus!=null&&!playing){
             val events=focus.days.filter{it.date in (from?:visible)..visible}
-            val subjects=events.flatMap{it.subjects}.distinct().joinToString(" · ")
-            val work=formatDuration(events.sumOf{it.durationMs})
-            NativeText(listOf(work,subjects).filter{it.isNotBlank()}.joinToString("  ·  "),NativeTextRole.CAPTION,maxLines=4)
+            if(events.isNotEmpty()){
+                val subjects=events.flatMap{it.subjects}.distinct().joinToString(" · ")
+                val work=formatDuration(events.sumOf{it.durationMs})
+                NativeText(listOf(work,subjects).filter{it.isNotBlank()}.joinToString("  ·  "),NativeTextRole.CAPTION,maxLines=4)
+            }
     } else if(landscape) NativeText(imageLabel,NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
     if(book.incomplete)NativeText(ui.text("部分旧进度只在有记录的日期显示。"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
     NativeSegments(AlbumSky.entries.map{it to ui.text(when(it){

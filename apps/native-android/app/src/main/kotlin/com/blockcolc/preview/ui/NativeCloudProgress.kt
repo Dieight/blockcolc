@@ -51,16 +51,31 @@ private fun byteLabel(value: Long) = when {
         if (progress.size == null) cloudText("已接收 ${byteLabel(n)}", "Received ${byteLabel(n)}")
         else "${byteLabel(n)} / ${byteLabel(progress.size)}"
     }
+    val track = if (onError) fill.copy(alpha = .28f) else colors.outlineVariant
     Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Only announce stage changes; byte counters update up to ten times a second.
-        Text(title, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.bodyMedium, color = textColor)
+        // Keep stage title and numeric byte/count readout on a single stable header row to prevent vertical jitter.
         val label = listOfNotNull(count, bytes).joinToString(" · ")
-        if (label.isNotEmpty()) Text(label, style = MaterialTheme.typography.bodySmall, color = textColor)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                title,
+                Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+                color = textColor,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            if (label.isNotEmpty()) {
+                NativeText(label, NativeTextRole.CAPTION, color = textColor, accent = true, maxLines = 1)
+            }
+        }
         val fraction = progress.fraction
         val bar = Modifier.testTag("cloud-sync-progress").semantics { contentDescription = title }
-        if (fraction == null) UnknownCloudProgress(bar, fill, if (onError) fill.copy(alpha = .25f) else colors.outlineVariant)
-        else FormalProgress((fraction * 10000).toInt(), max = 10000, modifier = bar, height = 8.dp, fill = fill, spacing = 3.dp)
+        if (fraction == null) UnknownCloudProgress(bar, fill, track)
+        else FormalProgress((fraction * 10000).toInt(), max = 10000, modifier = bar, height = 8.dp, fill = fill, spacing = 3.dp, track = track)
     }
 }
 

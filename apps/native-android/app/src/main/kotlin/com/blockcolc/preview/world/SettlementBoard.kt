@@ -30,7 +30,13 @@ internal data class SettlementBoard(
         if (plan.sites.any { (index, pin) -> index != except && x==pin.x && z==pin.z }) return false
         return plots.none { it.plot.index != except && conflict(it.x,it.z,it.width,it.depth) } &&
             plan.lots.none { it != claim && conflict(it.x,it.z,it.size.toDouble(),it.size.toDouble()) } &&
-            (hub || plan.plaza?.let { !conflict(it.first,it.second,5.0,5.0) } != false)
+            (hub || (
+                plan.plaza?.let { !conflict(it.first,it.second,5.0,5.0) } != false &&
+                plan.roadNodes.none { node ->
+                    val sz = if (node.kind == "plaza") 5.0 else 3.0
+                    conflict(node.x, node.z, sz, sz)
+                }
+            ))
     }
 
     fun canPlace(plot:BoardPlot, site:PlotSite):Boolean {

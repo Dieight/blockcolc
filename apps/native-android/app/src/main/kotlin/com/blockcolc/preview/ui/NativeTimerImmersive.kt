@@ -73,8 +73,8 @@ import kotlinx.coroutines.launch
     val currentClock by rememberUpdatedState(clockNow)
 
     val page = LocalGlassFriends.current?.takeIf { it.state.visible && timer.surface != TimerSurface.FOCUS }
-    val surface = Modifier.fillMaxSize().windowInsetsPadding(focusInsets).then(panelMotion)
-        .padding(horizontal = 20.dp, vertical = 16.dp)
+    val glassSurface = Modifier.fillMaxSize().windowInsetsPadding(focusInsets).then(panelMotion)
+    val surface = glassSurface.padding(horizontal = 20.dp, vertical = 16.dp)
     // Keep the actual clock draft, pager and scroll position alive. Unplaced
     // content receives neither touches nor accessibility focus behind the page.
     val hidden = if (page == null) Modifier else Modifier.clearAndSetSemantics {}.layout { child, constraints ->
@@ -93,6 +93,14 @@ import kotlinx.coroutines.launch
                 }
             }
             val pager = rememberPagerState(initialPage = pages.indexOf("clock"), pageCount = { pages.size })
+            var activePageKey by rememberSaveable { mutableStateOf("clock") }
+            LaunchedEffect(pager.settledPage, pages) {
+                pages.getOrNull(pager.settledPage)?.let { activePageKey = it }
+            }
+            LaunchedEffect(pages) {
+                val targetIndex = pages.indexOf(activePageKey).takeIf { it >= 0 } ?: pages.indexOf("clock").coerceAtLeast(0)
+                if (pager.currentPage != targetIndex) pager.scrollToPage(targetIndex)
+            }
             val pagerScope = rememberCoroutineScope()
             Column(Modifier.fillMaxSize()) {
                 HorizontalPager(
@@ -162,10 +170,10 @@ import kotlinx.coroutines.launch
                                 )
                             },
                             controls = {
-                                Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
+                                Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
                                     if (waitingHabit != null) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            FormalTextAction(ui.text("选择下一栋建筑"), "cube", { onNextBlueprint(waitingHabit.id) }, enabled = !s.busy)
+                                            FormalTextAction(ui.text("选择下一栋建筑"), "cube", { onNextBlueprint(waitingHabit.id) }, Modifier.weight(1f, fill = false), enabled = !s.busy)
                                             if (revealed) NativeIconAction(ui.text("返回普通模式"), "expand", { onMinimal(false) })
                                         }
                                     } else if (pendingHabit != null) {
@@ -173,7 +181,7 @@ import kotlinx.coroutines.launch
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             val label = if (pendingBanked > 0) ui.text("为「{0}」选下一栋（+{1}轮）", pendingHabit.title, pendingBanked)
                                                 else ui.text("为「{0}」选下一栋", pendingHabit.title)
-                                            FormalTextAction(label, "cube", { onNextBlueprint(pendingHabit.id) }, enabled = !s.busy)
+                                            FormalTextAction(label, "cube", { onNextBlueprint(pendingHabit.id) }, Modifier.weight(1f, fill = false), enabled = !s.busy)
                                             if (revealed) NativeIconAction(ui.text("返回普通模式"), "expand", { onMinimal(false) })
                                         }
                                     } else if (revealed) {
@@ -186,7 +194,9 @@ import kotlinx.coroutines.launch
                 }
                 NativePagerDots(pages.size, pager.currentPage, goalReached = goalComplete)
             }
-            s.workspace?.let { Box(Modifier.align(Alignment.TopEnd)) { NativeOccasionEmblems(it.today, 0, it.settings.birthday) } }
+            if (pages.getOrNull(pager.currentPage) == "clock") {
+                s.workspace?.let { Box(Modifier.align(Alignment.TopEnd)) { NativeOccasionEmblems(it.today, 0, it.settings.birthday) } }
+            }
         } else {
             // Exact 3-slot running focus layout without progress bar.
             val currentBegin by rememberUpdatedState(onBegin)
@@ -240,9 +250,13 @@ import kotlinx.coroutines.launch
         }
     }
     if (page != null) {
-        GlassFriendPage(page, surface, clock = runningClock.takeIf {
-            timer.surface in setOf(TimerSurface.FOCUS, TimerSurface.REST, TimerSurface.WAITING)
-        })
+        val labelledClock = when (timer.surface) {
+            TimerSurface.REST -> cloudText("休息 $runningClock", "Rest $runningClock")
+            TimerSurface.WAITING -> cloudText("待续 $runningClock", "Next $runningClock")
+            TimerSurface.FOCUS -> runningClock
+            else -> null
+        }
+        GlassFriendPage(page, glassSurface, clock = labelledClock)
     }
 }
 

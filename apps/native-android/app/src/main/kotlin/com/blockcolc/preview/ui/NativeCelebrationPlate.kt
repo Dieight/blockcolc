@@ -136,29 +136,29 @@ internal fun plaqueDragAlpha(unfold: Float, dragPx: Float, swipeThresholdPx: Flo
         val accentInk = when {
             goal && onGlass -> gildedLiveGlassInk(lightInk, liveGlass)
             goal -> NativePalette.goalText(dark)
-            achievement && onGlass -> if (lightInk || liveGlass) NativePalette.achievementGlassInk(true) else NativePalette.achievementGlassInk(false)
+            achievement && onGlass -> NativePalette.achievementGlassInk(lightInk)
             achievement -> NativePalette.achievementInk(dark)
             onGlass -> if (lightInk) Color(0xff84e0a8) else Color(0xff256244)
             else -> colors.primary
         }
         val frameBorder = when {
-            goal && onGlass -> NativePalette.goalGlassBorder(lightInk || liveGlass)
+            goal && onGlass -> NativePalette.goalGlassBorder(lightInk)
             goal -> NativePalette.goalBorder(dark)
-            achievement && onGlass -> NativePalette.achievementGlassBorder(lightInk || liveGlass)
+            achievement && onGlass -> NativePalette.achievementGlassBorder(lightInk)
             achievement -> NativePalette.achievementBorder(dark)
             onGlass -> if (lightInk) Color(0x52ffffff) else Color(0x44151715)
             else -> colors.outlineVariant
         }
         val bracketColor = when {
-            goal -> if (onGlass && (lightInk || liveGlass)) NativePalette.goalGoldBright(true) else NativePalette.goalGoldDeep(dark)
-            achievement -> if (onGlass && (lightInk || liveGlass)) NativePalette.achievementBright(true) else NativePalette.achievementDeep(dark)
+            goal -> if (onGlass && lightInk) NativePalette.goalGoldBright(true) else NativePalette.goalGoldDeep(dark)
+            achievement -> if (onGlass && lightInk) NativePalette.achievementBright(true) else NativePalette.achievementDeep(dark)
             else -> accentInk
         }
-        val starStudColor = if (onGlass && (lightInk || liveGlass)) NativePalette.goalGoldBright(true) else NativePalette.goalGoldDeep(dark)
+        val starStudColor = if (onGlass && lightInk) NativePalette.goalGoldBright(true) else NativePalette.goalGoldDeep(dark)
         val badgeBg = when {
-            goal && onGlass -> NativePalette.goalGlassTint(lightInk || liveGlass)
+            goal && onGlass -> NativePalette.goalGlassTint(lightInk)
             goal -> NativePalette.goalTint(dark)
-            achievement && onGlass -> NativePalette.achievementGlassTint(lightInk || liveGlass)
+            achievement && onGlass -> NativePalette.achievementGlassTint(lightInk)
             achievement -> NativePalette.achievementTint(dark)
             onGlass -> accentInk.copy(alpha = if (lightInk) 0.16f else 0.10f)
             else -> colors.primary.copy(alpha = if (dark) 0.16f else 0.10f)

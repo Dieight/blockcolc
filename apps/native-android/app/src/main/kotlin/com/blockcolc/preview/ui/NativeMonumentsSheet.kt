@@ -230,9 +230,10 @@ private data class MonumentEntry(
                 Spacer(Modifier.height(12.dp))
             }
 
-            val visible = remember(allEntries, filter) {
+            val activeFilter = if (hasFinite && hasHabit) filter else "all"
+            val visible = remember(allEntries, activeFilter) {
                 allEntries.filter {
-                    when (filter) {
+                    when (activeFilter) {
                         "finite" -> it.archive.cycleNumber == null
                         "habit" -> it.archive.cycleNumber != null
                         else -> true
@@ -512,8 +513,10 @@ private data class MonumentEntry(
                         val usable = (size.width - gap * (positiveTasks.size - 1)).coerceAtLeast(1f)
                         var x = 0f
                         positiveTasks.forEachIndexed { i, task ->
+                            if (x >= size.width) return@forEachIndexed
                             val w = (usable * (task.durationMs.toFloat() / total.toFloat())).coerceAtLeast(2.dp.toPx())
-                            drawRect(ribbonPalette[i % ribbonPalette.size], Offset(x, 0f), Size(minOf(w, size.width - x), size.height))
+                            val drawW = minOf(w, size.width - x).coerceAtLeast(0f)
+                            if (drawW > 0f) drawRect(ribbonPalette[i % ribbonPalette.size], Offset(x, 0f), Size(drawW, size.height))
                             x += w + gap
                         }
                     }

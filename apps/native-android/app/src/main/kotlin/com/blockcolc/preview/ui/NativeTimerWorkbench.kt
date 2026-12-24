@@ -101,8 +101,14 @@ private val TIME_QUOTES = listOf(
             for (choice in s.choices) {
                 NativeText(choice.title, NativeTextRole.BODY)
                 if (choice.habit) {
+                    val banked = s.workspace?.projects?.find { it.id == choice.id }?.takeIf { it.awaitingBuilding }?.habitApplied ?: 0
                     if (choice.canStart) FormalTextAction(choice.title, "play", { onStartChoice(FocusDraft(choice.id, null, PlanMode.ROUNDS, DraftSchedule.Rounds(1))) }, enabled = !s.busy)
-                    else FormalTextAction(ui.text("选择下一栋建筑"), "cube", { onNextBlueprint(choice.id) }, enabled = !s.busy)
+                    else FormalTextAction(
+                        if (banked > 0) ui.text("已暂存 {0} 轮 · 选择下一栋", banked) else ui.text("选择下一栋建筑"),
+                        "cube",
+                        { onNextBlueprint(choice.id) },
+                        enabled = !s.busy,
+                    )
                 } else {
                     for (candidate in choice.tasks) {
                         FormalTextAction(candidate.title, "play", { onStartChoice(FocusDraft(choice.id, candidate.id, PlanMode.ROUNDS, DraftSchedule.Rounds(1))) }, enabled = !s.busy)
@@ -465,8 +471,8 @@ private val TIME_QUOTES = listOf(
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 val leftEyebrow = when {
-                    draftMode == PlanMode.MARATHON -> ui.text("按结束时间")
                     waitingHabit != null -> ui.text("当前建筑已落成")
+                    draftMode == PlanMode.MARATHON -> ui.text("按结束时间")
                     project.habit -> ui.text("习惯建筑")
                     else -> {
                         val totalSubs = projectRow?.tasks?.size ?: unfinishedTasks.size
@@ -477,9 +483,9 @@ private val TIME_QUOTES = listOf(
                 }
                 val bankedRounds = if (waitingHabit != null) details?.habitApplied ?: 0 else 0
                 val leftVal = when {
-                    draftMode == PlanMode.MARATHON -> ui.text("结束后统一分配")
                     waitingHabit != null && bankedRounds > 0 -> ui.text("已暂存 {0} 轮 · 选下一栋", bankedRounds)
                     waitingHabit != null -> ui.text("先选择下一栋建筑")
+                    draftMode == PlanMode.MARATHON -> ui.text("结束后统一分配")
                     project.habit -> s.blueprintNames[projectRow?.blueprint] ?: project.title
                     else -> task?.title ?: project.title
                 }
@@ -525,15 +531,16 @@ private val TIME_QUOTES = listOf(
                 var cdMotion by remember { mutableIntStateOf(0) }
                 var showNote by remember(nextNote) { mutableStateOf(false) }
                 val noteTitle = if (nextNote != null) ui.text("上次留言") else null
+                val canSettle = due && s.workspace?.countdown != null
                 Column(
                     Modifier
                         .weight(0.92f)
                         .fillMaxHeight()
-                        .clickable(role = Role.Button, onClickLabel = if (due) ui.text("结算倒计时") else noteTitle,
+                        .clickable(role = Role.Button, onClickLabel = if (canSettle) ui.text("结算倒计时") else noteTitle,
                             interactionSource = remember { MutableInteractionSource() }, indication = null) {
                             cdMotion++
                             if (cdMotion >= 3) discovery("egg-countdown-icon")
-                            if (due) settle() else showNote = nextNote != null
+                            if (canSettle) settle() else showNote = nextNote != null
                             NativeTactileAudio.tick(context, 1200f)
                         },
                     verticalArrangement = Arrangement.SpaceBetween,
@@ -541,9 +548,20 @@ private val TIME_QUOTES = listOf(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         NativeMotionGlyph("countdown", cdMotion, Modifier.size(12.dp), accentColor)
                         NativeText(ui.text("日期倒计时"), NativeTextRole.CAPTION, Modifier.weight(1f), color = colors.onSurfaceVariant, maxLines = 1)
-                        if (noteTitle != null) PixelGlyph("note", Modifier.size(16.dp).semantics {
-                            contentDescription = noteTitle
-                        }, colors.primary)
+                        if (noteTitle != null) {
+                            Box(
+                                Modifier
+                                    .size(28.dp)
+                                    .clickable(role = Role.Button, interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                        showNote = true
+                                        NativeTactileAudio.tick(context, 1140f)
+                                    }
+                                    .semantics { contentDescription = noteTitle },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                PixelGlyph("note", Modifier.size(16.dp), colors.primary)
+                            }
+                        }
                     }
                     Spacer(Modifier.height(3.dp))
                     Text(countdown.title.ifBlank { ui.text("目标日期") }, style = MaterialTheme.typography.bodyMedium, color = colors.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -596,7 +614,7 @@ private val TIME_QUOTES = listOf(
                     PixelGlyph("cube", Modifier.size(14.dp), colors.primary)
                     val bannerText = if (pendingBanked > 0) ui.text("习惯「{0}」已暂存 {1} 轮，选择下一栋", pendingHabit.title, pendingBanked)
                         else ui.text("习惯「{0}」已落成，选择下一栋", pendingHabit.title)
-                    NativeText(bannerText, NativeTextRole.CAPTION, Modifier.weight(1f), color = colors.onSurface, maxLines = 1)
+                    NativeText(bannerText, NativeTextRole.CAPTION, Modifier.weight(1f), color = colors.onSurface, maxLines = 2)
                     PixelGlyph("chevron", Modifier.size(12.dp).graphicsLayer { rotationZ = -90f }, colors.primary)
                 }
             }

@@ -36,9 +36,10 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
       var habit by rememberSaveable(entry.token){mutableStateOf(entry.nextHabit||entry.initialHabit)}
       var title by rememberSaveable(entry.token,stateSaver=TextFieldValue.Saver){mutableStateOf(TextFieldValue(ui.text("我的第一座工坊")))}
       var blueprint by rememberSaveable(entry.token){mutableStateOf(if(entry.nextHabit)"" else NativeBlueprintLibrary.DEFAULT_PROJECT_BLUEPRINT_ID)}
-      var choosingSite by rememberSaveable(entry.token) { mutableStateOf(false) }
-      var pinned by rememberSaveable(entry.token,blueprint,habit) { mutableStateOf<IntArray?>(null) }
-      val site = pinned?.let { com.blockcolc.domain.PlotSite(it[0],it[1],it[2]) }
+      val canChooseSite = s.preferences.worldDisplayMode != "single" && LocalSettlementReader.current != null
+      var choosingSite by rememberSaveable(entry.token, canChooseSite) { mutableStateOf(false) }
+      var pinned by rememberSaveable(entry.token,blueprint,habit,canChooseSite) { mutableStateOf<IntArray?>(null) }
+      val site = pinned?.takeIf { canChooseSite }?.let { com.blockcolc.domain.PlotSite(it[0],it[1],it[2],it.getOrElse(3){0}) }
       val defaultHabitRounds=s.preferences.habitTargetRounds.coerceIn(10,30)
       val inheritedHabitRounds=remember(entry.token,entry.nextHabit,entry.nextHabitProject,s.activeProject,s.workspace?.projects,defaultHabitRounds){
           val targetProjectId=entry.nextHabitProject?:s.activeProject
@@ -53,7 +54,7 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
           restore={values->values.chunked(4).map{SubtaskDraft(it[0] as String,TextFieldValue(it[1] as String,TextRange(it[2] as Int,it[3] as Int)))}})){
           mutableStateOf(listOf("确定目标","完成核心工作","检查并收尾").map{SubtaskDraft(UUID.randomUUID().toString(),TextFieldValue(ui.text(it)))})
       }
-      androidx.activity.compose.BackHandler(enabled=!request.busy,onBack=onClose)
+      androidx.activity.compose.BackHandler(enabled=true){if(!request.busy)onClose()}
       val valid=s.blueprints.items.any{it.id==blueprint&&it.selectable}&&(entry.nextHabit||title.text.isNotBlank())&&(habit||tasks.isNotEmpty()&&tasks.all{it.value.text.isNotBlank()})
       val formDetails:@Composable ColumnScope.()->Unit={
           if(!entry.nextHabit){
@@ -146,16 +147,25 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
           Column(verticalArrangement=Arrangement.spacedBy(NativeOptionSpacing)){
               Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                   NativeText(ui.text("选择建筑蓝图"),NativeTextRole.BODY,Modifier.weight(1f))
-                  FormalTextAction(if(site==null) ui.text("自动选址") else "(${site.x}, ${site.z}) · ${site.turns*90}°",
-                      "map",{ choosingSite=true },enabled=!request.busy&&blueprint.isNotEmpty())
+                  if(canChooseSite){
+                      val siteLabel=if(site==null) ui.text("自动选址") else buildString {
+                          append("(${site.x}, ${site.z}) · ${site.turns*90}°")
+                          if(site.elevation!=0) append(" · H${if(site.elevation>0)"+" else ""}${site.elevation}")
+                      }
+                      FormalTextAction(siteLabel,
+                          "map",{ choosingSite=true },enabled=!request.busy&&blueprint.isNotEmpty())
+                  }
               }
               val nextProjectRow=if(entry.nextHabit)s.projects.find{it.id==(entry.nextHabitProject?:s.activeProject)}else null
-              val lastBlueprintId=s.lastSelectedBlueprintId?:s.blueprints.lastUsedBlueprintId?:nextProjectRow?.blueprint
+              val lastBlueprintId=listOfNotNull(s.lastSelectedBlueprintId,s.blueprints.lastUsedBlueprintId,nextProjectRow?.blueprint)
+                  .firstOrNull{id->s.blueprints.items.any{it.id==id&&it.selectable}}
               NativeBlueprintPicker(s.blueprints,blueprint,!request.busy,previewHeight=if(layout.windowClass==NativeWindowClass.PHONE_LANDSCAPE)196.dp else 280.dp,lastSelectedId=lastBlueprintId){blueprint=it}
           }
       }
-      NativeVillagePlanner(choosingSite,s,runtime, NewBuildingSite(blueprint,habit,if(entry.nextHabit)entry.nextHabitProject?:s.activeProject else null,site),
-          onClose={choosingSite=false},onPick={ pinned=it?.let { p->intArrayOf(p.x,p.z,p.turns) }; choosingSite=false })
+      if(canChooseSite){
+          NativeVillagePlanner(choosingSite,s,runtime, NewBuildingSite(blueprint,habit,if(entry.nextHabit)entry.nextHabitProject?:s.activeProject else null,site),
+              onClose={choosingSite=false},onPick={ pinned=it?.let { p->intArrayOf(p.x,p.z,p.turns,p.elevation) }; choosingSite=false })
+      }
       Column(Modifier.fillMaxSize().background(colors.background).imePadding()){
         if(layout.useTwoPaneContent){
             Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.TopCenter){

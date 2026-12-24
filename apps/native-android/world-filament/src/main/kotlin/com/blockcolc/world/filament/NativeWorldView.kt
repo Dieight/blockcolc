@@ -220,6 +220,7 @@ class NativeWorldView(
     private var housePicks = NativeHousePicks.EMPTY
     @Volatile private var plannerMode = false
     @Volatile private var plannerPanMode = false
+    @Volatile private var plannerHeightSampler: ((Double, Double) -> Double?)? = null
     private var plannerGroundY = 0.5
     private var onPlannerTap: ((Int, Int, String?) -> Unit)? = null
     private var orbitTargets = emptyList<NativeOrbitTarget>()
@@ -858,6 +859,21 @@ class NativeWorldView(
         }
     }
 
+    fun setPlannerHeightSampler(sampler: ((Double, Double) -> Double?)?) {
+        plannerHeightSampler = sampler
+    }
+
+    fun focusPlannerPoint(x: Double, z: Double, y: Double? = null) {
+        render.post {
+            if (closed || failed || !generatedMode || !plannerMode) return@post
+            navigation?.focusPlannerPoint(x, z, y ?: target[1], !platformMotionAllowed())
+            invalidatePicks()
+            project()
+            cameraDirty = true
+            requestFrame()
+        }
+    }
+
     fun setPlannerMode(
         enabled: Boolean,
         panMode: Boolean = false,
@@ -1356,12 +1372,18 @@ class NativeWorldView(
         val window = NativeViewportWindow.clamped(viewportHeight, presentationTop, if (presentationHeight > 0) presentationHeight else viewportHeight)
         val ray = orbit.ray(x, window.localY(y), viewportWidth, window.height)
         if (plannerMode) {
-            val ground = orbit.intersectGround(x, window.localY(y), viewportWidth, window.height, plannerGroundY)
             val tapCallback = onPlannerTap
             val index = pickIndex
+            val sampler = plannerHeightSampler
+            val fallbackY = plannerGroundY
             pickFuture = pickWorker.submit {
                 try {
                     val hit = index.pick(ray)
+                    val ground = if (sampler != null) {
+                        NativeWorldNavigation.intersectTerrainRay(ray, sampler, fallbackY)
+                    } else {
+                        NativeWorldNavigation.intersectGroundRay(ray, fallbackY)
+                    }
                     render.post {
                         if (!closed && active && !failed && pickGate.accepts(ticket)) {
                             pickFuture = null

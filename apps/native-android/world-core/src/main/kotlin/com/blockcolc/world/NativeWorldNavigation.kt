@@ -210,13 +210,21 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         val nz=(target.z-rightZ*dx*scale+fwdZ*dy*scale).coerceIn(-116.0,116.0)
         target=BlockPoint(nx,target.y,nz)
     }
-    fun intersectGround(x:Double,y:Double,width:Int,height:Int,planeY:Double=0.5):BlockPoint? {
-        val r=ray(x,y,width,height)
-        if(abs(r.direction.y)<1e-4)return null
-        val t=(planeY-r.origin.y)/r.direction.y
-        if(!t.isFinite()||t<=0.0)return null
-        return BlockPoint(r.origin.x+r.direction.x*t,planeY,r.origin.z+r.direction.z*t)
+    fun focusPlannerPoint(x:Double,z:Double,y:Double=target.y,reduceMotion:Boolean=false){
+        if(interior!=null||!x.isFinite()||!z.isFinite()||!y.isFinite())return
+        val toTarget=BlockPoint(x.coerceIn(-116.0,116.0),y.coerceIn(-24.0,48.0),z.coerceIn(-116.0,116.0))
+        val fromTarget=target
+        val dist=distance.coerceIn(minimum,maximum)
+        if(reduceMotion||hypot(toTarget.x-fromTarget.x,toTarget.z-fromTarget.z)<0.25){
+            opening=null;target=toTarget;moveToDistance(dist)
+        } else {
+            opening=CameraTransition(fromTarget,toTarget,dist,dist,pitch,pitch,azimuth,azimuth,340_000_000L,arcLift=0.0,isOpening=false)
+        }
     }
+    fun intersectGround(x:Double,y:Double,width:Int,height:Int,planeY:Double=0.5):BlockPoint? =
+        intersectGroundRay(ray(x,y,width,height),planeY)
+    fun intersectTerrain(x:Double,y:Double,width:Int,height:Int,heightAt:(Double,Double)->Double?,fallbackY:Double=0.5):BlockPoint? =
+        intersectTerrainRay(ray(x,y,width,height),heightAt,fallbackY)
     fun drag(dx:Double,dy:Double){require(dx.isFinite()&&dy.isFinite());opening=null;if(interior!=null){interiorAzimuth+=dx*.006;interiorPitch=(interiorPitch+dy*.0045).coerceIn(-65*PI/180,68*PI/180);return};azimuth+=dx*.011;pitch=(pitch+dy*.0045).coerceIn(camera.minPitch,64*PI/180)}
     fun pinch(previous:Double,current:Double,centerDelta:Double=0.0){
         require(listOf(previous,current,centerDelta).all{it.isFinite()}&&previous>0&&current>0)
@@ -275,5 +283,52 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
         internal fun dot(a:BlockPoint,b:BlockPoint)=a.x*b.x+a.y*b.y+a.z*b.z
         internal fun cross(a:BlockPoint,b:BlockPoint)=BlockPoint(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x)
         internal fun unit(a:BlockPoint):BlockPoint {val n=sqrt(dot(a,a));require(n.isFinite()&&n>0);return BlockPoint(a.x/n,a.y/n,a.z/n)}
+        fun intersectGroundRay(r:NativePickRay,planeY:Double=0.5):BlockPoint? {
+            if(abs(r.direction.y)<1e-4)return null
+            val t=(planeY-r.origin.y)/r.direction.y
+            if(!t.isFinite()||t<=0.0)return null
+            return BlockPoint(r.origin.x+r.direction.x*t,planeY,r.origin.z+r.direction.z*t)
+        }
+        /** Thread-safe heightfield raycast against the live terrain surface table.
+         *  Eliminates flat-plane parallax on valley slopes, islands, and raised terrain. */
+        fun intersectTerrainRay(r:NativePickRay,heightAt:(Double,Double)->Double?,fallbackY:Double=0.5):BlockPoint? {
+            if(r.direction.y>=-1e-4)return intersectGroundRay(r,fallbackY)
+            val topY=48.0
+            val bottomY=-24.0
+            val tTop=((topY-r.origin.y)/r.direction.y).coerceIn(0.05,800.0)
+            val tBot=((bottomY-r.origin.y)/r.direction.y).coerceIn(0.05,800.0)
+            val tStart=min(tTop,tBot)
+            val tEnd=max(tTop,tBot)
+            if(!tStart.isFinite()||!tEnd.isFinite()||tEnd<=tStart)return intersectGroundRay(r,fallbackY)
+            val step=((tEnd-tStart)/192.0).coerceIn(0.45,1.25)
+            var prevT=tStart
+            var t=tStart
+            while(t<=tEnd+step*0.5){
+                val sampleT=min(t,tEnd)
+                val px=r.origin.x+r.direction.x*sampleT
+                val py=r.origin.y+r.direction.y*sampleT
+                val pz=r.origin.z+r.direction.z*sampleT
+                val gy=heightAt(px,pz)?:fallbackY
+                if(py<=gy){
+                    var lo=prevT;var hi=sampleT
+                    repeat(10){
+                        val mid=(lo+hi)*0.5
+                        val mx=r.origin.x+r.direction.x*mid
+                        val my=r.origin.y+r.direction.y*mid
+                        val mz=r.origin.z+r.direction.z*mid
+                        val mgy=heightAt(mx,mz)?:fallbackY
+                        if(my<=mgy)hi=mid else lo=mid
+                    }
+                    val hitX=r.origin.x+r.direction.x*hi
+                    val hitZ=r.origin.z+r.direction.z*hi
+                    val hitY=heightAt(hitX,hitZ)?:fallbackY
+                    return BlockPoint(hitX,hitY,hitZ)
+                }
+                prevT=sampleT
+                if(sampleT>=tEnd)break
+                t+=step
+            }
+            return intersectGroundRay(r,fallbackY)
+        }
     }
 }

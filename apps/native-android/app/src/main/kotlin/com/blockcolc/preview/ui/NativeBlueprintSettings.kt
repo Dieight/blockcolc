@@ -181,8 +181,33 @@ import com.blockcolc.world.importing.NativeLitematicLimits
 ){
     val ui=LocalNativeUi.current;val colors=MaterialTheme.colorScheme
     val entry=library.items.firstOrNull{it.id==selected&&it.selectable}
-    val effectiveLastId=lastSelectedId?:library.lastUsedBlueprintId
-    val lastEntry=remember(library.items,effectiveLastId){effectiveLastId?.let{id->library.items.firstOrNull{it.id==id&&it.selectable}}}
+    val lastEntry=remember(library.items,lastSelectedId,library.lastUsedBlueprintId){
+        listOfNotNull(lastSelectedId,library.lastUsedBlueprintId)
+            .firstNotNullOfOrNull{id->library.items.firstOrNull{it.id==id&&it.selectable}}
+    }
+    val effectiveLastId=lastEntry?.id
+    val sections=remember(library.items){library.selectableSections()}
+    var expandedKeys by rememberSaveable{
+        mutableStateOf(
+            sections.flatMap{s->
+                buildList{
+                    if(s.defaultExpanded)add(s.key)
+                    s.collections.filter{it.defaultExpanded}.forEach{add(it.key)}
+                }
+            }
+        )
+    }
+    fun expandParentsOf(blueprintId:String){
+        val toOpen=buildList{
+            for(sec in sections){
+                if(sec.items.any{it.id==blueprintId})add(sec.key)
+                for(col in sec.collections){
+                    if(col.items.any{it.id==blueprintId}){add(sec.key);add(col.key)}
+                }
+            }
+        }
+        if(toOpen.isNotEmpty())expandedKeys=(expandedKeys+toOpen).distinct()
+    }
     if(entry!=null){
         NativeBlueprintPreview(entry,previewHeight=previewHeight)
         val owned=library.ownedCount(entry.id)
@@ -194,6 +219,8 @@ import com.blockcolc.world.importing.NativeLitematicLimits
     if(lastEntry!=null){
         val lastName=if(lastEntry.localized)ui.text(lastEntry.displayName)else lastEntry.displayName
         val lastOwned=library.ownedCount(lastEntry.id)
+        val lastInProgress=library.inProgressCount(lastEntry.id)
+        val lastCountLabel=if(lastInProgress>0)ui.text("已有 {0} 栋（含 {1} 栋建造中）",lastOwned,lastInProgress)else ui.text("已有 {0} 栋",lastOwned)
         val chosen=lastEntry.id==selected
         Row(
             Modifier
@@ -201,7 +228,10 @@ import com.blockcolc.world.importing.NativeLitematicLimits
                 .testTag("blueprint-last-selected")
                 .border(1.dp,if(chosen)colors.primary else colors.outlineVariant)
                 .background(if(chosen)colors.surfaceVariant else colors.surfaceContainer)
-                .clickable(enabled=enabled,role=Role.Button){onSelect(lastEntry.id)}
+                .clickable(enabled=enabled,role=Role.Button){
+                    expandParentsOf(lastEntry.id)
+                    onSelect(lastEntry.id)
+                }
                 .padding(horizontal=12.dp,vertical=10.dp),
             verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(8.dp),
@@ -209,17 +239,20 @@ import com.blockcolc.world.importing.NativeLitematicLimits
             PixelGlyph("clock",Modifier.size(16.dp),if(chosen)colors.primary else colors.onSurfaceVariant)
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
                 NativeText(ui.text("上次选择：{0}",lastName),NativeTextRole.CAPTION,color=if(chosen)colors.primary else colors.onSurface,maxLines=1)
-                NativeText(ui.text("已有 {0} 栋",lastOwned),NativeTextRole.CAPTION,color=colors.onSurfaceVariant,maxLines=1)
+                NativeText(lastCountLabel,NativeTextRole.CAPTION,color=colors.onSurfaceVariant,maxLines=1)
             }
             NativeText(ui.text(if(chosen)"已选中"else"点击选中"),NativeTextRole.CAPTION,color=if(chosen)colors.primary else colors.onSurfaceVariant,accent=chosen)
         }
     }
-    val sections=remember(library.items){library.selectableSections()}
     Column{
         sections.forEachIndexed { index, section ->
             key(section.key) {
                 if (index > 0) NativeSeparator()
-                NativeBlueprintPickerSection(library, section, selected, effectiveLastId, enabled, onSelect)
+                NativeBlueprintPickerSection(
+                    library, section, selected, effectiveLastId, enabled, expandedKeys,
+                    onToggle = { key -> expandedKeys = if (key in expandedKeys) expandedKeys - key else expandedKeys + key },
+                    onSelect = onSelect,
+                )
             }
         }
     }
@@ -233,19 +266,21 @@ import com.blockcolc.world.importing.NativeLitematicLimits
     selected: String,
     lastSelectedId: String?,
     enabled: Boolean,
+    expandedKeys: List<String>,
+    onToggle: (String) -> Unit,
     onSelect: (String) -> Unit,
 ) {
     val ui = LocalNativeUi.current
     val items = section.items
-    var expanded by rememberSaveable(section.key) { mutableStateOf(section.defaultExpanded) }
-    NativeDisclosure(ui.text(section.label), expanded = expanded, onExpandedChange = { expanded = it },
+    val expanded = section.key in expandedKeys
+    NativeDisclosure(ui.text(section.label), expanded = expanded, onExpandedChange = { onToggle(section.key) },
         valueLabel = items.size.toString(), contentSpacing = 0.dp) {
         if (section.collections.isNotEmpty()) {
             Column(Modifier.padding(start = 12.dp)) {
                 section.collections.forEachIndexed { index, collection ->
                     key(collection.key) {
                         if (index > 0) NativeSeparator()
-                        NativeBlueprintPickerSection(library, collection, selected, lastSelectedId, enabled, onSelect)
+                        NativeBlueprintPickerSection(library, collection, selected, lastSelectedId, enabled, expandedKeys, onToggle, onSelect)
                     }
                 }
             }

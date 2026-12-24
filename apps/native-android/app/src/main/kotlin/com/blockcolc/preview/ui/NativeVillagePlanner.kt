@@ -98,7 +98,9 @@ internal data class NewBuildingSite(val blueprint:String,val habit:Boolean,val p
             else if(ready==null) NativeBusy(Modifier.size(28.dp))
             else {
                 val open3d = LocalOpenSandboxPlanner.current
-                val environment = s.workspace?.settings?.environment ?: "floating-island"
+                val environment = s.workspace?.settings?.environment?.takeIf(String::isNotBlank)
+                    ?: ready.book.environment.takeIf(String::isNotBlank)
+                    ?: "classic-island"
                 PlannerControls(ready,extra,creating,s.blueprints,environment,save.busy,
                     onOpen3D=if(creating==null && open3d!=null) { { onClose(); open3d() } } else null,
                     onPick=onPick,onSave={ next ->
@@ -213,62 +215,20 @@ private enum class Tool { HOUSE, LOT, HUB }
         point.value=if(tool!=Tool.HUB && lot!=null && (tap || tool==Tool.HOUSE)) lot.x to lot.z
             else nx.coerceIn(-112,112) to nz.coerceIn(-112,112)
     }
-    val chooseTool: @Composable () -> Unit = {
-        if(extra==null) {
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) {
-                    NativeSegments(buildList {
-                        if(plots.isNotEmpty()) add(Tool.HOUSE to ui.text("建筑"))
-                        add(Tool.LOT to ui.text("预留地"))
-                        add(Tool.HUB to ui.text("道路"))
-                    },tool,{tool=it},enabled=!locked)
-                }
-                if(onOpen3D!=null) {
-                    FormalTextAction(ui.text("3D 沙盘"),"cube",onOpen3D,enabled=!locked)
-                }
-            }
-        }
-    }
-    val location: @Composable () -> Unit = {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            val label=when(tool) {
-                Tool.HOUSE -> (house?.plot?.title?.takeIf(String::isNotBlank)
-                    ?: extra?.let { library.items.find { row->row.id==it.blueprintId }?.let { row->if(row.localized) ui.text(row.displayName) else row.displayName } }).orEmpty()
-                Tool.LOT -> hitLot?.name?.takeIf(String::isNotBlank) ?: ui.text("预留地")
-                Tool.HUB -> ui.text("道路汇合点")
-            }
-            Column(Modifier.weight(1f)) {
-                NativeText(label,NativeTextRole.BODY,maxLines=2)
-                NativeText("X $x    Z $z"+if(tool==Tool.HOUSE)"    ${turns*90}°    H${if(elevation>=0)"+$elevation" else "$elevation"}" else "",NativeTextRole.CAPTION,accent=true)
-            }
-            NativeIconAction(ui.text("缩小地图"),"minus",{radius=min(160,radius+16)},enabled=radius<160)
-            NativeIconAction(ui.text("放大地图"),"plus",{radius=max(24,radius-16)},enabled=radius>24)
-            if(tool==Tool.HOUSE) {
-                NativeIconAction(ui.text("旋转 90°"),"rotate",{turns=(turns+1)%4},enabled=!locked)
-                if(board.roads.isNotEmpty()) {
-                    FormalTextAction(ui.text("面向道路"),"map",{turns=computeFaceRoadTurns(x,z,board.roads,turns)},enabled=!locked)
-                }
-            }
-        }
-        if(tool==Tool.HOUSE) {
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                NativeText(ui.text("建筑高台"),NativeTextRole.CAPTION,Modifier.weight(1f),color=colors.onSurfaceVariant)
-                NativeIconAction(ui.text("降低高台"),"minus",{elevation=(elevation-1).coerceAtLeast(-2)},enabled=!locked && elevation>-2)
-                NativeText("${if(elevation>=0)"+$elevation" else "$elevation"}",NativeTextRole.CAPTION,accent=true)
-                NativeIconAction(ui.text("抬升高台"),"plus",{elevation=(elevation+1).coerceAtMost(8)},enabled=!locked && elevation<8)
-            }
-        }
-    }
     val proposed = if(!valid) null else when(tool) {
         Tool.HOUSE -> if(atHome && creating==null) plan else plan.place(selected,site,checkNotNull(house).plot.kind)
         Tool.HUB -> if(atJunction) plan else plan.copy(plaza=x to z)
         Tool.LOT -> if(hitLot!=null) plan.copy(lots=plan.lots-hitLot)
             else plan.copy(lots=plan.lots+ReservedLot(x,z,lotSize,lotType,name.text.trim()))
     }
-    // A lot's label and allowed task type don't change the pathfinding grid.
-    val layout=remember(proposed) { proposed?.gridPlan() }
+    // Elevation changes do not alter 2D XZ road routing; strip elevation from the routing key to avoid flashing roads.
+    val layout=remember(proposed) {
+        proposed?.gridPlan()?.let { g ->
+            g.copy(plots = g.plots.mapValues { (_, p) -> p.copy(elevation = 0) })
+        }
+    }
     var routes by remember(board,layout) {
-        mutableStateOf(board.takeIf { layout==null || proposed==plan })
+        mutableStateOf(board.takeIf { layout==null || proposed==plan || layout == plan.gridPlan().let { g -> g.copy(plots = g.plots.mapValues { (_, p) -> p.copy(elevation = 0) }) } })
     }
     var failed by remember(board,layout) { mutableStateOf(false) }
     LaunchedEffect(board,layout) {
@@ -282,6 +242,73 @@ private enum class Tool { HOUSE, LOT, HUB }
     }
     // Never associate the previous drag's road network with this location.
     val preview=routes
+    val window=LocalNativeWindowLayout.current
+    val landscape=window.windowClass==NativeWindowClass.PHONE_LANDSCAPE
+    val chooseTool: @Composable () -> Unit = {
+        if(extra==null) {
+            if(landscape) {
+                Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    NativeSegments(buildList {
+                        if(plots.isNotEmpty()) add(Tool.HOUSE to ui.text("建筑"))
+                        add(Tool.LOT to ui.text("预留地"))
+                        add(Tool.HUB to ui.text("道路"))
+                    },tool,{tool=it},enabled=!locked)
+                    if(onOpen3D!=null) {
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
+                            FormalTextAction(ui.text("3D 沙盘"),"cube",onOpen3D,enabled=!locked)
+                        }
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        NativeSegments(buildList {
+                            if(plots.isNotEmpty()) add(Tool.HOUSE to ui.text("建筑"))
+                            add(Tool.LOT to ui.text("预留地"))
+                            add(Tool.HUB to ui.text("道路"))
+                        },tool,{tool=it},enabled=!locked)
+                    }
+                    if(onOpen3D!=null) {
+                        FormalTextAction(ui.text("3D 沙盘"),"cube",onOpen3D,enabled=!locked)
+                    }
+                }
+            }
+        }
+    }
+    val liveRoads = preview?.roads?.takeIf { it.isNotEmpty() } ?: board.roads
+    val location: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                val label=when(tool) {
+                    Tool.HOUSE -> (house?.plot?.title?.takeIf(String::isNotBlank)
+                        ?: extra?.let { library.items.find { row->row.id==it.blueprintId }?.let { row->if(row.localized) ui.text(row.displayName) else row.displayName } }).orEmpty()
+                    Tool.LOT -> hitLot?.name?.takeIf(String::isNotBlank) ?: ui.text("预留地")
+                    Tool.HUB -> ui.text("道路汇合点")
+                }
+                Column(Modifier.weight(1f)) {
+                    NativeText(label,NativeTextRole.BODY,maxLines=2)
+                    NativeText("X $x    Z $z"+if(tool==Tool.HOUSE)"    ${turns*90}°    H${if(elevation>=0)"+$elevation" else "$elevation"}" else "",NativeTextRole.CAPTION,accent=true)
+                }
+                NativeIconAction(ui.text("缩小地图"),"minus",{radius=min(160,radius+16)},enabled=radius<160)
+                NativeIconAction(ui.text("放大地图"),"plus",{radius=max(24,radius-16)},enabled=radius>24)
+                if(tool==Tool.HOUSE) {
+                    NativeIconAction(ui.text("旋转 90°"),"rotate",{turns=(turns+1)%4},enabled=!locked)
+                }
+            }
+            if(tool==Tool.HOUSE) {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    if(liveRoads.isNotEmpty()) {
+                        FormalTextAction(ui.text("面向道路"),"map",{turns=computeFaceRoadTurns(x,z,liveRoads,turns)},enabled=!locked)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    NativeText(ui.text("建筑高台"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+                    NativeIconAction(ui.text("降低高台"),"minus",{elevation=(elevation-1).coerceAtLeast(-2)},enabled=!locked && elevation>-2)
+                    NativeText("${if(elevation>=0)"+$elevation" else "$elevation"}",NativeTextRole.CAPTION,accent=true)
+                    NativeIconAction(ui.text("抬升高台"),"plus",{elevation=(elevation+1).coerceAtMost(8)},enabled=!locked && elevation<8)
+                }
+            }
+        }
+    }
     val map: @Composable (Modifier) -> Unit = { modifier ->
         PlannerMap(board.copy(roads=preview?.roads.orEmpty(),junction=preview?.junction ?: board.junction),environment,x,z,turns,w,d,
             house.takeIf{tool==Tool.HOUSE},tool,radius,valid,
@@ -334,8 +361,6 @@ private enum class Tool { HOUSE, LOT, HUB }
             },Modifier.weight(1f),pending=locked,enabled=!locked && !failed && proposed!=null && proposed!=board.book.plan,icon="check")
         }
     }
-    val window=LocalNativeWindowLayout.current
-    val landscape=window.windowClass==NativeWindowClass.PHONE_LANDSCAPE
     val showLots=plan.lots.isNotEmpty() && tool!=Tool.HUB
     val editLot=tool==Tool.LOT && hitLot==null
     val applyBesideMap=landscape && !showLots && !editLot
@@ -441,10 +466,10 @@ private enum class Tool { HOUSE, LOT, HUB }
                 val point=spot(board.junction.x,board.junction.z)
                 cell(point,5.0,5.0,colors.primary,false)
                 drawRect(colors.primary,point-Offset(unit,unit),Size(2*unit,2*unit))
-                for(node in board.plan.roadNodes) {
-                    val np=spot(node.x,node.z)
-                    cell(np,if(node.kind=="plaza")4.5 else 3.0,if(node.kind=="plaza")4.5 else 3.0,colors.secondary,false)
-                }
+            }
+            for(node in board.plan.roadNodes) {
+                val np=spot(node.x,node.z)
+                cell(np,if(node.kind=="plaza")4.5 else 3.0,if(node.kind=="plaza")4.5 else 3.0,colors.secondary,false)
             }
             fun roof(at:Offset,width:Double,depth:Double,tint:Color) {
                 val pitch=(min(width,depth).toFloat()*unit*.087f).coerceIn(1.dp.toPx(),3.dp.toPx())
@@ -518,23 +543,32 @@ private fun plannerGrid(radius:Int,ink:Color)=Modifier.drawWithCache {
     }
 }
 
-/** Lightweight cached terrain-elevation and water underlay for the 2D planner map. */
+/** Lightweight cached terrain-elevation and water underlay for the 2D planner map.
+ *  Uses the exact same isotropic world-to-pixel unit as PlannerMap so terrain & water align 1:1 on any aspect ratio. */
 private fun plannerTerrainUnderlay(radius:Int, environment:String, plan:SettlementPlan)=Modifier.drawWithCache {
-    val gridN = 34
-    val env = com.blockcolc.world.generation.WorldEnvironment.fromWire(environment)
+    val env = runCatching { com.blockcolc.world.generation.WorldEnvironment.fromWire(environment) }
+        .getOrDefault(com.blockcolc.world.generation.WorldEnvironment.FLOATING)
     val field = TerrainStampField(plan.gridPlan().terrainEdits, emptyList(), env) { x, z ->
         VillageLayout.terrainHeightAt(x, z)
     }
-    val waterLine = when (environment) {
-        "ocean-island" -> 1.15
-        "mosaic-coast" -> 0.45
+    val waterLine = when (env) {
+        com.blockcolc.world.generation.WorldEnvironment.OCEAN -> 0.35
+        com.blockcolc.world.generation.WorldEnvironment.COAST -> 0.45
         else -> -1.6
     }
-    val cells = ArrayList<Pair<Pair<Int, Int>, Color>>(gridN * gridN)
-    val step = (2.0 * radius) / gridN
-    for (gx in 0 until gridN) for (gz in 0 until gridN) {
-        val wx = -radius + (gx + 0.5) * step
-        val wz = -radius + (gz + 0.5) * step
+    val unit = min(size.width, size.height).coerceAtLeast(1f) / (2f * radius)
+    val stepWorld = (2.0 * radius) / 34.0
+    val cellPx = (stepWorld * unit).toFloat()
+    val halfX = size.width / (2f * unit)
+    val halfZ = size.height / (2f * unit)
+    val cols = ceil((halfX * 2.0) / stepWorld).toInt().coerceIn(1, 96)
+    val rows = ceil((halfZ * 2.0) / stepWorld).toInt().coerceIn(1, 96)
+    val startX = -cols * stepWorld * 0.5
+    val startZ = -rows * stepWorld * 0.5
+    val rects = ArrayList<Triple<Float, Float, Color>>(cols * rows)
+    for (gx in 0 until cols) for (gz in 0 until rows) {
+        val wx = startX + (gx + 0.5) * stepWorld
+        val wz = startZ + (gz + 0.5) * stepWorld
         val baseH = VillageLayout.terrainHeightAt(wx, wz)
         val baseWater = baseH <= waterLine
         val baseMat = if (baseWater) com.blockcolc.world.generation.TerrainMaterial.WATER else com.blockcolc.world.generation.TerrainMaterial.GRASS
@@ -549,13 +583,13 @@ private fun plannerTerrainUnderlay(radius:Int, environment:String, plan:Settleme
             h > 1.2 -> Color(0x1C7BB072)
             else -> Color(0x18B5B084)
         }
-        cells += (gx to gz) to color
+        val px = size.width * 0.5f + ((startX + gx * stepWorld) * unit).toFloat()
+        val py = size.height * 0.5f + ((startZ + gz * stepWorld) * unit).toFloat()
+        rects += Triple(px, py, color)
     }
     onDrawBehind {
-        val cw = size.width / gridN
-        val ch = size.height / gridN
-        for ((pos, tint) in cells) {
-            drawRect(tint, Offset(pos.first * cw, pos.second * ch), Size(cw + 0.6f, ch + 0.6f))
+        for ((px, py, tint) in rects) {
+            drawRect(tint, Offset(px, py), Size(cellPx + 0.6f, cellPx + 0.6f))
         }
     }
 }

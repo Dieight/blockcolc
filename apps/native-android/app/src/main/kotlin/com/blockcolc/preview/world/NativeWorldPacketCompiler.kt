@@ -368,7 +368,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         inputs+=lightning.prepare(stormContext,cancelled)
         inputs+=NativeInteriorCompiler.empty()
         inputs+=GuestHouses.empty
-        val singleHarbour=Neighbourhood.forSingle(hx,hz,maquette,options.darkSurface,paper)
+        val singleHarbour=Neighbourhood.forSingle(hx,hz,maquette,options.darkSurface,paper,frontal)
 
         val targets=modelProject?.let{listOf(NativeOrbitTarget(it,BlockPoint(0.0,0.0,0.0),width,depth,height))}.orEmpty()
         val pickIndex=if(building==null)NativeWorldPickIndex.EMPTY else picking.prepare(inputs.filter{it.owner!="world"},false,cancelled)

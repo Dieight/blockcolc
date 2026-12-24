@@ -13,17 +13,22 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.11", 158),
+    BriefBuild("3.3.0-beta.12", 159),
     listOf(
         BriefItem(
-            BriefKind.EXPERIENCE_FIX,
-            BriefCopy("选择下一栋建筑", "修复蓝图较多时，为习惯任务选择下一栋建筑可能提示内存不足的问题。"),
-            BriefCopy("Choosing the next building", "Fixed an out-of-memory error when choosing the next building for a habit in a large collection."),
+            BriefKind.IMPROVED,
+            BriefCopy("3D 聚落沙盘", "重排顶部栏、右侧镜头条与底部微调控制，支持按地形高度精准点选，并新增重做与未保存退出确认。"),
+            BriefCopy("3D settlement sandbox", "Refined sandbox controls with a camera rail, single-block nudging, terrain picking, redo, and unsaved prompts."),
         ),
         BriefItem(
             BriefKind.EXPERIENCE_FIX,
-            BriefCopy("倒计时总结", "升级时保留本机已有的倒计时，到期后按手机日期提醒你查看阶段总结。"),
-            BriefCopy("Countdown summaries", "Updates keep existing local countdowns and use your phone’s date to show each summary when it is due."),
+            BriefCopy("好友伴学与夜间玻璃", "修复好友达标金光、大建筑伴学灯穿模与点击，以及浅色主题夜间玻璃下汇报与成就提示的可读性。"),
+            BriefCopy("Friends and night glass", "Fixed friend goal glow, companion lantern clearance, and light-theme night glass readability on reports."),
+        ),
+        BriefItem(
+            BriefKind.IMPROVED,
+            BriefCopy("倒计时与规划细节", "修改倒计时日期保留累计进度，支持当日暂不结算与奖杯柜概览，隐藏成就可查看发现进度并置顶。"),
+            BriefCopy("Countdown and planner polish", "Preserved countdown start dates when editing, added daily defer memory, trophy overview, and hidden badge order."),
         ),
     ),
 )

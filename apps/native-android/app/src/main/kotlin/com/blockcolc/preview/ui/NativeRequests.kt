@@ -58,7 +58,8 @@ import java.util.UUID
 
 @Composable internal fun NativeRequestError(reason:String?,message:String="保存失败，请重试。"){
     if(reason==null)return
-    Text(LocalNativeUi.current.text(nativeRequestErrorKey(reason,message)),color=MaterialTheme.colorScheme.error,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+    val errorInk=MaterialTheme.colorScheme.readingSurface(LocalNativeGlassLightInk.current).error
+    Text(LocalNativeUi.current.text(nativeRequestErrorKey(reason,message)),color=errorInk,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
 }
 
 internal fun nativeRequestErrorKey(reason:String,fallback:String="保存失败，请重试。")=when(reason){

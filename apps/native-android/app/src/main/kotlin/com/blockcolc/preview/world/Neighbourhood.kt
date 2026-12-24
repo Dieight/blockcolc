@@ -40,24 +40,37 @@ class Neighbourhood private constructor(
             val b = focus.blueprint.bounds
             val h = (b.maxY - b.minY + 1).toDouble()
             val anchor = BlockPoint(p.worldPosition.x, p.worldPosition.y + max(3.5, h * 0.72), p.worldPosition.z)
-            val span = maxOf(p.footprint.width, p.footprint.depth) * 0.5 + 2.2
+            val span = hypot(p.footprint.width, p.footprint.depth) * 0.5 + 2.2
             return Neighbourhood(paper, if (paper) world.surfaces else null, world.terrain.bounds.maxY, sites, anchor, span)
         }
 
         /** Museum gallery companion study lamps arranged cleanly on the outer rim
          * of the single-building plinth/island (y = 0.0) for all single-building
          * backdrops. Deterministic and O(1) without touching terrain. */
-        fun forSingle(hx: Int, hz: Int, maquette: Boolean, darkSurface: Boolean, paper: Boolean): Neighbourhood {
+        fun forSingle(
+            hx: Int,
+            hz: Int,
+            maquette: Boolean,
+            darkSurface: Boolean,
+            paper: Boolean,
+            frontal: Boolean = false,
+        ): Neighbourhood {
             val rx = hx - 0.15
             val rz = hz - 0.15
             val midZ = max(1.0, hz * 0.45)
             val midX = max(1.0, hx * 0.45)
             val sideZ = max(1.0, hz - 1.5)
             val sideX = max(1.0, hx - 1.5)
-            // Distribute the first 4 gallery study lamps across all 4 distinct plinth edges
-            // so no two lamps visually overlap from the 45-degree isometric camera, and stay
-            // clear of sky-island corner cutouts (|x|==hx && |z|==hz) so every lamp rests on y = 0.
-            val sites = listOf(
+            // For eye-level frontal dioramas (viewed along -Z), arrange lamps symmetrically
+            // along the left/right flanks so no lamp blocks the frontal bottle face.
+            val sites = if (frontal) listOf(
+                HouseSite(BlockPoint(-rx, 0.0, midZ), HouseLand.MAQUETTE),
+                HouseSite(BlockPoint(rx, 0.0, midZ), HouseLand.MAQUETTE),
+                HouseSite(BlockPoint(-rx, 0.0, 0.0), HouseLand.MAQUETTE),
+                HouseSite(BlockPoint(rx, 0.0, 0.0), HouseLand.MAQUETTE),
+                HouseSite(BlockPoint(-rx, 0.0, -midZ), HouseLand.MAQUETTE),
+                HouseSite(BlockPoint(rx, 0.0, -midZ), HouseLand.MAQUETTE),
+            ) else listOf(
                 HouseSite(BlockPoint(midX, 0.0, rz), HouseLand.MAQUETTE),
                 HouseSite(BlockPoint(-rx, 0.0, midZ), HouseLand.MAQUETTE),
                 HouseSite(BlockPoint(rx, 0.0, -midZ), HouseLand.MAQUETTE),

@@ -461,8 +461,10 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                     },
                     sandboxMode = worldSandbox.open,
                     sandboxPanMode = worldSandbox.panMode,
-                    sandboxDraftPlan = if (worldSandbox.open) worldSandbox.draftPlan else null,
+                    sandboxDraftPlan = if (worldSandbox.open && worldSandbox.dirty) worldSandbox.draftPlan else null,
                     sandboxOverlay = worldSandbox.overlaySpec(),
+                    sandboxFocusSerial = worldSandbox.focusSerial,
+                    sandboxFocusPoint = worldSandbox.focusPoint,
                     onSandboxTap = { gx, gz, hit -> worldSandbox.handleWorldTap(gx, gz, hit) },
                 )
             },
@@ -598,9 +600,9 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     var tutorial by rememberSaveable { mutableStateOf(false) }
     var about by rememberSaveable { mutableStateOf(false) }
     var countdownSettleOpen by rememberSaveable(s.generation, s.roomContext) { mutableStateOf(false) }
-    var settlingCountdown by remember(s.generation, s.roomContext) { mutableStateOf<CountdownItem?>(null) }
+    var settlingCountdownSnapshot by rememberSaveable(s.generation, s.roomContext) { mutableStateOf<List<String>?>(null) }
     var autoOfferedCountdownKey by rememberSaveable(s.generation, s.roomContext) { mutableStateOf<String?>(null) }
-    var settingsJumpGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    var settingsJumpEntry by rememberSaveable { mutableStateOf<String?>(null) }
     val brief = updates.brief.presentation
     val briefOpen = remember(brief) { mutableStateOf(false) }
     var tutorialReturnPage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -747,9 +749,10 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         density.normalTimerWorldHeight(viewportHeight - effectiveNavHeight, wideTimer, rootWindowClass).coerceAtLeast(1)
     } else worldHeight
 
+    val fullWorldRequested = immersive || sandboxActive
     val modeState = rememberModeTransition(
         minimal = minimal,
-        immersive = immersive,
+        immersive = fullWorldRequested,
         worldVisible = worldVisible,
         worldReady = worldReady,
         reduceMotion = ui.reduceMotion,
@@ -761,9 +764,10 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         currentNormalWidth = normalWidth,
     )
     val displayedMinimal = modeState.displayedMinimal
-    val displayedImmersive = modeState.displayedImmersive
+    val displayedFullWorld = modeState.displayedImmersive
+    val displayedImmersive = displayedFullWorld && !sandboxActive
     val modeMotion = modeState.modeMotion
-    val showNavRail = useNavRail && !displayedImmersive && !sandboxActive
+    val showNavRail = useNavRail && !displayedFullWorld
     val safeSides = if (showNavRail) WindowInsets.safeDrawing.only(WindowInsetsSides.End) else WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
     val sidePadding = safeSides.asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
@@ -815,12 +819,12 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     val glassConsumers = backdrop?.glassConsumers ?: 0
     SideEffect {
         backdrop?.requested = (immersive && !ui.reduceTransparency && Build.VERSION.SDK_INT >= 31) || modeMotion || glassConsumers > 0
-        backdrop?.immersive = displayedImmersive || sandboxActive
-        if ((displayedImmersive || sandboxActive) && viewportHeight > 0) {
+        backdrop?.immersive = displayedFullWorld
+        if (displayedFullWorld && viewportHeight > 0) {
             backdrop?.clipBottom = null
             backdrop?.projectionHeight = viewportHeight
             backdrop?.projectionTop = 0
-        } else if (!displayedImmersive && normalReferenceHeight > 0) {
+        } else if (!displayedFullWorld && normalReferenceHeight > 0) {
             backdrop?.clipBottom = normalReferenceHeight
             backdrop?.projectionHeight = normalReferenceHeight
             backdrop?.projectionTop = 0
@@ -866,7 +870,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         LocalDiscoveryAction provides { flag -> runtime.recordDiscovery(flag) },
         LocalCountdownSettleAction provides {
             s.workspace?.countdown?.let {
-                settlingCountdown = it
+                settlingCountdownSnapshot = listOf(it.id, it.title, it.targetDate, it.createdDate)
                 countdownSettleOpen = true
             }
         }) {
@@ -954,7 +958,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                 else 0
                 SideEffect {
                     if (frameNormalHeight > 0 || frameViewportH > 0) {
-                        val fullWorld = displayedImmersive || sandboxActive
+                        val fullWorld = displayedFullWorld
                         backdrop?.clipBottom = if (fullWorld) null else frameNormalHeight.coerceAtLeast(1)
                         backdrop?.projectionHeight = if (fullWorld) frameViewportH else frameNormalHeight
                         backdrop?.projectionTop = 0
@@ -988,7 +992,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                 }
                 val holdConstruction = rawHoldConstruction || reportHold.delayedReportHold
                 if (corePresented) {
-                    val fullWorld = displayedImmersive || sandboxActive
+                    val fullWorld = displayedFullWorld
                     worldHost(
                         worldVisible && !pageMoving,
                         s.ready && s.error == null && !s.refreshRequired && projectEditor == null && !immersive && !sandboxActive && (page != "timer" || pageMoving),
@@ -1052,7 +1056,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                                 s.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                             }
                         } else if (s.ready) {
-                            val timerVisible = projectEditor == null && !sandboxActive && (immersive || onRoute("timer"))
+                            val timerVisible = projectEditor == null && !(sandboxActive && displayedFullWorld) && (immersive || onRoute("timer"))
                             val timerActive = timerVisible && (page == "timer" || immersive) && startupOpen && foreground && !pageMoving
                             val hasRoom = s.workspace?.takeIf { it.details == WorkspaceDetails.READY }?.achievements != null
                             val friendsFocusing = rememberFriendWindows(
@@ -1201,8 +1205,8 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                                                                 { feed = it; updates.selectFeed(it) },
                                                             )
                                                         },
-                                                        requestedGroup = settingsJumpGroup,
-                                                        onRequestedGroupConsumed = { settingsJumpGroup = null },
+                                                        requestedEntryId = settingsJumpEntry,
+                                                        onRequestedEntryConsumed = { settingsJumpEntry = null },
                                                     )
                                                 }
                                             }
@@ -1217,7 +1221,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                             }
                         }
                     }
-                    if (!displayedImmersive && !sandboxActive && !useNavRail) {
+                    if (!displayedFullWorld && !useNavRail) {
                         NativeBottomNavigation(
                             page = page,
                             busy = s.busy,
@@ -1234,7 +1238,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                         )
                     }
                 }
-                if (sandboxActive) {
+                if (sandboxActive && displayedFullWorld) {
                     NativeWorldSandboxOverlay(
                         state = worldSandbox,
                         s = s,
@@ -1305,7 +1309,8 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         NativeAchievementUnlock(
             entries = s.workspace?.achievements.orEmpty(),
             runtime = runtime,
-            canPresent = achievementSafe && !countdownSettleOpen && (page != "timer" || !runtime.celebrations.hasMilestone()),
+            canPresent = achievementSafe && !countdownSettleOpen && !sandboxActive && !accountOpen && !friendsOpen &&
+                runtime.celebrations.presenting == null && (page != "timer" || !runtime.celebrations.hasMilestone()),
             includeHistorical = page == "statistics",
             eligible = s.achievementAttention,
             minimal = minimal && page == "timer",
@@ -1337,24 +1342,30 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         tutorial = false
         if (s.tutorialPending) runtime.finishTutorial()
     }
+    val countdownPref = LocalDateCountdownPreference.current
     val activeCountdown = s.workspace?.countdown
+    val offerDay = countdownDay.toString()
     val dueCountdown = activeCountdown?.takeIf {
-        s.workspace.details == WorkspaceDetails.READY && countdownDay.toString() >= it.targetDate
+        s.workspace.details == WorkspaceDetails.READY && offerDay >= it.targetDate
     }
     val offerKey = dueCountdown?.let { "${it.id}:${it.targetDate}" }
+    val snoozedToday = offerKey != null && countdownPref?.isAutoOfferSnoozed(offerKey, offerDay) == true
     val canOfferCountdown = dueCountdown != null && foreground && !briefOpen.value && !countdownSettleOpen &&
         achievementSafe && page == "timer" && !pageMoving && !worldOpening &&
         !accountOpen && !friendsOpen && !sandboxActive && worldInteraction.memory == null &&
         runtime.celebrations.presenting == null && !runtime.celebrations.hasMilestone() &&
-        offerKey != autoOfferedCountdownKey
+        offerKey != autoOfferedCountdownKey && !snoozedToday
     LaunchedEffect(canOfferCountdown, offerKey) {
         if (canOfferCountdown) {
             autoOfferedCountdownKey = offerKey
-            settlingCountdown = dueCountdown
+            val item = checkNotNull(dueCountdown)
+            settlingCountdownSnapshot = listOf(item.id, item.title, item.targetDate, item.createdDate)
             countdownSettleOpen = true
         }
     }
-    val modalCountdown = settlingCountdown ?: activeCountdown
+    val modalCountdown = settlingCountdownSnapshot?.takeIf { it.size == 4 }?.let {
+        CountdownItem(id = it[0], title = it[1], targetDate = it[2], createdDate = it[3])
+    } ?: activeCountdown
     if (countdownSettleOpen && modalCountdown != null) {
         NativeCountdownSettlementDialog(
             countdown = modalCountdown,
@@ -1362,15 +1373,22 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             s = s,
             runtime = runtime,
             onClose = {
+                val stillPending = s.workspace?.countdown?.id == modalCountdown.id
+                if (stillPending && offerDay >= modalCountdown.targetDate) {
+                    countdownPref?.snoozeAutoOffer("${modalCountdown.id}:${modalCountdown.targetDate}", offerDay)
+                } else if (!stillPending) {
+                    countdownPref?.clearAutoOfferSnooze()
+                }
                 countdownSettleOpen = false
-                settlingCountdown = null
+                settlingCountdownSnapshot = null
             },
             onSetNext = {
+                countdownPref?.clearAutoOfferSnooze()
                 countdownSettleOpen = false
-                settlingCountdown = null
+                settlingCountdownSnapshot = null
                 minimalSelection.value = false
                 pagesPrepared = pagesPrepared + "settings"
-                settingsJumpGroup = "extras"
+                settingsJumpEntry = "日期倒计时"
                 page = "settings"
             },
         )

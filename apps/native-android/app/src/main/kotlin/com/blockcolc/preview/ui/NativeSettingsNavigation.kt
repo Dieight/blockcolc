@@ -34,6 +34,7 @@ internal class SettingsJump {
     var target by mutableStateOf<SettingsEntry?>(null)
     var serial by mutableIntStateOf(0)
     fun go(entry:SettingsEntry){target=entry;serial++}
+    fun clear(){target=null}
     fun opens(key:String)=target?.let{it.id==key||key in it.parents}==true
 }
 internal val LocalSettingsJump=staticCompositionLocalOf<SettingsJump?>{null}
@@ -102,6 +103,7 @@ internal val LocalSettingsJump=staticCompositionLocalOf<SettingsJump?>{null}
     val serial=jump?.serial?:0
     LaunchedEffect(serial){if(jump?.target?.id==id){delay(300);withFrameNanos{}
         requester.bringIntoView(Rect(0f,0f,measured.width.toFloat(),minOf(measured.height.toFloat(),cap)))
+        if(jump.serial==serial)jump.clear()
     }}
     Column(Modifier.fillMaxWidth().testTag("setting-$id").bringIntoViewRequester(requester).onSizeChanged{measured=it}){
         content()

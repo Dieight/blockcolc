@@ -8,6 +8,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -60,7 +62,7 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
     val layout = LocalNativeWindowLayout.current
     val context = LocalContext.current
     val request = rememberNativeRequest(s, onClose)
-    BackHandler(enabled = !request.busy, onBack = onClose)
+    BackHandler(enabled = true) { if (!request.busy) onClose() }
 
     val project = remember(s.projects, s.choices, habitId) {
         s.projects.find { it.id == habitId }
@@ -77,12 +79,11 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
     val inheritedTarget = remember(habitId, details?.habitTarget, s.preferences.habitTargetRounds) {
         (details?.habitTarget ?: s.preferences.habitTargetRounds).coerceIn(10, 30)
     }
-    val lastBlueprintId = remember(s.lastSelectedBlueprintId, s.blueprints.lastUsedBlueprintId, project?.blueprint) {
-        s.lastSelectedBlueprintId ?: s.blueprints.lastUsedBlueprintId ?: project?.blueprint
+    val lastBlueprintEntry = remember(s.blueprints.items, s.lastSelectedBlueprintId, s.blueprints.lastUsedBlueprintId, project?.blueprint) {
+        listOfNotNull(s.lastSelectedBlueprintId, s.blueprints.lastUsedBlueprintId, project?.blueprint)
+            .firstNotNullOfOrNull { id -> s.blueprints.items.firstOrNull { it.id == id && it.selectable } }
     }
-    val lastBlueprintEntry = remember(s.blueprints.items, lastBlueprintId) {
-        lastBlueprintId?.let { id -> s.blueprints.items.firstOrNull { it.id == id && it.selectable } }
-    }
+    val lastBlueprintId = lastBlueprintEntry?.id
     val sections = remember(s.blueprints.items) {
         s.blueprints.selectableSections().filterNot { it.key == "user" && it.items.isEmpty() }
     }
@@ -100,13 +101,13 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
         val settlement = s.preferences.worldDisplayMode != "single"
         var choosingSite by rememberSaveable(habitId, selectedBlueprint, settlement) { mutableStateOf(false) }
         var pinned by rememberSaveable(habitId, selectedBlueprint, settlement) { mutableStateOf<IntArray?>(null) }
-        val site = pinned?.takeIf { settlement }?.let { com.blockcolc.domain.PlotSite(it[0], it[1], it[2]) }
+        val site = pinned?.takeIf { settlement }?.let { com.blockcolc.domain.PlotSite(it[0], it[1], it[2], it.getOrElse(3) { 0 }) }
         NativeVillagePlanner(
             choosingSite && valid && settlement, s, runtime,
             NewBuildingSite(selectedBlueprint, true, habitId, site),
             onClose = { choosingSite = false },
             onPick = { selected ->
-                pinned = selected?.let { intArrayOf(it.x, it.z, it.turns) }
+                pinned = selected?.let { intArrayOf(it.x, it.z, it.turns, it.elevation) }
                 choosingSite = false
             },
         )
@@ -124,10 +125,10 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
         }
 
         val previewHeight = when {
-            splitLandscape -> 156.dp
-            wide -> 184.dp
-            maxHeight < 640.dp -> 144.dp
-            else -> 168.dp
+            splitLandscape -> if (maxHeight < 390.dp) 118.dp else 140.dp
+            wide -> 180.dp
+            maxHeight < 680.dp || (bankedRounds > 0 && lastBlueprintEntry != null) -> 128.dp
+            else -> 156.dp
         }
 
         // Cap glass transparency inside the picker so dense multi-row blueprint lists stay effortless to read
@@ -211,12 +212,20 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                                     color = ink.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (settlement) {
-                                val label = if (site == null) ui.text("自动选址") else "(${site.x}, ${site.z}) · ${site.turns * 90}°"
+                                val label = if (site == null) ui.text("自动选址") else buildString {
+                                    append("(${site.x}, ${site.z}) · ${site.turns * 90}°")
+                                    if (site.elevation != 0) append(" · H${if (site.elevation > 0) "+" else ""}${site.elevation}")
+                                }
                                 val trigger = Modifier.testTag("minimal-habit-site")
-                                if (compactSite) NativeIconAction(ui.text("建筑选址") + " · " + label, "map",
-                                    { choosingSite = true }, trigger, enabled = !request.busy)
-                                else FormalTextAction(label, "map", { choosingSite = true },
-                                    trigger.widthIn(max = 152.dp), enabled = !request.busy)
+                                if (compactSite) {
+                                    Box(
+                                        if (site != null) Modifier.border(1.dp, accentInk).background(accentInk.copy(alpha = 0.14f)) else Modifier,
+                                    ) {
+                                        NativeIconAction(ui.text("建筑选址") + " · " + label, "map",
+                                            { choosingSite = true }, trigger, enabled = !request.busy)
+                                    }
+                                } else FormalTextAction(label, "map", { choosingSite = true },
+                                    trigger.widthIn(max = 188.dp), enabled = !request.busy)
                             }
                         }
                         val desc = ui.text(selectedEntry.description)
@@ -251,6 +260,8 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                 if (lastBlueprintEntry != null) {
                     val lastName = if (lastBlueprintEntry.localized) ui.text(lastBlueprintEntry.displayName) else lastBlueprintEntry.displayName
                     val lastOwned = s.blueprints.ownedCount(lastBlueprintEntry.id)
+                    val lastInProgress = s.blueprints.inProgressCount(lastBlueprintEntry.id)
+                    val lastCount = if (lastInProgress > 0) ui.text("已有 {0} 栋（含 {1} 栋建造中）", lastOwned, lastInProgress) else ui.text("已有 {0} 栋", lastOwned)
                     val lastChosen = lastBlueprintEntry.id == selectedBlueprint
                     Row(
                         Modifier
@@ -260,6 +271,17 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                             .clickable(enabled = !request.busy, role = Role.Button) {
                                 NativeTactileAudio.tick(context, 1220f)
                                 selectedBlueprint = lastBlueprintEntry.id
+                                val parents = buildList {
+                                    for (sec in sections) {
+                                        if (sec.items.any { it.id == lastBlueprintEntry.id }) add(sec.key)
+                                        for (col in sec.collections) {
+                                            if (col.items.any { it.id == lastBlueprintEntry.id }) {
+                                                add(sec.key); add(col.key)
+                                            }
+                                        }
+                                    }
+                                }
+                                if (parents.isNotEmpty()) expandedSections = (expandedSections + parents).distinct()
                             }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -267,11 +289,11 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                     ) {
                         PixelGlyph("clock", Modifier.size(15.dp), if (lastChosen) accentInk else ink.copy(alpha = 0.78f))
                         Text(
-                            "${ui.text("上次选择：{0}", lastName)} · ${ui.text("已有 {0} 栋", lastOwned)}",
+                            "${ui.text("上次选择：{0}", lastName)} · $lastCount",
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (lastChosen) accentInk else ink,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
@@ -380,7 +402,7 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                                             "${item.width} × ${item.depth} ${ui.text("方块 ·")} $complexity · ${ui.text("已有 {0} 栋", owned)}$lastTag",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = ink.copy(alpha = 0.76f),
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
@@ -449,9 +471,14 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                     ) {
                         Column(
                             Modifier.weight(0.46f).fillMaxHeight(),
-                            verticalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            previewBlock()
+                            Column(
+                                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                previewBlock()
+                            }
                             actionBarBlock()
                         }
                         Box(Modifier.fillMaxHeight().width(1.dp).background(ink.copy(alpha = 0.16f)))

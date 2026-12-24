@@ -98,7 +98,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
     val safeTopInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).union(WindowInsets.waterfall)
 
-    if (includeHistorical && canPresent && error && (seen == null || deferred) && heldBatch.isEmpty()) {
+    var errorBannerDismissed by remember(includeHistorical) { mutableStateOf(false) }
+    if (includeHistorical && canPresent && error && !errorBannerDismissed && (seen == null || deferred) && heldBatch.isEmpty()) {
         Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier
@@ -112,13 +113,18 @@ import java.util.concurrent.atomic.AtomicBoolean
                     minimal = minimal,
                     style = CelebrationPlateStyle.ACHIEVEMENT,
                     eyebrow = ui.text("新的成就"),
-                    title = ui.text(if (seen == null) "成就展示回执读取失败，请重试。" else "展示回执未保存，请重试。"),
-                    subtitle = "",
+                    title = ui.text("新的成就"),
+                    subtitle = ui.text(if (seen == null) "成就展示回执读取失败，请重试。" else "展示回执未保存，请重试。"),
                     glassTransparency = glassTransparency,
                     active = false,
                     actionLabel = ui.text("重试"),
                     actionPending = loading,
-                    onAction = { if (seen == null) read() else deferredIds = emptySet() },
+                    onAction = {
+                        errorBannerDismissed = false
+                        if (seen == null) read() else deferredIds = emptySet()
+                    },
+                    secondaryActionLabel = ui.text("稍后再试"),
+                    onSecondaryAction = { errorBannerDismissed = true },
                 )
             }
         }
@@ -181,7 +187,6 @@ import java.util.concurrent.atomic.AtomicBoolean
     val detailLine = if (batch.size == 1) furnishingLine else furnishingLine ?: ui.text(first.definition.description)
     val sealLabel = when {
         batch.size > 1 -> ui.text("{0} 项成就", batch.size)
-        first.definition.hidden -> ui.text("隐藏")
         else -> null
     }
     val eyebrow = ui.text(if (first.definition.hidden) "隐藏成就" else "新的成就")

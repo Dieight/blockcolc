@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.blockcolc.presentation.*
@@ -41,8 +42,8 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
     blueprintSettings:@Composable ()->Unit={},
     cloudSettings:@Composable ()->Unit={},
     updateSettings:@Composable ()->Unit={},
-    requestedGroup:String?=null,
-    onRequestedGroupConsumed:()->Unit={},
+    requestedEntryId:String?=null,
+    onRequestedEntryConsumed:()->Unit={},
 ){
     val ui=LocalNativeUi.current;val prefs=s.preferences;val workspace=s.workspace?:return
     val domain=rememberNativeRequest(s)
@@ -56,10 +57,16 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
     val layout=LocalNativeWindowLayout.current
     val masterDetail=layout.useMasterDetailSettings
     var selectedGroup by rememberNativePageState("settings/selectedGroup"){SETTINGS_GROUP_IDS.first()}
-    LaunchedEffect(requestedGroup){
-        if(requestedGroup!=null&&requestedGroup in SETTINGS_GROUP_IDS){
-            selectedGroup=requestedGroup
-            onRequestedGroupConsumed()
+    LaunchedEffect(requestedEntryId){
+        if(requestedEntryId!=null){
+            val matched=SettingsCatalog.entries.firstOrNull{it.id==requestedEntryId}
+            if(matched!=null){
+                selectedGroup=matched.group
+                jump.go(matched)
+            }else if(requestedEntryId in SETTINGS_GROUP_IDS){
+                selectedGroup=requestedEntryId
+            }
+            onRequestedEntryConsumed()
         }
     }
     LaunchedEffect(jump.serial){
@@ -113,9 +120,9 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
             NativeSettingAnchor("极简模式"){NativeToggle(ui.text("极简模式"),value=prefs.minimalMode,enabled=!s.preferencesReadFailed){v->update{it.copy(minimalMode=v)}}}
         }
             "world" -> NativeSection(ui.text(SettingsCatalog.group("world").title)){
-            LaunchedEffect(s.preferencesSaving,s.message,worldMode,prefs.singleBuildingBackdrop){
+            LaunchedEffect(s.preferencesSaving,s.message,prefs.worldDisplayMode,prefs.singleBuildingBackdrop){
                 if(!s.preferencesSaving&&s.message!=null){
-                    if(backdrop?.requestedNarrative!=null&&backdrop.requestedNarrative!=worldMode)backdrop.requestedNarrative=null
+                    if(backdrop?.requestedNarrative!=null&&backdrop.requestedNarrative!=prefs.worldDisplayMode)backdrop.requestedNarrative=null
                     if(backdrop?.requestedBackdrop!=null&&backdrop.requestedBackdrop!=prefs.singleBuildingBackdrop)backdrop.requestedBackdrop=null
                 }
             }
@@ -275,13 +282,31 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
             NativeSettingAnchor("计划专注日"){
                 Text(ui.text("计划专注日"),Modifier.padding(top=8.dp,bottom=12.dp),style=MaterialTheme.typography.bodyLarge)
                 Row(Modifier.fillMaxWidth()){
-                    for(day in 0..6){val planned=day !in workspace.settings.restWeekdays
+                    for(day in 0..6){
+                        val planned=day !in workspace.settings.restWeekdays
+                        val canUncheck=!planned || workspace.settings.restWeekdays.size<6
+                        val clickableEnabled=!domain.busy&&!s.busy&&canUncheck
                         val label=ui.text(listOf("周日","周一","周二","周三","周四","周五","周六")[day])
                         val interaction=remember{androidx.compose.foundation.interaction.MutableInteractionSource()}
-                        Column(Modifier.weight(1f).heightIn(min=48.dp).clickable(enabled=!domain.busy&&!s.busy,interactionSource=interaction,indication=null){
-                            val rests=workspace.settings.restWeekdays.toMutableSet();if(planned)rests.add(day)else rests.remove(day)
-                            if(rests.size<7)command(WorkspaceMutation.Calendar(workspace.settings.timeZone,rests.sorted()))
-                        }.nativePressMotion(interaction,!domain.busy&&!s.busy),horizontalAlignment=Alignment.CenterHorizontally){Text(label,style=MaterialTheme.typography.bodySmall);if(planned)Text("▪",color=MaterialTheme.colorScheme.primary)}
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .heightIn(min=48.dp)
+                                .clickable(enabled=clickableEnabled,role=Role.Checkbox,interactionSource=interaction,indication=null){
+                                    val rests=workspace.settings.restWeekdays.toMutableSet();if(planned)rests.add(day)else rests.remove(day)
+                                    if(rests.size<7)command(WorkspaceMutation.Calendar(workspace.settings.timeZone,rests.sorted()))
+                                }
+                                .nativePressMotion(interaction,clickableEnabled)
+                                .semantics{toggleableState=androidx.compose.ui.state.ToggleableState(planned)},
+                            horizontalAlignment=Alignment.CenterHorizontally,
+                        ){
+                            Text(
+                                label,
+                                style=MaterialTheme.typography.bodySmall,
+                                color=if(planned)MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=0.55f),
+                            )
+                            if(planned)Text("▪",color=MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
             }
@@ -383,6 +408,7 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
                                     .clickable(role=Role.Tab,interactionSource=interaction,indication=null){
                                         if(!active){
                                             NativeTactileAudio.tick(context,1160f)
+                                            jump.clear()
                                             selectedGroup=groupId
                                         }
                                     }

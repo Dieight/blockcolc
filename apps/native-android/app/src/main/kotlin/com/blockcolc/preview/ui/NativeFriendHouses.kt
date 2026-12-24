@@ -24,8 +24,12 @@ internal fun CloudView.friendWindows(now: Long): List<FriendWindow> {
         val id = peer.getString("id")
         val live = friendLiveStatus(peer, now)
         val env = peer.optJSONObject("village")?.optString("environment")?.takeIf(String::isNotBlank)
-        val todayMs = peer.optLong("todayDurationMs", -1L).takeIf { it >= 0L }
-            ?: peer.optLong("todayMs", -1L).takeIf { it >= 0L }
+        val dailyAllowed = peer.optJSONObject("visible")?.optBoolean("daily") != false
+        val todayMs = if (dailyAllowed) {
+            peer.optLong("todayActualFocusMs", -1L).takeIf { it >= 0L }
+                ?: peer.optLong("todayDurationMs", -1L).takeIf { it >= 0L }
+                ?: peer.optLong("todayMs", -1L).takeIf { it >= 0L }
+        } else null
         FriendWindow(
             id = id,
             lit = !live.stale && live.focusing,

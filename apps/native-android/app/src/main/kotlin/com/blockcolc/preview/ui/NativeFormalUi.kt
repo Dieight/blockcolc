@@ -95,25 +95,34 @@ internal enum class NativeTextRole { CAPTION, BODY, SECTION, TITLE, NUMBER, CLOC
 /** The source uses this quieter glass action for immersed settlement/end. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun FormalGlassAction(label:String,onClick:()->Unit,modifier:Modifier=Modifier,pending:Boolean=false,enabled:Boolean=true,danger:Boolean=false,reading:Boolean=false,selected:Boolean=false,onDoubleClick:(()->Unit)?=null){
-    val colors=MaterialTheme.colorScheme;val dark=colors.background.luminance()<.5f
-    val ink=if(reading)LocalContentColor.current else if(danger)colors.error else if(dark)Color(0xff7fd6a1)else Color(0xff276749)
+    val lightInk=LocalNativeGlassLightInk.current
+    val colors=MaterialTheme.colorScheme.readingSurface(lightInk)
+    val dark=lightInk?:(colors.background.luminance()<.5f)
+    val active=enabled||pending
+    val baseInk=if(reading)LocalContentColor.current else if(danger)colors.error else if(dark)Color(0xff7fd6a1)else Color(0xff276749)
+    val ink=if(active)baseInk else baseInk.copy(alpha=0.42f)
     val tint=if(dark)Color(0xff1b2d23)else Color(0xffdeebe2)
+    val bg=when{
+        reading->Color.Transparent
+        active->tint.copy(alpha=.96f)
+        else->tint.copy(alpha=.46f)
+    }
     val interaction=remember{MutableInteractionSource()}
     val touch=if(onDoubleClick!=null)Modifier.combinedClickable(enabled=enabled&&!pending,role=Role.Button,
         interactionSource=interaction,indication=null,onClick=onClick,onDoubleClick=onDoubleClick)
     else Modifier.clickable(enabled=enabled&&!pending,role=Role.Button,interactionSource=interaction,indication=null,onClick=onClick)
     Row(modifier.fillMaxWidth().heightIn(min=if(reading)44.dp else 48.dp).then(touch).nativePressMotion(interaction,enabled&&!pending)
-        .border(1.dp,ink.copy(alpha=if(selected)1f else if(reading).12f else .35f)).background(if(reading)Color.Transparent else tint.copy(alpha=.96f))
+        .border(1.dp,baseInk.copy(alpha=if(!active).18f else if(selected)1f else if(reading).12f else .35f)).background(bg)
         .semantics{if(reading)this.selected=selected}.padding(if(reading)10.dp else 12.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp,Alignment.CenterHorizontally)){
         CompositionLocalProvider(LocalContentColor provides ink){if(pending)NativeBusy();NativeText(label,NativeTextRole.BODY,color=ink)}
     }
 }
-@Composable internal fun FormalProgress(value:Int,max:Int=10000,segments:Int=16,modifier:Modifier=Modifier,height:Dp=4.dp,fill:Color=MaterialTheme.colorScheme.primary,gilded:Boolean=false,spacing:Dp=2.dp){
+@Composable internal fun FormalProgress(value:Int,max:Int=10000,segments:Int=16,modifier:Modifier=Modifier,height:Dp=4.dp,fill:Color=MaterialTheme.colorScheme.primary,gilded:Boolean=false,spacing:Dp=2.dp,track:Color?=null){
     val colors=MaterialTheme.colorScheme
     val dark=colors.background.luminance()<.5f
     val gildedPhase=rememberGildedPhase(gilded)
-    val track=if(gilded)NativePalette.goalBorder(dark).copy(alpha=0.28f)else colors.outlineVariant
+    val trackColor=track?:if(gilded)NativePalette.goalBorder(dark).copy(alpha=0.28f)else colors.outlineVariant
     Canvas(modifier.fillMaxWidth().height(height).semantics{progressBarRangeInfo=ProgressBarRangeInfo(value.toFloat(),0f..max.coerceAtLeast(1).toFloat())}){
         val gap=spacing.toPx();val width=((size.width-gap*(segments-1))/segments).coerceAtLeast(1f)
         val filled=if(max<=0)0f else (value.toFloat()/max*segments).coerceIn(0f,segments.toFloat())
@@ -121,7 +130,7 @@ internal enum class NativeTextRole { CAPTION, BODY, SECTION, TITLE, NUMBER, CLOC
         val sheenCenter=sheen?.let{-size.width*0.25f+size.width*1.5f*sheen}
         val sheenHalf=size.width*0.20f
         repeat(segments){
-            val origin=Offset(it*(width+gap),0f);drawRect(track,origin,Size(width,size.height))
+            val origin=Offset(it*(width+gap),0f);drawRect(trackColor,origin,Size(width,size.height))
             val fraction=(filled-it).coerceIn(0f,1f)
             if(fraction>0){
                 val segW=width*fraction
@@ -165,7 +174,7 @@ internal enum class NativeTextRole { CAPTION, BODY, SECTION, TITLE, NUMBER, CLOC
  * Long plans keep the number alone. Decorative: the text carries the count. */
 @Composable internal fun FormalRoundPips(total:Int,filled:Int,modifier:Modifier=Modifier,cell:Dp=8.dp){
     if(total !in 1..12)return
-    val ink=MaterialTheme.colorScheme.primary
+    val ink=MaterialTheme.colorScheme.readingSurface(LocalNativeGlassLightInk.current).primary
     val width=cell*total+3.dp*(total-1)
     Canvas(modifier.size(width=width,height=cell).clearAndSetSemantics{}){
         val scale=minOf(1f,size.width/width.toPx(),size.height/cell.toPx())

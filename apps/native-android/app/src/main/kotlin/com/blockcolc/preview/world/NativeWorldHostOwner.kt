@@ -112,11 +112,17 @@ internal class NativeWorldHostOwner(
     var harbour by mutableStateOf(-1L to Neighbourhood.EMPTY)
         private set
     private var houseSelection: Pair<NativeHousePicks, (Int) -> Unit>? = null
+    private var neighboursRendered = false
     private var nextPlannerSurfaces: TerrainSurfaceTable? = null
     private var plannerSurfaces: TerrainSurfaceTable? = null
     private var plannerEnabled = false
     private var plannerPanMode = false
     private var plannerTapCallback: ((Int, Int, String?) -> Unit)? = null
+
+    private fun plannerHeightSampler(): ((Double, Double) -> Double?)? {
+        val surfaces = plannerSurfaces ?: return null
+        return { x, z -> surfaces.sample(x, z)?.supportY }
+    }
 
     fun setPlannerMode(enabled: Boolean, panMode: Boolean, onTap: ((Int, Int, String?) -> Unit)?) {
         plannerEnabled = enabled
@@ -126,7 +132,14 @@ internal class NativeWorldHostOwner(
             plannerSurfaces = null
             nextPlannerSurfaces = null
         }
+        view?.setPlannerHeightSampler(if (enabled) plannerHeightSampler() else null)
         view?.setPlannerMode(enabled, panMode, 0.5, plannerTapCallback)
+    }
+
+    fun focusPlannerPoint(x: Double, z: Double) {
+        if (closed || !plannerEnabled) return
+        val y = plannerSurfaces?.sample(x, z)?.supportY
+        view?.focusPlannerPoint(x, z, y)
     }
 
     suspend fun showPlannerOverlay(id: Long, spec: PlannerOverlaySpec?) {
@@ -147,13 +160,14 @@ internal class NativeWorldHostOwner(
         interactive: Boolean = true,
         open: (Int) -> Unit,
     ) {
-        if (layout === Neighbourhood.EMPTY || lights.isEmpty() && houseSelection == null) return
+        if (layout === Neighbourhood.EMPTY || lights.isEmpty() && !neighboursRendered && houseSelection == null) return
         val next = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             GuestHouses.prepare(layout, lights)
         }
         if (!closed && id == pendingPresentation && id == harbour.first) {
             val activePicks = if (interactive) next.picks else NativeHousePicks.EMPTY
             houseSelection = if (activePicks === NativeHousePicks.EMPTY) null else activePicks to open
+            neighboursRendered = lights.isNotEmpty()
             view?.neighbours(id, next.source, next.solids, activePicks)
         }
     }
@@ -340,8 +354,10 @@ internal class NativeWorldHostOwner(
                     target?.sceneIdentity?.let { it.replacementGeneration == generation && it.revision == revision } == true
                 ) {
                     residentKey = pendingKey
+                    neighboursRendered = false
                     harbour = presentation to nextNeighbourhood
                     plannerSurfaces = nextPlannerSurfaces
+                    if (plannerEnabled) view?.setPlannerHeightSampler(plannerHeightSampler())
                     soundField=nextSoundField
                     attachListener()
                     backdrop?.presentedWorld = pendingKey?.request
@@ -417,7 +433,10 @@ internal class NativeWorldHostOwner(
         next.navigate(selected)
         if (!openingConsumed) next.prepareOpening(openingTarget)
         next.worldColor(worldColor)
-        if (plannerEnabled) next.setPlannerMode(true, plannerPanMode, 0.5, plannerTapCallback)
+        if (plannerEnabled) {
+            next.setPlannerHeightSampler(plannerHeightSampler())
+            next.setPlannerMode(true, plannerPanMode, 0.5, plannerTapCallback)
+        }
         if (active) next.resume()
         return next
     }
@@ -680,6 +699,7 @@ internal class NativeWorldHostOwner(
         if (closed) return
         closed = true
         houseSelection = null
+        neighboursRendered = false
         nextNeighbourhood = Neighbourhood.EMPTY
         harbour = -1L to Neighbourhood.EMPTY
         plannerSurfaces = null

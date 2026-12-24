@@ -49,6 +49,8 @@ import java.util.Locale
             val selected = choice.id == activeProjectId
             val info = s.workspace?.projects?.find { it.id == choice.id }
             val detail = when {
+                choice.habit && info?.awaitingBuilding == true && (info.habitApplied) > 0 ->
+                    ui.text("等待下一座建筑 · 已暂存 {0} 轮", info.habitApplied)
                 choice.habit && info?.awaitingBuilding == true -> ui.text("等待下一座建筑")
                 choice.habit -> ui.text("第 {0} 座 · {1} / {2} 轮", info?.habitCycle ?: 1, info?.habitApplied ?: 0, info?.habitTarget ?: 10)
                 else -> "${((s.projects.find { it.id == choice.id }?.progress ?: 0) + 50) / 100}%"

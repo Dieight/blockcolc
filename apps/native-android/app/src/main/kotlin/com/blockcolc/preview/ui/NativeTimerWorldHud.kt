@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -130,13 +131,6 @@ import kotlinx.coroutines.delay
                         worldInteraction.resetMap()
                     }
                 }
-                val openSandbox = LocalOpenSandboxPlanner.current
-                if (worldInteraction != null && !singleMode && !worldInteraction.indoors && !busy && !hasPlan && openSandbox != null) {
-                    GalleryWorldIcon(ui.text("3D 沙盘"), "cube", overSky) {
-                        NativeTactileAudio.tick(context, 1140f)
-                        openSandbox()
-                    }
-                }
                 if (worldInteraction != null && !singleMode && hasRoom) {
                     GalleryWorldIcon(ui.text(if (worldInteraction.indoors) "返回聚落" else "室内视角"), if (worldInteraction.indoors) "map" else "study", overSky) {
                         NativeTactileAudio.tick(context, 1120f)
@@ -154,6 +148,65 @@ import kotlinx.coroutines.delay
     }
 }
 
+/** Dedicated 3D sandbox entry anchored cleanly at the bottom-right corner of the
+ * normal-mode 3D settlement viewport, keeping the top HUD bar spacious and thumb-reachable. */
+@Composable internal fun BoxScope.NativeTimerWorldSandboxEntry(
+    visible: Boolean,
+    wide: Boolean,
+    wideWorld: Dp,
+    normalWorldHeight: Dp,
+    panelMotion: Modifier,
+    onOpenSandbox: () -> Unit,
+) {
+    if (!visible) return
+    val ui = LocalNativeUi.current
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.background.luminance() < 0.5f
+    val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+    val interaction = remember { MutableInteractionSource() }
+    var motion by remember { mutableIntStateOf(0) }
+    val bg = if (dark) Color(0xC8141A18) else colors.background.copy(alpha = 0.88f)
+    val border = if (dark) Color(0x4AFFFFFF) else colors.outlineVariant
+    val tint = if (dark) Color(0xFFF6F8F6) else colors.onBackground
+    val containerMod = if (wide) {
+        Modifier.width(wideWorld).fillMaxHeight().align(Alignment.TopStart)
+    } else {
+        Modifier.fillMaxWidth().height(normalWorldHeight.coerceAtLeast(120.dp)).align(Alignment.TopStart)
+    }
+    Box(containerMod.then(panelMotion)) {
+        Row(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .windowInsetsPadding(sides)
+                .then(if (wide) Modifier.navigationBarsPadding() else Modifier)
+                .padding(end = 18.dp, bottom = if (wide) 18.dp else 14.dp)
+                .height(34.dp)
+                .background(bg)
+                .border(1.dp, border)
+                .clickable(role = Role.Button, interactionSource = interaction, indication = null) {
+                    motion++
+                    NativeTactileAudio.tick(context, 1140f)
+                    onOpenSandbox()
+                }
+                .nativePressMotion(interaction)
+                .padding(horizontal = 10.dp)
+                .testTag("timer-open-sandbox")
+                .semantics { contentDescription = ui.text("3D 沙盘") },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            NativeMotionGlyph("cube", motion, Modifier.size(15.dp), colors.primary)
+            Text(
+                ui.text("3D 沙盘"),
+                style = MaterialTheme.typography.labelMedium,
+                color = tint,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 @Composable internal fun BoxScope.NativeTimerFocusWorldHud(
     allowed: Boolean,
     planId: String?,
@@ -161,6 +214,8 @@ import kotlinx.coroutines.delay
     maquetteMode: Boolean,
     hasRoom: Boolean,
     worldInteraction: NativeWorldInteractionState?,
+    wide: Boolean = false,
+    worldWidth: Dp = Dp.Unspecified,
 ) {
     val ui = LocalNativeUi.current
     val context = LocalContext.current
@@ -193,43 +248,50 @@ import kotlinx.coroutines.delay
         24.dp,
     ) + 8.dp
     val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
-    if (!visible) {
-        Box(
-            Modifier
-                .align(Alignment.TopEnd)
-                .windowInsetsPadding(sides)
-                .padding(top = topInset, end = 18.dp)
-                .size(48.dp)
-                .semantics {
-                    contentDescription = ui.text("显示世界操作")
-                    onClick { visible = true; serial++; true }
-                },
-        )
+    val regionMod = if (wide && worldWidth != Dp.Unspecified) {
+        Modifier.width(worldWidth.coerceAtLeast(0.dp)).fillMaxHeight().align(Alignment.TopStart)
+    } else {
+        Modifier.fillMaxSize()
     }
-    AnimatedVisibility(
-        visible = visible,
-        modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(sides).padding(top = topInset, end = 18.dp).testTag("focus-world-controls"),
-        enter = if (ui.reduceMotion) EnterTransition.None else fadeIn(tween(180)),
-        exit = if (ui.reduceMotion) ExitTransition.None else fadeOut(tween(240)),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            GalleryWorldIcon(ui.text("重置视角"), "reset", overSky) {
-                NativeTactileAudio.tick(context, 1080f)
-                interaction.resetView()
-                serial++
-            }
-            if (!singleMode && !interaction.indoors && interaction.selected != null) {
-                GalleryWorldIcon(ui.text("重置地图"), "map", overSky) {
+    Box(regionMod) {
+        if (!visible) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .windowInsetsPadding(sides)
+                    .padding(top = topInset, end = 18.dp)
+                    .size(48.dp)
+                    .semantics {
+                        contentDescription = ui.text("显示世界操作")
+                        onClick { visible = true; serial++; true }
+                    },
+            )
+        }
+        AnimatedVisibility(
+            visible = visible,
+            modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(sides).padding(top = topInset, end = 18.dp).testTag("focus-world-controls"),
+            enter = if (ui.reduceMotion) EnterTransition.None else fadeIn(tween(180)),
+            exit = if (ui.reduceMotion) ExitTransition.None else fadeOut(tween(240)),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                GalleryWorldIcon(ui.text("重置视角"), "reset", overSky) {
                     NativeTactileAudio.tick(context, 1080f)
-                    interaction.resetMap()
+                    interaction.resetView()
                     serial++
                 }
-            }
-            if (!singleMode && hasRoom) {
-                GalleryWorldIcon(ui.text(if (interaction.indoors) "返回聚落" else "室内视角"), if (interaction.indoors) "map" else "study", overSky) {
-                    NativeTactileAudio.tick(context, 1120f)
-                    interaction.toggleInterior()
-                    serial++
+                if (!singleMode && !interaction.indoors && interaction.selected != null) {
+                    GalleryWorldIcon(ui.text("重置地图"), "map", overSky) {
+                        NativeTactileAudio.tick(context, 1080f)
+                        interaction.resetMap()
+                        serial++
+                    }
+                }
+                if (!singleMode && hasRoom) {
+                    GalleryWorldIcon(ui.text(if (interaction.indoors) "返回聚落" else "室内视角"), if (interaction.indoors) "map" else "study", overSky) {
+                        NativeTactileAudio.tick(context, 1120f)
+                        interaction.toggleInterior()
+                        serial++
+                    }
                 }
             }
         }

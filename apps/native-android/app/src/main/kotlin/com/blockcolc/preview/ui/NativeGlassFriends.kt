@@ -45,20 +45,25 @@ internal val LocalGlassFriends = compositionLocalOf<GlassFriends?> { null }
     val houses = LocalFriendHouses.current
     val state = page.state
     val id = state.peer ?: return
-    val detail = page.detail(id)
+    val peer = page.peer(id)
+    val detail = page.detail(id, showHeader = false)
     val resident = houses?.residents?.firstOrNull { it.id == id }
-    if (detail == null || houses == null || houses.focusing || houses.account != page.account || resident == null) {
+    if (peer == null || detail == null || houses == null || houses.focusing || houses.account != page.account || resident == null) {
         LaunchedEffect(state, id, houses?.focusing) { if (state.peer == id) state.dismiss() }
         return
     }
     BackHandler(onBack = state::dismiss)
-    val title = cloudText("好友状态", "Friend status")
+    val paneLabel = cloudText("好友状态", "Friend status")
+    val friendName = peer.optString("name").ifBlank { paneLabel }
+    val live = rememberFriendLiveStatus(peer)
+    val liveText = friendStatus(peer, live) ?: cloudText("好友未共享专注状态", "Focus status isn't shared")
     val lightInk = LocalNativeGlassLightInk.current
     val paper = MaterialTheme.colorScheme.readingSurface(lightInk)
     val darkGlass = lightInk ?: (paper.surface.luminance() < .5f)
     val roofTint = Color(com.blockcolc.preview.world.VisitorLight.colour(id) or 0xff000000.toInt())
-    val cardBg = paper.surface.copy(alpha = if (LocalNativeGlassLive.current) (if (darkGlass) .74f else .84f) else .94f)
-    val cardBorder = if (resident.lit) roofTint.copy(alpha = .72f) else LocalContentColor.current.copy(alpha = .24f)
+    val focusingTint = if (darkGlass) Color(0xffffbd41) else Color(0xff9a5b00)
+    val cardBg = paper.surface.copy(alpha = if (LocalNativeGlassLive.current) (if (darkGlass) .74f else .86f) else .94f)
+    val cardBorder = if (live.focusing) roofTint.copy(alpha = .72f) else LocalContentColor.current.copy(alpha = .24f)
 
     Box(
         modifier
@@ -66,13 +71,14 @@ internal val LocalGlassFriends = compositionLocalOf<GlassFriends?> { null }
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = state::dismiss,
-            ),
+            )
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             Modifier
-                .fillMaxWidth()
                 .widthIn(max = 360.dp)
+                .fillMaxWidth()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -80,30 +86,31 @@ internal val LocalGlassFriends = compositionLocalOf<GlassFriends?> { null }
                 )
                 .background(cardBg)
                 .border(1.dp, cardBorder)
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-                .semantics { paneTitle = title }
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .semantics { paneTitle = paneLabel }
                 .testTag("minimal-friend-detail"),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                FriendHouse(id, resident.lit)
+                FriendHouse(id, live.focusing)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        title,
-                        style = MaterialTheme.typography.labelLarge,
+                        friendName,
+                        style = MaterialTheme.typography.titleMedium,
                         color = LocalContentColor.current,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        if (resident.lit) cloudText("专注中", "Focusing") else cloudText("当前空闲", "Idle"),
+                        liveText,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (resident.lit) Color(0xffffbd41) else LocalContentColor.current.copy(alpha = .72f),
+                        color = if (live.focusing) focusingTint else LocalContentColor.current.copy(alpha = .76f),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (clock != null) {

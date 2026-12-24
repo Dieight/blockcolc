@@ -85,7 +85,7 @@ internal fun CloudView.orderedFriends(preferred:List<String> = friendOrder):List
 }
 
 private fun JSONObject.villagePeer():String? {
-    val shared = has("focusing") || optJSONObject("visible")?.optBoolean("status")==true
+    val shared = optJSONObject("visible")?.optBoolean("status") ?: (opt("focusing") is Boolean)
     if(!shared)return null
     return (opt("id") as? String)?.takeIf{it.isNotBlank()}
 }
@@ -516,13 +516,20 @@ internal class GlassFriends(
 ) {
     val account = view.account?.takeIf { it.optBoolean("friendsEnabled") }?.optString("id")
 
-    fun detail(id: String): (@Composable () -> Unit)? {
+    fun peer(id: String): JSONObject? {
+        if (account.isNullOrBlank() || id.isBlank() || view.friendsError != null || view.error == "UNAUTHORIZED") return null
+        return view.friends.firstOrNull {
+            it.optString("id") == id && it.optString("status") == "accepted"
+        }?.forMinimalFriend()
+    }
+
+    fun detail(id: String, showHeader: Boolean = true): (@Composable () -> Unit)? {
         if (account.isNullOrBlank() || id.isBlank() || view.friendsError != null || view.error == "UNAUTHORIZED") return null
         val peer = view.friends.firstOrNull {
             it.optString("id") == id && it.optString("status") == "accepted"
         } ?: return null
         val content: @Composable () -> Unit = {
-            NativeMinimalFriendRow(peer, account, true, fetchHistory, detail = true)
+            NativeMinimalFriendRow(peer, account, true, fetchHistory, detail = true, showHeader = showHeader)
         }
         return content
     }
@@ -554,6 +561,7 @@ internal fun JSONObject.forMinimalFriend(): JSONObject {
     visible: Boolean,
     fetchHistory: suspend (String, String) -> JSONObject,
     detail: Boolean = false,
+    showHeader: Boolean = true,
 ) {
     val friend = remember(source) { source.forMinimalFriend() }
     val id = friend.getString("id")
@@ -596,15 +604,21 @@ internal fun JSONObject.forMinimalFriend(): JSONObject {
             status != null -> status
             else -> cloudText("好友未共享专注状态", "Focus status isn't shared")
         }
-        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (friend.villagePeer() != null) FriendHouse(id, active)
-                else PixelGlyph("friends", Modifier.size(20.dp), LocalContentColor.current)
-                Text(friend.optString("name"), style = type.titleLarge)
+        Column(Modifier.fillMaxWidth().padding(vertical = if (showHeader) 8.dp else 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (showHeader) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (friend.villagePeer() != null) FriendHouse(id, active)
+                    else PixelGlyph("friends", Modifier.size(20.dp), LocalContentColor.current)
+                    Text(friend.optString("name"), style = type.titleLarge)
+                }
+                Text(summary, style = type.bodyLarge)
+            } else if (task && status != null) {
+                Text(summary, style = type.bodyMedium)
             }
-            Text(summary, style = type.bodyLarge)
             if (period != null) Text(period, style = type.bodyMedium)
-            HorizontalDivider(color = LocalContentColor.current.copy(alpha = .18f))
+            if (showHeader || period != null || (task && status != null)) {
+                HorizontalDivider(color = LocalContentColor.current.copy(alpha = .18f))
+            }
             Text(minimalFriendTodayLabel(revision, readOnly, today), style = type.bodyMedium)
             if (today?.isFailure == true && (today.exceptionOrNull() as? CloudFailure)?.code != "HISTORY_UNAVAILABLE") {
                 FormalTextAction(cloudText("重试", "Retry"), "reset", { retry++ })
@@ -612,6 +626,7 @@ internal fun JSONObject.forMinimalFriend(): JSONObject {
         }
         return
     }
+    val dotPalette = MaterialTheme.colorScheme.readingSurface(LocalNativeGlassLightInk.current)
     Row(
         Modifier.fillMaxWidth().clickable(
             interactionSource = interaction, indication = null, onClickLabel = action, role = Role.Button,
@@ -622,12 +637,13 @@ internal fun JSONObject.forMinimalFriend(): JSONObject {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.size(7.dp).background(if (live.focusing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline))
+        Box(Modifier.size(7.dp).background(if (live.focusing) dotPalette.primary else dotPalette.onSurfaceVariant.copy(alpha = 0.45f)))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(friend.optString("name"), style = MaterialTheme.typography.bodyMedium)
             val details: @Composable (Boolean) -> Unit = { total ->
                 val detail = if (total) minimalFriendTodayLabel(revision, readOnly, today)
                     else listOfNotNull(status, period).joinToString("\n")
+                        .ifEmpty { cloudText("好友未共享专注状态", "Focus status isn't shared") }
                 Text(detail, style = MaterialTheme.typography.bodySmall, minLines = lines)
             }
             if (LocalNativeUi.current.reduceMotion) details(showToday)
@@ -794,7 +810,7 @@ internal fun friendLiveStatus(friend: JSONObject, now: Long): FriendLiveStatus {
     return FriendLiveStatus(stale, idle, focusing, elapsed)
 }
 
-@Composable private fun rememberFriendLiveStatus(friend: JSONObject): FriendLiveStatus {
+@Composable internal fun rememberFriendLiveStatus(friend: JSONObject): FriendLiveStatus {
     fun now() = NativeCloudController.peek()?.focusNow() ?: System.currentTimeMillis()
     val ticks = !friend.optBoolean("stale") && (friend.optBoolean("estimated") || friend.has("statusExpiresAt"))
     var current by remember(friend) { mutableLongStateOf(now()) }
@@ -807,7 +823,7 @@ internal fun friendLiveStatus(friend: JSONObject, now: Long): FriendLiveStatus {
     return friendLiveStatus(friend, current)
 }
 
-@Composable private fun friendStatus(friend:JSONObject,live:FriendLiveStatus):String?{
+@Composable internal fun friendStatus(friend:JSONObject,live:FriendLiveStatus):String?{
     if(live.stale)return if(friend.optBoolean("readOnly"))cloudText("实时状态暂不可用","Live status unavailable")
         else cloudText("等待同步","Waiting for sync")
     val task=(friend.opt("currentName") as? String)?.takeIf{it.isNotBlank()}

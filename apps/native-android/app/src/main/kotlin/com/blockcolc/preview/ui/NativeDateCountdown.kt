@@ -68,14 +68,40 @@ internal class CountdownPreference(context:Context) {
     }
 
     fun save(countdown:DateCountdown?, committed:Boolean=false){
+        val previous=value
         val edit=storage.edit()
         if(committed)edit.putBoolean("migratedToDomain",true)
-        if(countdown==null)edit.remove("date").remove("title").remove("id").remove("createdDate")
-        else edit.putString("date",countdown.date.toString()).putString("title",countdown.title)
-            .putString("id",countdown.id).putString("createdDate",countdown.createdDate.toString())
+        if(countdown==null){
+            edit.remove("date").remove("title").remove("id").remove("createdDate")
+                .remove("snoozedOfferKey").remove("snoozedOfferDay")
+        }else{
+            edit.putString("date",countdown.date.toString()).putString("title",countdown.title)
+                .putString("id",countdown.id).putString("createdDate",countdown.createdDate.toString())
+            if(previous==null||previous.id!=countdown.id||previous.date!=countdown.date){
+                edit.remove("snoozedOfferKey").remove("snoozedOfferDay")
+            }
+        }
         edit.apply()
         value=countdown
         com.blockcolc.preview.widget.BlockcolcWidgets.notifyCountdownChanged(appContext)
+    }
+
+    fun isAutoOfferSnoozed(offerKey:String, localDay:String):Boolean =
+        storage.getString("snoozedOfferKey",null)==offerKey &&
+            storage.getString("snoozedOfferDay",null)==localDay
+
+    fun snoozeAutoOffer(offerKey:String, localDay:String){
+        storage.edit()
+            .putString("snoozedOfferKey",offerKey)
+            .putString("snoozedOfferDay",localDay)
+            .apply()
+    }
+
+    fun clearAutoOfferSnooze(){
+        storage.edit()
+            .remove("snoozedOfferKey")
+            .remove("snoozedOfferDay")
+            .apply()
     }
 
     /** A null v16 countdown is also the initial state of an upgraded workspace.
@@ -117,14 +143,14 @@ internal class CountdownPreference(context:Context) {
     runtime:WorkspaceActions?=null,
 ){
     val ui=LocalNativeUi.current
+    val settleAction=LocalCountdownSettleAction.current
     val domainCurrent=s?.workspace?.countdown?.let(DateCountdown::fromItem)
     val current=domainCurrent?:preference.value
     var title by rememberSaveable(current, stateSaver=TextFieldValue.Saver){mutableStateOf(TextFieldValue(current?.title.orEmpty()))}
     var editing by rememberSaveable(current){mutableStateOf(current==null)}
     var sheet by remember{mutableStateOf<NativeDateDraft?>(null)}
     var cabinetOpen by rememberSaveable{mutableStateOf(false)}
-    var settleOpen by rememberSaveable{mutableStateOf(false)}
-    var settlingItem by remember{mutableStateOf<CountdownItem?>(null)}
+    var openSettleAfterMigration by remember{mutableStateOf(false)}
     val today = LocalDate.now()
     val saveRequest = s?.let { rememberNativeRequest(it) {
         // A user may explicitly remove an old countdown after its migration
@@ -132,6 +158,10 @@ internal class CountdownPreference(context:Context) {
         if(s.workspace?.countdown==null && !s.refreshRequired)preference.save(null, committed=true)
         sheet=null
         editing=false
+        if(openSettleAfterMigration){
+            openSettleAfterMigration=false
+            settleAction()
+        }
     } }
     fun applyCountdown(next:DateCountdown?){
         if(saveRequest!=null&&runtime!=null){
@@ -144,6 +174,7 @@ internal class CountdownPreference(context:Context) {
     }
     fun draftOf(date:LocalDate)=NativeDateDraft(date.year,date.monthValue,date.dayOfMonth)
     fun shown(date:LocalDate)="%d / %02d / %02d".format(date.year,date.monthValue,date.dayOfMonth)
+    val busy = saveRequest?.busy == true || s?.busy == true
     NativeSettingGroup("日期倒计时",current?.let{countdownDays(it.date,today)}){
         if(current!=null&&!editing){
             NativeCountdownLine(current,today,Modifier.fillMaxWidth().padding(vertical=8.dp))
@@ -153,24 +184,39 @@ internal class CountdownPreference(context:Context) {
                 NativeInlineAction(ui.text("结算倒计时"),{
                     val stored=s.workspace.countdown
                     if(stored!=null){
-                        settlingItem=stored
-                        settleOpen=true
+                        settleAction()
                     }else{
-                        preference.pendingMigration(s.workspace)?.let{applyCountdown(DateCountdown.fromItem(it))}
+                        preference.pendingMigration(s.workspace)?.let{
+                            openSettleAfterMigration=true
+                            applyCountdown(DateCountdown.fromItem(it))
+                        }
                     }
-                },"trophy")
+                },"trophy",enabled=!busy,pending=openSettleAfterMigration&&busy)
             }
             NativeSeparator()
-            NativeInlineAction(ui.text("目标日期"),{editing=true},"edit",shown(current.date))
+            NativeInlineAction(ui.text("目标日期"),{editing=true},"edit",shown(current.date),enabled=!busy)
             NativeSeparator()
-            NativeInlineAction(ui.text("移除倒计时"),{applyCountdown(null)},"close")
+            NativeInlineAction(ui.text("移除倒计时"),{applyCountdown(null)},"close",enabled=!busy)
         }else{
-            // The date sheet saves name and date together; Done saves a
-            // renamed countdown without reopening its date.
+            // The date sheet saves name and date together; explicit Save/Cancel
+            // also allow renaming without being trapped in edit mode.
             NativeCountdownTitle(ui.text("事件名称"),title,{if(it.text.length<=48)title=it}){
-                if(current!=null){applyCountdown(current.copy(title=title.text.trim()))}
+                if(current!=null&&!busy){applyCountdown(current.copy(title=title.text.trim()))}
             }
-            NativeSettingLink(ui.text("目标日期"),{sheet=draftOf(current?.date?:today)},value=current?.date?.let(::shown)?:ui.text("未设置"))
+            NativeSettingLink(ui.text("目标日期"),{if(!busy)sheet=draftOf(current?.date?:today)},value=current?.date?.let(::shown)?:ui.text("未设置"))
+            if(current!=null){
+                val renamed=title.text.trim()!=current.title
+                Row(
+                    Modifier.fillMaxWidth().padding(top=6.dp),
+                    horizontalArrangement=Arrangement.spacedBy(10.dp),
+                    verticalAlignment=Alignment.CenterVertically,
+                ){
+                    FormalTextAction(ui.text("取消"),"",{title=TextFieldValue(current.title);editing=false},Modifier.weight(1f),enabled=!busy)
+                    if(renamed){
+                        NativeAction(ui.text("保存"),{applyCountdown(current.copy(title=title.text.trim()))},Modifier.weight(1f),pending=busy,enabled=!busy,icon="check")
+                    }
+                }
+            }
         }
         val trophyCount=s?.workspace?.countdownTrophies?.size?:0
         if(s!=null&&runtime!=null&&(trophyCount>0||current!=null)){
@@ -181,19 +227,10 @@ internal class CountdownPreference(context:Context) {
     if(saveRequest!=null)NativeRequestError(saveRequest)
     NativeDateSheet(sheet,ui.text("目标日期"),{sheet=null},pending=saveRequest?.busy==true,caption={draft->draft.date?.let{countdownDays(it,today)}}){draft->
         val targetDate=checkNotNull(draft.date)
-        val created=if(current!=null&&current.date==targetDate)current.createdDate else today
+        // Preserve original createdDate when adjusting an existing countdown so accumulated stage progress is never wiped.
+        val created=if(current!=null)minOf(current.createdDate,targetDate) else minOf(today,targetDate)
         val id=if(current!=null)current.id else "cd-${UUID.randomUUID().toString().take(12)}"
         applyCountdown(DateCountdown(title.text.trim(),targetDate,id,created))
-    }
-    val settleTarget=settlingItem?:s?.workspace?.countdown
-    if(settleOpen&&s!=null&&runtime!=null&&settleTarget!=null){
-        NativeCountdownSettlementDialog(
-            countdown=settleTarget,
-            replayTrophy=null,
-            s=s,
-            runtime=runtime,
-            onClose={settleOpen=false;settlingItem=null},
-        )
     }
     if(cabinetOpen&&s!=null&&runtime!=null){
         NativeCountdownTrophyCabinet(cabinetOpen,s,runtime){cabinetOpen=false}
@@ -243,6 +280,9 @@ internal class CountdownPreference(context:Context) {
         remaining==0L->ui.text("已到达目标日 · 结算")
         else->ui.text("已过 {0} 天 · 结算",-remaining)
     }
+    val glassLightInk=LocalNativeGlassLightInk.current
+    val dueAccent=if(glassLightInk!=null)NativePalette.goalGlassInk(glassLightInk)
+        else NativePalette.goalText(MaterialTheme.colorScheme.background.luminance()<.5f)
     Row(modifier.heightIn(min=44.dp).clickable(role=Role.Button,interactionSource=interaction,indication=null,
         onClickLabel=ui.text(if(due)"结算倒计时" else "播放倒计时图标动画")){
         motion++
@@ -250,10 +290,10 @@ internal class CountdownPreference(context:Context) {
         if(due)settle()
     }.nativePressMotion(interaction),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-        NativeMotionGlyph("countdown",motion,Modifier.size(16.dp),if(due)NativePalette.goalText(MaterialTheme.colorScheme.background.luminance()<.5f) else LocalContentColor.current)
+        NativeMotionGlyph("countdown",motion,Modifier.size(16.dp),if(due)dueAccent else LocalContentColor.current)
         Text(countdown.title.ifBlank{ui.text("日期倒计时")},Modifier.weight(1f,fill=false),
             style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
         Text(badge,style=MaterialTheme.typography.labelLarge,maxLines=1,
-            color=if(due)NativePalette.goalText(MaterialTheme.colorScheme.background.luminance()<.5f) else LocalContentColor.current)
+            color=if(due)dueAccent else LocalContentColor.current)
     }
 }

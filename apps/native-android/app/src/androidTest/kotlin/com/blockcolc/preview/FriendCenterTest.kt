@@ -76,7 +76,7 @@ class FriendCenterTest {
             compose.onNodeWithContentDescription("添加好友码").performScrollTo().assertIsDisplayed()
             photo("invite")
             compose.onNodeWithText("设置").performScrollTo().performClick()
-            compose.onNodeWithText("显示好友小屋").performScrollTo().assertIsOn()
+            compose.onNodeWithText("显示世界内好友").performScrollTo().assertIsOn()
             compose.onNodeWithText("专注状态").performScrollTo().assertIsOff()
             photo("settings")
             compose.onNodeWithText("关闭好友功能").performScrollTo().performClick()
@@ -86,7 +86,7 @@ class FriendCenterTest {
             assertTrue(view.account!!.getBoolean("friendsEnabled"))
             compose.runOnIdle { view=CloudView(ready=true) }
             compose.onNodeWithText("请先在设置中登录。").assertIsDisplayed()
-            compose.onNodeWithText("显示好友小屋").assertDoesNotExist()
+            compose.onNodeWithText("显示世界内好友").assertDoesNotExist()
         } finally {
             controller.testClose()
             if(directory.exists()) { check(directory.parentFile==context.noBackupFilesDir);directory.deleteRecursively() }
@@ -273,7 +273,7 @@ class FriendCenterTest {
         compose.waitUntil(5000){grants.get()==1}
         compose.onNodeWithText("分享聚落缩略图").assertIsOn()
         compose.onNodeWithText("设置").performScrollTo().performClick()
-        compose.onNodeWithText("显示好友小屋").assertIsOn().performClick().assertIsOff()
+        compose.onNodeWithText("显示世界内好友").assertIsOn().performClick().assertIsOff()
         assertEquals(1,grants.get())
         compose.runOnIdle { target="ink" }
         compose.waitUntil(15000){thumbs()==1}
@@ -330,7 +330,7 @@ class FriendCenterTest {
         compose.onNodeWithText("小满").assertDoesNotExist()
         assertEquals(0,thumbs())
         compose.onNodeWithText("Settings").performScrollTo().performClick()
-        compose.onNodeWithText("Show friend houses").performScrollTo().assertIsOn()
+        compose.onNodeWithText("Show friends in world").performScrollTo().assertIsOn()
         photo("english-settings")
     }
 }

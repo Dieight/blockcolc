@@ -61,8 +61,20 @@ internal object GuestHouses {
         val solids = ArrayList<AnimalSolid>()
         val picks = NativeHousePicks.Builder()
 
-        for ((index, guest) in lights.take(layout.sites.size).withIndex()) {
-            val site = layout.sites[index]
+        // In single-building gallery mode (6 lamp slots), prioritize actively focusing friends
+        // while preserving each resident's true slot index for accurate pick mapping.
+        val isSingleGallery = layout.sites.firstOrNull()?.land == HouseLand.MAQUETTE
+        val indexedGuests: List<IndexedValue<VisitorLight>> = if (isSingleGallery && lights.size > layout.sites.size) {
+            val indexed = lights.withIndex().toList()
+            (indexed.filter { it.value.lit } + indexed.filterNot { it.value.lit }).take(layout.sites.size)
+        } else {
+            lights.withIndex().take(layout.sites.size)
+        }
+
+        for ((siteIndex, entry) in indexedGuests.withIndex()) {
+            val index = entry.index
+            val guest = entry.value
+            val site = layout.sites[siteIndex]
             val p = site.point
             val scale = 1.0
             fun box(
@@ -223,12 +235,14 @@ internal object GuestHouses {
         }
 
         // Near-view ambient companion lanterns around the user's active building in Settlement mode
-        // so focusing friends remain visible even when zoomed tight onto your current construction.
+        // so focusing friends remain visible (and clickable when idle) even when zoomed tight.
         val anchor = layout.companionAnchor
-        val focusingFriends = lights.filter { it.lit }.take(4)
+        val focusingFriends = lights.withIndex().filter { it.value.lit }.take(4)
         if (anchor != null && focusingFriends.isNotEmpty()) {
             val r = layout.companionSpan
-            for ((i, friend) in focusingFriends.withIndex()) {
+            for ((i, entry) in focusingFriends.withIndex()) {
+                val originalSlot = entry.index
+                val friend = entry.value
                 val angle = i * (PI / 2.0) + PI / 5.0
                 val lx = anchor.x + cos(angle) * r
                 val lz = anchor.z + sin(angle) * r
@@ -245,6 +259,7 @@ internal object GuestHouses {
                 if (friend.together) {
                     addGlow(lx, ly + 0.72, lz, 0.22, 0.22, 0.22, STAR)
                 }
+                picks.box(originalSlot, lx, ly + 0.14, lz, 0.60, 0.90, 0.60)
             }
         }
 

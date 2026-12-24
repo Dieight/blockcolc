@@ -140,12 +140,23 @@ data class NativeBlueprintLibrary(
                     content=committed?.let{NativeBlueprintContent(it,section,ownerId)},
                 )
             }
+            val selectableIds=result.asSequence().filter{it.selectable}.map{it.id}.toSet()
             val owned=HashMap<String,Int>()
             val inProgress=HashMap<String,Int>()
+            val latestHabitCompleted=HashMap<String,String>()
             var latestAt=""
             var latestBlueprint:String?=null
             fun noteLatest(at:String,bpId:String){
-                if(at>=latestAt){latestAt=at;latestBlueprint=bpId}
+                if(bpId in selectableIds && at>=latestAt){latestAt=at;latestBlueprint=bpId}
+            }
+            for(habit in rows("habitBuildings")){
+                registerEmbedded("habitBuildings",habit)
+                val bpId=habit.getString("blueprintId")
+                owned[bpId]=(owned[bpId]?:0)+1
+                val completedAt=habit.optString("completedAt","")
+                val pid=habit.optString("habitProjectId","")
+                if(pid.isNotBlank() && completedAt>(latestHabitCompleted[pid]?:""))latestHabitCompleted[pid]=completedAt
+                noteLatest(completedAt,bpId)
             }
             for(project in rows("projects"))if(project.getString("status")!="deleted"){
                 registerEmbedded("projects",project)
@@ -155,13 +166,11 @@ data class NativeBlueprintLibrary(
                     owned[bpId]=(owned[bpId]?:0)+1
                     if(project.getString("status")!="monument")inProgress[bpId]=(inProgress[bpId]?:0)+1
                 }
-                noteLatest(project.optString("createdAt",""),bpId)
-            }
-            for(habit in rows("habitBuildings")){
-                registerEmbedded("habitBuildings",habit)
-                val bpId=habit.getString("blueprintId")
-                owned[bpId]=(owned[bpId]?:0)+1
-                noteLatest(habit.optString("completedAt",""),bpId)
+                val pid=project.optString("id","")
+                val createdAt=project.optString("createdAt","")
+                // Active cycle-2+ habit selections don't overwrite project.createdAt, so beat their prior cycle's completedAt.
+                val effectiveAt=if(!awaiting && pid in latestHabitCompleted) maxOf(createdAt,latestHabitCompleted.getValue(pid)+"~") else createdAt
+                noteLatest(effectiveAt,bpId)
             }
             return NativeBlueprintLibrary(
                 Collections.unmodifiableList(result),

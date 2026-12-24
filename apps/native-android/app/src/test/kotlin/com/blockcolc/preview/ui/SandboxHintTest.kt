@@ -23,4 +23,17 @@ class SandboxHintTest {
     fun userWrittenTitleIsUnchangedEvenWhenItMatchesAKey() {
         assertEquals("主广场", SandboxHint.Title("主广场").render(ui("en")))
     }
+
+    @Test
+    fun sandboxPolishHintsTranslateCleanlyInBothLanguages() {
+        val centered = SandboxHint.Copy("已居中：{0}", listOf(SandboxHint.Title("主工坊")))
+        assertEquals("Centered on 主工坊", centered.render(ui("en")))
+        assertEquals("已居中：主工坊", centered.render(ui("zh")))
+
+        assertEquals("Redid last step", SandboxHint.Copy("已重做上一步").render(ui("en")))
+        assertEquals(
+            "Reserved lot size or type does not match",
+            SandboxHint.Copy("该预留地尺寸或类型不匹配").render(ui("en")),
+        )
+    }
 }

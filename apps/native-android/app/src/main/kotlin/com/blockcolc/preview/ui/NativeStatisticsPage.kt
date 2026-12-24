@@ -62,11 +62,19 @@ import java.time.LocalDate
             Row(Modifier.fillMaxWidth().heightIn(min=28.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 var winding by remember{mutableIntStateOf(0)}
                 val clockInteraction=remember{MutableInteractionSource()}
-                NativePixelSecretMark(NativePixelSecret.STATISTICS_CLOCK,winding,
-                    Modifier.size(15.dp).clickable(role=Role.Button,interactionSource=clockInteraction,indication=null){
-                        winding++
-                        if(winding>=3)onDiscovery("egg-stats-clock")
-                    }.semantics{contentDescription=ui.text("统计时钟")},if(selectionGoalReached)goalAccent else colors.primary)
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clickable(role=Role.Button,interactionSource=clockInteraction,indication=null){
+                            winding++
+                            if(winding>=3)onDiscovery("egg-stats-clock")
+                        }
+                        .semantics{contentDescription=ui.text("统计时钟")},
+                    contentAlignment=Alignment.Center,
+                ){
+                    NativePixelSecretMark(NativePixelSecret.STATISTICS_CLOCK,winding,
+                        Modifier.size(15.dp),if(selectionGoalReached)goalAccent else colors.primary)
+                }
                 NativeText(ui.text("{0}的投入",label),NativeTextRole.CAPTION,Modifier.weight(1f),if(selectionGoalReached)goalAccent else colors.onSurfaceVariant,maxLines=1)
                 if(selectionGoalReached){
                     GildedGoalSeal(
@@ -241,12 +249,34 @@ import java.time.LocalDate
             {filter=it},
         )
         Spacer(Modifier.height(8.dp))
+        val hiddenAll=workspace.achievements.filter{it.definition.hidden}
+        val hiddenUnlocked=hiddenAll.count{it.unlocked}
+        if(filter=="hidden"){
+            Row(
+                Modifier.fillMaxWidth().border(1.dp,NativePalette.achievementBorder(dark)).background(NativePalette.achievementTint(dark)).padding(horizontal=12.dp,vertical=8.dp).testTag("achievements-hidden-summary"),
+                verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(8.dp),
+            ){
+                NativeText(ui.text("已发现 {0} / {1} 项隐藏成就",hiddenUnlocked,hiddenAll.size),NativeTextRole.CAPTION,Modifier.weight(1f),color=NativePalette.achievementInk(dark),accent=true)
+                NativeText(ui.text("已解锁置顶"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant,maxLines=1)
+            }
+            Spacer(Modifier.height(6.dp))
+        }
         val filtered=workspace.achievements.filter{
             when(filter){
                 "unlocked"->it.unlocked
                 "locked"->!it.unlocked
                 "hidden"->it.definition.hidden
                 else->true
+            }
+        }.let{list->if(filter=="hidden")list.sortedByDescending{it.unlocked}else list}
+        if(filtered.isEmpty()){
+            Box(Modifier.fillMaxWidth().padding(vertical=24.dp),contentAlignment=Alignment.Center){
+                NativeText(
+                    ui.text(if(filter=="unlocked")"尚未解锁成就" else "当前分类暂无成就"),
+                    NativeTextRole.CAPTION,
+                    color=colors.onSurfaceVariant,
+                )
             }
         }
         for((idx,achievement) in filtered.withIndex())key(achievement.definition.id){
@@ -261,7 +291,9 @@ import java.time.LocalDate
                         NativeText("?",NativeTextRole.BODY,color=colors.onSurfaceVariant,accent=true)
                     }
                 }else{
-                    PixelGlyph("trophy",Modifier.size(20.dp),if(achievement.unlocked)if(achievement.definition.hidden)NativePalette.achievementInk(dark) else colors.primary else colors.onSurfaceVariant)
+                    Box(Modifier.size(24.dp),contentAlignment=Alignment.Center){
+                        PixelGlyph("trophy",Modifier.size(20.dp),if(achievement.unlocked)if(achievement.definition.hidden)NativePalette.achievementInk(dark) else colors.primary else colors.onSurfaceVariant)
+                    }
                 }
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     if(mystery){

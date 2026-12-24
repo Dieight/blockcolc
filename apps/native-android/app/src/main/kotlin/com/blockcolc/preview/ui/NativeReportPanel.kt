@@ -251,8 +251,10 @@ import com.blockcolc.storage.PlanMode
                         }
                         if(allocation!=null){
                             FormalRoundStepper(ui.text("计入轮数"),allocation.rounds,0,(pool.totalRounds-draft.allocated+allocation.rounds).toInt().coerceAtLeast(0),!busy&&!delivered){next->
+                                val dropAdvancingZero=next==0&&allocation.progress>target.progress
                                 draft=draft.copy(
-                                    tasks=draft.tasks.map{if(it.taskId==target.taskId)it.copy(rounds=next)else it},
+                                    tasks=if(dropAdvancingZero)draft.tasks.filterNot{it.taskId==target.taskId}
+                                        else draft.tasks.map{if(it.taskId==target.taskId)it.copy(rounds=next)else it},
                                     allocationOrder=draft.withOrderAdjusted("task:${target.taskId}",next),
                                 )
                             }

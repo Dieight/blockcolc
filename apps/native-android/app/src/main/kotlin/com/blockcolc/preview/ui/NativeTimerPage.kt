@@ -450,6 +450,15 @@ import kotlin.math.roundToInt
                 onOpenProjectSheet = { projectSheetOpen = true },
                 onMinimal = onMinimal,
             )
+            val openSandbox = LocalOpenSandboxPlanner.current
+            NativeTimerWorldSandboxEntry(
+                visible = reward == null && worldInteraction != null && !singleMode && !worldInteraction.indoors && !s.busy && s.planId == null && openSandbox != null,
+                wide = wide,
+                wideWorld = wideWorld,
+                normalWorldHeight = normalWorldHeight,
+                panelMotion = panelMotion,
+                onOpenSandbox = { openSandbox?.invoke() },
+            )
         }
 
         NativeTimerFocusWorldHud(
@@ -459,6 +468,8 @@ import kotlin.math.roundToInt
             maquetteMode = maquetteMode,
             hasRoom = hasRoom,
             worldInteraction = worldInteraction,
+            wide = wide,
+            worldWidth = if (wide) (maxWidth - panelWidth).coerceAtLeast(0.dp) else Dp.Unspecified,
         )
 
         if (immersive && minimalHabitPickerId != null) {

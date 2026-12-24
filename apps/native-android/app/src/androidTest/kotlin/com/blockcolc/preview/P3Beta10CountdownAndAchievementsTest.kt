@@ -117,7 +117,7 @@ class P3Beta10CountdownAndAchievementsTest {
         var show by mutableStateOf(true)
         var mounted = false
         val prefs = context.getSharedPreferences("date-countdown", 0)
-        val countdownKeys = listOf("date", "title", "id", "createdDate", "migratedToDomain")
+        val countdownKeys = listOf("date", "title", "id", "createdDate", "migratedToDomain", "snoozedOfferKey", "snoozedOfferDay")
         val previous = prefs.all.filterKeys { it in countdownKeys }
         try {
             if (legacy) {
@@ -202,20 +202,23 @@ class P3Beta10CountdownAndAchievementsTest {
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("冬季冲刺计划").fetchSemanticsNodes().isNotEmpty()
             }
+            compose.onNodeWithTag("trophy-cabinet-summary").assertIsDisplayed()
             screen("beta10-trophy-cabinet")
             compose.onAllNodesWithContentDescription("返回").onLast().performClick()
             compose.waitForIdle()
 
-            // Open Achievements sheet -> verify 38 total and Hidden filter tab
+            // Open Achievements sheet -> verify 38 total, Hidden filter tab progress counter & unlocked-first ordering
             compose.onNodeWithText("成就与书房陈设").performScrollTo().performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("/ 38").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onAllNodesWithText("隐藏").onLast().performClick()
+            compose.onAllNodes(hasText("隐藏") and hasClickAction()).onFirst().performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("指尖嫩芽").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithTag("achievements-hidden-summary").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("指尖嫩芽").fetchSemanticsNodes().isNotEmpty() &&
                     compose.onAllNodesWithText("隐藏成就 · ???").fetchSemanticsNodes().isNotEmpty()
             }
+            compose.onNodeWithTag("achievements-hidden-summary").assertIsDisplayed()
             screen("beta10-achievements-hidden")
         } finally {
             compose.mainClock.autoAdvance = true

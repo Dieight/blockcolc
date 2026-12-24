@@ -294,13 +294,13 @@ class P3CloudUiTest {
             compose.onNodeWithText("No friends yet").assertIsDisplayed()
             compose.onNodeWithText("Settings").performScrollTo().performClick()
             compose.onNodeWithText("Focus status").performScrollTo().assertIsOff()
-            compose.onNodeWithText("Show friend houses").performScrollTo().performClick()
+            compose.onNodeWithText("Show friends in world").performScrollTo().performClick()
             compose.waitUntil(5000){ !controller.snapshot().showFriendHouses }
             assertTrue(account().getBoolean("friendsEnabled"))
             assertFalse(account().getJSONObject("sharing").getBoolean("status"))
             screenshot("p3-cloud-ui-account-en.png")
             compose.runOnIdle{language="zh-CN"}
-            compose.onNodeWithText("显示好友小屋").performScrollTo().assertIsOff()
+            compose.onNodeWithText("显示世界内好友").performScrollTo().assertIsOff()
             compose.onNodeWithText("专注状态").performScrollTo().assertIsOff()
             screenshot("p3-cloud-ui-account-zh.png")
             compose.runOnIdle{language="en"}
