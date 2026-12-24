@@ -126,8 +126,8 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
                     if(backdrop?.requestedBackdrop!=null&&backdrop.requestedBackdrop!=prefs.singleBuildingBackdrop)backdrop.requestedBackdrop=null
                 }
             }
-            NativeSettingAnchor("世界叙事模式"){
-                NativeSettingsOptionTitle(ui.text("世界叙事模式")){
+            NativeSettingAnchor("世界展示"){
+                NativeSettingsOptionTitle(ui.text("世界展示")){
                     if(backdrop?.requestedNarrative!=null&&!backdrop.worldSettingFailed)WorldSettingProgress()
                 }
                 NativeSegments(
@@ -144,11 +144,10 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
                 )
             }
             NativeSeparator()
-            NativeSettingAnchor("单体画面背景"){
+            NativeSettingAnchor("单体背景"){
                 val enabled=singleMode&&!s.preferencesReadFailed
-                NativeSettingsOptionTitle(ui.text("单体画面背景"),enabled){
+                NativeSettingsOptionTitle(ui.text("单体背景"),enabled){
                     if(backdrop?.requestedBackdrop!=null&&!backdrop.worldSettingFailed)WorldSettingProgress()
-                    NativeInfoAction(ui.text("单体画面背景"),ui.text("建筑展台或真实天光，可随时切换。"),enabled=enabled)
                 }
                 NativeSegments(
                     listOf("maquette" to ui.text("展台"),"sky" to ui.text("天光")),
@@ -262,11 +261,17 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
             NativeSeparator()
             NativeSettingAnchor("休息时长"){NativeNumber(ui.text("休息时长（分钟）"),prefs.breakMinutes,0..60,!s.preferencesReadFailed){n->update{it.copy(breakMinutes=n)}}}
             NativeSeparator()
-            NativeSettingAnchor("自动连续专注"){NativeToggle(ui.text("自动连续专注"),value=prefs.autoContinueFocus,enabled=!s.preferencesReadFailed){v->update{it.copy(autoContinueFocus=v)}}}
+            NativeSettingAnchor("自动连续专注"){NativeToggle(ui.text("自动连续专注"),value=prefs.autoContinueFocus,enabled=!s.preferencesReadFailed,trailing={
+                NativeInfoAction(ui.text("自动连续专注"),ui.text("多轮计划休息结束后自动进入下一轮专注。"))
+            }){v->update{it.copy(autoContinueFocus=v)}}}
             NativeSeparator()
-            NativeSettingAnchor("自动续专注时间"){NativeToggle(ui.text("自动续专注时间"),value=prefs.autoExtendFocus,enabled=!s.preferencesReadFailed){v->update{it.copy(autoExtendFocus=v)}}}
+            NativeSettingAnchor("自动续专注时间"){NativeToggle(ui.text("自动续专注时间"),value=prefs.autoExtendFocus,enabled=!s.preferencesReadFailed,trailing={
+                NativeInfoAction(ui.text("自动续专注时间"),ui.text("计划结束后不立即结算，继续正计时记录加时。"))
+            }){v->update{it.copy(autoExtendFocus=v)}}}
             NativeSeparator()
-            NativeSettingAnchor("汇报时留一句话"){NativeToggle(ui.text("汇报时留一句话"),description=ui.text("在专注汇报中显示「给下次留一句话」输入框"),value=prefs.reportNoteEnabled,enabled=!s.preferencesReadFailed){v->update{it.copy(reportNoteEnabled=v)}}}
+            NativeSettingAnchor("汇报时留一句话"){NativeToggle(ui.text("汇报时留一句话"),value=prefs.reportNoteEnabled,enabled=!s.preferencesReadFailed,trailing={
+                NativeInfoAction(ui.text("汇报时留一句话"),ui.text("在专注汇报中显示「给下次留一句话」输入框。"))
+            }){v->update{it.copy(reportNoteEnabled=v)}}}
             NativeSeparator()
             NativeSettingGroup("计时闹钟"){NativePhaseAlarmSettings()}
             NativeSeparator()

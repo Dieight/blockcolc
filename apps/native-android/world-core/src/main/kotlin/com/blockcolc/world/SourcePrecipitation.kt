@@ -170,7 +170,7 @@ class WeatherFieldState(private val context:SourceWeatherContext) {
     var current:WeatherField?=null;private set
     var syncs=0;private set
     fun update(source:SourcePrecipitation,population:WeatherPopulation,eye:DoubleArray,target:DoubleArray,fov:Double,aspect:Double,
-               near:Double,far:Double,cssHeight:Double):WeatherRenderFrame {
+               near:Double,far:Double,cssHeight:Double,coarse:Boolean=false):WeatherRenderFrame {
         require(eye.size==3&&target.size==3&&(eye.toList()+target.toList()).all{it.isFinite()})
         val maxX=min(4096.0,context.bounds[1]-context.bounds[0]);val maxZ=min(4096.0,context.bounds[3]-context.bounds[2])
         val distance=sqrt(eye.indices.sumOf{(eye[it]-target[it]).pow(2)})
@@ -180,8 +180,10 @@ class WeatherFieldState(private val context:SourceWeatherContext) {
             context.groundY[0]+.2,precipMaxY,target.toList(),context.bounds,
             min(maxX,max(24.0,context.framing[0]*.65)),min(maxZ,max(24.0,context.framing[1]*.65)),maxX,maxZ,6.0))
         val old=current
-        if(old==null||abs(old.centerX-proposed.centerX)>=.75||abs(old.centerZ-proposed.centerZ)>=.75
-            ||abs(old.spanX-proposed.spanX)>=1||abs(old.spanZ-proposed.spanZ)>=1||old.usedFallback!=proposed.usedFallback){current=proposed;syncs++}
+        val centerThreshold=if(coarse)4.5 else .75
+        val spanThreshold=if(coarse)6.0 else 1.0
+        if(old==null||abs(old.centerX-proposed.centerX)>=centerThreshold||abs(old.centerZ-proposed.centerZ)>=centerThreshold
+            ||abs(old.spanX-proposed.spanX)>=spanThreshold||abs(old.spanZ-proposed.spanZ)>=spanThreshold||old.usedFallback!=proposed.usedFallback){current=proposed;syncs++}
         val field=current!!
         val size=PrecipitationMath.crossSection(population.baseCrossSection,if(source.snow)distance else max(near,distance),fov,cssHeight,
             if(source.snow)1.8 else 1.2,if(source.snow)2.8 else 3.0).first

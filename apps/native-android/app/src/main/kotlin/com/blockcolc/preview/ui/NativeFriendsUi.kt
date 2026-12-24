@@ -374,8 +374,14 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     when(tab) {
         FriendsTab.SETTINGS -> {
             NativeToggle(cloudText("显示世界内好友","Show friends in world"),
-                description=cloudText("大世界显示好友小屋，单体建筑显示美术馆伴学灯；仅影响本机展示，好友分享权限不变。","Shows friend cottages in settlements and gallery study lamps in single-building mode on this device only. Sharing permissions stay the same."),
-                value=view.showFriendHouses, onChange=onHouses)
+                value=view.showFriendHouses,
+                trailing={
+                    NativeInfoAction(
+                        cloudText("显示世界内好友","Show friends in world"),
+                        cloudText("大世界显示好友小屋，单体显示伴学灯；仅影响本机展示，好友分享权限不变。","Shows friend cottages in settlements and gallery study lamps in single-building mode on this device only. Sharing permissions stay unchanged."),
+                    )
+                },
+                onChange=onHouses)
             NativeSeparator()
             NativeSection(cloudText("默认分享","Default sharing")) { privacy() }
         }
@@ -974,7 +980,7 @@ private fun parseFriendCalendar(data:JSONObject):FriendCalendar{
                     if(value.isEmpty())Text(cloudText("18 位好友码","18-character code"),style=MaterialTheme.typography.bodyLarge,color=colors.onSurfaceVariant)
                     field()
                 }})
-            FormalTextAction(cloudText("粘贴","Paste"),"copy",onPaste,Modifier.padding(end=8.dp))
+            FormalTextAction(cloudText("粘贴","Paste"),"paste",onPaste,Modifier.padding(end=8.dp))
         }
     }
 }

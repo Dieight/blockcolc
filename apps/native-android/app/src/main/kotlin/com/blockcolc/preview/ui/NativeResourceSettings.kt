@@ -26,11 +26,11 @@ import com.blockcolc.world.resource.ResourceArchiveLimits
             "支持 Java 版资源包 ZIP（最多 {0} MiB）或客户端 JAR（最多 {1} MiB）。",
             remember{ResourceArchiveLimits().maxInputBytes / (1024 * 1024)},NativeResourceArchive.MAX_JAR_BYTES / (1024 * 1024),
         ))
-        NativeIconAction(ui.text("导入材质包"),"plus",onImport,pending=state.operation=="import",enabled=available)
+        NativeIconAction(ui.text("导入材质包"),"import",onImport,pending=state.operation=="import",enabled=available)
         NativeIconAction(ui.text("刷新"),"reset",onRefresh,pending=state.operation=="refresh",enabled=!state.busy)
     }){
         val original=metadata?.let{it.activeId==null&&it.baseId==null}==true
-        NativeInlineAction(ui.text("方块钟原创材质"),onOriginal,if(original)"check"else"map",
+        NativeInlineAction(ui.text("方块钟原创材质"),onOriginal,if(original)"check"else"texture",
             ui.text(if(original)"使用中"else"使用"),pending=state.operation=="original",enabled=available,checked=original)
         if(!state.ready)Text(ui.text("正在读取本机资源包…"),style=MaterialTheme.typography.bodySmall)
         for(item in metadata?.items.orEmpty()){
@@ -51,7 +51,7 @@ import com.blockcolc.world.resource.ResourceArchiveLimits
                 val base=metadata?.baseId==item.id;val active=metadata?.activeId==item.id
                 val present=state.contents[item.id]==ResourceContentState.PRESENT
                 NativeAction(ui.text(if(base)"取消基础"else"设为基础"),{onSelect(if(base)null else item.id,true)},Modifier.weight(1f),
-                    pending=state.operation=="select:base:${if(base)null else item.id}",enabled=available&&(base||present),primary=base,icon="map")
+                    pending=state.operation=="select:base:${if(base)null else item.id}",enabled=available&&(base||present),primary=base,icon="texture")
                 NativeAction(ui.text(if(active)"使用中"else"使用"),{onSelect(item.id,false)},Modifier.weight(1f),
                     pending=state.operation=="select:active:${item.id}",enabled=available&&present,primary=active,icon="check")
             }

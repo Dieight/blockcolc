@@ -43,8 +43,15 @@ internal class FriendHouses(
     val account: String,
     friends: List<FriendWindow>,
     val focusing: Boolean,
-    private val open: (String) -> Unit,
+    private val openAt: (String, com.blockcolc.world.generation.BlockPoint?, Float?, Float?) -> Unit,
 ) {
+    constructor(
+        account: String,
+        friends: List<FriendWindow>,
+        focusing: Boolean,
+        open: (String) -> Unit,
+    ) : this(account, friends, focusing, { peer, _, _, _ -> open(peer) })
+
     // Keep the same neighbours in the same places when somebody starts or
     // pauses a timer. Their chosen order controls which 16 have a physical home.
     val residents = friends.take(Neighbourhood.LIMIT)
@@ -58,12 +65,18 @@ internal class FriendHouses(
         )
     }
 
-    fun openHouse(slot: Int, current: FriendHouses?) {
+    fun openHouse(
+        slot: Int,
+        current: FriendHouses?,
+        anchor: com.blockcolc.world.generation.BlockPoint? = null,
+        screenX: Float? = null,
+        screenY: Float? = null,
+    ) {
         // Never open any friend card during active focus in any world mode.
         if (focusing || current?.focusing == true) return
         val peer = residents.getOrNull(slot)?.id ?: return
         if (current != null && account == current.account && current.residents.getOrNull(slot)?.id == peer) {
-            current.open(peer)
+            current.openAt(peer, anchor, screenX, screenY)
         }
     }
 }
@@ -72,7 +85,8 @@ internal val LocalFriendHouses = compositionLocalOf<FriendHouses?> { null }
 
 @Composable internal fun rememberFriendHouses(
     view: CloudView, visible: Boolean, showHouses: Boolean, focusing: Boolean,
-    poll: Boolean, clock: () -> Long, refresh: () -> Unit, open: (String) -> Unit,
+    poll: Boolean, clock: () -> Long, refresh: () -> Unit,
+    open: (String, com.blockcolc.world.generation.BlockPoint?, Float?, Float?) -> Unit,
 ): FriendHouses? {
     val account = view.account?.optString("id")?.takeIf { it.isNotBlank() }
     val enabled = visible && showHouses && account != null && view.account?.optBoolean("friendsEnabled") == true
@@ -80,7 +94,7 @@ internal val LocalFriendHouses = compositionLocalOf<FriendHouses?> { null }
     val windows = rememberFriendWindows(view, enabled, poll, clock, refresh)
     return remember(enabled, account, windows, focusing) {
         if (!enabled) null
-        else FriendHouses(checkNotNull(account), windows, focusing) { detail(it) }
+        else FriendHouses(checkNotNull(account), windows, focusing) { peer, anchor, sx, sy -> detail(peer, anchor, sx, sy) }
     }
 }
 

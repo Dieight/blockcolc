@@ -22,7 +22,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
@@ -72,16 +71,9 @@ import kotlinx.coroutines.launch
     val glassGildedPhase = rememberGildedPhase(goalComplete && active)
     val currentClock by rememberUpdatedState(clockNow)
 
-    val page = LocalGlassFriends.current?.takeIf { it.state.visible && timer.surface != TimerSurface.FOCUS }
     val glassSurface = Modifier.fillMaxSize().windowInsetsPadding(focusInsets).then(panelMotion)
     val surface = glassSurface.padding(horizontal = 20.dp, vertical = 16.dp)
-    // Keep the actual clock draft, pager and scroll position alive. Unplaced
-    // content receives neither touches nor accessibility focus behind the page.
-    val hidden = if (page == null) Modifier else Modifier.clearAndSetSemantics {}.layout { child, constraints ->
-        val measured = child.measure(constraints)
-        layout(measured.width, measured.height) {}
-    }
-    Box(surface.then(hidden)) {
+    Box(surface) {
         if (minimal && timer.surface in setOf(TimerSurface.IDLE, TimerSurface.PREPARED)) {
             // Pure immersive idle: no top buttons, no start button, no length bar.
             val pages = remember(s.preferences.quickNotesEnabled, minimalFriends != null) {
@@ -121,7 +113,7 @@ import kotlinx.coroutines.launch
                             if (timeline != null) NativeTodayFocusPanel(timeline, wide = wide)
                             else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) { NativeHistoryDetailsStatus(s, runtime) }
                         }
-                        "friends" -> minimalFriends?.invoke(active && page == null && pager.settledPage == index)
+                        "friends" -> minimalFriends?.invoke(active && pager.settledPage == index)
                         else -> FormalFocusFace(
                             stretch = true,
                             context = {
@@ -174,7 +166,7 @@ import kotlinx.coroutines.launch
                                     if (waitingHabit != null) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             FormalTextAction(ui.text("选择下一栋建筑"), "cube", { onNextBlueprint(waitingHabit.id) }, Modifier.weight(1f, fill = false), enabled = !s.busy)
-                                            if (revealed) NativeIconAction(ui.text("返回普通模式"), "expand", { onMinimal(false) })
+                                            if (revealed) NativeIconAction(ui.text("返回普通模式"), "minimize", { onMinimal(false) })
                                         }
                                     } else if (pendingHabit != null) {
                                         val pendingBanked = s.workspace?.projects?.find { it.id == pendingHabit.id }?.habitApplied ?: 0
@@ -182,7 +174,7 @@ import kotlinx.coroutines.launch
                                             val label = if (pendingBanked > 0) ui.text("为「{0}」选下一栋（+{1}轮）", pendingHabit.title, pendingBanked)
                                                 else ui.text("为「{0}」选下一栋", pendingHabit.title)
                                             FormalTextAction(label, "cube", { onNextBlueprint(pendingHabit.id) }, Modifier.weight(1f, fill = false), enabled = !s.busy)
-                                            if (revealed) NativeIconAction(ui.text("返回普通模式"), "expand", { onMinimal(false) })
+                                            if (revealed) NativeIconAction(ui.text("返回普通模式"), "minimize", { onMinimal(false) })
                                         }
                                     } else if (revealed) {
                                         FormalTextAction(ui.text("返回普通模式"), "", { onMinimal(false) }, Modifier.offset(y = (-8).dp))
@@ -248,15 +240,6 @@ import kotlinx.coroutines.launch
                 },
             )
         }
-    }
-    if (page != null) {
-        val labelledClock = when (timer.surface) {
-            TimerSurface.REST -> cloudText("休息 $runningClock", "Rest $runningClock")
-            TimerSurface.WAITING -> cloudText("待续 $runningClock", "Next $runningClock")
-            TimerSurface.FOCUS -> runningClock
-            else -> null
-        }
-        GlassFriendPage(page, glassSurface, clock = labelledClock)
     }
 }
 

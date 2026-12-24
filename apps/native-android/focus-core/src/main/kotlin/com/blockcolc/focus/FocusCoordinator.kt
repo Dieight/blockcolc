@@ -212,6 +212,10 @@ class FocusCoordinator(private val store: NativeStateStore, val databaseIdentity
             require(m.context.plan == null) { "Cancel the plan before deleting its project" }
             m.rollback = RollbackRequest(DomainTime.format(now), "before-delete", command.getString("projectId"))
         }
+        if (type == "DeleteMonument") {
+            require(m.context.plan == null) { "Cancel the plan before deleting a monument" }
+            m.rollback = RollbackRequest(DomainTime.format(now), "before-delete", command.getString("buildingId"))
+        }
         val previous = m.active()
         val reporting=m.context.plan
         if(prepared.has("partialExtensionSessionId")){

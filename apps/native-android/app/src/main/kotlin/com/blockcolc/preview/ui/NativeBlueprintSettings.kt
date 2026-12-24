@@ -46,7 +46,7 @@ import com.blockcolc.world.importing.NativeLitematicLimits
             "支持 Java 版 .litematic，文件最多 {0} MiB，范围最多 {1} × {2} × {1} 方块。",
             limits.compressedBytes / (1024 * 1024),limits.horizontal,limits.vertical,
         ))
-        NativeIconAction(ui.text("导入 .litematic"),"plus",onImport,pending=state.busy,enabled=available)
+        NativeIconAction(ui.text("导入 .litematic"),"import",onImport,pending=state.busy,enabled=available)
     }){
         for ((index, section) in sections.withIndex()) {
             if (index > 0) NativeSeparator()
@@ -214,7 +214,7 @@ import com.blockcolc.world.importing.NativeLitematicLimits
         val inProgress=library.inProgressCount(entry.id)
         val ownedLabel=if(inProgress>0)ui.text("已有 {0} 栋（含 {1} 栋建造中）",owned,inProgress)else ui.text("已有 {0} 栋",owned)
         NativeText(ownedLabel,NativeTextRole.CAPTION,color=if(owned>0)colors.primary else colors.onSurfaceVariant)
-        Text(ui.text(entry.description),style=MaterialTheme.typography.bodySmall)
+        Text(ui.text(entry.description),style=MaterialTheme.typography.bodySmall,minLines=2,maxLines=3,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }else Text(ui.text("请选择可用的建筑蓝图。"),color=if(selected.isEmpty())colors.onSurface else colors.error)
     if(lastEntry!=null){
         val lastName=if(lastEntry.localized)ui.text(lastEntry.displayName)else lastEntry.displayName
@@ -236,7 +236,7 @@ import com.blockcolc.world.importing.NativeLitematicLimits
             verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(8.dp),
         ){
-            PixelGlyph("clock",Modifier.size(16.dp),if(chosen)colors.primary else colors.onSurfaceVariant)
+            PixelGlyph("recent",Modifier.size(16.dp),if(chosen)colors.primary else colors.onSurfaceVariant)
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
                 NativeText(ui.text("上次选择：{0}",lastName),NativeTextRole.CAPTION,color=if(chosen)colors.primary else colors.onSurface,maxLines=1)
                 NativeText(lastCountLabel,NativeTextRole.CAPTION,color=colors.onSurfaceVariant,maxLines=1)

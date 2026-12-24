@@ -1193,13 +1193,12 @@ class P3NativePagesTest {
                 compose.onNodeWithText("建筑记忆").assertDoesNotExist()
             }
             fun awaitDetail(name: String) {
-                if (minimal || focus) {
-                    compose.waitUntilAtLeastOneExists(hasTestTag("minimal-friend-detail"), 12000)
-                    compose.onNodeWithTag("minimal-friend-detail").assertIsDisplayed()
-                    compose.onNodeWithText("全部好友").assertDoesNotExist()
-                    compose.onNodeWithText("移除好友").assertDoesNotExist()
-                    compose.onNode(isDialog()).assertDoesNotExist()
-                } else compose.waitUntilAtLeastOneExists(hasText("全部好友"), 12000)
+                val tag = if (minimal || focus) "minimal-friend-detail" else "world-friend-callout"
+                compose.waitUntilAtLeastOneExists(hasTestTag(tag), 12000)
+                compose.onNodeWithTag(tag).assertIsDisplayed()
+                compose.onNodeWithText("全部好友").assertDoesNotExist()
+                compose.onNodeWithText("移除好友").assertDoesNotExist()
+                compose.onNode(isDialog()).assertDoesNotExist()
                 compose.onNodeWithText(name).assertIsDisplayed()
             }
             fun assertNoSign() {
@@ -3445,18 +3444,26 @@ class P3NativePagesTest {
     private fun finishFirstTutorial(){
         compose.waitUntilAtLeastOneExists(hasText("新手教程") and hasAnyAncestor(isDialog()),15000)
         compose.onNode(hasText("新手教程") and hasAnyAncestor(isDialog())).assertIsDisplayed()
-        repeat(9){index->
-            if(index==3){
+        repeat(6){index->
+            if(index==0){
+                compose.onNodeWithTag("tutorial-quick-build-demo").assertIsDisplayed()
+                compose.onNode(hasText("普通任务") and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+                repeat(4){
+                    compose.onNodeWithTag("tutorial-demo-action").performScrollTo().performClick()
+                }
+                compose.waitUntilAtLeastOneExists(hasText("100%") and hasAnyAncestor(isDialog()),3000)
+            }
+            if(index==2){
                 compose.onNodeWithContentDescription("专注操作区").performScrollTo().performTouchInput{doubleClick()}
                 compose.onNodeWithText("结束本次专注").performScrollTo().performSemanticsAction(SemanticsActions.OnClick){it()}
                 compose.waitUntilAtLeastOneExists(hasText("已学会唤出结束入口"),3000)
                 compose.onNodeWithText("已学会唤出结束入口").performScrollTo().assertIsDisplayed()
                 assertNull(runtime.latest.planId)
             }
-            if(index==5){
+            if(index==4){
                 compose.onNode(hasContentDescription("重置视角") and hasAnyAncestor(isDialog())).performScrollTo().performClick()
                 compose.onNodeWithText("视角已复位，仍围绕所选建筑").performScrollTo().assertIsDisplayed()
-                compose.onNode(hasContentDescription("重置地图") and hasAnyAncestor(isDialog())).performClick()
+                compose.onNode(hasContentDescription("重置地图") and hasAnyAncestor(isDialog())).performScrollTo().performClick()
                 compose.onNodeWithText("已返回整个聚落的总览").performScrollTo().assertIsDisplayed()
             }
             compose.onNodeWithText("下一页").performScrollTo().performClick()

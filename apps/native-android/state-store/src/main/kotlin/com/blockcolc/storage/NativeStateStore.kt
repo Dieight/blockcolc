@@ -241,8 +241,16 @@ class NativeStateStore(private val db: SqlDatabase, private val checkpoint: (Str
         if (rollback?.reason == "before-delete") {
             val old = before.domain.focusControlJson(); val next = domain.focusControlJson(); val id = rollback.source
             fun project(s: org.json.JSONObject) = s.getJSONArray("projects").let { a -> (0 until a.length()).map { a.getJSONObject(it) }.find { it.getString("id") == id } }
-            require(!replacement && old.opt("activeProjectId") == id && old.isNull("activeFocusSession") && project(old)?.getString("status") == "active"
-                && next.isNull("activeProjectId") && next.isNull("activeFocusSession") && project(next)?.getString("status") == "deleted") { "Delete rollback target does not match the confirmed deletion" }
+            fun habitBuilding(s: org.json.JSONObject) = s.getJSONArray("habitBuildings").let { a -> (0 until a.length()).map { a.getJSONObject(it) }.find { it.getString("id") == id } }
+            val deletedActiveProject = old.opt("activeProjectId") == id && project(old)?.getString("status") == "active" &&
+                next.isNull("activeProjectId") && project(next)?.getString("status") == "deleted"
+            val deletedFiniteMonument = project(old)?.getString("status") == "monument" && project(next)?.getString("status") == "deleted"
+            val oldHabit = habitBuilding(old)
+            val nextHabit = habitBuilding(next)
+            val deletedHabitMonument = oldHabit != null && !oldHabit.optBoolean("deleted", false) &&
+                (nextHabit == null || nextHabit.optBoolean("deleted", false))
+            require(!replacement && old.isNull("activeFocusSession") && next.isNull("activeFocusSession") &&
+                (deletedActiveProject || deletedFiniteMonument || deletedHabitMonument)) { "Delete rollback target does not match the confirmed deletion" }
         }
         val prepared = if (rollback != null) SnapshotStore.prepare(before.domain, backupPreferences()) else null
         val committed = db.transaction { sql ->

@@ -511,6 +511,114 @@ function handle(state: DomainState, command: DomainCommand, clock: Clock): Comma
       runtime.assessedMissedPlannedDays = 0;
       return ok(state, [{ type: "ProjectDeleted", projectId: project.id }]);
     }
+    case "DeleteMonument": {
+      if (state.activeFocusSession !== null) {
+        return fail(state, "ACTIVE_FOCUS_PREVENTS_PROJECT_DELETION", "Cancel or complete active focus before deleting a monument");
+      }
+      if (activeProjectHasUnreportedFocus(state)) {
+        return fail(state, "UNREPORTED_FOCUS_PREVENTS_PROJECT_SWITCH", "Report completed focus before deleting a monument");
+      }
+      requireNonBlank(command.buildingId, "buildingId");
+      const finiteTarget = state.projects.find((item) => item.id === command.buildingId && item.kind === "finite" && item.status === "monument");
+      const habitTarget = finiteTarget ? undefined : state.habitBuildings.find((item) => item.id === command.buildingId && !item.deleted);
+      if (!finiteTarget && !habitTarget) {
+        return fail(state, "PROJECT_NOT_FOUND", "Monument building does not exist");
+      }
+      const plotIndex = finiteTarget ? finiteTarget.settlementIndex : habitTarget!.settlementIndex;
+      if (state.worldSettings.villagePlan?.sites) {
+        state.worldSettings.villagePlan.sites = state.worldSettings.villagePlan.sites.filter((entry) => entry.index !== plotIndex);
+      }
+      if (!command.purgeHistory) {
+        if (finiteTarget) {
+          finiteTarget.status = "deleted";
+          const runtime = projectCondition(state, finiteTarget.id);
+          runtime.inactivityAnchorAt = null;
+          runtime.assessedMissedPlannedDays = 0;
+        } else {
+          habitTarget!.deleted = true;
+        }
+      } else {
+        const historyById = new Map(state.focusHistory.map((item) => [item.id, item]));
+        const removedSessionIds = new Set<string>();
+        let splicedHabit: typeof habitTarget = undefined;
+        if (finiteTarget) {
+          const targetReportSessions = new Set(
+            state.progressReports.filter((r) => r.projectId === finiteTarget.id).flatMap((r) => r.focusSessionIds),
+          );
+          const protectedSessions = new Set<string>([
+            ...state.progressReports.filter((r) => r.projectId !== finiteTarget.id).flatMap((r) => r.focusSessionIds),
+            ...state.habitBuildings.flatMap((b) => b.focusSessionIds),
+            ...state.projects.filter((p) => p.kind === "habit").flatMap((p) => p.habit!.completedFocusSessionIds),
+          ]);
+          for (const session of state.focusHistory) {
+            if ((session.projectId === finiteTarget.id || targetReportSessions.has(session.id)) && !protectedSessions.has(session.id)) {
+              removedSessionIds.add(session.id);
+            }
+          }
+          state.progressReports = state.progressReports.filter((r) => r.projectId !== finiteTarget.id);
+          for (const sub of finiteTarget.subtasks) sub.progressBasisPoints = 0;
+          finiteTarget.subtaskStructureLocked = false;
+          finiteTarget.status = "deleted";
+          const runtime = projectCondition(state, finiteTarget.id);
+          runtime.inactivityAnchorAt = null;
+          runtime.assessedMissedPlannedDays = 0;
+        } else if (habitTarget) {
+          const reportSessions = new Set(state.progressReports.flatMap((r) => r.focusSessionIds));
+          const sharedSurviving = habitTarget.focusSessionIds.filter((id) => reportSessions.has(id));
+          const canSplice = sharedSurviving.every((id) => historyById.get(id)?.deferredSettlement === true);
+          if (canSplice) {
+            for (const id of habitTarget.focusSessionIds) {
+              if (!reportSessions.has(id)) removedSessionIds.add(id);
+            }
+            state.habitBuildings = state.habitBuildings.filter((b) => b !== habitTarget);
+            splicedHabit = habitTarget;
+          } else {
+            habitTarget.deleted = true;
+          }
+        }
+        if (removedSessionIds.size > 0) {
+          const affectedDates = new Set<string>();
+          for (const session of state.focusHistory) {
+            if (removedSessionIds.has(session.id) && countsAsFocusRound(session)) {
+              affectedDates.add(session.completedLocalDate);
+            }
+          }
+          state.focusHistory = state.focusHistory.filter((session) => !removedSessionIds.has(session.id));
+          if (affectedDates.size > 0) {
+            const invalidatedDates = new Set<string>();
+            const adjustedReached = new Map<string, string>();
+            for (const date of affectedDates) {
+              const goal = state.dailyGoals.find((g) => g.date === date);
+              if (!goal || goal.reachedAt === null) continue;
+              const remainingForDate = state.focusHistory
+                .filter((s): s is Exclude<typeof s, { status: "interrupted" }> => countsAsFocusRound(s) && s.completedLocalDate === date)
+                .sort((a, b) => a.completedAt.localeCompare(b.completedAt));
+              if (remainingForDate.length === 0 || (goal.enabled && remainingForDate.length < goal.targetPomodoros)) {
+                goal.reachedAt = null;
+                invalidatedDates.add(date);
+              } else if (goal.reachedAt < remainingForDate[0]!.completedAt) {
+                goal.reachedAt = remainingForDate[0]!.completedAt;
+                adjustedReached.set(date, goal.reachedAt);
+              }
+            }
+            if (invalidatedDates.size > 0 || adjustedReached.size > 0) {
+              state.decorationRewards = state.decorationRewards.filter((r) => !invalidatedDates.has(r.date));
+              for (const reward of state.decorationRewards) {
+                const minAt = adjustedReached.get(reward.date);
+                if (minAt && reward.awardedAt < minAt) reward.awardedAt = minAt;
+              }
+            }
+          }
+        }
+        if (removedSessionIds.size > 0 || splicedHabit) {
+          state.holidayRewards = state.holidayRewards.filter((r) =>
+            !removedSessionIds.has(r.sourceSessionId) &&
+            !(splicedHabit && r.projectId === splicedHabit.habitProjectId && r.settlementIndex === splicedHabit.settlementIndex),
+          );
+        }
+      }
+      return ok(state, [{ type: "MonumentDeleted", buildingId: command.buildingId, purgeHistory: command.purgeHistory }]);
+    }
     case "AddSubtask": {
       const project = activeProject(state);
       if (project.kind !== "finite") return fail(state, "SUBTASK_STRUCTURE_LOCKED", "Habit projects do not have subtasks");

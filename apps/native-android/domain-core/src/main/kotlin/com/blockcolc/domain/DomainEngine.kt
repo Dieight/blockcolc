@@ -32,7 +32,7 @@ object DomainEngine {
             state.updateActiveFocus(view,before)?.let{return@section DomainOutcome(true,it,mutation.events.map(StrictJson::render))}
         }
         when(type) {
-            "CreateProject", "CreateHabitProject", "SelectNextHabitBuilding",
+            "CreateProject", "CreateHabitProject", "SelectNextHabitBuilding", "DeleteMonument",
             "SwitchActiveProject", "CompleteFocus", "CompleteFocusEarly", "FinishExtendedRound", "CancelFocus",
             "ReportSubtaskProgress", "ReportMarathonFocus",
             "RecordFocusBackgrounded", "RecordFocusForegrounded", "ConfigureFocusIntegrity", "GrantFocusLifecycleExemption",

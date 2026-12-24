@@ -91,6 +91,8 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
     SideEffect { owner.audio(spatialSource.takeIf { visible }) }
     val houses = com.blockcolc.preview.ui.LocalFriendHouses.current
     val latestHouses by rememberUpdatedState(houses)
+    val glassFriends = com.blockcolc.preview.ui.LocalGlassFriends.current
+    val latestGlassFriends by rememberUpdatedState(glassFriends)
     val harbour = owner.harbour
     // Resident replacement invalidates the sun map. Do it after the camera
     // settles; hiding a revoked layer is still immediate.
@@ -99,8 +101,14 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
         if (revealHouses) owner.showNeighbours(
             harbour.first, harbour.second, houses?.lights.orEmpty(),
             interactive = houses?.focusing != true && !sandboxMode,
-        ) { slot ->
-            houses?.openHouse(slot, latestHouses)
+        ) { slot, anchor, sx, sy ->
+            houses?.openHouse(slot, latestHouses, anchor, sx, sy)
+        }
+    }
+    val trackedFriendAnchor = glassFriends?.state?.anchor
+    LaunchedEffect(owner, trackedFriendAnchor) {
+        owner.trackWorldAnchor(trackedFriendAnchor) { sx, sy ->
+            latestGlassFriends?.state?.updateProjection(sx, sy)
         }
     }
     val sandboxTapCallback by rememberUpdatedState(onSandboxTap)
@@ -197,7 +205,13 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
         }
     }
     SideEffect {
-        owner.onBuildingPicked = { pickedCallback(it) }
+        owner.onBuildingPicked = {
+            latestGlassFriends?.state?.dismiss()
+            pickedCallback(it)
+        }
+        owner.onEmptyWorldTap = {
+            latestGlassFriends?.state?.dismiss()
+        }
         backdrop?.ready = owner.hasScene && !owner.loading && !owner.error && appearanceReady
         backdrop?.opening = owner.opening
         backdrop?.failed = owner.error

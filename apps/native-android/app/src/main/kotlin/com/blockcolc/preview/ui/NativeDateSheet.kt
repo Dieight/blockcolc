@@ -50,8 +50,10 @@ internal fun nativeDateDraft(year:String?,month:String,day:String,withYear:Boole
         NativeSeparator()
         NativeDateField(ui.text("日期（日）"),day,2,1..31,!pending){day=it}
         val message=if(draft==null)ui.text("日期无效")else caption(draft)
-        if(message!=null)Text(message,style=MaterialTheme.typography.bodySmall,
-            color=if(draft==null)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        Box(Modifier.fillMaxWidth().heightIn(min=20.dp),contentAlignment=Alignment.CenterStart){
+            if(message!=null)Text(message,style=MaterialTheme.typography.bodySmall,
+                color=if(draft==null)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        }
         feedback()
         NativeAction(ui.text("保存"),{draft?.let(onSave)},Modifier.fillMaxWidth(),pending=pending,enabled=draft!=null)
     }

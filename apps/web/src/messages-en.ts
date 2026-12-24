@@ -1658,4 +1658,70 @@ zdrcgubjo4的小喷泉：围绕中央水景展开的小型喷泉，池边构件�
 李白|Covey
 寸阴尺璧，当惜分秒|Focus turns minutes into monuments.
 淮南子|Blockcolc
+世界展示|World display
+单体背景|Single backdrop
+多轮计划休息结束后自动进入下一轮专注。|Automatically starts the next focus round after a break.
+计划结束后不立即结算，继续正计时记录加时。|Continues counting overtime instead of settling immediately when a plan ends.
+在专注汇报中显示「给下次留一句话」输入框。|Shows the "Note for next time" field in focus reports.
+下雨时自动叠加，放晴停止|Mixes in automatically when it rains and stops when it clears
+默认沿用设置中的 {0} 轮，仅作用于当前习惯。|Uses the Settings default of {0} rounds for this habit.
+当前习惯自定义为 {0} 轮（全局默认仍为 {1} 轮）。|Custom {0} rounds for this habit (Settings default: {1}).
+详情|Details
+拆除|Demolish
+拆除纪念建筑|Demolish monument
+仅拆除建筑|Remove building only
+推荐|Recommended
+从聚落、建筑记忆与碑林中移除此建筑；保留全部专注时长、热力图、统计、成就与奖励。|Removes this building from your settlement, memories, and monuments while keeping all focus time, heatmap, stats, achievements, and rewards.
+连同专注记录一并清除|Remove building and focus history
+拆除建筑，并永久清除归属此建筑的 {0} 轮（约 {1}）专注记录。|Removes this building and permanently clears {0} rounds (~{1}) belonging exclusively to it.
+拆除建筑，并清除归属此建筑的独占专注记录。|Removes this building and clears focus history belonging exclusively to it.
+另有 {0} 轮跨项目共享记录将保留，不影响其他建筑。|{0} shared multi-project rounds will be kept without affecting other buildings.
+将同步撤回 {0} 项当日或节日奖励，相关成就也会按最新记录重算。|{0} daily or holiday rewards will be revoked, and achievements will recalculate from the remaining history.
+操作前会自动保存本地操作回滚备份，可随时在设置 → 本地备份中恢复。|A local rollback backup is saved automatically beforehand and can be restored anytime in Settings → Local backups.
+请先结束当前计划后再拆除建筑。|Finish the active focus plan before demolishing a building.
+确认彻底清除|Confirm full purge
+确认拆除|Confirm removal
+{0} · 第 {1} 座|{0} · Building {1}
+亲手建起第一座建筑|Build your first landmark
+互动体验|Interactive demo
+只在本页演示，不写入你的任务或存档。拖动 3D 舞台可旋转观察，试着完成一次建造吧。|Runs only on this page without saving to your tasks or world. Drag the 3D stage to orbit and try completing a build.
+滑动调时与两种模式|Swipe timing & two modes
+上下滑动计时数字增减轮次，触达今日剩余目标时会磁吸提醒；轻点上方模式栏可切换固定轮次与结束时间。轻点顶部项目名切大任务，点推进栏切小任务。|Swipe the timer vertically to adjust rounds with a magnetic stop at today's remaining goal, or tap the top bar to switch modes. Tap the project title or active task strip to switch work.
+专注、休息与汇报|Focus, breaks & reporting
+专注时双击面板下方空白显示结束按钮，再双击收起。休息结束后双击时间续跑；提前完成或中止后会由你确认再进入下一轮。|Double-tap the blank area below the timer while focusing to reveal End controls. Double-tap the clock after a break to resume; early finishes or pauses always ask before moving on.
+把任务建成聚落|Turn tasks into a settlement
+大任务按小任务进度施工，习惯任务按轮次持续落成新建筑。可在任务页打开 2D 聚落规划或 3D 沙盘自定义建筑位置、朝向与道路。|Projects build as subtasks advance, while habits raise a new landmark each cycle. Open 2D Settlement Planner or 3D Sandbox in Tasks to arrange buildings, rotations, and roads.
+世界复位与窗前书房|Reset views & the study
+复位视角仍围绕当前选中的建筑；地图按钮回到整个聚落总览。切入室内视角后，成就解锁的陈设会自动摆进窗前小书房。|Reset view stays focused on the selected building; the map button returns to the full settlement. Switch indoors to see achievement furnishings arranged in your study.
+回看每一天与碑林|Review days & monuments
+点选或拖选热力图查看每日投入，展开纪念建筑查看 3D 档案与时光机，并在成就与倒计时奖杯柜里收藏里程碑。|Tap or drag across the heatmap to inspect daily time, open monuments for 3D archives and Time Machine, and collect milestones in Achievements and the Trophy Cabinet.
+备份、偏好与好友|Backups, preferences & friends
+设置支持搜索直达，随时调整主题、天气、音频与世界展示。离线照常专注；登录账户后可跨设备同步，并在世界里与好友亮灯伴学。|Search Settings to jump directly to themes, weather, audio, and world display. Focus works offline; sign in to sync across devices and study alongside friends in your world.
+蓝图未开工|Blueprint ready
+铺设地基|Laying foundation
+搭建结构|Raising structure
+完善屋顶与细节|Finishing roof & details
+已落成|Completed
+转动视角|Rotate view
+再建一次|Build again
+汇报完成一项|Report one step
+已暂停，已完成的轮次会保留。|Paused — completed rounds stay built.
+以每天阅读为例。体验里每秒算 1 轮，10 轮就建好这栋房子。|Like daily reading: each second counts as 1 round here, and 10 rounds finish the building.
+以写文章为例：选题、提纲、初稿、修改。每汇报一项，建筑完成四分之一。|Like writing an article: topic, outline, draft, revision. Each report completes a quarter of the building.
+{0}落成了。|{0} is complete.
+选题|Topic
+提纲|Outline
+初稿|Draft
+修改|Revision
+全部完成|All done
+重置|Reset
+互动建造预览，可拖动旋转|Interactive build preview; drag to rotate
+演示预览暂不可用|Demo preview unavailable
+正在准备演示舞台|Preparing demo stage
+在下方试一试。这里只是演示，不会开始或结束真实专注。|Try it below. This demo does not start or end a real focus session.
+已学会唤出结束入口|End control revealed
+视角已复位，仍围绕所选建筑|View reset around the selected building
+已返回整个聚落的总览|Returned to full settlement overview
+首次使用|Getting started
+首次使用可先创建大型任务或习惯任务；有旧记录时可直接恢复本地备份或登录云端账户。|Create a project or habit to begin, or restore a local backup or sign in to sync existing records.
 `.trim().split('\n').map(line=>{const at=line.indexOf('|');return [decode(line.slice(0,at)),decode(line.slice(at+1))];}));

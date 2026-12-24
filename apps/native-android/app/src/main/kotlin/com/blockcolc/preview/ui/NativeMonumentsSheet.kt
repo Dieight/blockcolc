@@ -34,6 +34,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.blockcolc.presentation.BuildingArchive
+import com.blockcolc.presentation.WorkspaceActions
+import com.blockcolc.presentation.WorkspaceMutation
 import com.blockcolc.presentation.WorkspaceProjection
 import com.blockcolc.preview.WorkspaceUiState
 import com.blockcolc.preview.blueprints.NativeBlueprintItem
@@ -62,6 +64,7 @@ private data class MonumentEntry(
     last: String,
     s: WorkspaceUiState,
     workspace: WorkspaceProjection,
+    runtime: WorkspaceActions,
     onClose: () -> Unit,
     onViewMonument: (String) -> Unit,
 ) {
@@ -75,6 +78,7 @@ private data class MonumentEntry(
     var inAlbum by rememberSaveable { mutableStateOf(false) }
     var replayId by rememberSaveable { mutableStateOf<String?>(null) }
     var replayDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    var deletingArchive by remember { mutableStateOf<BuildingArchive?>(null) }
     val listScroll = rememberScrollState()
     val albumScroll = rememberScrollState()
 
@@ -302,6 +306,8 @@ private data class MonumentEntry(
                                     onClose()
                                     onViewMonument(entry.archive.id)
                                 },
+                                canDelete = s.planId == null && !s.busy,
+                                onDelete = { deletingArchive = entry.archive },
                             )
                         }
                     }
@@ -336,6 +342,120 @@ private data class MonumentEntry(
             }
         }
     }
+    NativeDeleteMonumentSheet(
+        archive = deletingArchive,
+        s = s,
+        runtime = runtime,
+        onClose = { deletingArchive = null },
+    )
+}
+
+@Composable internal fun NativeDeleteMonumentSheet(
+    archive: BuildingArchive?,
+    s: WorkspaceUiState,
+    runtime: WorkspaceActions,
+    onClose: () -> Unit,
+    onDeleted: () -> Unit = {},
+) {
+    val ui = LocalNativeUi.current
+    val colors = MaterialTheme.colorScheme
+    val deleteRequest = rememberNativeRequest(s) {
+        onClose()
+        onDeleted()
+    }
+    NativeSheet(archive, { ui.text("拆除纪念建筑") }, { if (!deleteRequest.busy) onClose() }, !deleteRequest.busy, blurBackground = false) { item ->
+        var purgeHistory by rememberSaveable(item.id) { mutableStateOf(false) }
+        val title = if (item.cycleNumber != null) ui.text("{0} · 第 {1} 座", item.title, item.cycleNumber) else item.title
+        val preview = item.deletePreview
+        NativeText(title, NativeTextRole.TITLE)
+        val tierOneSelected = !purgeHistory
+        val tierOneInteraction = remember { MutableInteractionSource() }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .testTag("delete-monument-tier-building")
+                .border(1.dp, if (tierOneSelected) colors.primary else colors.outlineVariant)
+                .background(if (tierOneSelected) colors.surfaceVariant else colors.surface)
+                .clickable(enabled = !deleteRequest.busy, role = Role.RadioButton, interactionSource = tierOneInteraction, indication = null) {
+                    purgeHistory = false
+                }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PixelGlyph(if (tierOneSelected) "check" else "cube", Modifier.size(16.dp), if (tierOneSelected) colors.primary else colors.onSurfaceVariant)
+                NativeText(ui.text("仅拆除建筑"), NativeTextRole.BODY, Modifier.weight(1f), color = if (tierOneSelected) colors.primary else colors.onSurface)
+                NativeText(ui.text("推荐"), NativeTextRole.CAPTION, color = colors.primary, accent = true)
+            }
+            NativeText(
+                ui.text("从聚落、建筑记忆与碑林中移除此建筑；保留全部专注时长、热力图、统计、成就与奖励。"),
+                NativeTextRole.CAPTION,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        val tierTwoSelected = purgeHistory
+        val tierTwoInteraction = remember { MutableInteractionSource() }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .testTag("delete-monument-tier-purge")
+                .border(1.dp, if (tierTwoSelected) colors.error else colors.outlineVariant)
+                .background(if (tierTwoSelected) colors.errorContainer.copy(alpha = 0.25f) else colors.surface)
+                .clickable(enabled = !deleteRequest.busy, role = Role.RadioButton, interactionSource = tierTwoInteraction, indication = null) {
+                    purgeHistory = true
+                }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PixelGlyph(if (tierTwoSelected) "check" else "trash", Modifier.size(16.dp), if (tierTwoSelected) colors.error else colors.onSurfaceVariant)
+                NativeText(ui.text("连同专注记录一并清除"), NativeTextRole.BODY, Modifier.weight(1f), color = if (tierTwoSelected) colors.error else colors.onSurface)
+            }
+            val purgeLine = if (preview.exclusiveRounds > 0 || preview.exclusiveDurationMs > 0L) {
+                ui.text("拆除建筑，并永久清除归属此建筑的 {0} 轮（约 {1}）专注记录。", preview.exclusiveRounds, formatDuration(preview.exclusiveDurationMs))
+            } else {
+                ui.text("拆除建筑，并清除归属此建筑的独占专注记录。")
+            }
+            NativeText(purgeLine, NativeTextRole.CAPTION, color = colors.onSurfaceVariant)
+            if (preview.sharedRetainedRounds > 0) {
+                NativeText(
+                    ui.text("另有 {0} 轮跨项目共享记录将保留，不影响其他建筑。", preview.sharedRetainedRounds),
+                    NativeTextRole.CAPTION,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            if (preview.affectedRewards > 0) {
+                NativeText(
+                    ui.text("将同步撤回 {0} 项当日或节日奖励，相关成就也会按最新记录重算。", preview.affectedRewards),
+                    NativeTextRole.CAPTION,
+                    color = colors.error,
+                )
+            }
+        }
+        NativeText(
+            ui.text("操作前会自动保存本地操作回滚备份，可随时在设置 → 本地备份中恢复。"),
+            NativeTextRole.CAPTION,
+            color = colors.onSurfaceVariant,
+        )
+        NativeRequestError(deleteRequest)
+        val blocked = s.planId != null
+        if (blocked) {
+            NativeText(ui.text("请先结束当前计划后再拆除建筑。"), NativeTextRole.CAPTION, color = colors.error)
+        }
+        NativeAction(
+            label = ui.text(if (purgeHistory) "确认彻底清除" else "确认拆除"),
+            onClick = {
+                deleteRequest.submit { req ->
+                    runtime.dispatch(WorkspaceMutation.DeleteMonument(item.id, purgeHistory), req)
+                }
+            },
+            modifier = Modifier.fillMaxWidth().testTag("delete-monument-confirm"),
+            pending = deleteRequest.busy,
+            enabled = !blocked && !s.busy && !deleteRequest.busy,
+            danger = true,
+            icon = "trash",
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -352,6 +472,8 @@ private data class MonumentEntry(
     onRevealed: () -> Unit,
     onReplay: () -> Unit,
     onViewInWorld: () -> Unit,
+    canDelete: Boolean,
+    onDelete: () -> Unit,
 ) {
     val ui = LocalNativeUi.current
     val colors = MaterialTheme.colorScheme
@@ -689,6 +811,7 @@ private data class MonumentEntry(
                         if (canJumpToSettlement) {
                             FormalTextAction(ui.text("前往聚落查看"), "map", onViewInWorld, Modifier.weight(1.2f, fill = false))
                         }
+                        FormalTextAction(ui.text("拆除"), "trash", onDelete, enabled = canDelete)
                     }
                 }
             }

@@ -5,14 +5,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.res.painterResource
 import com.blockcolc.audio.*
 import com.blockcolc.presentation.*
 
@@ -35,19 +33,21 @@ import com.blockcolc.presentation.*
                             .nativePressMotion(interaction,available)
                             .semantics{selected=current.primary==id;role=Role.RadioButton;contentDescription=title}.padding(vertical=12.dp),
                             horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
-                            PixelGlyph(if(current.primary==id)"check"else"note",color=if(current.primary==id)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                            PixelGlyph(if(current.primary==id)"check"else"audio",color=if(current.primary==id)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                             Text(title,style=MaterialTheme.typography.bodyLarge,modifier=Modifier.weight(1f))
                         }
                         library.items.find{it.id==id}?.let{item->NativeIconAction(ui.text("删除音频：{0}",title),"close",{deleting=item.id},enabled=available)}
                     }
                 }
                 NativeSeparator()
-                NativeInlineAction(ui.text("导入音频"),onImport,"plus",ui.text("选择文件"),
+                NativeInlineAction(ui.text("导入音频"),onImport,"import",ui.text("选择文件"),
                     pending=library.busy,enabled=available&&library.items.size<8)
             }
         }
         NativeSeparator()
-        NativeToggle(ui.text("随天气播放雨声"),ui.text("下雨时自动叠加，放晴停止"),current.rainEnabled,available){value->change{it.copy(rainEnabled=value)}}
+        NativeToggle(ui.text("随天气播放雨声"),value=current.rainEnabled,enabled=available,trailing={
+            NativeInfoAction(ui.text("随天气播放雨声"),ui.text("下雨时自动叠加，放晴停止"))
+        }){value->change{it.copy(rainEnabled=value)}}
         val controlsVisible=current.enabled||current.rainEnabled
         var heldTransport by remember{mutableStateOf(current.enabled||playback.active)}
         if(controlsVisible)heldTransport=current.enabled||playback.active
@@ -60,8 +60,7 @@ import com.blockcolc.presentation.*
                 NativeSeparator()
                 NativeSettingSlider("白噪音音量",current.volume,0,100,available,saving=saving,error=preferenceError){value->change{it.copy(volume=value)}}
                 if(heldTransport)NativeAction(ui.text(if(playback.allowed)"暂停"else"播放"),if(playback.allowed)onPause else onPlay,
-                    Modifier.fillMaxWidth(),primary=false,enabled=available,leading={
-                        if(playback.allowed)Icon(painterResource(com.blockcolc.audio.R.drawable.ic_ambient_pause),null,Modifier.size(24.dp))else PixelGlyph("play")})
+                    Modifier.fillMaxWidth(),primary=false,enabled=available,icon=if(playback.allowed)"pause"else"play")
             }
         }
         library.error?.let{Text(ui.text(when(it){"AUDIO_LIBRARY_FULL"->"最多可导入 8 份音频";"AUDIO_TOO_LARGE"->"音频不能超过 64 MiB";"AUDIO_INVALID_MEDIA"->"请选择 3 小时以内的有效音频";else->"无法读取或保存本机音频，原文件已保留。"}),color=MaterialTheme.colorScheme.error,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})

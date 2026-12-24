@@ -115,3 +115,226 @@ internal class NativeBlueprintPreviewOwner(private val context:Context,private v
     override fun close(){if(closed)return;closed=true;epoch++;future?.cancel(true);future=null;scene=null;view?.close();view=null
         worker.execute{lease?.close();lease=null;compiler.clear()};worker.shutdown()}
 }
+
+/** Progressive single-building 3D stage used by the interactive tutorial demo.
+ * Keeps one Filament Engine / SurfaceView alive per blueprint and updates only the
+ * building owner in place via updateGenerated(), preserving user camera rotation. */
+@Composable internal fun NativeProgressiveBlueprintPreview(
+    blueprintId: String,
+    completionBasisPoints: Int,
+    rotateSerial: Int,
+    modifier: Modifier = Modifier,
+    previewHeight: Dp = 216.dp,
+) {
+    val ui = LocalNativeUi.current
+    val context = LocalContext.current
+    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+    val resources = remember(context) { NativeResourceController.get(context) }
+    var selection by remember(resources) { mutableStateOf(resources.snapshot().selection) }
+    DisposableEffect(resources) { val unsubscribe = resources.subscribe { selection = it.selection }; onDispose { unsubscribe() } }
+    LaunchedEffect(resources) { if (!resources.snapshot().ready) resources.refresh() }
+    val owner = remember(context, blueprintId, dark, ui.reduceMotion, selection) {
+        NativeProgressivePreviewOwner(context, blueprintId, dark, ui.reduceMotion, selection)
+    }
+    var measuredSize by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(owner, measuredSize) { owner.resize(measuredSize.width, measuredSize.height) }
+    LaunchedEffect(owner, completionBasisPoints) { owner.setCompletion(completionBasisPoints) }
+    LaunchedEffect(owner, rotateSerial) { if (rotateSerial > 0) owner.turnQuarterStep() }
+    val lifecycle = remember(context) {
+        generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+            .filterIsInstance<androidx.lifecycle.LifecycleOwner>().firstOrNull()?.lifecycle
+    }
+    DisposableEffect(owner, lifecycle) {
+        owner.foreground(lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) ?: true)
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) owner.foreground(true)
+            else if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) owner.foreground(false)
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer); owner.close() }
+    }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(previewHeight)
+            .background(MaterialTheme.colorScheme.background)
+            .onSizeChanged { measuredSize = it }
+            .semantics { contentDescription = ui.text("互动建造预览，可拖动旋转") },
+    ) {
+        if (!owner.failed) owner.initialScene?.let { first ->
+            key(owner.viewVersion) {
+                AndroidView(factory = { owner.createView(it, first) }, modifier = Modifier.fillMaxSize())
+            }
+        }
+        if (owner.loading || owner.failed) {
+            Column(
+                Modifier.align(Alignment.Center).background(MaterialTheme.colorScheme.surface).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (owner.failed) {
+                    Text(ui.text("演示预览暂不可用"))
+                    NativeAction(ui.text("重试"), owner::retry, primary = false, icon = "reset")
+                } else {
+                    NativeBusy()
+                    Text(ui.text("正在准备演示舞台"), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+private class NativeProgressivePreviewOwner(
+    private val context: Context,
+    private val blueprintId: String,
+    private val dark: Boolean,
+    private val reduceMotion: Boolean,
+    private val selection: ResourceWorldSelection?,
+) : AutoCloseable {
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "blockcolc-tutorial-demo-preview") }
+    private val compiler = NativeBlueprintPreviewScene(AndroidSignRasterizer())
+    private var future: Future<*>? = null
+    private var lease: ResourceLibraryLease? = null
+    private var cachedBlueprint: BlueprintSnapshot? = null
+    private var cachedAssets: NativeResourceWorldAssets? = null
+    private var view: NativeWorldView? = null
+    @Volatile private var closed = false
+    @Volatile private var epoch = 0L
+    private var active = false
+    private var width = 0
+    private var height = 0
+    private var completion = 0
+    private var revision = 0L
+    var initialScene by mutableStateOf<NativeGeneratedScene?>(null); private set
+    var viewVersion by mutableLongStateOf(0); private set
+    var loading by mutableStateOf(true); private set
+    var failed by mutableStateOf(false); private set
+
+    fun foreground(value: Boolean) {
+        if (closed) return
+        active = value
+        if (value) {
+            view?.resume()
+            if (initialScene == null && future == null) schedule(rebuildView = true)
+        } else {
+            view?.pause()
+        }
+    }
+
+    fun resize(w: Int, h: Int) {
+        if (w == width && h == height) return
+        width = w; height = h
+        if (w > 0 && h > 0 && active) schedule(rebuildView = initialScene == null)
+    }
+
+    fun setCompletion(basisPoints: Int) {
+        val next = basisPoints.coerceIn(0, 10000)
+        if (next == completion && initialScene != null) return
+        completion = next
+        if (active && width > 0 && height > 0) schedule(rebuildView = initialScene == null)
+    }
+
+    fun turnQuarterStep() {
+        view?.turnPreview(kotlin.math.PI / 4.0)
+    }
+
+    fun retry() {
+        if (closed) return
+        schedule(rebuildView = true)
+    }
+
+    private fun schedule(rebuildView: Boolean) {
+        if (closed || !active || width <= 0 || height <= 0 || selection == null) return
+        val token = ++epoch
+        val rev = ++revision
+        val targetCompletion = completion
+        future?.cancel(true)
+        if (rebuildView) {
+            view?.close(); view = null; initialScene = null; loading = true; failed = false
+        }
+        val aspect = width.toDouble() / height
+        future = worker.submit {
+            val cancelled = { closed || epoch != token || Thread.currentThread().isInterrupted }
+            try {
+                val blueprint = cachedBlueprint ?: BlueprintSnapshot.read(BuiltinBlueprintCatalog.load().content(blueprintId).json()).also {
+                    cachedBlueprint = it
+                }
+                val pack = if (cachedAssets != null) cachedAssets else if (selection.unavailable) {
+                    error("Resource selection is unavailable")
+                } else if (selection.activeId == null && selection.baseId == null) {
+                    null
+                } else {
+                    val opened = NativeResourceController.get(context).openForWorld(selection, cancelled)
+                    lease = opened
+                    val stack = checkNotNull(opened.stack)
+                    val ids = NativeBlueprintPreviewScene.textureIds(blueprint, stack, cancelled)
+                    NativeResourceWorldAssets.prepare(stack, ids, cancelled = cancelled).also { cachedAssets = it }
+                }
+                val prepared = compiler.prepare(
+                    blueprint = blueprint,
+                    dark = dark,
+                    aspect = aspect,
+                    resources = pack,
+                    cancelled = cancelled,
+                    completion = targetCompletion,
+                    revision = rev,
+                    showOutline = true,
+                )
+                if (cancelled()) throw CancellationException()
+                main.post {
+                    if (closed || epoch != token) return@post
+                    future = null
+                    val liveView = view
+                    if (!rebuildView && liveView != null && initialScene != null) {
+                        liveView.updateGenerated(prepared, resetCamera = false)
+                    } else {
+                        initialScene = prepared
+                        viewVersion++
+                    }
+                }
+            } catch (_: CancellationException) {
+            } catch (_: Exception) {
+                main.post {
+                    if (!closed && epoch == token) {
+                        future = null; loading = false; failed = true
+                    }
+                }
+            }
+        }
+    }
+
+    fun createView(context: Context, prepared: NativeGeneratedScene): NativeWorldView {
+        check(!closed && initialScene === prepared && view == null)
+        val token = epoch
+        val next = NativeWorldView.preview(
+            context,
+            prepared,
+            reduceMotion,
+            onFrame = { _, _, identity ->
+                main.post {
+                    if (!closed && epoch == token && (prepared.presentationIdentity == identity || !loading)) {
+                        loading = false; failed = false
+                    }
+                }
+            },
+            status = { status ->
+                if (status.startsWith("ERROR:") || status == "NATIVE_UPDATE_ERROR") {
+                    main.post { if (!closed && epoch == token) { loading = false; failed = true } }
+                }
+            },
+        )
+        view = next
+        if (active) next.resume() else next.pause()
+        return next
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true; epoch++
+        future?.cancel(true); future = null
+        initialScene = null; view?.close(); view = null
+        worker.execute { lease?.close(); lease = null; cachedAssets = null; cachedBlueprint = null; compiler.clear() }
+        worker.shutdown()
+    }
+}

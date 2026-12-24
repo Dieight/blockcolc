@@ -20,7 +20,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -148,65 +147,7 @@ import kotlinx.coroutines.delay
     }
 }
 
-/** Dedicated 3D sandbox entry anchored cleanly at the bottom-right corner of the
- * normal-mode 3D settlement viewport, keeping the top HUD bar spacious and thumb-reachable. */
-@Composable internal fun BoxScope.NativeTimerWorldSandboxEntry(
-    visible: Boolean,
-    wide: Boolean,
-    wideWorld: Dp,
-    normalWorldHeight: Dp,
-    panelMotion: Modifier,
-    onOpenSandbox: () -> Unit,
-) {
-    if (!visible) return
-    val ui = LocalNativeUi.current
-    val context = LocalContext.current
-    val colors = MaterialTheme.colorScheme
-    val dark = colors.background.luminance() < 0.5f
-    val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
-    val interaction = remember { MutableInteractionSource() }
-    var motion by remember { mutableIntStateOf(0) }
-    val bg = if (dark) Color(0xC8141A18) else colors.background.copy(alpha = 0.88f)
-    val border = if (dark) Color(0x4AFFFFFF) else colors.outlineVariant
-    val tint = if (dark) Color(0xFFF6F8F6) else colors.onBackground
-    val containerMod = if (wide) {
-        Modifier.width(wideWorld).fillMaxHeight().align(Alignment.TopStart)
-    } else {
-        Modifier.fillMaxWidth().height(normalWorldHeight.coerceAtLeast(120.dp)).align(Alignment.TopStart)
-    }
-    Box(containerMod.then(panelMotion)) {
-        Row(
-            Modifier
-                .align(Alignment.BottomEnd)
-                .windowInsetsPadding(sides)
-                .then(if (wide) Modifier.navigationBarsPadding() else Modifier)
-                .padding(end = 18.dp, bottom = if (wide) 18.dp else 14.dp)
-                .height(34.dp)
-                .background(bg)
-                .border(1.dp, border)
-                .clickable(role = Role.Button, interactionSource = interaction, indication = null) {
-                    motion++
-                    NativeTactileAudio.tick(context, 1140f)
-                    onOpenSandbox()
-                }
-                .nativePressMotion(interaction)
-                .padding(horizontal = 10.dp)
-                .testTag("timer-open-sandbox")
-                .semantics { contentDescription = ui.text("3D 沙盘") },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            NativeMotionGlyph("cube", motion, Modifier.size(15.dp), colors.primary)
-            Text(
-                ui.text("3D 沙盘"),
-                style = MaterialTheme.typography.labelMedium,
-                color = tint,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
+/** Dedicated focus-mode world control bar revealed on tap. */
 @Composable internal fun BoxScope.NativeTimerFocusWorldHud(
     allowed: Boolean,
     planId: String?,

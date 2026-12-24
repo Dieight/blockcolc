@@ -10,9 +10,10 @@ import org.json.JSONObject
 import java.util.Collections
 
 data class ArchiveTask(val id:String,val title:String,val durationMs:Long,val rounds:Int,val interrupted:Int,val interruptedMs:Long,val share:Int?)
+data class MonumentDeletePreview(val exclusiveRounds:Int=0,val exclusiveDurationMs:Long=0L,val sharedRetainedRounds:Int=0,val affectedRewards:Int=0)
 data class BuildingArchive(val id:String,val projectId:String,val title:String,val cycleNumber:Long?,val completedAt:String?,val expectedRounds:Int?,
     val durationMs:Long,val rounds:Int,val interrupted:Int,val interruptedMs:Long,val unknownRounds:Int,val unknownMs:Long,val tasks:List<ArchiveTask>,
-    val startedAt:String?=null,val peakHour:Int?=null)
+    val startedAt:String?=null,val peakHour:Int?=null,val deletePreview:MonumentDeletePreview=MonumentDeletePreview())
 data class BuildingMemoryFact(val id:String,val projectId:String,val title:String,val cycleNumber:Long?,val status:String,val active:Boolean,val blueprint:String,
     val progress:Int,val condition:Int,val durationMs:Long,val completed:Int,val interrupted:Int,val interruptedMs:Long,val unknownRounds:Int,val unknownMs:Long,
     val lastFocusDate:String?,val nextTask:String?,val nextHabitRound:Int?,val habitTarget:Int?,val awaitingBuilding:Boolean)
@@ -29,8 +30,34 @@ object WorldMemoryProjection {
     fun from(domain:DomainDocument):WorldMemories=from(domain.projectionJson(),null)
     internal fun from(state:JSONObject,knownAttribution:List<JSONObject>?):WorldMemories {
         fun rows(key:String)=state.getJSONArray(key).let{a->List(a.length()){a.getJSONObject(it)}}
+        fun optRows(key:String)=state.optJSONArray(key)?.let{a->List(a.length()){a.getJSONObject(it)}}.orEmpty()
         fun ids(row:JSONObject,key:String)=row.getJSONArray(key).let{a->List(a.length()){a.getString(it)}}
-        val projects=rows("projects");val habits=rows("habitBuildings");val reports=rows("progressReports");val history=rows("focusHistory")
+        val projects=rows("projects");val allHabits=rows("habitBuildings");val habits=allHabits.filter{!it.optBoolean("deleted",false)};val reports=rows("progressReports");val history=rows("focusHistory")
+        val dailyGoals=optRows("dailyGoals");val decorationRewards=optRows("decorationRewards");val holidayRewards=optRows("holidayRewards")
+        val allReportSessionsByProject=reports.groupBy{it.getString("projectId")}.mapValues{(_,list)->list.flatMap{ids(it,"focusSessionIds")}.toSet()}
+        val allHabitBuildingSessions=allHabits.flatMap{ids(it,"focusSessionIds")}.toSet()
+        val allActiveHabitSessions=projects.filter{it.getString("kind")=="habit"}.flatMap{ids(it.getJSONObject("habit"),"completedFocusSessionIds")}.toSet()
+        val completedCountsByDate=history.filter(::countsAsFocusRound).groupingBy{it.getString("completedLocalDate")}.eachCount()
+        val goalsByDate=dailyGoals.associateBy{it.getString("date")}
+        val decorationDates=decorationRewards.map{it.getString("date")}.toSet()
+        fun computeDeletePreview(removedIds:Set<String>,sharedRetained:Int,habitProjectId:String?=null,habitPlot:Long?=null):MonumentDeletePreview {
+            val removedSessions=history.filter{it.getString("id") in removedIds}
+            val exclusiveCompleted=removedSessions.count(::countsAsFocusRound)
+            val exclusiveDurationMs=removedSessions.sumOf{it.optLong("actualDurationMs",0L)}
+            var rewardsAffected=holidayRewards.count{r->
+                r.getString("sourceSessionId") in removedIds ||
+                    (habitProjectId!=null && habitPlot!=null && r.getString("projectId")==habitProjectId && r.getLong("settlementIndex")==habitPlot)
+            }
+            val removedCompletedByDate=removedSessions.filter(::countsAsFocusRound).groupingBy{it.getString("completedLocalDate")}.eachCount()
+            for((date,removedCount) in removedCompletedByDate){
+                if(date !in decorationDates)continue
+                val goal=goalsByDate[date]?:continue
+                if(goal.isNull("reachedAt"))continue
+                val remaining=(completedCountsByDate[date]?:0)-removedCount
+                if(remaining<=0||(goal.getBoolean("enabled")&&remaining<goal.getLong("targetPomodoros")))rewardsAffected++
+            }
+            return MonumentDeletePreview(exclusiveCompleted,exclusiveDurationMs,sharedRetained,rewardsAffected)
+        }
         val calendarZone=state.getJSONObject("calendar").getString("timeZone")
         val historyById=history.associateBy{it.getString("id")}
         val attribution=knownAttribution?:FocusProjection.reportedAttribution(state).getJSONArray("sessions").let{a->List(a.length()){a.getJSONObject(it)}}
@@ -108,13 +135,26 @@ object WorldMemoryProjection {
             }
             val completedAt=projectReports.filter{it.getInt("progressBasisPoints")==10000}.maxOfOrNull{it.getString("reportedAt")}
             val (startedAt,peakHour)=archiveRhythm(sessions)
-            archives+=BuildingArchive(id,id,project.getString("title"),null,completedAt,null,total,sessions.count(::complete),sessions.count(::interrupted),duration(sessions.filter(::interrupted)),unknown.size,unknownMs,owned(tasks),startedAt,peakHour)
+            val targetReportSessions=allReportSessionsByProject[id].orEmpty()
+            val otherReportSessions=allReportSessionsByProject.filterKeys{it!=id}.values.flatten().toSet()
+            val protectedSessions=otherReportSessions+allHabitBuildingSessions+allActiveHabitSessions
+            val candidateSessions=history.filter{val sid=it.getString("id");it.getString("projectId")==id||sid in targetReportSessions}
+            val removedIds=candidateSessions.filter{it.getString("id") !in protectedSessions}.map{it.getString("id")}.toSet()
+            val sharedRetained=candidateSessions.count{it.getString("id") in protectedSessions&&countsAsFocusRound(it)}
+            val preview=computeDeletePreview(removedIds,sharedRetained)
+            archives+=BuildingArchive(id,id,project.getString("title"),null,completedAt,null,total,sessions.count(::complete),sessions.count(::interrupted),duration(sessions.filter(::interrupted)),unknown.size,unknownMs,owned(tasks),startedAt,peakHour,preview)
         }
+        val allReportSessions=allReportSessionsByProject.values.flatten().toSet()
         for(habit in habits){
             val id=habit.getString("id");val own=attributedByTarget[id].orEmpty();val expected=ids(habit,"focusSessionIds").toSet();val knownIds=own.map{it.getString("sessionId")}.toSet();val unknown=expected-knownIds
             val (startedAt,peakHour)=archiveRhythm(own)
+            val sharedSurviving=expected intersect allReportSessions
+            val canSplice=sharedSurviving.all{historyById[it]?.opt("deferredSettlement")==true}
+            val removedIds=if(canSplice)expected-allReportSessions else emptySet()
+            val sharedRetained=if(canSplice)sharedSurviving.size else expected.size
+            val preview=computeDeletePreview(removedIds,sharedRetained,habit.getString("habitProjectId"),habit.getLong("settlementIndex"))
             archives+=BuildingArchive(id,habit.getString("habitProjectId"),habit.getString("habitTitle"),habit.getLong("cycleNumber"),habit.getString("completedAt"),expected.size,
-                cycleDuration(own),own.count(::complete),own.count(::interrupted),duration(own.filter(::interrupted)),unknown.size,unknown.mapNotNull{historyById[it]}.sumOf{it.getLong("actualDurationMs")},emptyList(),startedAt,peakHour)
+                cycleDuration(own),own.count(::complete),own.count(::interrupted),duration(own.filter(::interrupted)),unknown.size,unknown.mapNotNull{historyById[it]}.sumOf{it.getLong("actualDurationMs")},emptyList(),startedAt,peakHour,preview)
         }
         // Metadata only: a page refresh must not canonicalize or hash every
         // imported blueprint's voxels merely to display a memory title.

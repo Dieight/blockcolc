@@ -150,6 +150,7 @@ data class NativeBlueprintLibrary(
                 if(bpId in selectableIds && at>=latestAt){latestAt=at;latestBlueprint=bpId}
             }
             for(habit in rows("habitBuildings")){
+                if(habit.optBoolean("deleted",false))continue
                 registerEmbedded("habitBuildings",habit)
                 val bpId=habit.getString("blueprintId")
                 owned[bpId]=(owned[bpId]?:0)+1

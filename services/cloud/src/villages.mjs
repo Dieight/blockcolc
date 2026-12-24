@@ -111,7 +111,7 @@ export class Villages {
       UNION ALL SELECT key,canonical FROM sync_entries WHERE user=? AND key GLOB 'habitBuildings/*'`);
     for (const row of query.iterate(peer,peer)) {
       const { value } = JSON.parse(row.canonical);
-      if (value.status === 'deleted' || value.habit?.awaitingNextBuilding) continue;
+      if (value.status === 'deleted' || value.deleted === true || value.habit?.awaitingNextBuilding) continue;
       // Send catalog identifiers only. Custom files, unknown IDs, project names,
       // journal, task ids, reservation labels and timestamps never cross accounts.
       const expected = allowed.get(value.blueprintId);

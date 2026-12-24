@@ -498,15 +498,17 @@ private val TIME_QUOTES = listOf(
                 Spacer(Modifier.height(3.dp))
                 Text(leftVal, style = MaterialTheme.typography.bodyMedium, color = colors.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(6.dp))
-                if (draftMode == PlanMode.ROUNDS) {
-                    if (project.habit) {
-                        val target = (details?.habitTarget ?: 10).coerceAtLeast(1)
-                        FormalProgress(if (waitingHabit != null) target else details?.habitApplied ?: 0, max = target, segments = target.coerceIn(1, 16), height = 2.5.dp)
+                Box(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.CenterStart) {
+                    if (draftMode == PlanMode.ROUNDS) {
+                        if (project.habit) {
+                            val target = (details?.habitTarget ?: 10).coerceAtLeast(1)
+                            FormalProgress(if (waitingHabit != null) target else details?.habitApplied ?: 0, max = target, segments = target.coerceIn(1, 16), height = 2.5.dp)
+                        } else {
+                            FormalProgress(task?.progress ?: 0, segments = 16, height = 2.5.dp)
+                        }
                     } else {
-                        FormalProgress(task?.progress ?: 0, segments = 16, height = 2.5.dp)
+                        NativeText(ui.text("完成后按轮次分配"), NativeTextRole.CAPTION, color = colors.onSurfaceVariant, maxLines = 1)
                     }
-                } else {
-                    NativeText(ui.text("完成后按轮次分配"), NativeTextRole.CAPTION, color = colors.onSurfaceVariant, maxLines = 1)
                 }
             }
 
@@ -545,13 +547,13 @@ private val TIME_QUOTES = listOf(
                         },
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.height(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         NativeMotionGlyph("countdown", cdMotion, Modifier.size(12.dp), accentColor)
                         NativeText(ui.text("日期倒计时"), NativeTextRole.CAPTION, Modifier.weight(1f), color = colors.onSurfaceVariant, maxLines = 1)
                         if (noteTitle != null) {
                             Box(
                                 Modifier
-                                    .size(28.dp)
+                                    .size(18.dp)
                                     .clickable(role = Role.Button, interactionSource = remember { MutableInteractionSource() }, indication = null) {
                                         showNote = true
                                         NativeTactileAudio.tick(context, 1140f)
@@ -559,7 +561,7 @@ private val TIME_QUOTES = listOf(
                                     .semantics { contentDescription = noteTitle },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                PixelGlyph("note", Modifier.size(16.dp), colors.primary)
+                                PixelGlyph("note", Modifier.size(14.dp), colors.primary)
                             }
                         }
                     }
@@ -586,6 +588,7 @@ private val TIME_QUOTES = listOf(
                         quoteText,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onBackground.copy(alpha = 0.84f),
+                        minLines = 2,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -663,7 +666,7 @@ private val TIME_QUOTES = listOf(
             NativeText(title, NativeTextRole.CAPTION, Modifier.weight(1f), color = colors.onSurfaceVariant, maxLines = 1)
             if (clipped) PixelGlyph("chevron", Modifier.size(12.dp).graphicsLayer { rotationZ = -90f }, colors.onSurfaceVariant)
         }
-        Text(text, style = MaterialTheme.typography.bodySmall, color = colors.onBackground, maxLines = 2,
+        Text(text, style = MaterialTheme.typography.bodySmall, color = colors.onBackground, minLines = 2, maxLines = 2,
             overflow = TextOverflow.Ellipsis, onTextLayout = { clipped = it.hasVisualOverflow })
         if (open) WorkbenchNoteDetail(text) { open = false }
     }

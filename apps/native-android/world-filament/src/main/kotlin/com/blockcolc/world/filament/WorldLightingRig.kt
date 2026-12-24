@@ -27,7 +27,10 @@ internal class WorldLightingRig {
 
     fun prepareDirectionalShadows(engine: Engine, hasInterior: Boolean, bloomEnabled: Boolean): Boolean {
         val cache = directionalShadows ?: return false
-        val useCache = cache.prepare(shadowCamera, shadowLight.takeIf { !hasInterior && bloomEnabled })
+        // Keep the cached outdoor sun map active inside the study room too:
+        // disabling it indoors forced a full-town 2048x2048 real-time shadow pass
+        // every time the indoor camera rotated across the north window.
+        val useCache = cache.prepare(shadowCamera, shadowLight.takeIf { bloomEnabled })
         val useStock = shadowLight != null && (!useCache || cache.needsLiveShadows)
         if (shadowLightEntity != 0 && useStock != useStockDirectionalShadows) {
             val manager = engine.lightManager

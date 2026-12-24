@@ -236,7 +236,7 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
             NativeAlbumTimeline(minDay,maxDay,visible,date,book.milestones,::seek)
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.SpaceBetween){
-                FormalTextAction(ui.text(if(playing)"暂停" else if(fraction>0f&&fraction<1f)"继续播放" else "播放 15 秒"),if(playing)"close" else "play",{
+                FormalTextAction(ui.text(if(playing)"暂停" else if(fraction>0f&&fraction<1f)"继续播放" else "播放 15 秒"),if(playing)"pause" else "play",{
                     if(playing)stop() else {
                         if(fraction>=1f)fraction=0f
                         selected=null;highlight=false;playing=true
@@ -263,7 +263,7 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
                 val label=focus.title+"  ·  "+(progress/100f).toString().removeSuffix(".0")+"%"
                 NativeText(label,NativeTextRole.BODY,Modifier.weight(1f),accent=true,maxLines=2)
                 archives[focus.buildingId]?.let { archive->
-                    FormalTextAction(ui.text("查看档案"),"map",{onArchive(archive)})
+                    FormalTextAction(ui.text("查看档案"),"archive",{onArchive(archive)})
                 }
             }
         }

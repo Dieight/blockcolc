@@ -168,17 +168,18 @@ internal object DomainValidation {
             val awaiting = bool(h.get("awaitingNextBuilding"), "$p.habit.awaitingNextBuilding")
             requireInput(awaiting || ids.size < target, "$p.habit", "Invalid habit cycle")
         } else {
-            requireInput(x.isNull("habit") && subtasks.isNotEmpty() && locked == subtasks.any { it > 0 } && (status == "monument") == subtasks.all { it == 10000L }, p, "Invalid finite project progress/status")
+            requireInput(x.isNull("habit") && subtasks.isNotEmpty() && locked == subtasks.any { it > 0 } && (status == "deleted" || (status == "monument") == subtasks.all { it == 10000L }), p, "Invalid finite project progress/status")
         }
     }
     private fun habitBuilding(v: Any, p: String,blueprints:BlueprintChecks) {
-        val x = shape(v, p, "id habitProjectId habitTitle cycleNumber settlementIndex blueprintId importedBlueprint targetRounds focusSessionIds completedAt")
+        val x = shape(v, p, "id habitProjectId habitTitle cycleNumber settlementIndex blueprintId importedBlueprint targetRounds focusSessionIds completedAt", optional = "deleted")
         for (k in listOf("id", "habitProjectId", "habitTitle", "blueprintId")) text(x.get(k), "$p.$k")
         int(x.get("cycleNumber"), "$p.cycleNumber", 1); int(x.get("settlementIndex"), "$p.settlementIndex")
         val target = int(x.get("targetRounds"), "$p.targetRounds", 10, 30)
         val ids = arr(x.get("focusSessionIds"), "$p.focusSessionIds").map { text(it, "$p.focusSessionIds[]") }
         unique(ids, "$p.focusSessionIds"); requireInput(ids.size.toLong() == target, "$p.focusSessionIds", "Wrong cycle size")
         instant(x.get("completedAt"), "$p.completedAt"); imported(x, "importedBlueprint", p,blueprints)
+        if (x.has("deleted")) requireInput(bool(x.get("deleted"), "$p.deleted"), "$p.deleted", "deleted flag must be true")
     }
     private fun imported(x: JSONObject, field: String, p: String,blueprints:BlueprintChecks) {
         if (x.isNull(field)) return

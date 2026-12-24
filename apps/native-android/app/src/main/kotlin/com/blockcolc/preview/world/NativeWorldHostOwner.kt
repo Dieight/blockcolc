@@ -111,7 +111,10 @@ internal class NativeWorldHostOwner(
     private var nextNeighbourhood=Neighbourhood.EMPTY
     var harbour by mutableStateOf(-1L to Neighbourhood.EMPTY)
         private set
-    private var houseSelection: Pair<NativeHousePicks, (Int) -> Unit>? = null
+    private var houseSelection: Pair<NativeHousePicks, (Int, com.blockcolc.world.generation.BlockPoint, Float?, Float?) -> Unit>? = null
+    private var trackedAnchor: com.blockcolc.world.generation.BlockPoint? = null
+    private var trackedAnchorCallback: ((Float?, Float?) -> Unit)? = null
+    var onEmptyWorldTap: () -> Unit = {}
     private var neighboursRendered = false
     private var nextPlannerSurfaces: TerrainSurfaceTable? = null
     private var plannerSurfaces: TerrainSurfaceTable? = null
@@ -153,12 +156,19 @@ internal class NativeWorldHostOwner(
         }
     }
 
+    fun trackWorldAnchor(point: com.blockcolc.world.generation.BlockPoint?, onProjected: ((Float?, Float?) -> Unit)?) {
+        if (closed) return
+        trackedAnchor = point
+        trackedAnchorCallback = onProjected
+        view?.trackWorldAnchor(point, onProjected)
+    }
+
     suspend fun showNeighbours(
         id: Long,
         layout: Neighbourhood,
         lights: List<VisitorLight>,
         interactive: Boolean = true,
-        open: (Int) -> Unit,
+        open: (Int, com.blockcolc.world.generation.BlockPoint, Float?, Float?) -> Unit,
     ) {
         if (layout === Neighbourhood.EMPTY || lights.isEmpty() && !neighboursRendered && houseSelection == null) return
         val next = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -417,18 +427,22 @@ internal class NativeWorldHostOwner(
             measuredHeight = height,
             onCameraMoved = { main.post { if (!closed) interaction.markCameraMoved() } },
             onWorldTap = { main.post { if (!closed) interaction.recordWorldTap() } },
-            onHousePicked = { presentation, picks, slot ->
+            onHousePicked = { presentation, picks, slot, anchor, sx, sy ->
                 val selectedHouse = houseSelection
                 if (!closed && key == viewKey && active && hasScene && !loading && !error && !interaction.indoors &&
                     presentation == pendingPresentation && presentation == harbour.first &&
                     residentKey?.request == target?.sceneIdentity && selectedHouse != null && selectedHouse.first === picks
-                ) selectedHouse.second(slot)
+                ) selectedHouse.second(slot, anchor, sx, sy)
+            },
+            onEmptyWorldTap = {
+                main.post { if (!closed && key == viewKey) onEmptyWorldTap() }
             },
         )
         view = next
         study.attachToView(next)
         presentProjection()
         next.visibleRegion(clipBottom)
+        if (trackedAnchor != null) next.trackWorldAnchor(trackedAnchor, trackedAnchorCallback)
         pendingView = null
         next.navigate(selected)
         if (!openingConsumed) next.prepareOpening(openingTarget)

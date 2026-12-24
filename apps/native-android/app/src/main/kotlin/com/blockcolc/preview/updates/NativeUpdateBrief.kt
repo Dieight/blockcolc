@@ -13,22 +13,22 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.12", 159),
+    BriefBuild("3.3.0-beta.13", 160),
     listOf(
         BriefItem(
-            BriefKind.IMPROVED,
-            BriefCopy("3D 聚落沙盘", "重排顶部栏、右侧镜头条与底部微调控制，支持按地形高度精准点选，并新增重做与未保存退出确认。"),
-            BriefCopy("3D settlement sandbox", "Refined sandbox controls with a camera rail, single-block nudging, terrain picking, redo, and unsaved prompts."),
+            BriefKind.NEW,
+            BriefCopy("交互新手教程与天气画纸", "新手教程新增可旋转互动建造演示，普通模式计时页加入素雅画纸雨雪，并支持两档拆除已落成纪念建筑。"),
+            BriefCopy("Interactive tour and gallery weather", "Try building a landmark in the quick tour, enjoy subtle weather on the timer sheet, and remove completed monuments."),
         ),
         BriefItem(
             BriefKind.EXPERIENCE_FIX,
-            BriefCopy("好友伴学与夜间玻璃", "修复好友达标金光、大建筑伴学灯穿模与点击，以及浅色主题夜间玻璃下汇报与成就提示的可读性。"),
-            BriefCopy("Friends and night glass", "Fixed friend goal glow, companion lantern clearance, and light-theme night glass readability on reports."),
+            BriefCopy("镜头旋转与飞跃流畅度", "修复室内转角、大建筑飞跃起手以及近距环绕小建筑时的卡顿，世界拖动与缩放更跟手。"),
+            BriefCopy("Smoother world camera motion", "Eliminated stutters during indoor turns, large building flights, and close orbits around small landmarks."),
         ),
         BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("倒计时与规划细节", "修改倒计时日期保留累计进度，支持当日暂不结算与奖杯柜概览，隐藏成就可查看发现进度并置顶。"),
-            BriefCopy("Countdown and planner polish", "Preserved countdown start dates when editing, added daily defer memory, trophy overview, and hidden badge order."),
+            BriefCopy("世界好友浮卡与像素图标", "好友卡片改为悬浮跟随世界建筑，新增多枚专属像素图标，并统一说明气泡与页面防跳动布局。"),
+            BriefCopy("Floating friend cards and icons", "Anchored friend cards above world cottages, added dedicated pixel icons, and stabilized layout shifts across pages."),
         ),
     ),
 )

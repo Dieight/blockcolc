@@ -200,7 +200,7 @@ function parseProject(raw: unknown, path: string): Project {
   const hasPositiveProgress = project.subtasks.some((item) => item.progressBasisPoints > 0);
   if (project.subtaskStructureLocked !== hasPositiveProgress) invalid(path + ".subtaskStructureLocked", "must be true exactly when the project has positive progress");
   const complete = project.subtasks.every((item) => item.progressBasisPoints === 10_000);
-  if ((project.status === "monument") !== complete) invalid(path + ".status", "must be monument exactly when every subtask is complete");
+  if (project.status !== "deleted" && (project.status === "monument") !== complete) invalid(path + ".status", "must be monument exactly when every subtask is complete");
   return project;
 }
 
@@ -220,7 +220,7 @@ function parseHabitState(raw: unknown, path: string): NonNullable<Project["habit
 }
 
 function parseHabitBuilding(raw: unknown, path: string): HabitBuildingMonument {
-  const x = object(raw, path, ["id", "habitProjectId", "habitTitle", "cycleNumber", "settlementIndex", "blueprintId", "importedBlueprint", "targetRounds", "focusSessionIds", "completedAt"]);
+  const x = objectWithOptional(raw, path, ["id", "habitProjectId", "habitTitle", "cycleNumber", "settlementIndex", "blueprintId", "importedBlueprint", "targetRounds", "focusSessionIds", "completedAt", "deleted"], ["deleted"]);
   const importedBlueprint = x.importedBlueprint === null ? null : parseImportedBlueprint(x.importedBlueprint, path + ".importedBlueprint");
   const blueprintId = nonBlankString(x.blueprintId, path + ".blueprintId");
   if (importedBlueprint !== null && importedBlueprint.id !== blueprintId) invalid(path + ".importedBlueprint.id", "must match blueprintId");
@@ -228,6 +228,8 @@ function parseHabitBuilding(raw: unknown, path: string): HabitBuildingMonument {
   const focusSessionIds = array(x.focusSessionIds, path + ".focusSessionIds", nonBlankString);
   unique(focusSessionIds, path + ".focusSessionIds");
   if (focusSessionIds.length !== targetRounds) invalid(path + ".focusSessionIds", "must contain exactly targetRounds sessions");
+  const deleted = "deleted" in x ? boolean(x.deleted, path + ".deleted") : undefined;
+  if (deleted === false) invalid(path + ".deleted", "deleted flag must be true when present");
   return {
     id: nonBlankString(x.id, path + ".id"),
     habitProjectId: nonBlankString(x.habitProjectId, path + ".habitProjectId"),
@@ -239,6 +241,7 @@ function parseHabitBuilding(raw: unknown, path: string): HabitBuildingMonument {
     targetRounds,
     focusSessionIds,
     completedAt: instant(x.completedAt, path + ".completedAt"),
+    ...(deleted ? { deleted: true as const } : {}),
   };
 }
 

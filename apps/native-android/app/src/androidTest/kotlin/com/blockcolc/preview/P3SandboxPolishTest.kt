@@ -144,22 +144,26 @@ class P3SandboxPolishTest {
             compose.waitForIdle()
             compose.onAllNodesWithTag("countdown-settlement-dialog").assertCountEquals(0)
 
-            // 2. Normal timer HUD: dedicated bottom-right 3D sandbox entry is visible
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("timer-open-sandbox").fetchSemanticsNodes().isNotEmpty()
-            }
-            // Give the live 3D settlement a moment to finish presenting so screenshots capture the real 3D backdrop.
+            // 2. Normal timer HUD must NOT overlay a 3D sandbox button on the 3D world
             val waitEnd = SystemClock.uptimeMillis() + 10_000L
             while (SystemClock.uptimeMillis() < waitEnd &&
                 compose.onAllNodesWithText("准备世界…").fetchSemanticsNodes().isNotEmpty()
             ) {
                 SystemClock.sleep(250)
             }
-            compose.onNodeWithTag("timer-open-sandbox").assertIsDisplayed()
+            compose.onAllNodesWithTag("timer-open-sandbox").assertCountEquals(0)
             screen("polish-timer-hud")
 
-            // 3. Enter redesigned 3D sandbox
-            compose.onNodeWithTag("timer-open-sandbox").performClick()
+            // 3. Enter 3D sandbox via Tasks -> 聚落规划 -> 3D 沙盘
+            compose.onAllNodesWithText("任务").onFirst().performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription("聚落规划").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onAllNodesWithContentDescription("聚落规划").onFirst().performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("3D 沙盘").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onAllNodesWithText("3D 沙盘").onFirst().performClick()
             compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("world-sandbox-topbar").fetchSemanticsNodes().isNotEmpty() &&
                     compose.onAllNodesWithTag("world-sandbox-rail").fetchSemanticsNodes().isNotEmpty() &&

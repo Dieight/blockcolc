@@ -21,7 +21,16 @@ class NativeBlueprintPreviewScene(private val rasterizer:NativeSignRasterizer?=n
     private val compiler=OriginalStructureCompiler()
     private val entities=NativeStaticBlockEntities(rasterizer)
     private val clouds=NativeCloudCompiler()
-    fun prepare(blueprint:BlueprintSnapshot,dark:Boolean,aspect:Double,resources:NativeResourceWorldAssets?=null,cancelled:()->Boolean={false}):NativeGeneratedScene {
+    fun prepare(
+        blueprint:BlueprintSnapshot,
+        dark:Boolean,
+        aspect:Double,
+        resources:NativeResourceWorldAssets?=null,
+        cancelled:()->Boolean={false},
+        completion:Int=10000,
+        revision:Long=0,
+        showOutline:Boolean=false,
+    ):NativeGeneratedScene {
         fun check(){if(cancelled()||Thread.currentThread().isInterrupted)throw CancellationException("Preview preparation cancelled")}
         check()
         val b=blueprint.bounds
@@ -29,7 +38,8 @@ class NativeBlueprintPreviewScene(private val rasterizer:NativeSignRasterizer?=n
         val depth=(b.maxZ-b.minZ+1).toDouble()
         val height=(b.maxY-b.minY+1).toDouble()
         val frontal=isFrontalDioramaBlueprint(blueprint.id)
-        val recipe=BuildingPreparation.prepare(blueprint,"blueprint-preview",10000,10000,cancelled)
+        val clampedCompletion=completion.coerceIn(0,10000)
+        val recipe=BuildingPreparation.prepare(blueprint,"blueprint-preview",clampedCompletion,10000,cancelled)
         val origin=BlockPoint(b.minX.toDouble(),b.minY.toDouble(),b.minZ.toDouble())
         val padMargin=if(frontal)1 else 2
         val hx=(ceil(width/2.0).toInt()+padMargin).coerceIn(if(frontal)3 else 4,34)
@@ -103,18 +113,23 @@ class NativeBlueprintPreviewScene(private val rasterizer:NativeSignRasterizer?=n
         originals.append(root,compiler.compile(plinthRecipe,plinthOrigin,cancelled),plinthPose,state,cancelled=cancelled)
 
         val owner="building:blueprint-preview"
-        val plan=entities.prepare(listOf(NativeBlockEntityRequest(owner,recipe.intact)),cancelled).getValue(owner)
         val builder=NativePacketBuilder(owner)
-        if(resources!=null){
-            val external=NativeResourceStructureCompiler(resources.stack,resources.textures,resources.palette)
-            try{
-                val adopted=external.compile(recipe,origin,cancelled,plan.replacedIndices)
-                NativeResourcePackets(resources.textures).append(builder,owner,adopted,placement,state,cancelled=cancelled)
-                val fallback=compiler.compile(recipe,origin,cancelled,adopted.acceptedMembers+plan.replacedIndices)
-                originals.append(builder,fallback,placement,state,cancelled=cancelled)
-            }finally{external.clear()}
-        }else originals.append(builder,compiler.compile(recipe,origin,cancelled,plan.replacedIndices),placement,state,cancelled=cancelled)
-        entities.append(builder,plan,origin,placement,cancelled)
+        if((!showOutline||clampedCompletion>0)&&recipe.intact.isNotEmpty()){
+            val plan=entities.prepare(listOf(NativeBlockEntityRequest(owner,recipe.intact)),cancelled).getValue(owner)
+            if(resources!=null){
+                val external=NativeResourceStructureCompiler(resources.stack,resources.textures,resources.palette)
+                try{
+                    val adopted=external.compile(recipe,origin,cancelled,plan.replacedIndices)
+                    NativeResourcePackets(resources.textures).append(builder,owner,adopted,placement,state,cancelled=cancelled)
+                    val fallback=compiler.compile(recipe,origin,cancelled,adopted.acceptedMembers+plan.replacedIndices)
+                    originals.append(builder,fallback,placement,state,cancelled=cancelled)
+                }finally{external.clear()}
+            }else originals.append(builder,compiler.compile(recipe,origin,cancelled,plan.replacedIndices),placement,state,cancelled=cancelled)
+            entities.append(builder,plan,origin,placement,cancelled)
+        }
+        if(showOutline&&clampedCompletion<10000){
+            appendBlueprintOutline(builder,width,height,depth,dark)
+        }
 
         val clearWeather=NativeWeather("2026-01-01",NativeWeatherKind.CLEAR,false,1,0,0.0,0,0,0.0,0.0)
         val cloud=clouds.prepare(
@@ -130,12 +145,43 @@ class NativeBlueprintPreviewScene(private val rasterizer:NativeSignRasterizer?=n
             SourcePost.NONE.copy(direct=true,samples=4),
             camera,
             0,
-            0,
+            revision,
             state,
             LinearRgb.fromSrgb(0xFFFFFF),
             null,
             null,
         )
+    }
+
+    /** Crisp 12-edge architectural blueprint wireframe cage shown before completion in interactive demos. */
+    private fun appendBlueprintOutline(builder:NativePacketBuilder,width:Double,height:Double,depth:Double,dark:Boolean){
+        val t=0.14
+        val hx=width/2.0+0.12;val hz=depth/2.0+0.12
+        val y0=0.04;val y1=height+0.08
+        val bars=ArrayList<DoubleArray>(12)
+        fun bar(x:Double,y:Double,z:Double,sx:Double,sy:Double,sz:Double){
+            bars+=doubleArrayOf(sx,0.0,0.0,0.0, 0.0,sy,0.0,0.0, 0.0,0.0,sz,0.0, x,y,z,1.0)
+        }
+        // 4 vertical corner posts
+        for(sx in listOf(-hx,hx))for(sz in listOf(-hz,hz))bar(sx,(y0+y1)/2.0,sz,t,y1-y0,t)
+        // 4 bottom & 4 top horizontal rails
+        for(y in listOf(y0,y1)){
+            for(sz in listOf(-hz,hz))bar(0.0,y,sz,hx*2.0+t,t,t)
+            for(sx in listOf(-hx,hx))bar(sx,y,0.0,t,t,hz*2.0+t)
+        }
+        val data=FloatArray(bars.size*16)
+        bars.forEachIndexed{i,m->repeat(16){data[i*16+it]=m[it].toFloat()}}
+        val ink=LinearRgb.fromSrgb(if(dark)0x6FCE96 else 0x256244)
+        val mat=NativeRenderMaterial(
+            color=ink,
+            emission=ink,
+            emissionStrength=if(dark)0.9f else 0.35f,
+            opacity=if(dark)0.52f else 0.42f,
+            transparent=true,
+            depthWrite=false,
+            fog=false,
+        )
+        builder.add(CuboidGeometry.create(),mat,java.nio.FloatBuffer.wrap(data),castShadow=false,receiveShadow=false,priority=5)
     }
     private fun buildMaquettePlinth(hx:Int,hz:Int,dark:Boolean):List<RenderVoxel> {
         val out=ArrayList<RenderVoxel>()

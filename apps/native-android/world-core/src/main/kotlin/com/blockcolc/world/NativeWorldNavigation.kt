@@ -226,6 +226,7 @@ class NativeWorldNavigation(camera:NativeSceneCamera,targets:List<NativeOrbitTar
     fun intersectTerrain(x:Double,y:Double,width:Int,height:Int,heightAt:(Double,Double)->Double?,fallbackY:Double=0.5):BlockPoint? =
         intersectTerrainRay(ray(x,y,width,height),heightAt,fallbackY)
     fun drag(dx:Double,dy:Double){require(dx.isFinite()&&dy.isFinite());opening=null;if(interior!=null){interiorAzimuth+=dx*.006;interiorPitch=(interiorPitch+dy*.0045).coerceIn(-65*PI/180,68*PI/180);return};azimuth+=dx*.011;pitch=(pitch+dy*.0045).coerceIn(camera.minPitch,64*PI/180)}
+    fun turnAzimuth(deltaRadians:Double){require(deltaRadians.isFinite());opening=null;if(interior!=null){interiorAzimuth+=deltaRadians;return};azimuth+=deltaRadians}
     fun pinch(previous:Double,current:Double,centerDelta:Double=0.0){
         require(listOf(previous,current,centerDelta).all{it.isFinite()}&&previous>0&&current>0)
         opening=null

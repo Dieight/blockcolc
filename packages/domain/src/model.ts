@@ -117,6 +117,7 @@ export interface HabitBuildingMonument {
   targetRounds: number;
   focusSessionIds: string[];
   completedAt: ISOInstant;
+  deleted?: true;
 }
 
 export interface FocusSessionBase {
@@ -395,6 +396,7 @@ export type DomainCommand =
   | { type: "SwitchActiveProject"; projectId: string }
   | { type: "RenameProject"; title: string }
   | { type: "DeleteActiveProject"; projectId: string }
+  | { type: "DeleteMonument"; buildingId: string; purgeHistory: boolean }
   | { type: "AddSubtask"; subtaskId: string; title: string }
   | { type: "RemoveSubtask"; subtaskId: string }
   | { type: "RenameSubtask"; subtaskId: string; title: string }
@@ -441,6 +443,7 @@ export type DomainEvent =
   | { type: "ProjectActivated"; projectId: string }
   | { type: "ProjectRenamed"; projectId: string }
   | { type: "ProjectDeleted"; projectId: string }
+  | { type: "MonumentDeleted"; buildingId: string; purgeHistory: boolean }
   | { type: "SubtaskAdded"; subtaskId: string }
   | { type: "SubtaskRemoved"; subtaskId: string }
   | { type: "SubtaskRenamed"; subtaskId: string }

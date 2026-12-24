@@ -1,8 +1,12 @@
 package com.blockcolc.world
 
+import com.blockcolc.world.generation.BlockPoint
 import com.blockcolc.world.generation.TerrainSurfaceTable
 import kotlin.math.abs
 import kotlin.math.max
+
+/** Picked resident slot alongside the 3D top-center anchor of the hit cottage or lamp. */
+data class NativeHouseHit(val slot: Int, val anchor: BlockPoint)
 
 /** Local slots only. Picking this dynamic layer must never select an orbit
  * target, or put a friend's identifier in the renderer's scene/diagnostics. */
@@ -11,16 +15,29 @@ class NativeHousePicks private constructor(
     private val ground: TerrainSurfaceTable?,
     private val highestGround: Double,
 ) {
-    private class Part(val slot: Int, val bounds: PickBox)
+    private class Part(val slot: Int, val bounds: PickBox, val anchor: BlockPoint)
 
     class Builder {
         private val parts = ArrayList<Part>()
-        fun box(slot: Int, x: Double, y: Double, z: Double, width: Double, height: Double, depth: Double) {
+        fun box(
+            slot: Int,
+            x: Double,
+            y: Double,
+            z: Double,
+            width: Double,
+            height: Double,
+            depth: Double,
+            anchor: BlockPoint = BlockPoint(x, y + height / 2, z),
+        ) {
             require(slot >= 0 && width > 0 && height > 0 && depth > 0)
-            parts += Part(slot, PickBox(
-                doubleArrayOf(x - width / 2, y - height / 2, z - depth / 2),
-                doubleArrayOf(x + width / 2, y + height / 2, z + depth / 2),
-            ))
+            parts += Part(
+                slot,
+                PickBox(
+                    doubleArrayOf(x - width / 2, y - height / 2, z - depth / 2),
+                    doubleArrayOf(x + width / 2, y + height / 2, z + depth / 2),
+                ),
+                anchor,
+            )
         }
         fun build(ground: TerrainSurfaceTable? = null, highestGround: Double = 0.0) =
             NativeHousePicks(parts.toList(), ground, highestGround)
@@ -28,17 +45,21 @@ class NativeHousePicks private constructor(
 
     /** Parts are the same axis-aligned cuboids as the draw instances. A roof
      * gap isn't a hit. Ordinary buildings, animals and terrain win in front. */
-    fun pick(ray: NativePickRay, world: NativeWorldPickIndex, inFront: Double): Int? {
+    fun pick(ray: NativePickRay, world: NativeWorldPickIndex, inFront: Double): Int? =
+        pickHit(ray, world, inFront)?.slot
+
+    fun pickHit(ray: NativePickRay, world: NativeWorldPickIndex, inFront: Double): NativeHouseHit? {
         var nearest = inFront
-        var slot: Int? = null
+        var hit: Part? = null
         for (part in parts) {
             val distance = part.bounds.near(ray, nearest)
             if (distance < nearest) {
                 nearest = distance
-                slot = part.slot
+                hit = part
             }
         }
-        return slot?.takeUnless { world.occluded(ray, nearest) || terrainInFront(ray, nearest) }
+        return hit?.takeUnless { world.occluded(ray, nearest) || terrainInFront(ray, nearest) }
+            ?.let { NativeHouseHit(it.slot, it.anchor) }
     }
 
     // Paper art omits the static terrain from its triangle index. Walk only

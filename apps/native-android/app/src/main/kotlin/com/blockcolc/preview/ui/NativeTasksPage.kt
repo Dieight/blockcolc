@@ -185,6 +185,7 @@ import kotlin.math.*
                     verticalAlignment=Alignment.CenterVertically,
                     horizontalArrangement=Arrangement.spacedBy(12.dp),
                 ){
+                    val reserveTwoLines = switchable.size > 1 && switchable.any { it.title.length > 10 }
                     Text(
                         current.title,
                         modifier=Modifier
@@ -192,6 +193,7 @@ import kotlin.math.*
                             .pointerInput(current.id,current.title){detectTapGestures(onDoubleTap={onEdit(TitleEditor(projectId=current.id,taskId=null,initial=current.title))})},
                         style=MaterialTheme.typography.headlineLarge,
                         color=colors.onBackground,
+                        minLines=if(reserveTwoLines)2 else 1,
                         maxLines=2,
                         overflow=TextOverflow.Ellipsis,
                     )

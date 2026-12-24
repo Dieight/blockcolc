@@ -20,6 +20,7 @@ object WorkspaceCommands {
             is WorkspaceMutation.NextHabitBuilding->Encoded(command("SelectNextHabitBuilding","projectId" to value.projectId,"blueprintId" to value.blueprint,"targetRounds" to value.targetRounds).withSite(value.site))
             is WorkspaceMutation.SwitchProject->Encoded(command("SwitchActiveProject","projectId" to value.projectId))
             is WorkspaceMutation.DeleteProject->Encoded(command("DeleteActiveProject","projectId" to value.projectId),value.projectId)
+            is WorkspaceMutation.DeleteMonument->Encoded(command("DeleteMonument","buildingId" to value.buildingId,"purgeHistory" to value.purgeHistory))
             is WorkspaceMutation.RenameProject->Encoded(command("RenameProject","title" to value.title),value.projectId)
             is WorkspaceMutation.AddSubtask->Encoded(command("AddSubtask","subtaskId" to value.id,"title" to value.title),value.projectId)
             is WorkspaceMutation.RenameSubtask->Encoded(command("RenameSubtask","subtaskId" to value.id,"title" to value.title),value.projectId)

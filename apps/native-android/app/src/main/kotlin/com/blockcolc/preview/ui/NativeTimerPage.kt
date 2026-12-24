@@ -312,6 +312,9 @@ import kotlin.math.roundToInt
                     contentAlignment = if (centerWorkbench) Alignment.TopCenter else Alignment.TopStart,
                 ) {
                     val workbenchHeight = maxHeight
+                    if (!maquetteMode) {
+                        NativeGalleryPaperWeather(Modifier.matchParentSize())
+                    }
                     val workbenchWidthMod = if (centerWorkbench) Modifier.widthIn(max = 560.dp).fillMaxWidth() else Modifier.fillMaxWidth()
                     Box(workbenchWidthMod.fillMaxHeight()) {
                     if (project == null) {
@@ -393,7 +396,7 @@ import kotlin.math.roundToInt
             } else {
                 NativeGlass(
                     s.preferences.focusGlassTransparency,
-                    panel.then(if (wide) Modifier else Modifier.height(focusPanelHeight)).testTag("formal-minimal-panel").onGloballyPositioned { onPanelTop(it.positionInRoot().y.roundToInt()) }.then(if (LocalGlassFriends.current?.state?.visible == true) Modifier else reveal),
+                    panel.then(if (wide) Modifier else Modifier.height(focusPanelHeight)).testTag("formal-minimal-panel").onGloballyPositioned { onPanelTop(it.positionInRoot().y.roundToInt()) }.then(reveal),
                 ) {
                     NativeTimerImmersivePanel(
                         s = s,
@@ -450,14 +453,15 @@ import kotlin.math.roundToInt
                 onOpenProjectSheet = { projectSheetOpen = true },
                 onMinimal = onMinimal,
             )
-            val openSandbox = LocalOpenSandboxPlanner.current
-            NativeTimerWorldSandboxEntry(
-                visible = reward == null && worldInteraction != null && !singleMode && !worldInteraction.indoors && !s.busy && s.planId == null && openSandbox != null,
+        }
+
+        if (memory == null && pool == null && minimalHabitPickerId == null && timer.surface != TimerSurface.FOCUS) {
+            NativeWorldFriendCallout(
+                immersive = immersive,
                 wide = wide,
                 wideWorld = wideWorld,
                 normalWorldHeight = normalWorldHeight,
-                panelMotion = panelMotion,
-                onOpenSandbox = { openSandbox?.invoke() },
+                focusPanelHeight = focusPanelHeight,
             )
         }
 

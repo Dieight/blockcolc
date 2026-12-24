@@ -140,7 +140,7 @@ import java.time.LocalDate
                     verticalArrangement=Arrangement.spacedBy(10.dp),
                 ){
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                        PixelGlyph("trophy",Modifier.size(20.dp),colors.primary)
+                        PixelGlyph("medal",Modifier.size(20.dp),colors.primary)
                         NativeText(ui.text("成就与书房陈设"),NativeTextRole.SECTION,Modifier.weight(1f))
                         NativeText("$unlockedCount / $totalCount",NativeTextRole.BODY,color=colors.primary,accent=true)
                         PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)
@@ -193,7 +193,7 @@ import java.time.LocalDate
                     verticalAlignment=Alignment.CenterVertically,
                     horizontalArrangement=Arrangement.spacedBy(10.dp),
                 ){
-                    PixelStageTrophy(workspace.countdownTrophies.maxByOrNull{when(it.tier){"gold"->3;"silver"->2;"bronze"->1;else->0}}?.tier?:"stone",Modifier.size(20.dp))
+                    PixelGlyph("trophy",Modifier.size(20.dp),colors.primary)
                     NativeText(ui.text("倒计时奖杯柜"),NativeTextRole.SECTION,Modifier.weight(1f))
                     NativeText(ui.text("{0} 座奖杯",workspace.countdownTrophies.size),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
                     PixelGlyph("chevron",Modifier.size(16.dp).graphicsLayer{rotationZ=-90f},colors.onSurfaceVariant)
@@ -344,6 +344,7 @@ import java.time.LocalDate
         last=last,
         s=s,
         workspace=workspace,
+        runtime=runtime,
         onClose={monumentsOpen=false},
         onViewMonument=onViewMonument,
     )
@@ -416,11 +417,14 @@ import java.time.LocalDate
     val from=LocalDate.parse(selectedFrom);val to=LocalDate.parse(selectedTo)
     val selection=if(from==to)from.format(dayFormat)+(if(selectedTo==workspace.today)" · "+ui.text("今天")else "")
         else ui.text("{0} – {1} · 共 {2} 天",from.format(dayFormat),to.format(dayFormat),java.time.temporal.ChronoUnit.DAYS.between(from,to)+1)
-    Row(Modifier.fillMaxWidth().heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically){
+    val isTodaySelected=selectedFrom==workspace.today&&selectedTo==workspace.today
+    Row(Modifier.fillMaxWidth().height(44.dp),verticalAlignment=Alignment.CenterVertically){
         NativeIconAction(ui.text("前一天"),"chevron",{move(-1,false)},Modifier.graphicsLayer{rotationZ=90f},enabled=cursor>start.toString())
-        Box(Modifier.weight(1f),contentAlignment=Alignment.Center){NativeText(selection,NativeTextRole.BODY,maxLines=2)}
+        Box(Modifier.weight(1f),contentAlignment=Alignment.Center){NativeText(selection,NativeTextRole.BODY,maxLines=1)}
         NativeIconAction(ui.text("后一天"),"chevron",{move(1,false)},Modifier.graphicsLayer{rotationZ=-90f},enabled=cursor<workspace.today)
-        if(selectedFrom!=workspace.today||selectedTo!=workspace.today)FormalTextAction(ui.text("今天"),"",{keyboardAnchor=null;cursor=workspace.today;onSelection(workspace.today,workspace.today)})
+        Box(Modifier.widthIn(min=56.dp),contentAlignment=Alignment.CenterEnd){
+            if(!isTodaySelected)FormalTextAction(ui.text("今天"),"",{keyboardAnchor=null;cursor=workspace.today;onSelection(workspace.today,workspace.today)})
+        }
     }
     Canvas(Modifier.fillMaxWidth().height(chartHeight).onSizeChanged{width=it.width.toFloat()}.semantics{
         contentDescription=ui.text("专注日历");stateDescription=if(first==last)first else "$first — $last"
@@ -475,7 +479,9 @@ import java.time.LocalDate
     NativeFocusHeatmapLegend(palette,band,{value->band=if(band==value)null else value}){
         NativeInfoAction(ui.text("专注日历"),ui.text("按住拖动，可选多天；金标表示当日达成目标"))
     }
-    if(band==4&&longest!=null)NativeText(ui.text("最长一天 ·")+longest,NativeTextRole.CAPTION)
+    Box(Modifier.fillMaxWidth().heightIn(min=18.dp),contentAlignment=Alignment.CenterStart){
+        if(band==4&&longest!=null)NativeText(ui.text("最长一天 ·")+longest,NativeTextRole.CAPTION,maxLines=1)
+    }
 }
 
 private fun sourceDisplayDate(value:String,zone:String,language:String):String {

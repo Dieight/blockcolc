@@ -652,7 +652,7 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
         }
         SandboxIconChip(
             description = ui.text("撤销"),
-            icon = "reset",
+            icon = "undo",
             dark = dark,
             enabled = state.canUndo && !save.busy,
             modifier = Modifier.testTag("sandbox-undo"),
@@ -662,10 +662,9 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
         }
         SandboxIconChip(
             description = ui.text("重做"),
-            icon = "reset",
+            icon = "redo",
             dark = dark,
             enabled = state.canRedo && !save.busy,
-            mirrorX = true,
             modifier = Modifier.testTag("sandbox-redo"),
         ) {
             NativeTactileAudio.tick(context, 1100f)
@@ -701,7 +700,7 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
         SandboxRailButton(
             label = ui.text(if (state.panMode) "平移" else "旋转"),
             description = ui.text(if (state.panMode) "切换为旋转视角" else "切换为平移地面"),
-            icon = if (state.panMode) "expand" else "rotate",
+            icon = if (state.panMode) "pan" else "rotate",
             selected = state.panMode,
             dark = dark,
             modifier = Modifier.testTag("sandbox-pan-toggle"),
@@ -920,8 +919,9 @@ internal fun BoxScope.NativeWorldSandboxOverlay(
                                 sandboxCopy("已切换布局：{0}", sandboxCopy(sandboxPresetLabel(nextPreset))),
                             )
                         }
-                        if (plot != null && plot.plot.index in state.draftPlan.sites) {
-                            SandboxChip(ui.text("自动选址"), false, dark) {
+                        val hasPinnedSite = plot != null && plot.plot.index in state.draftPlan.sites
+                        SandboxChip(ui.text("自动选址"), selected = false, dark = dark, enabled = hasPinnedSite) {
+                            if (plot != null) {
                                 NativeTactileAudio.tick(context, 1060f)
                                 state.applyDraft(state.draftPlan.copy(sites = state.draftPlan.sites - plot.plot.index), sandboxCopy("已恢复自动选址"))
                             }

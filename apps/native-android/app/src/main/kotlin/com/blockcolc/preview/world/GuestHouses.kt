@@ -77,6 +77,11 @@ internal object GuestHouses {
             val site = layout.sites[siteIndex]
             val p = site.point
             val scale = 1.0
+            val houseAnchor = if (site.land == HouseLand.MAQUETTE) {
+                BlockPoint(p.x, p.y + (if (guest.lit) 2.75 else 2.25), p.z)
+            } else {
+                BlockPoint(p.x, p.y + (if (guest.lit) 5.85 else 4.35), p.z)
+            }
             fun box(
                 x: Double, y: Double, z: Double,
                 w: Double, h: Double, d: Double,
@@ -89,7 +94,7 @@ internal object GuestHouses {
                     px, py, pz, 1.0,
                 ))
                 (if (glow) emissiveBatches else batches).getOrPut(color) { ArrayList() } += transform
-                if (clickable) picks.box(index, px, py, pz, sw, sh, sd)
+                if (clickable) picks.box(index, px, py, pz, sw, sh, sd, houseAnchor)
             }
             fun solid(tag: String, half: Double, bottom: Double, top: Double, x: Double = 0.0, z: Double = 0.0) {
                 if (site.land == HouseLand.MAQUETTE) return
@@ -259,7 +264,7 @@ internal object GuestHouses {
                 if (friend.together) {
                     addGlow(lx, ly + 0.72, lz, 0.22, 0.22, 0.22, STAR)
                 }
-                picks.box(originalSlot, lx, ly + 0.14, lz, 0.60, 0.90, 0.60)
+                picks.box(originalSlot, lx, ly + 0.14, lz, 0.60, 0.90, 0.60, BlockPoint(lx, ly + 0.72, lz))
             }
         }
 

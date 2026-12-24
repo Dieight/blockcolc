@@ -16,6 +16,7 @@ import com.blockcolc.world.CameraFrame
 import com.blockcolc.world.NativeConstructionArrival
 import com.blockcolc.world.NativeGeneratedScene
 import com.blockcolc.world.NativeHousePicks
+import com.blockcolc.world.generation.BlockPoint
 import com.blockcolc.world.NativeInteriorCompiler
 import com.blockcolc.world.NativeInteriorScene
 import com.blockcolc.world.NativeOrbitFrame
@@ -68,7 +69,8 @@ class NativeWorldView(
     generatedInput: NativeGeneratedScene? = null,
     private val generatedFrame: ((Long, Long, Long) -> Unit)? = null,
     private val generatedSelection: ((Long, Long, Long, String) -> Unit)? = null,
-    private val onHousePicked: ((Long, NativeHousePicks, Int) -> Unit)? = null,
+    private val onHousePicked: ((Long, NativeHousePicks, Int, BlockPoint, Float?, Float?) -> Unit)? = null,
+    private val onEmptyWorldTap: (() -> Unit)? = null,
     private val fixedGeneratedCamera: Boolean = false,
     private val optimizeRendering: Boolean = false,
     private val onCameraMoved: (() -> Unit)? = null,
@@ -97,7 +99,8 @@ class NativeWorldView(
             optimizeRendering: Boolean = true,
             onCameraMoved: (() -> Unit)? = null,
             onWorldTap: (() -> Unit)? = null,
-            onHousePicked: ((Long, NativeHousePicks, Int) -> Unit)? = null,
+            onHousePicked: ((Long, NativeHousePicks, Int, BlockPoint, Float?, Float?) -> Unit)? = null,
+            onEmptyWorldTap: (() -> Unit)? = null,
             measuredWidth: Int = 720,
             measuredHeight: Int = 960,
         ) = NativeWorldView(
@@ -105,7 +108,7 @@ class NativeWorldView(
             surfaceOptics = true, nightReflections = true, fogEnabled = true, runtimeEnabled = true, weatherOnly = false, animalOnly = false, animalProbe = null, benchmarkRun = null,
             skyProbe = false, moonProbe = false, generatedInput = input, generatedFrame = onFrame, generatedSelection = onSelection, fixedGeneratedCamera = fixedCamera,
             optimizeRendering = optimizeRendering, onCameraMoved = onCameraMoved, onWorldTap = onWorldTap,
-            onHousePicked = onHousePicked, measuredWidth = measuredWidth, measuredHeight = measuredHeight, status = status,
+            onHousePicked = onHousePicked, onEmptyWorldTap = onEmptyWorldTap, measuredWidth = measuredWidth, measuredHeight = measuredHeight, status = status,
         )
     }
 
@@ -197,6 +200,9 @@ class NativeWorldView(
     private val clock = WorldRuntimeClock()
     private var lastDrawNs = 0L
     private var cameraDirty = true
+    private var sceneSyncDirty = true
+    private var weatherWasCoarse = false
+    private var flyHandoffPending = false
     private var settlementBand = 0
     private var logicalHeight = 960.0
     @Volatile private var focused = false
@@ -260,10 +266,15 @@ class NativeWorldView(
         focused = hasWindowFocus
     }
 
+    private fun markCameraDirty() {
+        cameraDirty = true
+        sceneSyncDirty = true
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         visibleRegion(visibleBottom)
-        if (h > 0) render.post { logicalHeight = h.toDouble() / resources.displayMetrics.density; cameraDirty = true; requestFrame() }
+        if (h > 0) render.post { logicalHeight = h.toDouble() / resources.displayMetrics.density; markCameraDirty(); requestFrame() }
     }
 
     private fun requestFrame() {
@@ -295,7 +306,7 @@ class NativeWorldView(
             if (!closed && !failed) {
                 navigation?.prepareOpening(id, !platformMotionAllowed(), awaitPresentation = true)
                 project()
-                cameraDirty = true
+                markCameraDirty()
             }
         }
     }
@@ -307,7 +318,7 @@ class NativeWorldView(
                 navigation?.prepareOpening(id, !platformMotionAllowed())
                 openingFinished = onFinished
                 openingPlaying = true
-                cameraDirty = true
+                markCameraDirty()
                 requestFrame()
             } else {
                 main.post(onFinished)
@@ -318,6 +329,42 @@ class NativeWorldView(
 
     private var listener: ((Double,Double,Double,Double,Boolean)->Unit)? = null
     private var listenerQueued = false
+    private var trackedAnchor: BlockPoint? = null
+    private var onTrackedAnchorProjected: ((Float?, Float?) -> Unit)? = null
+    private var lastAnchorVisible = false
+    private var lastAnchorX = Float.NaN
+    private var lastAnchorY = Float.NaN
+
+    fun trackWorldAnchor(point: BlockPoint?, onProjected: ((Float?, Float?) -> Unit)?) {
+        render.post {
+            if (closed) return@post
+            trackedAnchor = point
+            onTrackedAnchorProjected = onProjected
+            lastAnchorVisible = false
+            lastAnchorX = Float.NaN
+            lastAnchorY = Float.NaN
+            emitTrackedAnchor(viewportWidth, viewportHeight, force = true)
+        }
+    }
+
+    private fun emitTrackedAnchor(width: Int, height: Int, force: Boolean = false) {
+        val callback = onTrackedAnchorProjected ?: return
+        val point = trackedAnchor ?: return
+        val nav = navigation ?: return
+        val window = NativeViewportWindow.clamped(height, presentationTop, if (presentationHeight > 0) presentationHeight else height)
+        if (width <= 0 || window.height <= 0) return
+        val xy = if (nav.indoors) null else nav.screen(point, width, window.height)
+        val nx = xy?.first?.toFloat()
+        val ny = xy?.second?.plus(presentationTop)?.toFloat()
+        val visible = nx != null && ny != null && nx.isFinite() && ny.isFinite()
+        val changed = force || visible != lastAnchorVisible ||
+            (visible && (abs(nx!! - lastAnchorX) >= 0.75f || abs(ny!! - lastAnchorY) >= 0.75f))
+        if (!changed) return
+        lastAnchorVisible = visible
+        lastAnchorX = nx ?: Float.NaN
+        lastAnchorY = ny ?: Float.NaN
+        main.post { if (!closed) callback(if (visible) nx else null, if (visible) ny else null) }
+    }
     private fun queueListener() {
         if (listener == null || listenerQueued || closed) return
         listenerQueued = true
@@ -361,6 +408,7 @@ class NativeWorldView(
         camera?.setScaling(1.0, clip?.scale(window.scaleY) ?: window.scaleY)
         camera?.setShift(0.0, clip?.shift(window.shiftY) ?: window.shiftY)
         packets?.projectFog(navigation?.atmosphericDistance ?: radius, orthographicEyeOffset)
+        emitTrackedAnchor(width, height)
         queueListener()
     }
 
@@ -433,7 +481,7 @@ class NativeWorldView(
                         viewportHeight = safeHeight
                         syncRasterSize()
                         project(safeWidth, safeHeight)
-                        cameraDirty = true
+                        markCameraDirty()
                         requestFrame()
                     } catch (error: Throwable) {
                         failed = true
@@ -789,7 +837,7 @@ class NativeWorldView(
             if (BuildConfig.NATIVE_DIAGNOSTICS) generatedAdoptionEndedNs = System.nanoTime()
             pendingGeneratedFrame = null
             if (present) markGeneratedFrame(input)
-            cameraDirty = true; requestFrame()
+            markCameraDirty(); requestFrame()
             return true
         } catch (error: Throwable) {
             try { stagedShadows?.close() } catch (cleanup: Throwable) { error.addSuppressed(cleanup) }
@@ -822,7 +870,14 @@ class NativeWorldView(
                 if (!ok) return@post
             }
             if (reset) orbit.resetView()
-            project(); cameraDirty = true; requestFrame()
+            project(); markCameraDirty(); requestFrame()
+        }
+    }
+
+    fun turnPreview(deltaRadians: Double) {
+        render.post {
+            if (closed || failed || !generatedMode) return@post
+            moveCamera { turnAzimuth(deltaRadians) }
         }
     }
 
@@ -869,7 +924,7 @@ class NativeWorldView(
             navigation?.focusPlannerPoint(x, z, y ?: target[1], !platformMotionAllowed())
             invalidatePicks()
             project()
-            cameraDirty = true
+            markCameraDirty()
             requestFrame()
         }
     }
@@ -891,7 +946,7 @@ class NativeWorldView(
                 navigation?.setPlannerOverview(enabled, !platformMotionAllowed())
                 invalidatePicks()
                 project()
-                cameraDirty = true
+                markCameraDirty()
                 requestFrame()
             }
         }
@@ -917,9 +972,11 @@ class NativeWorldView(
                 navigation?.interior(input?.pose)
                 if (reset) navigation?.resetView()
                 invalidatePicks(); project()
-                if (cameraChanged) lightingRig.sourceLighting?.let { lightingRig.install(e, s, it, active.hasSkyBackdrop, shadowsEnabled, sceneDistance(), generatedPost?.direct == true) }
+                if (cameraChanged && (lightingRig.directionalShadows == null || generatedPost?.bloom != true)) {
+                    lightingRig.sourceLighting?.let { lightingRig.install(e, s, it, active.hasSkyBackdrop, shadowsEnabled, sceneDistance(), generatedPost?.direct == true) }
+                }
                 fences.armInteriorPresentation(onPresented)
-                cameraDirty = true; requestFrame()
+                markCameraDirty(); requestFrame()
             } catch (error: Throwable) {
                 lightingRig.retireInteriorLamp(e, s, stagedLamp)
                 android.util.Log.e("BlockcolcWorld", "Study update failed", error)
@@ -997,7 +1054,7 @@ class NativeWorldView(
                     if (changed.isNotEmpty()) {
                         check(current.replaceGeneratedMany(changed, changed.associate { it.owner to checkNotNull(current.ownerToken(it.owner)) }).accepted)
                         generatedOwners = generatedOwners + changed.associate { it.owner to it.ownerIdentity }
-                        if (changed.any { it.owner == PacketOwners.PRECIPITATION }) cameraDirty = true
+                        if (changed.any { it.owner == PacketOwners.PRECIPITATION }) markCameraDirty()
                     }
                 } catch (error: Throwable) {
                     try { adoptGeneratedEnvironment(current, previous.uniforms, previous.camera) } catch (rollback: Throwable) { error.addSuppressed(rollback) }
@@ -1078,7 +1135,7 @@ class NativeWorldView(
             if (!closed) {
                 presentationHeight = height; presentationTop = top
                 fences.scheduleProjection(engine, surfaceWidth, onPresented)
-                project(); cameraDirty = true; requestFrame()
+                project(); markCameraDirty(); requestFrame()
             }
         }
     }
@@ -1095,7 +1152,7 @@ class NativeWorldView(
             if (limitHiddenRows) render.post {
                 if (closed || failed) return@post
                 postProcessBottom = crop?.bottom
-                cameraDirty = true
+                markCameraDirty()
                 requestFrame()
             }
         }
@@ -1156,46 +1213,59 @@ class NativeWorldView(
             val clip = colorPipeline?.sceneClip
             if (sceneRegion != clip) {
                 sceneRegion = clip
-                cameraDirty = true
+                markCameraDirty()
             }
-            if (navigation?.transitionActive == true && navigation?.advanceOpening(timestamp) == true) cameraDirty = true
+            val wasTransitionActive = navigation?.transitionActive == true
+            if (wasTransitionActive && navigation?.advanceOpening(timestamp) == true) {
+                markCameraDirty()
+                if (navigation?.transitionActive != true) flyHandoffPending = true
+            }
             val animated = (runtimeEnabled && stormMotionAllowed && packets?.hasAnimation == true || scenePlayback != null) && !colorProbe
             val measure = if (BuildConfig.NATIVE_DIAGNOSTICS) orbit else null
-            if (measure != null && !measure.completed) { azimuth = orbitStart - measure.angle(System.nanoTime()); cameraDirty = true }
+            if (measure != null && !measure.completed) { azimuth = orbitStart - measure.angle(System.nanoTime()); markCameraDirty() }
             val paper = navigation?.orthographic == true
-            if (animated && !cameraDirty && timestamp - lastDrawNs < (if (paper) 41_000_000L else 32_000_000L)) { requestFrame(); return }
+            if (animated && !cameraDirty && !weatherWasCoarse && timestamp - lastDrawNs < (if (paper) 41_000_000L else 32_000_000L)) { requestFrame(); return }
             advanceScenePlayback(timestamp)
             val cached = lightingRig.prepareDirectionalShadows(e, currentInterior != null, generatedPost?.bloom == true)
-            // Keep the opening glide and direct manipulation on the bounded queue.
-            // A rejected orbit draw retains the newest camera for the next callback
-            // without wasting per-frame simulation, uniform uploads, or animal updates.
+            val transitionInFlight = navigation?.transitionActive == true
+            // Keep opening glide, building fly-to transitions, and direct manipulation on the bounded queue.
             val moving = (cached && cameraInput != CameraInput.NONE) ||
-                (openingPlaying && limitHiddenRows && normalView)
+                (openingPlaying && limitHiddenRows && normalView) ||
+                (cached && (transitionInFlight || flyHandoffPending) && normalView)
             if (moving && frameQueue == null) frameQueue = WorldFrameQueue(e)
             if (animalProbe != null && runtimeEnabled) {
                 val point = packets!!.animalCenter(animalProbe)
-                if ((0..2).any { target[it] != point[it] }) { for (i in 0..2) target[i] = point[i]; cameraDirty = true }
+                if ((0..2).any { target[it] != point[it] }) { for (i in 0..2) target[i] = point[i]; markCameraDirty() }
             }
             val visibleWindow = NativeViewportWindow.clamped(viewportHeight, presentationTop, if (presentationHeight > 0) presentationHeight else viewportHeight)
             val visibleAspect = viewportWidth.toDouble() / visibleWindow.height
             val visibleLogicalHeight = if (viewportHeight > 0) logicalHeight * (visibleWindow.height.toDouble() / viewportHeight) else logicalHeight
+            val coarseWeather = cameraInput != CameraInput.NONE || transitionInFlight
+            // Update projection from navigation before computing eye coordinates so
+            // selectLod, updateWeather, advanceAnimals, and lookAt all see the same frame.
+            val needsSceneSync = sceneSyncDirty
+            if (needsSceneSync) {
+                project()
+                sceneSyncDirty = false
+            }
             val cosPitch = cos(pitch)
             val sinAz = sin(azimuth)
             val cosAz = cos(azimuth)
             val eyeX = target[0] + radius * cosPitch * sinAz
             val eyeY = target[1] + radius * sin(pitch)
             val eyeZ = target[2] + radius * cosPitch * cosAz
-            // Apply MaterialInstance uniform updates (motionData) and projection before beginFrame():
+            // Apply MaterialInstance uniform updates (motionData) before beginFrame():
             // Filament 1.56.0 Vulkan can drop MAT4 updates made inside beginFrame()..render().
-            if (cameraDirty) {
-                project()
+            // Only re-run scene sync when the camera actually changed or coarse weather settles.
+            if (needsSceneSync || (weatherWasCoarse && !coarseWeather)) {
                 val eye = doubleArrayOf(eyeX, eyeY, eyeZ)
-                packets?.selectLod(eye, target, fov, logicalHeight)
-                packets?.updateWeather(eye, target, fov, visibleAspect, frame.near, frame.far, visibleLogicalHeight)
+                if (needsSceneSync) packets?.selectLod(eye, target, fov, logicalHeight)
+                packets?.updateWeather(eye, target, fov, visibleAspect, frame.near, frame.far, visibleLogicalHeight, coarse = coarseWeather)
+                weatherWasCoarse = coarseWeather
             }
             val accepted = r.beginFrame(chain, timestamp)
             if (accepted || (moving && frameQueue?.canContinueMotion == true &&
-                    cameraInput.allowOverride(normalView, openingPlaying, navigation?.transitionActive == true))) {
+                    cameraInput.allowOverride(normalView, openingPlaying, transitionInFlight || flyHandoffPending))) {
                 val nightActive = !generatedMode || packets?.hasNightAnimation == true
                 if (animated && clock.advance(timestamp, nightActive)) {
                     packets?.setRuntime(
@@ -1215,7 +1285,7 @@ class NativeWorldView(
                     target, fov, visibleAspect,
                     if (paper) .1 - orthographicEyeOffset else frame.near,
                     frame.far, runtimeEnabled && stormMotionAllowed && !weatherOnly && !colorProbe, paper,
-                    planningBudgetNs = if (cameraInput != CameraInput.NONE) 350_000L else 2_000_000L,
+                    planningBudgetNs = if (cameraInput != CameraInput.NONE || transitionInFlight) 350_000L else 2_000_000L,
                 )
                 packets?.updateLightning(clock.weatherElapsedMs, sceneDistance(), fov, visibleLogicalHeight, runtimeEnabled && stormMotionAllowed && !weatherOnly && !animalOnly && !colorProbe)
                 val viewRadius = radius + orthographicEyeOffset
@@ -1225,9 +1295,10 @@ class NativeWorldView(
                 // Only the active generation may publish to the world view.
                 packets?.publishFrameEnvironment()
                 if (limitHiddenRows) {
-                    val band = packets?.panoramaBand(cached && currentInterior == null, target,
+                    val band = packets?.panoramaBand(cached, target,
                         radius, fov, visibleAspect, frame.near, frame.far,
-                        opening = openingPlaying && navigation?.openingActive == true && cameraInput == CameraInput.NONE,
+                        opening = (openingPlaying && navigation?.openingActive == true || transitionInFlight) && cameraInput == CameraInput.NONE,
+                        indoors = currentInterior != null,
                     ) ?: SettlementDraws.NEAR
                     if (settlementBand != band) {
                         v.setVisibleLayers(SettlementDraws.BANDS, band)
@@ -1243,7 +1314,7 @@ class NativeWorldView(
                     if (stage == SceneMotion.CONTACT) constructionContactFrames++
                 }
                 if (cached || moving) frameQueue?.submitted()
-                cameraDirty = false; cameraInput = CameraInput.NONE; lastDrawNs = timestamp
+                cameraDirty = false; cameraInput = CameraInput.NONE; flyHandoffPending = false; lastDrawNs = timestamp
                 if (openingPlaying && navigation?.openingActive != true) {
                     openingPlaying = false; openingFinished?.let { main.post(it) }; openingFinished = null
                 }
@@ -1352,9 +1423,10 @@ class NativeWorldView(
     private inline fun moveCamera(input: CameraInput = CameraInput.DIRECT, action: NativeWorldNavigation.() -> Unit) {
         if (closed || failed) return
         val current = navigation ?: return
+        if (current.transitionActive) flyHandoffPending = true
         current.action()
         cameraInput = input
-        invalidatePicks(); cameraDirty = true; requestFrame()
+        invalidatePicks(); markCameraDirty(); requestFrame()
     }
 
     private fun invalidatePicks() {
@@ -1409,18 +1481,25 @@ class NativeWorldView(
             try {
                 val animal = animals?.pick(ray, index)
                 val hit = if (animal == null) index.pick(ray) else null
-                val house = houses.pick(ray, index, animal?.distance ?: hit?.distance ?: Double.POSITIVE_INFINITY)
+                val house = houses.pickHit(ray, index, animal?.distance ?: hit?.distance ?: Double.POSITIVE_INFINITY)
                 val duration = (System.nanoTime() - start) / 1e6
                 val worker = Thread.currentThread().name
                 render.post {
                     if (!closed && active && !failed && pickGate.accepts(ticket)) {
                         pickFuture = null; lastPickMs = duration; lastPickThread = worker; pickCount++
-                        lastPickId = if (house != null) "house:$house" else animal?.let { "animal:${it.id}" } ?: hit?.id
+                        lastPickId = if (house != null) "house:${house.slot}" else animal?.let { "animal:${it.id}" } ?: hit?.id
                         if (house != null) {
-                            main.post { if (!closed && pickGate.accepts(ticket)) onHousePicked?.invoke(presentation, houses, house) }
+                            val projected = navigation?.screen(house.anchor, viewportWidth, window.height)
+                            val sx = projected?.first?.toFloat()?.takeIf { it.isFinite() }
+                            val sy = projected?.second?.plus(presentationTop)?.toFloat()?.takeIf { it.isFinite() }
+                            main.post { if (!closed && pickGate.accepts(ticket)) onHousePicked?.invoke(presentation, houses, house.slot, house.anchor, sx, sy) }
                         } else {
                             if (animal != null && packets?.tapAnimal(animal.id) == true) requestFrame()
-                            if (hit != null) main.post { if (!closed && pickGate.accepts(ticket)) generatedSelection?.invoke(generation, revision, presentation, hit.id) }
+                            if (hit != null) {
+                                main.post { if (!closed && pickGate.accepts(ticket)) generatedSelection?.invoke(generation, revision, presentation, hit.id) }
+                            } else if (animal == null) {
+                                main.post { if (!closed && pickGate.accepts(ticket)) onEmptyWorldTap?.invoke() }
+                            }
                         }
                     }
                 }

@@ -33,8 +33,13 @@ class ScenerySelector(packets:List<DrawPacket>) {
         val direction=DoubleArray(3){target[it]-eye[it]};val length=sqrt(direction.sumOf{it*it});require(length>1e-8)
         val focal=cssHeight/(2*tan(fov*PI/360));val changed=mutableMapOf<String,Boolean>()
         for((id,group) in groups){
-            val depth=(0..2).sumOf{(group.center[it]-eye[it])*direction[it]/length}
-            val pixels=group.width*focal/max(1.0,depth);projectedPixels[id]=pixels
+            val dx=group.center[0]-eye[0];val dy=group.center[1]-eye[1];val dz=group.center[2]-eye[2]
+            val depth=(dx*direction[0]+dy*direction[1]+dz*direction[2])/length
+            // Never promote scenery behind the camera to full detail by clamping
+            // negative view depth to 1m, and avoid attach/detach churn on off-camera groups.
+            if(depth < -group.width) continue
+            val distance=sqrt(dx*dx+dy*dy+dz*dz)
+            val pixels=group.width*focal/max(1.0,distance);projectedPixels[id]=pixels
             val full=SceneryLod.full(pixels,levels.getValue(id))
             if(full!=levels[id]){levels[id]=full;changed[id]=full;transitions++}
         }

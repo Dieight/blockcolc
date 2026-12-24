@@ -255,7 +255,7 @@ private enum class Tool { HOUSE, LOT, HUB }
                     },tool,{tool=it},enabled=!locked)
                     if(onOpen3D!=null) {
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
-                            FormalTextAction(ui.text("3D 沙盘"),"cube",onOpen3D,enabled=!locked)
+                            FormalTextAction(ui.text("3D 沙盘"),"",onOpen3D,enabled=!locked)
                         }
                     }
                 }
@@ -269,7 +269,7 @@ private enum class Tool { HOUSE, LOT, HUB }
                         },tool,{tool=it},enabled=!locked)
                     }
                     if(onOpen3D!=null) {
-                        FormalTextAction(ui.text("3D 沙盘"),"cube",onOpen3D,enabled=!locked)
+                        FormalTextAction(ui.text("3D 沙盘"),"",onOpen3D,enabled=!locked)
                     }
                 }
             }
@@ -298,7 +298,7 @@ private enum class Tool { HOUSE, LOT, HUB }
             if(tool==Tool.HOUSE) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     if(liveRoads.isNotEmpty()) {
-                        FormalTextAction(ui.text("面向道路"),"map",{turns=computeFaceRoadTurns(x,z,liveRoads,turns)},enabled=!locked)
+                        FormalTextAction(ui.text("面向道路"),"compass",{turns=computeFaceRoadTurns(x,z,liveRoads,turns)},enabled=!locked)
                     }
                     Spacer(Modifier.weight(1f))
                     NativeText(ui.text("建筑高台"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)

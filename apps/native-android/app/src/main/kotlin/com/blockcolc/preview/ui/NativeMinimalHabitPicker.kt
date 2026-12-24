@@ -229,11 +229,12 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                             }
                         }
                         val desc = ui.text(selectedEntry.description)
-                        if (!compactSite && desc.isNotBlank()) {
+                        if (!compactSite) {
                             Text(
                                 desc,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ink.copy(alpha = 0.84f),
+                                minLines = 2,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -287,7 +288,7 @@ import com.blockcolc.preview.blueprints.NativeBlueprintPreview
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PixelGlyph("clock", Modifier.size(15.dp), if (lastChosen) accentInk else ink.copy(alpha = 0.78f))
+                        PixelGlyph("recent", Modifier.size(15.dp), if (lastChosen) accentInk else ink.copy(alpha = 0.78f))
                         Text(
                             "${ui.text("上次选择：{0}", lastName)} · $lastCount",
                             modifier = Modifier.weight(1f),

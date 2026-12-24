@@ -9,6 +9,7 @@ sealed interface WorkspaceMutation {
     data class NextHabitBuilding(val projectId:String,val blueprint:String,val targetRounds:Int,val site:com.blockcolc.domain.PlotSite?=null):WorkspaceMutation
     data class SwitchProject(val projectId:String):WorkspaceMutation
     data class DeleteProject(val projectId:String):WorkspaceMutation
+    data class DeleteMonument(val buildingId:String,val purgeHistory:Boolean):WorkspaceMutation
     data class RenameProject(val projectId:String,val title:String):WorkspaceMutation
     data class AddSubtask(val projectId:String,val id:String,val title:String):WorkspaceMutation
     data class RenameSubtask(val projectId:String,val id:String,val title:String):WorkspaceMutation

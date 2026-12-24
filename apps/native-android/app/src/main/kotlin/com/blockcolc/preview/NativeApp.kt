@@ -667,10 +667,14 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     val celebratingReport = reportHold.celebrateInFocus && runtime.celebrations.hasMilestone()
     LaunchedEffect(celebratingReport) { if (!celebratingReport) reportHold.celebrateInFocus = false }
     val immersive = (minimal && page == "timer") || ongoing || celebratingReport || minimalHabitPickerProjectId != null
-    val worldVisible = s.ready && s.error == null && !s.refreshRequired && projectEditor == null && (immersive || onRoute("timer"))
     // Readiness gates the first workspace only. After showing the workbench,
     // even retrying a failed first scene must not revoke the saved controls.
     val startupOpen = workspaceShown || s.ready || s.error != null || s.refreshRequired
+    val tutorialVisible = !briefOpen.value && (tutorial || s.tutorialPending) && startupOpen && !ongoing && !s.setupRequired &&
+        editor == null && projectEditor == null && minimalHabitPickerProjectId == null && s.importSummary == null && s.backupImportIssue == null && !accountOpen
+    // Pause and hide the main world SurfaceView while the interactive 3D tutorial demo is open
+    // so two Filament Engines never compete for memory or SurfaceView Z-order.
+    val worldVisible = s.ready && s.error == null && !s.refreshRequired && projectEditor == null && !tutorialVisible && (immersive || onRoute("timer"))
     val corePresented = backdrop?.corePresented != false
     LaunchedEffect(startupOpen, foreground) {
         if (startupOpen && foreground && backdrop?.corePresented == false) {
@@ -840,12 +844,13 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     }
     val isFocusing = s.timer?.surface == TimerSurface.FOCUS
     val glassFriends = if (showFriendHouses && !isFocusing &&
-        displayedImmersive && foreground && startupOpen && !modeMotion &&
-        !friendsOpen && !accountOpen && s.reportPool == null && minimalHabitPickerProjectId == null &&
+        (page == "timer" || displayedImmersive) && foreground && startupOpen && !modeMotion &&
+        !friendsOpen && !accountOpen && !sandboxActive && worldInteraction.memory == null && !worldInteraction.indoors &&
+        s.reportPool == null && minimalHabitPickerProjectId == null &&
         !friendAccount.isNullOrBlank() && cloudView.account?.optBoolean("friendsEnabled") == true &&
         cloudView.friendsError == null && cloudView.error != "UNAUTHORIZED"
     ) {
-        val state = remember(friendAccount, s.timer?.surface, s.timer?.planId) { GlassFriendState() }
+        val state = remember(friendAccount, s.timer?.surface, s.timer?.planId, displayedImmersive) { GlassFriendState() }
         remember(state, cloudView, cloud) { GlassFriends(state, cloudView, cloud::friendHistory) }
     } else null
     val houses = rememberFriendHouses(
@@ -853,11 +858,12 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         showHouses = showFriendHouses,
         focusing = isFocusing, poll = !friendsOpen && !accountOpen,
         clock = { cloud.focusNow() ?: System.currentTimeMillis() }, refresh = cloud::refreshFriends,
-    ) { peer ->
-        if (!isFocusing && !friendsOpen && !accountOpen && !s.busy && !modeMotion && !pageMoving &&
+    ) { peer, anchor, sx, sy ->
+        if (!isFocusing && !friendsOpen && !accountOpen && !sandboxActive && !s.busy && !modeMotion && !pageMoving &&
+            worldInteraction.memory == null && !worldInteraction.indoors &&
             s.reportPool == null && minimalHabitPickerProjectId == null && !worldOpening
         ) {
-            if (displayedImmersive) glassFriends?.state?.showPeer(peer) else openFriendDetails(peer)
+            glassFriends?.state?.showPeer(peer, anchor, sx, sy)
         }
     }
     val submitAccount = cloudView.account?.optString("id")
@@ -1317,8 +1323,6 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             glassTransparency = s.preferences.focusGlassTransparency,
         )
     }
-    val tutorialVisible = !briefOpen.value && (tutorial || s.tutorialPending) && startupOpen && !ongoing && !s.setupRequired &&
-        editor == null && projectEditor == null && minimalHabitPickerProjectId == null && s.importSummary == null && s.backupImportIssue == null && !accountOpen
     NativeTutorial(
         tutorialVisible,
         replay = tutorial,

@@ -48,7 +48,7 @@ class WorldFacts private constructor(val activeProjectId:String?,val seed:String
                 return if(embedded==null)WorldBlueprintReference(id,WorldAssetKind.BUILTIN)else WorldBlueprintReference(id,WorldAssetKind.EMBEDDED,
                     checkNotNull(domain.blueprintCanonical(section,owner.getString("id"))))
             }
-            val projects=rows("projects");val habits=rows("habitBuildings");val birthdays=rows("birthdayRewards");val holidays=rows("holidayRewards")
+            val projects=rows("projects");val habits=rows("habitBuildings").filter{!it.optBoolean("deleted",false)};val birthdays=rows("birthdayRewards");val holidays=rows("holidayRewards")
             val conditions=rows("projectConditions").associateBy{it.getString("projectId")}
             val decorations=rows("decorationRewards");val resources=rows("decorationBlueprintResources").associateBy{it.getString("id")}
             val plots=(projects.filter{it.getString("status")!="deleted"&&it.optJSONObject("habit")?.getBoolean("awaitingNextBuilding")!=true}.map{it.getLong("settlementIndex")}+

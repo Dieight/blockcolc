@@ -211,10 +211,8 @@ internal class CountdownPreference(context:Context) {
                     horizontalArrangement=Arrangement.spacedBy(10.dp),
                     verticalAlignment=Alignment.CenterVertically,
                 ){
-                    FormalTextAction(ui.text("取消"),"",{title=TextFieldValue(current.title);editing=false},Modifier.weight(1f),enabled=!busy)
-                    if(renamed){
-                        NativeAction(ui.text("保存"),{applyCountdown(current.copy(title=title.text.trim()))},Modifier.weight(1f),pending=busy,enabled=!busy,icon="check")
-                    }
+                    FormalTextAction(ui.text("取消"),"",{title=TextFieldValue(current.title);editing=false},Modifier.weight(1f).heightIn(min=48.dp),enabled=!busy)
+                    NativeAction(ui.text("保存"),{applyCountdown(current.copy(title=title.text.trim()))},Modifier.weight(1f),pending=busy,enabled=!busy&&renamed,icon="check")
                 }
             }
         }

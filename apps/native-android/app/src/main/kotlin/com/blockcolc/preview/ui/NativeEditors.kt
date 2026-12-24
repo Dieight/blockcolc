@@ -111,19 +111,24 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
                       )
                   }
                   Row(
-                      Modifier.fillMaxWidth(),
+                      Modifier.fillMaxWidth().heightIn(min=44.dp),
                       verticalAlignment=Alignment.CenterVertically,
                       horizontalArrangement=Arrangement.spacedBy(8.dp),
                   ){
-                      NativeText(
-                          if(customTarget==defaultHabitRounds)ui.text("默认沿用设置中的 {0} 轮（10–30 轮），仅用于当前习惯，不会修改全局默认设置。",defaultHabitRounds)
-                          else ui.text("当前习惯自定义为 {0} 轮（全局默认仍为 {1} 轮），创建后本周期内不变。",customTarget,defaultHabitRounds),
-                          NativeTextRole.CAPTION,
-                          Modifier.weight(1f),
+                      Text(
+                          if(customTarget==defaultHabitRounds)ui.text("默认沿用设置中的 {0} 轮，仅作用于当前习惯。",defaultHabitRounds)
+                          else ui.text("当前习惯自定义为 {0} 轮（全局默认仍为 {1} 轮）。",customTarget,defaultHabitRounds),
+                          modifier=Modifier.weight(1f),
+                          style=MaterialTheme.typography.bodySmall,
                           color=colors.onSurfaceVariant,
+                          minLines=2,
+                          maxLines=2,
+                          overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                       )
-                      if(customTarget!=defaultHabitRounds){
-                          NativeIconAction(ui.text("恢复默认"),"reset",{customTarget=defaultHabitRounds},enabled=!request.busy)
+                      Box(Modifier.size(44.dp),contentAlignment=Alignment.Center){
+                          if(customTarget!=defaultHabitRounds){
+                              NativeIconAction(ui.text("恢复默认"),"reset",{customTarget=defaultHabitRounds},enabled=!request.busy)
+                          }
                       }
                   }
               }
@@ -307,16 +312,20 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
                 request.submit{runtime.dispatch(WorkspaceMutation.DailyGoal(date,value),it)}
             }
         }
-        NativeText(
-            when{
-                shown==0->ui.text("今日目标已关闭")
-                reached->ui.text("今日目标已达成")+" · "+ui.text("{0} / {1} 轮",saved.completed,shown)
-                else->ui.text("每日专注 {0} · 约 {1}",ui.rounds(shown),formatDuration(shown*s.preferences.focusMinutes*60_000L))
-            },
-            NativeTextRole.CAPTION,
-            color=if(reached)goalInk else colors.onSurfaceVariant,
-        )
-        if(request.busy)NativeBusy()
+        Row(Modifier.fillMaxWidth().heightIn(min=20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            NativeText(
+                when{
+                    shown==0->ui.text("今日目标已关闭")
+                    reached->ui.text("今日目标已达成")+" · "+ui.text("{0} / {1} 轮",saved.completed,shown)
+                    else->ui.text("每日专注 {0} · 约 {1}",ui.rounds(shown),formatDuration(shown*s.preferences.focusMinutes*60_000L))
+                },
+                NativeTextRole.CAPTION,
+                Modifier.weight(1f),
+                color=if(reached)goalInk else colors.onSurfaceVariant,
+                maxLines=1,
+            )
+            if(request.busy)CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp,color=colors.primary)
+        }
         NativeRequestError(request)
     }
 }

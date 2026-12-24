@@ -541,4 +541,42 @@ class FocusCoordinatorTest {
         assertNull(c.load().recovery.returnReminder);assertEquals(facts,c.load().domain.canonical)
     }
 
+    @Test fun deleteMonumentCreatesRollbackBackupForFiniteAndHabitMonuments() {
+        var s = DomainEngine.initial("Asia/Shanghai")
+        var t = at
+        fun step(cmd: JSONObject) {
+            val r = DomainEngine.execute(s, cmd, t)
+            check(r.ok) { r.error!! }
+            s = r.state
+            t += 1000L
+        }
+        step(DomainEngine.command("CreateProject", "projectId" to "fin", "title" to "Tower", "blueprintId" to "cottage",
+            "subtasks" to JSONArray().put(JSONObject().put("id", "s1").put("title", "Build"))))
+        step(DomainEngine.command("StartFocus", "sessionId" to "f1", "subtaskId" to "s1", "plannedDurationMs" to 60_000L))
+        t += 60_000L
+        step(DomainEngine.command("CompleteFocus"))
+        step(DomainEngine.command("ReportSubtaskProgress", "reportId" to "r1", "subtaskId" to "s1",
+            "focusSessionIds" to JSONArray().put("f1"), "progressBasisPoints" to 10000))
+        step(DomainEngine.command("CreateHabitProject", "projectId" to "hab", "title" to "Read", "blueprintId" to "cottage", "targetRounds" to 10))
+        repeat(10) { i ->
+            step(DomainEngine.command("StartFocus", "sessionId" to "h$i", "subtaskId" to JSONObject.NULL, "plannedDurationMs" to 60_000L))
+            t += 60_000L
+            step(DomainEngine.command("CompleteFocus"))
+        }
+        val habitBuildingId = s.json().getJSONArray("habitBuildings").getJSONObject(0).getString("id")
+
+        JdbcStateDatabase(temp.newFolder().toPath().resolve("monument-delete.db")).use { db ->
+            val store = NativeStateStore(db)
+            store.initialize(s)
+            val coordinator = FocusCoordinator(store, "test-db")
+            coordinator.command("del-fin", DomainEngine.command("DeleteMonument", "buildingId" to "fin", "purgeHistory" to false), t + 1000L)
+            assertEquals("deleted", coordinator.load().domain.json().getJSONArray("projects").getJSONObject(0).getString("status"))
+            assertTrue(store.backupRoots().any { it.kind == "rollback" && it.reason == "before-delete" && it.source == "fin" })
+
+            coordinator.command("del-hab", DomainEngine.command("DeleteMonument", "buildingId" to habitBuildingId, "purgeHistory" to true), t + 2000L)
+            assertEquals(0, coordinator.load().domain.json().getJSONArray("habitBuildings").length())
+            assertTrue(store.backupRoots().any { it.kind == "rollback" && it.reason == "before-delete" && it.source == habitBuildingId })
+        }
+    }
+
 }

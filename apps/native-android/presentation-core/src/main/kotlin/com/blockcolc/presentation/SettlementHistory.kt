@@ -64,7 +64,7 @@ data class SettlementHistory(
             val today = date(DomainTime.format(now))
             val settings = root.getJSONObject("worldSettings")
             val projects = rows("projects")
-            val habits = rows("habitBuildings")
+            val habits = rows("habitBuildings").filter { !it.optBoolean("deleted", false) }
             val visible = projects.filter { it.getString("status") != "deleted" && it.optJSONObject("habit")?.optBoolean("awaitingNextBuilding") != true }
             val steps = hashMapOf<String, MutableMap<Long, Step>>()
             fun step(id: String, day: Long) = steps.getOrPut(id) { sortedMapOf() }.getOrPut(minOf(day,today)) { Step() }

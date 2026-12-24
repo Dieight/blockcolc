@@ -90,6 +90,113 @@ internal object TaskCommands {
                 }
                 p.put("status", "deleted"); s.put("activeProjectId", JSONObject.NULL); condition(id).put("inactivityAnchorAt", JSONObject.NULL).put("assessedMissedPlannedDays", 0); event("ProjectDeleted", "projectId" to id)
             }
+            "DeleteMonument" -> {
+                if (focus() != null) fail("ACTIVE_FOCUS_PREVENTS_PROJECT_DELETION")
+                if (hasUnreported()) fail("UNREPORTED_FOCUS_PREVENTS_PROJECT_SWITCH")
+                val buildingId = text("buildingId")
+                val purgeHistory = bool("purgeHistory")
+                val finiteTarget = objects("projects").find { it.getString("id") == buildingId && it.getString("kind") == "finite" && it.getString("status") == "monument" }
+                val habitTarget = if (finiteTarget == null) objects("habitBuildings").find { it.getString("id") == buildingId && !it.optBoolean("deleted", false) } else null
+                if (finiteTarget == null && habitTarget == null) fail("PROJECT_NOT_FOUND")
+                val plotIndex = finiteTarget?.getLong("settlementIndex") ?: habitTarget!!.getLong("settlementIndex")
+                val world = s.getJSONObject("worldSettings")
+                val village = SettlementPlan.fromSettings(world)
+                if (village.sites.containsKey(plotIndex)) {
+                    world.writePlan(village.copy(sites = village.sites - plotIndex))
+                }
+                if (!purgeHistory) {
+                    if (finiteTarget != null) {
+                        finiteTarget.put("status", "deleted")
+                        condition(buildingId).put("inactivityAnchorAt", JSONObject.NULL).put("assessedMissedPlannedDays", 0)
+                    } else {
+                        habitTarget!!.put("deleted", true)
+                    }
+                } else {
+                    val allHistory = objects("focusHistory")
+                    val historyById = allHistory.associateBy { it.getString("id") }
+                    val allReports = objects("progressReports")
+                    val removedSessionIds: Set<String>
+                    var splicedHabit: JSONObject? = null
+                    if (finiteTarget != null) {
+                        val targetReports = allReports.filter { it.getString("projectId") == buildingId }
+                        val targetReportSessions = targetReports.flatMap { ids(it.getJSONArray("focusSessionIds")) }.toSet()
+                        val otherReportSessions = allReports.filter { it.getString("projectId") != buildingId }
+                            .flatMap { ids(it.getJSONArray("focusSessionIds")) }.toSet()
+                        val habitSessions = (objects("habitBuildings").flatMap { ids(it.getJSONArray("focusSessionIds")) } +
+                            objects("projects").filter { it.getString("kind") == "habit" }
+                                .flatMap { ids(it.getJSONObject("habit").getJSONArray("completedFocusSessionIds")) }).toSet()
+                        val protected = otherReportSessions + habitSessions
+                        removedSessionIds = allHistory.filter { row ->
+                            val sid = row.getString("id")
+                            (row.getString("projectId") == buildingId || sid in targetReportSessions) && sid !in protected
+                        }.map { it.getString("id") }.toSet()
+                        s.put("progressReports", JSONArray(allReports.filter { it.getString("projectId") != buildingId }))
+                        for (task in tasks(finiteTarget)) task.put("progressBasisPoints", 0)
+                        finiteTarget.put("subtaskStructureLocked", false)
+                        finiteTarget.put("status", "deleted")
+                        condition(buildingId).put("inactivityAnchorAt", JSONObject.NULL).put("assessedMissedPlannedDays", 0)
+                    } else {
+                        val target = habitTarget!!
+                        val targetSessions = ids(target.getJSONArray("focusSessionIds")).toSet()
+                        val reportSessions = allReports.flatMap { ids(it.getJSONArray("focusSessionIds")) }.toSet()
+                        val sharedSurviving = targetSessions intersect reportSessions
+                        val canSplice = sharedSurviving.all { historyById[it]?.opt("deferredSettlement") == true }
+                        if (canSplice) {
+                            removedSessionIds = targetSessions - reportSessions
+                            s.put("habitBuildings", JSONArray(objects("habitBuildings").filter { it !== target }))
+                            splicedHabit = target
+                        } else {
+                            removedSessionIds = emptySet()
+                            target.put("deleted", true)
+                        }
+                    }
+                    if (removedSessionIds.isNotEmpty()) {
+                        val affectedDates = allHistory.filter { it.getString("id") in removedSessionIds && countsAsFocusRound(it) }
+                            .map { it.getString("completedLocalDate") }.toSet()
+                        val remainingHistory = allHistory.filter { it.getString("id") !in removedSessionIds }
+                        s.put("focusHistory", JSONArray(remainingHistory))
+                        if (affectedDates.isNotEmpty()) {
+                            val goals = objects("dailyGoals")
+                            val invalidatedRewardDates = hashSetOf<String>()
+                            val adjustedReachedByDate = hashMapOf<String, String>()
+                            for (date in affectedDates) {
+                                val goal = goals.find { it.getString("date") == date } ?: continue
+                                if (goal.isNull("reachedAt")) continue
+                                val remainingForDate = remainingHistory.filter { countsAsFocusRound(it) && it.getString("completedLocalDate") == date }
+                                    .sortedBy { it.getString("completedAt") }
+                                if (remainingForDate.isEmpty() || (goal.getBoolean("enabled") && remainingForDate.size < goal.getLong("targetPomodoros"))) {
+                                    goal.put("reachedAt", JSONObject.NULL)
+                                    invalidatedRewardDates += date
+                                } else {
+                                    val earliest = remainingForDate.first().getString("completedAt")
+                                    if (goal.getString("reachedAt") < earliest) {
+                                        goal.put("reachedAt", earliest)
+                                        adjustedReachedByDate[date] = earliest
+                                    }
+                                }
+                            }
+                            if (invalidatedRewardDates.isNotEmpty() || adjustedReachedByDate.isNotEmpty()) {
+                                val updatedDecorations = objects("decorationRewards").filter { it.getString("date") !in invalidatedRewardDates }.map { reward ->
+                                    val minAt = adjustedReachedByDate[reward.getString("date")]
+                                    if (minAt != null && reward.getString("awardedAt") < minAt) reward.put("awardedAt", minAt)
+                                    reward
+                                }
+                                s.put("decorationRewards", JSONArray(updatedDecorations))
+                            }
+                        }
+                    }
+                    if (removedSessionIds.isNotEmpty() || splicedHabit != null) {
+                        val updatedHolidays = objects("holidayRewards").filterNot { reward ->
+                            reward.getString("sourceSessionId") in removedSessionIds ||
+                                (splicedHabit != null &&
+                                    reward.getString("projectId") == splicedHabit.getString("habitProjectId") &&
+                                    reward.getLong("settlementIndex") == splicedHabit.getLong("settlementIndex"))
+                        }
+                        s.put("holidayRewards", JSONArray(updatedHolidays))
+                    }
+                }
+                event("MonumentDeleted", "buildingId" to buildingId, "purgeHistory" to purgeHistory)
+            }
             "AddSubtask", "RemoveSubtask", "RenameSubtask", "ReorderSubtasks" -> {
                 val p = active()
                 if (p.getString("kind") != "finite") fail(if (type == "RenameSubtask") "SUBTASK_NOT_FOUND" else "SUBTASK_STRUCTURE_LOCKED")

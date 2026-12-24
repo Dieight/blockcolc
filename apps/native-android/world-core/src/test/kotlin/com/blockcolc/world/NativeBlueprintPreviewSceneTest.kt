@@ -90,4 +90,36 @@ class NativeBlueprintPreviewSceneTest {
             }
         }finally{compiler.clear()}
     }
+
+    @Test fun progressivePreviewBuildsInStagesWithOutlineAndTurnsAzimuth() {
+        val catalog = BuiltinBlueprintCatalog.load()
+        val source = BlueprintSnapshot.read(catalog.content("builtin-small-workshop").json())
+        val compiler = NativeBlueprintPreviewScene()
+        try {
+            val zero = compiler.prepare(source, false, 1.2, completion = 0, revision = 0, showOutline = true)
+            val half = compiler.prepare(source, false, 1.2, completion = 5000, revision = 1, showOutline = true)
+            val done = compiler.prepare(source, false, 1.2, completion = 10000, revision = 2, showOutline = true)
+            val zeroBuilding = zero.sources.single { it.owner == "building:blueprint-preview" }
+            val halfBuilding = half.sources.single { it.owner == "building:blueprint-preview" }
+            val doneBuilding = done.sources.single { it.owner == "building:blueprint-preview" }
+            assertEquals(0L, zero.revision)
+            assertEquals(1L, half.revision)
+            assertEquals(2L, done.revision)
+            assertTrue("0% with outline should emit wireframe cage packets", zeroBuilding.world!!.packets.isNotEmpty())
+            val zeroInstances = zeroBuilding.world!!.packets.sumOf { it.count }
+            val halfInstances = halfBuilding.world!!.packets.sumOf { it.count }
+            val doneInstances = doneBuilding.world!!.packets.sumOf { it.count }
+            assertTrue("0% wireframe outline should emit at least 12 bars (was $zeroInstances)", zeroInstances >= 12)
+            assertTrue("50% should add building instances ($halfInstances > $zeroInstances)", halfInstances > zeroInstances)
+            assertTrue("100% should have completed geometry ($doneInstances > $zeroInstances)", doneInstances > zeroInstances)
+            assertEquals(zero.camera.volume, done.camera.volume)
+
+            val nav = NativeWorldNavigation(done.camera, emptyList(), 1.2)
+            val beforeAz = nav.frame.azimuth
+            nav.turnAzimuth(Math.PI / 4.0)
+            assertEquals(beforeAz + Math.PI / 4.0, nav.frame.azimuth, 1e-6)
+        } finally {
+            compiler.clear()
+        }
+    }
 }

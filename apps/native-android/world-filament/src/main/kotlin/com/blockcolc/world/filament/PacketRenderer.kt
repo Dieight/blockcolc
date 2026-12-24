@@ -42,11 +42,14 @@ class PacketRenderer(
     /** No re-upload or shadow invalidation on zoom. The original scene is
      * still the only source for picking, construction and sun-depth casters. */
     internal fun panoramaBand(cachedSun: Boolean, target: DoubleArray, distance: Double,
-                             fov: Double, aspect: Double, near: Double, far: Double, opening: Boolean): Int {
+                             fov: Double, aspect: Double, near: Double, far: Double, opening: Boolean,
+                             indoors: Boolean = false): Int {
         val denseOpening = opening && panoramas.size > SettlementDraws.MAX_PANORAMA_PACKETS
-        panoramaVisible = cachedSun && panoramaBounds?.fits(
-            target, distance, fov, aspect, near, far, panoramaVisible, denseOpening,
-        ) == true
+        panoramaVisible = cachedSun && panoramaBounds != null && (
+            indoors || panoramaBounds!!.fits(
+                target, distance, fov, aspect, near, far, panoramaVisible, denseOpening,
+            )
+        )
         return if (panoramaVisible) SettlementDraws.WIDE else SettlementDraws.NEAR
     }
 
@@ -552,7 +555,8 @@ class PacketRenderer(
     private fun attach(draw: PacketGpu, visible: Boolean, updateShadows: Boolean = true) {
         beforeBulkPacketCommand()
         val next = visible && draw.skyVisible
-        if (updateShadows && draw.packet.castShadow && draw.packet.lod?.detail != "distant") {
+        if (updateShadows && draw.packet.castShadow && draw.packet.lod?.detail != "distant" &&
+            draw.packet.owner != PacketOwners.INTERIOR) {
             directionalShadows?.setCaster(draw.entity, next, draw.staticCaster, draw.material.takeIf { draw.casterDepthOverride })
         }
         if (draw.attached == next) return
@@ -708,12 +712,12 @@ class PacketRenderer(
         }
     }
 
-    fun updateWeather(eye: DoubleArray, target: DoubleArray, fov: Double, aspect: Double, near: Double, far: Double, cssHeight: Double) {
+    fun updateWeather(eye: DoubleArray, target: DoubleArray, fov: Double, aspect: Double, near: Double, far: Double, cssHeight: Double, coarse: Boolean = false) {
         val state = weatherState ?: return
         val context = weatherContext ?: return
         val weather = weatherPackets.firstOrNull()?.weather ?: return
         val population = context.populations.single { it.kind == if (weather.snow) "snow" else "rain" }
-        val frame = state.update(weather, population, eye, target, fov, aspect, near, far, cssHeight)
+        val frame = state.update(weather, population, eye, target, fov, aspect, near, far, cssHeight, coarse = coarse)
         if (frame == weatherFrame) return
         weatherFrame = frame
         val data = weather.motionData(frame)
@@ -1392,9 +1396,10 @@ class PacketRenderer(
             val b = packet.bounds
             val center = FloatArray(3) { (b.min[it] + b.max[it]) * .5f }
             val half = FloatArray(3) { max(.001f, (b.max[it] - b.min[it]) * .5f) }
+            val renderCastShadow = packet.castShadow && !(shadowCache != null && packet.owner == PacketOwners.INTERIOR)
             RenderableManager.Builder(1).geometry(0, RenderableManager.PrimitiveType.TRIANGLES, g.vertex, g.index).material(0, instance)
                 .boundingBox(Box(center, half)).culling(cullingEnabled && packet.layer !in setOf("sky", "clouds", "precipitation", "animals") && m.getInt("billboard") == 0)
-                .apply { if (layer != 1) layerMask(SettlementDraws.BANDS or 1, layer) }.priority(packet.priority).instances(packet.count).castShadows(packet.castShadow).receiveShadows(packet.receiveShadow).build(engine, entity)
+                .apply { if (layer != 1) layerMask(SettlementDraws.BANDS or 1, layer) }.priority(packet.priority).instances(packet.count).castShadows(renderCastShadow).receiveShadows(packet.receiveShadow).build(engine, entity)
             val minimum = if (weather != null) source.world.section(packet.aux!!).let { a -> (0 until packet.count).minOf { a.getFloat(it * 16 + 12).toInt() } } else 0
             if (animalKind != null) {
                 val aux = source.world.section(packet.aux!!)
@@ -1403,7 +1408,7 @@ class PacketRenderer(
             }
             if (boundSurface.optics.lightning) stormUploads[entity] = InstanceRowUploads(packet.count)
             val emission = m.getJSONArray("emissive")
-            val staticCaster = shadowCache != null && packet.castShadow && blending != "additive" &&
+            val staticCaster = shadowCache != null && renderCastShadow && blending != "additive" &&
                 m.getBoolean("depthTest") && m.getInt("depthFunc") in 2..3 &&
                 m.getInt("billboard") == 0 && !optics.distanceOpacity && weather == null && cloud == null &&
                 cascade == null && animalKind == null && packet.layer != "sky" &&
