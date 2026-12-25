@@ -394,7 +394,7 @@ import kotlin.math.*
                 if(managing){
                     FormalTextAction(ui.text("删除当前任务"),"trash",{deleting=true},Modifier.padding(top=12.dp),s.planId==null&&!s.busy)
                     NativeSheet(if(deleting)current.id else null,{ui.text("删除任务")},{deleting=false},!edit.busy){
-                        NativeText(ui.text("删除前会自动创建本地回滚备份，可在设置中恢复。"),NativeTextRole.BODY)
+                        NativeSheetCallout(ui.text("删除前会自动创建本地回滚备份，可在设置中恢复。"),icon="trash",danger=true)
                         NativeAction(ui.text("确认删除"),{edit.submit{runtime.dispatch(WorkspaceMutation.DeleteProject(current.id),it)}},Modifier.fillMaxWidth(),pending=edit.busy,danger=true,enabled=!s.busy)
                         NativeRequestError(edit)
                     }

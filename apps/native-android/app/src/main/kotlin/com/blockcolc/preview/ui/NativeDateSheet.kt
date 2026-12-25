@@ -39,20 +39,38 @@ internal fun nativeDateDraft(year:String?,month:String,day:String,withYear:Boole
 @Composable internal fun NativeDateSheet(model:NativeDateDraft?,title:String,onClose:()->Unit,pending:Boolean=false,
     caption:@Composable (NativeDateDraft)->String?={null},feedback:@Composable ()->Unit={},onSave:(NativeDateDraft)->Unit){
     val ui=LocalNativeUi.current
+    val colors=MaterialTheme.colorScheme
     NativeSheet(model,{title},onClose,dismissible=!pending){initial->
         var year by rememberSaveable(initial){mutableStateOf(initial.year?.toString())}
         var month by rememberSaveable(initial){mutableStateOf(initial.month.toString())}
         var day by rememberSaveable(initial){mutableStateOf(initial.day.toString())}
         val draft=nativeDateDraft(year,month,day,initial.year!=null)
-        val editableYear=year
-        if(editableYear!=null){NativeDateField(ui.text("年份"),editableYear,4,1..9999,!pending){year=it};NativeSeparator()}
-        NativeDateField(ui.text("月份"),month,2,1..12,!pending){month=it}
-        NativeSeparator()
-        NativeDateField(ui.text("日期（日）"),day,2,1..31,!pending){day=it}
-        val message=if(draft==null)ui.text("日期无效")else caption(draft)
-        Box(Modifier.fillMaxWidth().heightIn(min=20.dp),contentAlignment=Alignment.CenterStart){
-            if(message!=null)Text(message,style=MaterialTheme.typography.bodySmall,
-                color=if(draft==null)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        val previewText=when{
+            draft==null->ui.text("日期无效")
+            draft.year!=null->String.format(java.util.Locale.ROOT,"%04d-%02d-%02d",draft.year,draft.month,draft.day)
+            else->String.format(java.util.Locale.ROOT,"%02d-%02d",draft.month,draft.day)
+        }
+        val message=if(draft==null)null else caption(draft)
+        NativeSheetCard(
+            accentBorder=draft!=null,
+            accentColor=if(draft==null)colors.error else colors.primary,
+            padding=PaddingValues(horizontal=14.dp,vertical=10.dp),
+            contentSpacing=4.dp,
+        ){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                PixelGlyph("clock",Modifier.size(16.dp),if(draft==null)colors.error else colors.primary)
+                Text(previewText,style=MaterialTheme.typography.titleMedium,color=if(draft==null)colors.error else colors.onBackground)
+            }
+            if(message!=null){
+                Text(message,style=MaterialTheme.typography.bodySmall,color=colors.primary)
+            }
+        }
+        NativeSheetCard(padding=PaddingValues(horizontal=14.dp,vertical=4.dp),contentSpacing=0.dp){
+            val editableYear=year
+            if(editableYear!=null){NativeDateField(ui.text("年份"),editableYear,4,1..9999,!pending){year=it};NativeSeparator()}
+            NativeDateField(ui.text("月份"),month,2,1..12,!pending){month=it}
+            NativeSeparator()
+            NativeDateField(ui.text("日期（日）"),day,2,1..31,!pending){day=it}
         }
         feedback()
         NativeAction(ui.text("保存"),{draft?.let(onSave)},Modifier.fillMaxWidth(),pending=pending,enabled=draft!=null)

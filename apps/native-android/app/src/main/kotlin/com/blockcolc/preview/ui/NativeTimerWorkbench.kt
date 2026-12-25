@@ -344,7 +344,7 @@ private val TIME_QUOTES = listOf(
             val activeBarColor = if (goalComplete) NativePalette.goalGoldDeep(dark) else colors.primary
             val inactiveBarColor = if (goalComplete) NativePalette.goalBorder(dark).copy(alpha = 0.45f) else colors.outlineVariant
             Row(
-                Modifier.fillMaxWidth().padding(bottom = if (compact) 4.dp else 8.dp),
+                Modifier.fillMaxWidth().padding(bottom = if (compact) 4.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -352,31 +352,44 @@ private val TIME_QUOTES = listOf(
                     Modifier
                         .clickable(enabled = canEditDraft, role = Role.Button, interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onToggleDraftMode)
                         .semantics { contentDescription = ui.text("切换计时模式") }
-                        .padding(top = 4.dp, bottom = 4.dp, end = 20.dp),
+                        .padding(top = 4.dp, bottom = 4.dp, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Box(Modifier.size(width = roundsBarW, height = if (draftMode == PlanMode.ROUNDS) 2.5.dp else 2.dp).background(if (draftMode == PlanMode.ROUNDS) activeBarColor else inactiveBarColor))
                     Box(Modifier.size(width = endBarW, height = if (draftMode == PlanMode.MARATHON) 2.5.dp else 2.dp).background(if (draftMode == PlanMode.MARATHON) activeBarColor else inactiveBarColor))
                 }
-                todayGoal?.takeIf { goalComplete }?.let { reachedGoal ->
-                    GildedGoalSealLeaf(
-                        label = "${ui.text("今日已达标")} · ${reachedGoal.completed}/${reachedGoal.target}",
-                        dark = dark,
-                        phaseState = gildedPhase,
-                        animated = !ui.reduceMotion,
-                        modifier = Modifier.testTag("normal-goal-seal"),
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    todayGoal?.takeIf { goalComplete }?.let { reachedGoal ->
+                        GildedGoalSealLeaf(
+                            label = "${ui.text("今日已达标")} · ${reachedGoal.completed}/${reachedGoal.target}",
+                            dark = dark,
+                            phaseState = gildedPhase,
+                            animated = !ui.reduceMotion,
+                            modifier = Modifier.testTag("normal-goal-seal"),
+                        )
+                    }
+                    s.workspace?.let {
+                        NativeOccasionEmblems(
+                            date = it.today,
+                            slot = 0,
+                            birthday = it.settings.birthday,
+                            rewards = it.memories.rewards,
+                            onInspectReward = onInspectReward,
+                        )
+                    }
                 }
             }
 
-            Row(
+            Box(
                 Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentAlignment = Alignment.CenterStart,
             ) {
                 val heroStyle = if (compact) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayMedium
-                val clockModifier = Modifier.weight(1f, fill = false).testTag("normal-hero-clock").graphicsLayer {
+                val clockModifier = Modifier.fillMaxWidth().testTag("normal-hero-clock").graphicsLayer {
                     transformOrigin = TransformOrigin(0f, 0.6f)
                     scaleX = clockScale.value
                     scaleY = clockScale.value
@@ -397,16 +410,7 @@ private val TIME_QUOTES = listOf(
                         style = heroStyle,
                         color = if (clockPineHighlight) colors.primary else colors.onBackground,
                         maxLines = 1,
-                    )
-                }
-                Spacer(Modifier.weight(1f, fill = true).widthIn(min = 0.dp))
-                s.workspace?.let {
-                    NativeOccasionEmblems(
-                        date = it.today,
-                        slot = 0,
-                        birthday = it.settings.birthday,
-                        rewards = it.memories.rewards,
-                        onInspectReward = onInspectReward,
+                        softWrap = false,
                     )
                 }
             }
@@ -700,7 +704,7 @@ private val TIME_QUOTES = listOf(
     animated: Boolean,
 ) {
     val brush = gildedTextBrush(phaseState.value, dark, animated = animated, widthPx = 520f)
-    Text(text, modifier = modifier, style = style.copy(brush = brush), maxLines = 1)
+    Text(text, modifier = modifier, style = style.copy(brush = brush), maxLines = 1, softWrap = false)
 }
 
 @Composable internal fun GildedSparkleLeaf(

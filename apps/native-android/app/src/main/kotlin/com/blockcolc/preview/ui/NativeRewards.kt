@@ -66,7 +66,7 @@ import com.blockcolc.preview.NativeCelebrations
     } else 0f
     Canvas(modifier) {
         val cols = glyph.rows.maxOfOrNull { it.length }?.coerceAtLeast(10) ?: 10
-        val grid = maxOf(cols + 1, glyph.rows.size + 1, 11)
+        val grid = maxOf(cols, glyph.rows.size, 11)
         val cell = nativePixelCell(size.minDimension / grid)
         val ox = nativePixelOrigin(size.width, cols * cell)
         val oy = nativePixelOrigin(size.height, glyph.rows.size * cell)
@@ -141,22 +141,18 @@ import com.blockcolc.preview.NativeCelebrations
     val dark = colors.background.luminance() < .5f
     val lightGlassInk = LocalNativeGlassLightInk.current ?: dark
     val label = ui.text(entry.name) + " · " + ui.text(entry.emblem)
-    val accent = when {
-        onGlass && lightGlassInk -> Color(0xfff5c97a)
-        dark -> Color(0xffe8b66c)
-        else -> Color(0xffb84336)
-    }
+    val accent = holidayAccentColor(entry.id, dark = if (onGlass) lightGlassInk else dark)
     val badgeBg = when {
-        onGlass && lightGlassInk -> Color(0x28ffffff)
-        onGlass -> Color(0x18151715)
-        dark -> Color(0x22e8b66c)
-        else -> Color(0x12c84b3c)
+        onGlass && lightGlassInk -> accent.copy(alpha = 0.18f)
+        onGlass -> accent.copy(alpha = 0.12f)
+        dark -> accent.copy(alpha = 0.16f)
+        else -> accent.copy(alpha = 0.09f)
     }
     val badgeBorder = when {
-        onGlass && lightGlassInk -> Color(0x55f5c97a)
-        onGlass -> Color(0x3a151715)
-        dark -> Color(0x4de8b66c)
-        else -> Color(0x3ab84336)
+        onGlass && lightGlassInk -> accent.copy(alpha = 0.56f)
+        onGlass -> accent.copy(alpha = 0.42f)
+        dark -> accent.copy(alpha = 0.48f)
+        else -> accent.copy(alpha = 0.36f)
     }
     Box {
         val interaction = remember { MutableInteractionSource() }
@@ -203,14 +199,14 @@ import com.blockcolc.preview.NativeCelebrations
             expanded = open,
             onDismissRequest = onClose,
             modifier = Modifier
-                .widthIn(min = 248.dp, max = 304.dp)
+                .widthIn(min = 260.dp, max = 312.dp)
                 .background(menuBg)
                 .border(1.dp, accent.copy(alpha = 0.55f))
                 .drawWithContent {
                     drawContent()
                     val len = 6.dp.toPx()
                     val t = 1.5.dp.toPx()
-                    val col = accent.copy(alpha = 0.85f)
+                    val col = accent.copy(alpha = 0.88f)
                     drawRect(col, Offset.Zero, Size(len, t))
                     drawRect(col, Offset.Zero, Size(t, len))
                     drawRect(col, Offset(size.width - len, 0f), Size(len, t))
@@ -223,7 +219,7 @@ import com.blockcolc.preview.NativeCelebrations
         ) {
             CompositionLocalProvider(LocalContentColor provides menuInk) {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(
@@ -233,64 +229,105 @@ import com.blockcolc.preview.NativeCelebrations
                     ) {
                         Box(
                             Modifier
-                                .size(38.dp)
+                                .size(42.dp)
                                 .background(badgeBg)
-                                .border(1.dp, accent.copy(alpha = 0.45f)),
+                                .border(1.dp, accent.copy(alpha = 0.50f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            NativeHolidayPixelIcon(entry.emblem, Modifier.size(28.dp), gentleTwinkle = true)
+                            NativeHolidayPixelIcon(entry.emblem, Modifier.size(30.dp), gentleTwinkle = true)
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(ui.text(entry.name), color = menuInk, style = MaterialTheme.typography.titleMedium)
-                            Text(ui.text(entry.emblem), color = accent, style = MaterialTheme.typography.labelSmall)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(Modifier.size(5.dp).background(accent))
+                                Text(ui.text(entry.emblem), color = accent, style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                         NativeIconAction(ui.text("关闭节日介绍"), "close", onClose)
                     }
-                    Text(ui.text(entry.description), color = menuInk, style = MaterialTheme.typography.bodyMedium)
+                    Text(ui.text(entry.description), color = menuInk.copy(alpha = 0.90f), style = MaterialTheme.typography.bodyMedium)
                     val buildingName = HolidayEmblems.buildingName(entry.id)?.let(ui::text)
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(menuInk.copy(alpha = 0.12f)))
-                    if (earnedReward != null) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                if (buildingName != null) ui.text("已收入聚落 ·「{0}」", buildingName)
-                                else ui.text("已收入聚落"),
-                                modifier = Modifier.weight(1f),
-                                color = accent,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                            if (onInspectReward != null) {
-                                FormalTextAction(
-                                    label = ui.text("前往查看"),
-                                    icon = "compass",
-                                    onClick = {
-                                        onClose()
-                                        onInspectReward(earnedReward.id)
-                                    },
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(accent.copy(alpha = if (dark || (onGlass && lightGlassInk)) 0.14f else 0.08f))
+                            .border(1.dp, accent.copy(alpha = 0.34f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        if (earnedReward != null) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                PixelGlyph("check", Modifier.size(14.dp), accent)
+                                Text(
+                                    if (buildingName != null) ui.text("已收入聚落 ·「{0}」", buildingName)
+                                    else ui.text("已收入聚落"),
+                                    modifier = Modifier.weight(1f),
+                                    color = accent,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                if (onInspectReward != null) {
+                                    FormalTextAction(
+                                        label = ui.text("前往查看"),
+                                        icon = "compass",
+                                        onClick = {
+                                            onClose()
+                                            onInspectReward(earnedReward.id)
+                                        },
+                                    )
+                                }
+                            }
+                        } else if (entry.id == "birthday") {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                NativeHolidayPixelIcon("星星", Modifier.size(15.dp))
+                                Text(
+                                    ui.text("生日小蛋糕将留在你的聚落里"),
+                                    color = menuMuted,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        } else {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                PixelGlyph("cube", Modifier.size(14.dp), accent)
+                                Text(
+                                    if (buildingName != null) ui.text("今日完成 1 轮专注，解锁节日建筑「{0}」", buildingName)
+                                    else ui.text("今日完成 1 轮专注，即可解锁今日节日建筑"),
+                                    color = menuMuted,
+                                    style = MaterialTheme.typography.labelSmall,
                                 )
                             }
                         }
-                    } else if (entry.id == "birthday") {
-                        Text(
-                            ui.text("生日小蛋糕将留在你的聚落里"),
-                            color = menuMuted,
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    } else {
-                        Text(
-                            if (buildingName != null) ui.text("今日完成 1 轮专注，解锁节日建筑「{0}」", buildingName)
-                            else ui.text("今日完成 1 轮专注，即可解锁今日节日建筑"),
-                            color = menuMuted,
-                            style = MaterialTheme.typography.labelSmall,
-                        )
                     }
                 }
             }
         }
     }
+}
+
+/** Per-holiday architectural accent color so each festival card matches its own theme. */
+internal fun holidayAccentColor(holidayId: String?, dark: Boolean): Color = when (holidayId) {
+    "christmas" -> if (dark) Color(0xff79c492) else Color(0xff2f6f49)
+    "spring-festival", "lantern", "china-national" -> if (dark) Color(0xfff08a74) else Color(0xffc03e32)
+    "new-year", "birthday", "mid-autumn", "oktoberfest" -> if (dark) Color(0xfff2c978) else Color(0xffad7722)
+    "valentine" -> if (dark) Color(0xfff094a4) else Color(0xffbc4159)
+    "dragon-boat", "nowruz", "africa" -> if (dark) Color(0xff84c486) else Color(0xff3c7547)
+    "songkran", "france", "us-independence" -> if (dark) Color(0xff7ec4de) else Color(0xff2e6f8c)
+    "halloween", "day-of-dead" -> if (dark) Color(0xfff0a862) else Color(0xffb85e1e)
+    "women", "children", "carnival" -> if (dark) Color(0xffe896b0) else Color(0xffad466c)
+    else -> if (dark) Color(0xffe8b66c) else Color(0xffb84336)
 }
 
 /** Runs on Compose's frame clock only while its host and visible world are

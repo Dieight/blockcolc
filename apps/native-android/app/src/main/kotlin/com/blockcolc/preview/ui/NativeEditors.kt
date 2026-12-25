@@ -285,17 +285,38 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
         val shown=preview?:flight?:draft
         val reached=shown>0&&saved.completed>=shown
         val goalInk=NativePalette.goalText(dark)
-        Row(Modifier.fillMaxWidth().heightIn(min=26.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-            NativeText(
-                if(preview!=null)ui.text("预计 {0}",if(shown==0)ui.text("关闭")else ui.rounds(shown))else ui.text("目标轮次"),
-                NativeTextRole.CAPTION,
-                color=if(reached)goalInk else if(preview!=null)colors.primary else colors.onSurfaceVariant,
-            )
-            if(reached)GildedGoalSeal(ui.text("今日已达标"),dark)
-        }
-        Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            Text("$shown",style=MaterialTheme.typography.displaySmall,color=when{reached->goalInk;shown>0->colors.primary;else->colors.onSurfaceVariant},maxLines=1)
-            NativeText(ui.text("轮"),NativeTextRole.BODY,Modifier.padding(bottom=6.dp),color=if(reached)goalInk else colors.onSurfaceVariant)
+        NativeSheetCard(
+            accentBorder=reached,
+            accentColor=if(reached)goalInk else colors.primary,
+            padding=PaddingValues(horizontal=14.dp,vertical=12.dp),
+            contentSpacing=6.dp,
+        ){
+            Row(Modifier.fillMaxWidth().heightIn(min=26.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                NativeText(
+                    if(preview!=null)ui.text("预计 {0}",if(shown==0)ui.text("关闭")else ui.rounds(shown))else ui.text("目标轮次"),
+                    NativeTextRole.CAPTION,
+                    color=if(reached)goalInk else if(preview!=null)colors.primary else colors.onSurfaceVariant,
+                )
+                if(reached)GildedGoalSeal(ui.text("今日已达标"),dark)
+            }
+            Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                Text("$shown",style=MaterialTheme.typography.displaySmall,color=when{reached->goalInk;shown>0->colors.primary;else->colors.onSurfaceVariant},maxLines=1)
+                NativeText(ui.text("轮"),NativeTextRole.BODY,Modifier.padding(bottom=6.dp),color=if(reached)goalInk else colors.onSurfaceVariant)
+            }
+            Row(Modifier.fillMaxWidth().heightIn(min=20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                NativeText(
+                    when{
+                        shown==0->ui.text("今日目标已关闭")
+                        reached->ui.text("今日目标已达成")+" · "+ui.text("{0} / {1} 轮",saved.completed,shown)
+                        else->ui.text("每日专注 {0} · 约 {1}",ui.rounds(shown),formatDuration(shown*s.preferences.focusMinutes*60_000L))
+                    },
+                    NativeTextRole.CAPTION,
+                    Modifier.weight(1f),
+                    color=if(reached)goalInk else colors.onSurfaceVariant,
+                    maxLines=1,
+                )
+                if(request.busy)CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp,color=colors.primary)
+            }
         }
         NativePhysicalSlider(
             label=ui.text("目标轮次"),
@@ -311,20 +332,6 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
             if(value!=savedTarget){
                 request.submit{runtime.dispatch(WorkspaceMutation.DailyGoal(date,value),it)}
             }
-        }
-        Row(Modifier.fillMaxWidth().heightIn(min=20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            NativeText(
-                when{
-                    shown==0->ui.text("今日目标已关闭")
-                    reached->ui.text("今日目标已达成")+" · "+ui.text("{0} / {1} 轮",saved.completed,shown)
-                    else->ui.text("每日专注 {0} · 约 {1}",ui.rounds(shown),formatDuration(shown*s.preferences.focusMinutes*60_000L))
-                },
-                NativeTextRole.CAPTION,
-                Modifier.weight(1f),
-                color=if(reached)goalInk else colors.onSurfaceVariant,
-                maxLines=1,
-            )
-            if(request.busy)CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp,color=colors.primary)
         }
         NativeRequestError(request)
     }
@@ -377,7 +384,11 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
             FormalGlassAction(ui.text("结束并完成本次专注"),{request.submit{runtime.decideFocus(FocusDecision.FinishExtension,it)}},
                 pending=request.busy,enabled=enabled,reading=true)
         }else if(operation==null){
-            NativeText(if(deferred)ui.text("结束后统一分配") else timer?.taskTitle?:ui.text(if(habit)"习惯专注"else"本次专注"),NativeTextRole.BODY)
+            NativeSheetCallout(
+                text=if(deferred)ui.text("结束后统一分配") else timer?.taskTitle?:ui.text(if(habit)"习惯专注"else"本次专注"),
+                icon=if(habit)"repeat" else "clock",
+                accent=true,
+            )
             if(!resting){
                 FormalEndChoice(ui.text("中断本轮"),ui.text("保留已有任务进度，不计完整轮次")+if(timer.totalRounds>1)ui.text("；本轮计划继续")else"","stop",enabled){operation="interrupt"}
                 val detail=when{
@@ -390,7 +401,11 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
             if(timer.mayCancelRunning)FormalEndChoice(ui.text("取消整个计划"),ui.text("结束后续轮次，保留已完成轮次"),"close",enabled){operation="cancel"}
         }else{
             val interrupting=operation=="interrupt"
-            NativeText(ui.text(if(interrupting)"选择一项便于以后复盘，也可以不记录。"else"已完成轮次会保留。当前未完成轮次会按中断记录。"),NativeTextRole.BODY)
+            NativeSheetCallout(
+                text=ui.text(if(interrupting)"选择一项便于以后复盘，也可以不记录。"else"已完成轮次会保留。当前未完成轮次会按中断记录。"),
+                icon=if(interrupting)"info" else "stop",
+                danger=!interrupting,
+            )
             val reasons=if(interrupting)options+listOf(null to "不记录") else options
             for((id,label) in reasons){
                 val submitting=request.busy&&submittedReason==id

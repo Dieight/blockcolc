@@ -115,7 +115,7 @@ import com.blockcolc.preview.WorkspaceUiState
         else->null
     }
     val emblem=holidayKey?.let(HolidayEmblems::primaryEmblem)
-    val accent=if(festive){if(dark)androidx.compose.ui.graphics.Color(0xffe8b66c)else androidx.compose.ui.graphics.Color(0xffb84336)}else colors.primary
+    val accent=if(festive) holidayAccentColor(holidayKey,dark) else colors.primary
     val title=reward.title
         ?:blueprintNames[reward.resource]?.let(ui::text)
         ?:HolidayEmblems.buildingName(holidayKey)?.let(ui::text)

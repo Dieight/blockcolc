@@ -118,12 +118,26 @@ export class SharedFocus {
     const hasActive = Boolean(activePlan || JSON.parse(activeSessionWire ?? 'null'));
 
     // Idle DeleteMonument(purgeHistory=true) may delete focusHistory/* and progressReports/*
-    // alongside a monument/habitBuilding deletion, but may never write/create focus facts.
+    // alongside a monument/habitBuilding change, and re-index surviving ordinals without altering values.
     const isIdleHistoryPurge = !hasActive &&
       changes.some(row => (row?.key?.startsWith('projects/') || row?.key?.startsWith('habitBuildings/'))) &&
-      changes.every(row => !focusEntry(row?.key) || (
-        (row.key.startsWith('focusHistory/') || row.key.startsWith('progressReports/')) && row.canonical === null
-      ));
+      changes.some(row => (row?.key?.startsWith('focusHistory/') || row?.key?.startsWith('progressReports/')) && row.canonical === null) &&
+      changes.every(row => {
+        if (!focusEntry(row?.key)) return true;
+        if (!row.key.startsWith('focusHistory/') && !row.key.startsWith('progressReports/')) return false;
+        if (row.canonical === null) return true;
+        if (typeof row.canonical !== 'string') return false;
+        const prevWire = this.db.prepare('SELECT canonical FROM sync_entries WHERE user=? AND key=?').get(user, row.key)?.canonical;
+        if (!prevWire) return false;
+        try {
+          const nextRow = JSON.parse(row.canonical);
+          const prevRow = JSON.parse(prevWire);
+          return Number.isSafeInteger(nextRow?.ordinal) && nextRow.ordinal >= 0 &&
+            canonical(nextRow.value) === canonical(prevRow.value);
+        } catch {
+          return false;
+        }
+      });
 
     for (const row of changes) {
       fail(typeof row?.key==='string');

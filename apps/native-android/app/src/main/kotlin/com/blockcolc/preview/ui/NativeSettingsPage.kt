@@ -581,7 +581,7 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
         }
     }
     NativeSheet(selected,{ui.text("确认恢复")},{selected=null},!restore.busy){id->
-        Text(ui.text("恢复将替换当前记录，并保留操作回滚点。旧计划不会自动续轮。"))
+        NativeSheetCallout(ui.text("恢复将替换当前记录，并保留操作回滚点。旧计划不会自动续轮。"),icon="import",danger=true)
         NativeAction(ui.text("确认恢复"),{restore.submit{runtime.restore(id,it)}},Modifier.fillMaxWidth(),pending=restore.busy,enabled=!s.busy,danger=true)
         NativeRequestError(restore)
     }

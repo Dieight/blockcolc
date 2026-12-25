@@ -173,4 +173,37 @@ class SharedFocusModelTest {
         assertTrue(conflict.affectsGoalOrReward)
         assertFalse(conflict.affectsMonument)
     }
+
+    @Test fun sharedFocusFilterAllowsIdleMonumentPurgeWithOrdinalShiftsOnly() {
+        val projectDelete = JSONObject().put("key", "projects/monument-1").put("before", "h1").put("canonical", "{\"ordinal\":0}")
+        val historyDelete = JSONObject().put("key", "focusHistory/s1").put("before", "h2").put("canonical", JSONObject.NULL)
+        val historyShift = JSONObject().put("key", "focusHistory/s2").put("before", "h3").put("canonical", "{\"ordinal\":0,\"value\":{}}")
+        val reportShift = JSONObject().put("key", "progressReports/r2").put("before", "h4").put("canonical", "{\"ordinal\":0,\"value\":{}}")
+        val planStale = JSONObject().put("key", "@plan").put("before", "h5").put("canonical", "{\"plan\":null}")
+
+        val purged = CloudSyncEngine.filterSharedFocusChanges(
+            rawChanges = listOf(projectDelete, historyDelete, historyShift, reportShift, planStale),
+            sharedFocus = true,
+            hasActivePlan = false,
+        )
+        val purgedKeys = purged.map { it.getString("key") }
+        assertEquals(listOf("projects/monument-1", "focusHistory/s1", "focusHistory/s2", "progressReports/r2"), purgedKeys)
+
+        // While a plan is active or when a brand-new focusHistory row (before == null) is present,
+        // focus-package keys must still be stripped from sync/commit.
+        val newHistory = JSONObject().put("key", "focusHistory/s-new").put("before", JSONObject.NULL).put("canonical", "{\"ordinal\":1}")
+        val blockedNew = CloudSyncEngine.filterSharedFocusChanges(
+            rawChanges = listOf(projectDelete, historyDelete, newHistory),
+            sharedFocus = true,
+            hasActivePlan = false,
+        ).map { it.getString("key") }
+        assertEquals(listOf("projects/monument-1"), blockedNew)
+
+        val blockedActive = CloudSyncEngine.filterSharedFocusChanges(
+            rawChanges = listOf(projectDelete, historyDelete, historyShift),
+            sharedFocus = true,
+            hasActivePlan = true,
+        ).map { it.getString("key") }
+        assertEquals(listOf("projects/monument-1"), blockedActive)
+    }
 }

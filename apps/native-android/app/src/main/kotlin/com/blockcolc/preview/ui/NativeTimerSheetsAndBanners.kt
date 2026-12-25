@@ -43,9 +43,8 @@ import java.util.Locale
 ) {
     val ui = LocalNativeUi.current
     val context = LocalContext.current
-    NativeSheet(Unit.takeIf { open }, { ui.text("切换任务") }, onDismiss, contentSpacing = 0.dp) {
-        for ((index, choice) in orderedChoices.withIndex()) {
-            if (index > 0) NativeSeparator()
+    NativeSheet(Unit.takeIf { open }, { ui.text("切换任务") }, onDismiss, contentSpacing = 8.dp) {
+        for (choice in orderedChoices) {
             val selected = choice.id == activeProjectId
             val info = s.workspace?.projects?.find { it.id == choice.id }
             val detail = when {
@@ -55,13 +54,19 @@ import java.util.Locale
                 choice.habit -> ui.text("第 {0} 座 · {1} / {2} 轮", info?.habitCycle ?: 1, info?.habitApplied ?: 0, info?.habitTarget ?: 10)
                 else -> "${((s.projects.find { it.id == choice.id }?.progress ?: 0) + 50) / 100}%"
             }
-            NativeChoice(choice.title, selected = selected, enabled = !s.busy && !switchBusy, icon = if (choice.habit) "repeat" else "cube", description = detail) {
-                onDismiss()
-                if (choice.habit && info?.awaitingBuilding == true && selected) {
-                    onNextBlueprint(choice.id)
-                } else if (!selected) {
-                    NativeTactileAudio.tick(context, 1200f)
-                    onSwitchProject(choice.id)
+            NativeSheetCard(
+                accentBorder = selected,
+                padding = PaddingValues(0.dp),
+                contentSpacing = 0.dp,
+            ) {
+                NativeChoice(choice.title, selected = selected, enabled = !s.busy && !switchBusy, icon = if (choice.habit) "repeat" else "cube", description = detail) {
+                    onDismiss()
+                    if (choice.habit && info?.awaitingBuilding == true && selected) {
+                        onNextBlueprint(choice.id)
+                    } else if (!selected) {
+                        NativeTactileAudio.tick(context, 1200f)
+                        onSwitchProject(choice.id)
+                    }
                 }
             }
         }
@@ -78,14 +83,19 @@ import java.util.Locale
 ) {
     val ui = LocalNativeUi.current
     val context = LocalContext.current
-    NativeSheet(Unit.takeIf { open }, { ui.text("切换小任务") }, onDismiss, contentSpacing = 0.dp) {
-        for ((index, candidate) in unfinishedTasks.withIndex()) {
-            if (index > 0) NativeSeparator()
+    NativeSheet(Unit.takeIf { open }, { ui.text("切换小任务") }, onDismiss, contentSpacing = 8.dp) {
+        for (candidate in unfinishedTasks) {
             val selected = candidate.id == selectedTaskId
-            NativeChoice(candidate.title, selected = selected, enabled = !busy, icon = "flag", description = "${(candidate.progress + 50) / 100}%") {
-                onDismiss()
-                NativeTactileAudio.tick(context, 1180f)
-                onSelectTask(candidate.id)
+            NativeSheetCard(
+                accentBorder = selected,
+                padding = PaddingValues(0.dp),
+                contentSpacing = 0.dp,
+            ) {
+                NativeChoice(candidate.title, selected = selected, enabled = !busy, icon = "flag", description = "${(candidate.progress + 50) / 100}%") {
+                    onDismiss()
+                    NativeTactileAudio.tick(context, 1180f)
+                    onSelectTask(candidate.id)
+                }
             }
         }
     }

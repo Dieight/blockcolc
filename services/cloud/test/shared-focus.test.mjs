@@ -498,6 +498,39 @@ test('partial habit report in marathon and idle DeleteMonument purgeHistory work
   assert.equal(finished.phase,'idle');
   assert.equal(f.read().projects.find(p=>p.id==='workshop').status,'monument');
 
+  // First purge the earlier habit building (sessions 0..9), shifting surviving workshop
+  // focusHistory/* ordinals from 10..11 down to 0..1 — must commit cleanly without DOMAIN_CONFLICT.
+  const habitBuildingId=f.read().habitBuildings[0].id;
+  const beforeHabitPurge=store.entries(phone.user);
+  const purgedHabit=execute(f.read(),{type:'DeleteMonument',buildingId:habitBuildingId,purgeHistory:true},{now:()=>new Date(f.now())});
+  assert.equal(purgedHabit.ok,true);
+  const afterHabitPurge=splitDomain(purgedHabit.state).entries;
+  const habitPurgeChanges=[];
+  for(const key of new Set([...Object.keys(beforeHabitPurge),...Object.keys(afterHabitPurge)])){
+    if(key==='@plan'||key==='@preferences')continue;
+    if(beforeHabitPurge[key]!==afterHabitPurge[key]){
+      habitPurgeChanges.push({key,before:beforeHabitPurge[key]?sha(beforeHabitPurge[key]):null,canonical:afterHabitPurge[key]??null});
+    }
+  }
+  assert.ok(habitPurgeChanges.some(c=>c.key.startsWith('focusHistory/')&&c.canonical!==null),'expected ordinal-shifted focusHistory rows');
+  const h0=store.sync.head(phone);
+  const habitRes=store.commit(phone,{requestId:randomUUID(),epoch:h0.epoch,knownEpoch:h0.epoch,known:h0.packages,changes:habitPurgeChanges},{protocol2:true,sharedFocus:true});
+  assert.equal(Object.keys(habitRes.winners).length,0);
+  assert.equal(f.read().habitBuildings.length,0);
+  assert.equal(f.read().focusHistory.length,2);
+
+  // Forging a focusHistory value change during a monument purge must still be rejected.
+  const forgedHead=store.sync.head(phone);
+  const curEntries=store.entries(phone.user);
+  const survivingKey=Object.keys(curEntries).find(k=>k.startsWith('focusHistory/'));
+  const forgedObj=JSON.parse(curEntries[survivingKey]);
+  forgedObj.value.actualDurationMs+=60000;
+  assert.throws(()=>store.commit(phone,{requestId:randomUUID(),epoch:forgedHead.epoch,knownEpoch:forgedHead.epoch,known:forgedHead.packages,changes:[
+    {key:'projects/workshop',before:sha(curEntries['projects/workshop']),canonical:curEntries['projects/workshop']},
+    {key:survivingKey,before:sha(curEntries[survivingKey]),canonical:JSON.stringify(forgedObj)},
+  ]},{protocol2:true,sharedFocus:true}),{code:'FOCUS_COMMAND_REQUIRED'});
+
+  // Now purge the remaining finite monument too.
   const beforeEntries=store.entries(phone.user);
   const deleted=execute(f.read(),{type:'DeleteMonument',buildingId:'workshop',purgeHistory:true},{now:()=>new Date(f.now())});
   assert.equal(deleted.ok,true);
@@ -513,6 +546,7 @@ test('partial habit report in marathon and idle DeleteMonument purgeHistory work
   const res=store.commit(phone,{requestId:randomUUID(),epoch:head.epoch,knownEpoch:head.epoch,known:head.packages,changes},{protocol2:true,sharedFocus:true});
   assert.equal(Object.keys(res.winners).length,0);
   assert.equal(f.read().projects.find(p=>p.id==='workshop').status,'deleted');
+  assert.equal(f.read().focusHistory.length,0);
 });
 
 test('offline receipts, touching-endpoint auto-merge, overlap conflicts and rollback recompute',async t=>{

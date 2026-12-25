@@ -13,22 +13,22 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.14", 161),
+    BriefBuild("3.3.0-beta.15", 162),
     listOf(
         BriefItem(
-            BriefKind.NEW,
-            BriefCopy("多设备共用专注", "账户页可开启多端共用专注，任一设备直接开始与同步倒计时，断网也支持本机临时专注。"),
-            BriefCopy("Shared multi-device focus", "Enable shared focus in Account to sync one timer across devices, with offline focus and overlap choice."),
-        ),
-        BriefItem(
-            BriefKind.NEW,
-            BriefCopy("圣诞与节日焕新界面", "全新像素节日徽章与庆祝礼卡，重做「礼物松林屋」三维蓝图，并加入雪夜微光与冬季极光。"),
-            BriefCopy("Holiday UI and winter skies", "Refined pixel holiday emblems and festive cards, a rebuilt Gift Pine Cabin, plus winter sparkle and aurora."),
+            BriefKind.EXPERIENCE_FIX,
+            BriefCopy("多设备同步与计时修复", "修复多设备彻底删除建筑的同步冲突，计时页时钟完整展示不再遮挡秒数，并修复雪天闪退。"),
+            BriefCopy("Sync and timer fixes", "Fixed shared-focus monument deletion conflicts, unobstructed timer seconds, and winter snow launch crash."),
         ),
         BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("触觉音效与桌面小组件", "升级预缓存触觉音效，校准五款小组件对齐，新增四项隐藏成就并修复教程预览与动效问题。"),
-            BriefCopy("Audio widgets and achievements", "Upgraded tactile audio and haptics, aligned all five widgets, added four hidden achievements, and polished motion."),
+            BriefCopy("全套节日像素画与弹窗", "重绘全部节日像素画并按节日配色，升级全局二级弹窗与好友页面卡片质感，视觉更统一。"),
+            BriefCopy("Holiday art and sheets", "Redrew all holiday pixel icons with festive accents and unified secondary sheets and friend cards."),
+        ),
+        BriefItem(
+            BriefKind.NEW,
+            BriefCopy("好友热力图单日查看", "好友历史热力图支持点击任意日期或左右步进，直接查看每一天的具体专注时长。"),
+            BriefCopy("Friend daily heatmap", "Tap any day or step through dates on a friend's heatmap to inspect their exact daily focus duration."),
         ),
     ),
 )

@@ -532,7 +532,7 @@ import java.time.LocalDate
         val reward=selectedFestiveRewards.first()
         val holidayKey=if(reward.kind==WorldAssetKind.BIRTHDAY)"birthday" else reward.holidayId
         val emblem=holidayKey?.let(HolidayEmblems::primaryEmblem)
-        val festiveAccent=if(dark)androidx.compose.ui.graphics.Color(0xffe8b66c)else androidx.compose.ui.graphics.Color(0xffb84336)
+        val festiveAccent=holidayAccentColor(holidayKey,dark)
         val buildingTitle=reward.title?:HolidayEmblems.buildingName(holidayKey)?.let(ui::text)?:ui.text("节日奖励")
         val holidayLabel=holidayKey?.let(HolidayEmblems::name)?.let(ui::text)
         Row(
@@ -558,7 +558,7 @@ import java.time.LocalDate
         }
     }else if(selectedOccasions.isNotEmpty()){
         val occ=selectedOccasions.first()
-        val festiveAccent=if(dark)androidx.compose.ui.graphics.Color(0xffe8b66c)else androidx.compose.ui.graphics.Color(0xffb84336)
+        val festiveAccent=holidayAccentColor(occ.id,dark)
         Row(
             Modifier.fillMaxWidth().padding(vertical=2.dp),
             verticalAlignment=Alignment.CenterVertically,

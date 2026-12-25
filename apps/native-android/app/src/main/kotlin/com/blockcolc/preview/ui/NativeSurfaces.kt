@@ -309,6 +309,7 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
         val bottomAndSides=if(boundedSheet)WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) else WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom+WindowInsetsSides.Horizontal)
         val placedTopOffset=remember{intArrayOf(0)}
         val topBorderColor=colors.outlineVariant
+        val topCornerAccent=colors.primary.copy(alpha=0.72f)
         drafts.SaveableStateProvider(draftKey){NativeFixedSheetGlass(Modifier.fillMaxWidth(),blurBackground,onStatusBarCoverageChanged={sheetCoversStatusBar=it}){
             Layout(
                 modifier=Modifier.fillMaxWidth().drawWithContent{
@@ -316,6 +317,10 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
                     val stroke=1.dp.toPx()
                     if(placedTopOffset[0]==0){
                         drawLine(topBorderColor,Offset(0f,stroke/2f),Offset(size.width,stroke/2f),stroke)
+                        val tick=10.dp.toPx()
+                        val thick=2.dp.toPx()
+                        drawRect(topCornerAccent,Offset.Zero,Size(tick,thick))
+                        drawRect(topCornerAccent,Offset(size.width-tick,0f),Size(tick,thick))
                     }
                     if(boundedSheet){
                         drawLine(topBorderColor,Offset(stroke/2f,0f),Offset(stroke/2f,size.height),stroke)
@@ -326,12 +331,37 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
                     Column(
                         Modifier.fillMaxWidth()
                             .windowInsetsPadding(bottomAndSides)
-                            .padding(start=22.dp,end=22.dp,top=18.dp,bottom=22.dp),
+                            .padding(start=22.dp,end=22.dp,top=12.dp,bottom=22.dp),
                         verticalArrangement=Arrangement.spacedBy(12.dp),
                     ){
-                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){if(heading==null)Text(title(held),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,color=colors.onBackground)else heading(held)
-                            NativeIconAction(ui.text("返回"),"close",{ close() },enabled=dismissible&&!closing)}
-                        HorizontalDivider(color=colors.outlineVariant.copy(alpha=0.75f))
+                        Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
+                            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                                Box(Modifier.size(width=10.dp,height=2.dp).background(colors.outlineVariant))
+                                Box(Modifier.size(width=12.dp,height=2.5.dp).background(colors.primary.copy(alpha=0.65f)))
+                                Box(Modifier.size(width=10.dp,height=2.dp).background(colors.outlineVariant))
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            if(heading==null){
+                                Box(Modifier.size(width=3.dp,height=18.dp).background(colors.primary))
+                                Text(title(held),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,color=colors.onBackground)
+                            }else heading(held)
+                            Box(
+                                Modifier.size(44.dp),
+                                contentAlignment=Alignment.Center,
+                            ){
+                                Box(
+                                    Modifier.size(34.dp)
+                                        .background(colors.surfaceContainerLow.copy(alpha=0.72f))
+                                        .border(1.dp,colors.outlineVariant),
+                                )
+                                NativeIconAction(ui.text("返回"),"close",{ close() },enabled=dismissible&&!closing)
+                            }
+                        }
+                        Box(Modifier.fillMaxWidth().height(2.dp)){
+                            Box(Modifier.fillMaxWidth().height(1.dp).align(Alignment.CenterStart).background(colors.outlineVariant.copy(alpha=0.80f)))
+                            Box(Modifier.size(width=28.dp,height=2.dp).align(Alignment.CenterStart).background(colors.primary.copy(alpha=0.78f)))
+                        }
                         Column(Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(contentScroll?:rememberScrollState()),verticalArrangement=Arrangement.spacedBy(contentSpacing)){content(held)}
                     }
                 },
@@ -347,6 +377,92 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
                 }
             }
         }}
+    }
+}
+
+/** Architectural gallery plate for grouping secondary sheet blocks with crisp
+ * hairline framing and an optional vertical status stripe. */
+@Composable internal fun NativeSheetCard(
+    modifier:Modifier=Modifier,
+    accentBorder:Boolean=false,
+    accentColor:Color=MaterialTheme.colorScheme.primary,
+    padding:PaddingValues=PaddingValues(horizontal=14.dp,vertical=12.dp),
+    contentSpacing:Dp=8.dp,
+    content:@Composable ColumnScope.()->Unit,
+){
+    val colors=MaterialTheme.colorScheme
+    val dark=colors.background.luminance()<.5f
+    val fill=if(accentBorder){
+        accentColor.copy(alpha=if(dark)0.10f else 0.05f)
+    }else{
+        if(dark)colors.surfaceContainer.copy(alpha=0.78f) else colors.background.copy(alpha=0.82f)
+    }
+    val stroke=if(accentBorder)accentColor.copy(alpha=0.45f) else colors.outlineVariant
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(fill)
+            .border(1.dp,stroke)
+            .drawWithContent{
+                drawContent()
+                if(accentBorder){
+                    drawRect(accentColor,Offset.Zero,Size(3.dp.toPx(),size.height))
+                }
+            }
+            .padding(padding),
+        verticalArrangement=Arrangement.spacedBy(contentSpacing),
+        content=content,
+    )
+}
+
+/** Framed architectural notice box for confirmation prompts, warnings, and
+ * contextual guidance inside secondary sheets. */
+@Composable internal fun NativeSheetCallout(
+    text:String,
+    modifier:Modifier=Modifier,
+    icon:String="info",
+    danger:Boolean=false,
+    accent:Boolean=false,
+){
+    val colors=MaterialTheme.colorScheme
+    val dark=colors.background.luminance()<.5f
+    val tone=when{
+        danger->colors.error
+        accent->colors.primary
+        else->colors.onSurfaceVariant
+    }
+    val fill=when{
+        danger->colors.error.copy(alpha=if(dark)0.14f else 0.06f)
+        accent->colors.primary.copy(alpha=if(dark)0.12f else 0.05f)
+        else->if(dark)colors.surfaceContainer.copy(alpha=0.72f) else colors.surfaceContainerLow.copy(alpha=0.85f)
+    }
+    val border=when{
+        danger->colors.error.copy(alpha=0.42f)
+        accent->colors.primary.copy(alpha=0.38f)
+        else->colors.outlineVariant
+    }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(fill)
+            .border(1.dp,border)
+            .drawWithContent{
+                drawContent()
+                drawRect(tone.copy(alpha=if(danger||accent)0.85f else 0.45f),Offset.Zero,Size(3.dp.toPx(),size.height))
+            }
+            .padding(start=13.dp,end=12.dp,top=10.dp,bottom=10.dp),
+        verticalAlignment=Alignment.Top,
+        horizontalArrangement=Arrangement.spacedBy(10.dp),
+    ){
+        if(icon.isNotEmpty()){
+            Box(Modifier.padding(top=2.dp)){PixelGlyph(icon,Modifier.size(16.dp),tone)}
+        }
+        Text(
+            text,
+            Modifier.weight(1f),
+            style=MaterialTheme.typography.bodySmall,
+            color=if(danger)colors.onSurface else colors.onSurface.copy(alpha=0.88f),
+        )
     }
 }
 

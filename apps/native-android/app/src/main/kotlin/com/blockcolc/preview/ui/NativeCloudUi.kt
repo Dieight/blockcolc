@@ -124,7 +124,8 @@ import org.json.JSONObject
         "UNAUTHORIZED"->if(english)"Sign in again to continue."else"登录已失效，请重新登录。"
         "USERNAME_FORMAT"->if(english)"Use 3–32 letters, numbers or underscores."else"用户名使用 3–32 位字母、数字或下划线。"
         "USERNAME_TAKEN"->if(english)"This username is already taken."else"这个用户名已被使用。"
-        "SYNC_CONFLICT","DOMAIN_CONFLICT","PLAN_CONFLICT"->if(english)"Both devices changed the same record. Your local data is retained; choose which workspace to use."else"两台设备修改了同一条记录。本机内容已保留，请选择要使用的工作区。"
+        "SYNC_CONFLICT","PLAN_CONFLICT"->if(english)"Both devices changed the same record. Your local data is retained; choose which workspace to use."else"两台设备修改了同一条记录。本机内容已保留，请选择要使用的工作区。"
+        "DOMAIN_CONFLICT"->if(english)"Cloud workspace validation did not pass. Your local data is retained; try syncing again."else"云端工作区校验未通过，本机内容已保留；请刷新同步或稍后重试。"
         "LOCAL_SANDBOX_CONFLICT"->if(english)"The cloud layout differs. This device kept your sandbox edits; export a local backup before changing the layout."else"云端布局不同。本机沙盒改动已保留，修改布局前请先导出本地备份。"
         "CLOUD_SANDBOX_MODE_CHANGED"->if(english)"The cloud sync format just changed. Sync again to check the workspace."else"云同步格式刚刚更新，请重新同步核对工作区。"
         "CLOUD_SANDBOX_NEWER"->if(english)"The cloud has newer sandbox data. Update Blockcolc before applying this workspace."else"云端包含新版沙盒数据，请更新方块钟后再应用这份工作区。"
@@ -172,13 +173,45 @@ import org.json.JSONObject
 }
 
 @Composable private fun CloudAccountSync(controller: NativeCloudController, view: CloudView, username: String) {
+    val colors = MaterialTheme.colorScheme
     val progress = controller.displayedProgress()
     val choosing = view.choiceRequired && (view.working(CloudAction.USE_CLOUD) || view.working(CloudAction.REPLACE_CLOUD))
-    NativeInlineAction(username, controller::refresh, "reset", cloudText("立即同步", "Sync now"),
-        pending = view.working(CloudAction.SYNC) || (progress != null && view.receipt?.result != CloudResult.WORKING),
-        enabled = !view.busy && progress == null,
-        description = { if (progress == null) CloudWorkspaceFeedback(view) })
-    if (!choosing) progress?.let { NativeCloudProgress(it) }
+    val initial = username.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "B"
+    NativeSheetCard(
+        modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+        accentBorder = view.error == null,
+        accentColor = if (view.error != null) colors.error else colors.primary,
+        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        contentSpacing = 10.dp,
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .background(colors.primary.copy(alpha = 0.12f))
+                    .border(1.dp, colors.primary.copy(alpha = 0.48f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(initial, style = MaterialTheme.typography.titleMedium, color = colors.primary)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(username, style = MaterialTheme.typography.titleMedium, color = colors.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (progress == null) CloudWorkspaceFeedback(view)
+            }
+            FormalTextAction(
+                label = cloudText("同步", "Sync"),
+                icon = "reset",
+                onClick = controller::refresh,
+                enabled = !view.busy && progress == null,
+                pending = view.working(CloudAction.SYNC) || (progress != null && view.receipt?.result != CloudResult.WORKING),
+            )
+        }
+        if (!choosing) progress?.let { NativeCloudProgress(it) }
+    }
 }
 
 @Composable private fun CloudWorkspaceFeedback(view:CloudView){
@@ -312,20 +345,29 @@ import org.json.JSONObject
         initiallyExpanded=true,
         contentSpacing=if(view.account==null)12.dp else 0.dp){
         if(view.account==null){
-            if(view.revocationUnconfirmed) Text(tr("已退出本机并停止同步。服务器未确认撤销会话；你可以在其他已登录设备上撤销此设备。","Signed out on this device and sync has stopped. The server did not confirm revocation; you can revoke this device from another signed-in device."),style=MaterialTheme.typography.bodySmall)
-            Text(tr("不登录也能完整使用方块钟。登录后同步记录和偏好，导入的材质包、音频留在本机。","All features work without an account. Sync records and preferences; imported textures and audio stay on this device."),style=MaterialTheme.typography.bodySmall)
+            if(view.revocationUnconfirmed) NativeSheetCallout(
+                tr("已退出本机并停止同步。服务器未确认撤销会话；你可以在其他已登录设备上撤销此设备。","Signed out on this device and sync has stopped. The server did not confirm revocation; you can revoke this device from another signed-in device."),
+                icon="info",
+            )
+            NativeSheetCallout(
+                tr("不登录也能完整使用方块钟。登录后同步记录和偏好，导入的材质包、音频留在本机。","All features work without an account. Sync records and preferences; imported textures and audio stay on this device."),
+                icon="cloud",
+                accent=true,
+            )
             NativeSegments(listOf("login" to tr("登录","Sign in"),"register" to tr("注册","Register")),if(registration)"register"else"login",{registration=it=="register"},!view.busy)
-            CloudField(tr("用户名","Username"),username,{username=it})
-            CloudField(tr("密码（至少 10 位）","Password (at least 10 characters)"),password,{password=it},true)
+            NativeSheetCard(padding=PaddingValues(horizontal=14.dp,vertical=10.dp),contentSpacing=6.dp){
+                CloudField(tr("用户名","Username"),username,{username=it})
+                CloudField(tr("密码（至少 10 位）","Password (at least 10 characters)"),password,{password=it},true)
+            }
             NativeAction(if(registration)tr("创建账户","Create account")else tr("登录并同步","Sign in & sync"),{controller.login(username,password,registration);password=""},Modifier.fillMaxWidth(),pending=view.busy,enabled=view.ready&&username.isNotBlank()&&password.length>=10)
             if(view.error=="LOCAL_CREDENTIALS_UNAVAILABLE")NativeAction(tr("退出本机账户","Sign out on this device"),controller::logout,Modifier.fillMaxWidth(),primary=false)
         }else{
             val account=view.account
             CloudAccountSync(controller,view,account.optString("username"))
-            NativeSeparator()
             NativeSettingLink(tr("修改密码","Change password"),{passwordOpen=true})
             if(view.choiceRequired){
-                Text(
+                Spacer(Modifier.height(6.dp))
+                NativeSheetCallout(
                     if (view.sandboxConflict) tr(
                         "可以保持本机规划不动。若要应用云端，请先到设置的「本地备份 → 导出 JSON」另存规划，再回来选择使用云端。替换也会留下本机回滚点。",
                         "You can leave this device's plan unchanged. To apply the cloud layout, first save a copy in Settings → Local backups → Export JSON, then return here. Applying the cloud layout also keeps a local rollback."
@@ -333,7 +375,8 @@ import org.json.JSONObject
                         "本机与云端都有内容，请选择一次。替换前保留本机回滚点；相同记录的冲突不会擅自覆盖。",
                         "Both workspaces have content. Choose once. A local rollback is kept before replacement; conflicting records are not overwritten."
                     ),
-                    style=MaterialTheme.typography.bodySmall,
+                    icon="info",
+                    danger=true,
                 )
                 val choices=listOf(
                     Triple("cloud",CloudAction.USE_CLOUD,tr("使用云端内容","Use cloud workspace")),
@@ -359,7 +402,13 @@ import org.json.JSONObject
                         activePhase in setOf("focus", "extension", "rest", "ready", "report") -> tr("已开启 · 当前多端同步进行中", "Enabled · active plan synced across devices")
                         else -> tr("已开启 · 任一设备可直接开始专注", "Enabled · start directly from any device")
                     }
-                    Text(statusSummary, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+                    NativeSheetCallout(
+                        text = statusSummary,
+                        modifier = Modifier.padding(vertical = 6.dp),
+                        icon = if (view.focusConflicts.isNotEmpty()) "info" else "cloud",
+                        accent = view.focusConflicts.isEmpty(),
+                        danger = view.focusConflicts.isNotEmpty(),
+                    )
                     if (view.focusConflicts.isNotEmpty()) {
                         NativeSeparator()
                         NativeInlineAction(
@@ -381,16 +430,27 @@ import org.json.JSONObject
                             pending = view.working(CloudAction.DISABLE_SHARED_FOCUS),
                         )
                     }
+                    val colors = MaterialTheme.colorScheme
                     view.devices.forEach { device ->
                         NativeSeparator()
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = NativeSettingsRowHeight),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(NativeSettingActionGap),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(device.optString("name"), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                            if (device.optBoolean("current")) Text(tr("本机", "This device"), style = MaterialTheme.typography.bodySmall)
-                            else NativeIconAction(tr("移除设备", "Revoke device"), "close", { controller.revokeDevice(device.getString("id")) }, enabled = !view.busy)
+                            if (device.optBoolean("current")) {
+                                Box(
+                                    Modifier
+                                        .background(colors.primary.copy(alpha = 0.10f))
+                                        .border(1.dp, colors.primary.copy(alpha = 0.40f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                ) {
+                                    Text(tr("本机", "This device"), style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                                }
+                            } else {
+                                NativeIconAction(tr("移除设备", "Revoke device"), "close", { controller.revokeDevice(device.getString("id")) }, enabled = !view.busy)
+                            }
                         }
                     }
                 }
@@ -399,11 +459,12 @@ import org.json.JSONObject
                     tr("多设备共用专注", "Shared multi-device focus"),
                     tr("开启后任一设备可直接开始与结束专注，去掉日常接管；需已登录设备更新至支持版本", "Start and finish focus from any device without takeover; all signed-in devices must support shared focus"),
                 ) {
-                    Text(
-                        tr("开启后多端直接同步同一份倒计时，不再区分执行设备与仅查看。若还有旧版设备未更新，可暂缓开启。",
+                    NativeSheetCallout(
+                        text = tr("开启后多端直接同步同一份倒计时，不再区分执行设备与仅查看。若还有旧版设备未更新，可暂缓开启。",
                             "Devices share one live countdown without manual takeover. Wait to enable if an older client still signs in to this account."),
-                        Modifier.padding(top = 6.dp, bottom = 4.dp),
-                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(vertical = 6.dp),
+                        icon = "cloud",
+                        accent = true,
                     )
                     NativeInlineAction(
                         tr("开启多设备共用专注", "Enable shared focus"),
@@ -418,13 +479,22 @@ import org.json.JSONObject
                 CloudGroup(tr("执行设备","Execution device"),tr("一台执行，其他设备可接管","One executor; other devices can take over")){
                     if(!view.owned)NativeInlineAction(tr("本机仅查看","View only"),controller::takeover,"play",
                         tr("接管","Take over"),enabled=!view.busy,pending=view.working(CloudAction.TAKEOVER))
+                    val colors = MaterialTheme.colorScheme
                     view.devices.forEachIndexed{index,device->
                         if(index>0||!view.owned)NativeSeparator()
                         Row(Modifier.fillMaxWidth().heightIn(min=NativeSettingsRowHeight),
-                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(NativeSettingActionGap)){
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             Text(device.optString("name"),Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge)
-                            if(device.optBoolean("current"))Text(tr("本机","This device"),style=MaterialTheme.typography.bodySmall)
-                            else NativeIconAction(tr("移除设备","Revoke device"),"close",{controller.revokeDevice(device.getString("id"))},enabled=!view.busy)
+                            if(device.optBoolean("current")){
+                                Box(
+                                    Modifier
+                                        .background(colors.primary.copy(alpha = 0.10f))
+                                        .border(1.dp, colors.primary.copy(alpha = 0.40f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                ) {
+                                    Text(tr("本机","This device"),style=MaterialTheme.typography.labelSmall,color=colors.primary)
+                                }
+                            } else NativeIconAction(tr("移除设备","Revoke device"),"close",{controller.revokeDevice(device.getString("id"))},enabled=!view.busy)
                         }
                     }
                 }
@@ -493,18 +563,23 @@ import org.json.JSONObject
     NativeSheet(Unit.takeIf{friendsOpen},{tr("好友","Friends")},onCloseFriends,initiallyExpanded=true,contentSpacing=0.dp){
         val account=view.account
         when{
-            account==null->Text(tr("请先在设置中登录。","Sign in first in Settings."))
+            account==null->NativeSheetCallout(tr("请先在设置中登录。","Sign in first in Settings."),icon="cloud")
             !account.has("friendsEnabled")||!account.has("sharing")->{
                 NativeInlineAction(tr("读取好友设置","Load friend settings"),controller::refresh,"reset",
                     enabled=!view.busy,pending=view.busy)
             }
             !account.optBoolean("friendsEnabled")->{
-                NativeText(tr("新账户默认不分享。重新开启会沿用原有分享选项，聚落预览需另行授权。",
-                    "Sharing is off for new accounts. Re-enabling restores prior sharing choices. Settlement previews need separate permission."),
-                    NativeTextRole.BODY)
+                NativeEmptyStatePlate(
+                    motif=NativeEmptyMotif.FRIENDS_BRIDGE,
+                    title=tr("好友功能未开启","Friends are off"),
+                    caption=tr("新账户默认不分享。重新开启会沿用原有分享选项，聚落预览需另行授权。",
+                        "Sharing is off for new accounts. Re-enabling restores prior sharing choices. Settlement previews need separate permission."),
+                    compact=true,
+                )
+                Spacer(Modifier.height(10.dp))
                 NativeAction(tr("开启好友功能","Enable friends"),{
                     controller.account(JSONObject().put("friendsEnabled",true),account.getString("id"))
-                },Modifier.fillMaxWidth(),pending=view.accountPending,enabled=!view.busy&&!view.accountPending)
+                },Modifier.fillMaxWidth(),pending=view.accountPending,enabled=!view.busy&&!view.accountPending,icon="friends")
             }
             else->key(account.getString("id")){
                 NativeFriendsPanel(controller,view,onRemove={removing=it})
@@ -515,19 +590,19 @@ import org.json.JSONObject
             NativeTextRole.CAPTION)
     }
     NativeSheet(Unit.takeIf{restoreConfirm},{tr("恢复云端备份？","Restore cloud backup?")},{restoreConfirm=false}){
-        Text(tr("本机当前内容会先保留回滚点。其他设备需重新选择同步方式。","A local rollback is kept first. Other devices must choose how to sync again."))
+        NativeSheetCallout(tr("本机当前内容会先保留回滚点。其他设备需重新选择同步方式。","A local rollback is kept first. Other devices must choose how to sync again."),icon="import")
         NativeAction(tr("确认恢复","Restore"),{restoreConfirm=false;controller.restoreBackup()},Modifier.fillMaxWidth())
     }
     val removable=view.friends.find{it.optString("id")==removing&&it.optString("status")=="accepted"}
     NativeSheet(removing?.takeIf{friendsOpen&&removable!=null},{tr("移除好友？","Remove friend?")},{removing=null}){id->
         val name=removable?.optString("name").orEmpty()
-        Text(tr("移除 $name 后，彼此的专注状态、热力图和聚落预览将不再共享。重新添加需要对方再次接受邀请。","After removing $name, neither of you will see the other's focus status, heatmap or settlement preview. Adding them again needs a new invite."))
+        NativeSheetCallout(tr("移除 $name 后，彼此的专注状态、热力图和聚落预览将不再共享。重新添加需要对方再次接受邀请。","After removing $name, neither of you will see the other's focus status, heatmap or settlement preview. Adding them again needs a new invite."),icon="close",danger=true)
         NativeAction(tr("确认移除","Remove"),{
             if(removing==id&&removable!=null){removing=null;controller.respond(id,"remove")}
         },Modifier.fillMaxWidth(),enabled=!view.busy&&removing==id&&removable!=null,danger=true,icon="close")
     }
     NativeSheet(Unit.takeIf{logoutConfirm},{tr("退出登录？","Sign out?")},{logoutConfirm=false}){
-        Text(tr("本机内容保留，停止云同步与好友状态上传。","Local data stays. Cloud sync and friend updates stop."))
+        NativeSheetCallout(tr("本机内容保留，停止云同步与好友状态上传。","Local data stays. Cloud sync and friend updates stop."),icon="cloud")
         NativeAction(tr("退出登录","Sign out"),{logoutConfirm=false;controller.logout()},Modifier.fillMaxWidth())
     }
 }
@@ -638,7 +713,7 @@ private fun NativeIntegrations(controller: NativeCloudController, account: Strin
     }
     CloudError(problem)
     NativeSheet(revoking,{tr("撤销接入令牌","Revoke integration token")},{if(!busy)revoking=null},dismissible=!busy){selected->
-        Text(tr("该软件将无法再使用此令牌。","This app will lose access from this token."),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        NativeSheetCallout(tr("该软件将无法再使用此令牌。","This app will lose access from this token."),icon="close",danger=true)
         NativeAction(tr("撤销","Revoke"),{send("DELETE",id=selected.getString("id"))},Modifier.fillMaxWidth(),pending=busy,enabled=!busy,danger=true,icon="close")
     }
 }
@@ -673,9 +748,9 @@ private fun NativeIntegrations(controller: NativeCloudController, account: Strin
         enabled=enabled&&!view.busy&&!view.accountPending)
     val disableTitle = cloudText("关闭好友功能？","Disable friends?")
     NativeSheet(accountId.takeIf{confirming&&enabled},{disableTitle},{confirming=false}){
-        NativeText(cloudText("好友关系会保留，但双方的聚落预览授权将被清除，重新开启后需再次授权。只想隐藏专注状态，请关闭对应的分享选项。",
+        NativeSheetCallout(cloudText("好友关系会保留，但双方的聚落预览授权将被清除，重新开启后需再次授权。只想隐藏专注状态，请关闭对应的分享选项。",
             "Your friends stay connected, but both sides must grant settlement preview access again. To hide only your focus status, change its sharing option instead."),
-            NativeTextRole.BODY)
+            icon="close",danger=true)
         NativeAction(cloudText("确认关闭","Disable friends"),{ confirming=false
             controller.account(JSONObject().put("friendsEnabled",false),accountId)
         },Modifier.fillMaxWidth(),enabled=!view.busy&&!view.accountPending,danger=true,icon="close")

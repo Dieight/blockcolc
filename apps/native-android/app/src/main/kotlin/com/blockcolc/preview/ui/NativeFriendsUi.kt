@@ -23,6 +23,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -36,13 +37,19 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -55,6 +62,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.blockcolc.cloud.CloudFailure
@@ -373,17 +383,22 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     Spacer(Modifier.height(8.dp))
     when(tab) {
         FriendsTab.SETTINGS -> {
-            NativeToggle(cloudText("显示世界内好友","Show friends in world"),
-                value=view.showFriendHouses,
-                trailing={
-                    NativeInfoAction(
-                        cloudText("显示世界内好友","Show friends in world"),
-                        cloudText("大世界显示好友小屋，单体显示伴学灯；仅影响本机展示，好友分享权限不变。","Shows friend cottages in settlements and gallery study lamps in single-building mode on this device only. Sharing permissions stay unchanged."),
-                    )
-                },
-                onChange=onHouses)
-            NativeSeparator()
-            NativeSection(cloudText("默认分享","Default sharing")) { privacy() }
+            NativeSheetCard(padding=PaddingValues(horizontal=14.dp,vertical=4.dp),contentSpacing=0.dp){
+                NativeToggle(cloudText("显示世界内好友","Show friends in world"),
+                    value=view.showFriendHouses,
+                    trailing={
+                        NativeInfoAction(
+                            cloudText("显示世界内好友","Show friends in world"),
+                            cloudText("大世界显示好友小屋，单体显示伴学灯；仅影响本机展示，好友分享权限不变。","Shows friend cottages in settlements and gallery study lamps in single-building mode on this device only. Sharing permissions stay unchanged."),
+                        )
+                    },
+                    onChange=onHouses)
+            }
+            NativeSection(cloudText("默认分享","Default sharing")) {
+                NativeSheetCard(padding=PaddingValues(horizontal=14.dp,vertical=10.dp),contentSpacing=4.dp){
+                    privacy()
+                }
+            }
         }
         FriendsTab.INVITATIONS -> invitations()
         FriendsTab.ALL -> {
@@ -424,18 +439,37 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     var pasteFailed by remember(accountId){mutableStateOf(false)}
     if(pending.isNotEmpty()){
         NativeSection(cloudText("好友申请","Friend requests")){
-            for((index,friend) in pending.withIndex()){
-                if(index>0)NativeSeparator()
-                val incoming=friend.optBoolean("incoming")
-                Column(Modifier.padding(vertical=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    Text(friend.optString("name"),style=MaterialTheme.typography.titleSmall)
-                    if(!incoming)Text(cloudText("等待对方接受","Waiting for acceptance"),style=MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                        val id=friend.getString("id")
-                        if(incoming)NativeAction(cloudText("接受邀请","Accept invite"),{controller.respond(id,"accept")},
-                            Modifier.weight(1f),enabled=!view.busy)
-                        NativeAction(if(incoming)cloudText("拒绝","Decline")else cloudText("撤回","Withdraw"),
-                            {controller.respond(id,"remove")},Modifier.weight(1f),enabled=!view.busy,primary=false,icon="close")
+            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                for(friend in pending){
+                    val incoming=friend.optBoolean("incoming")
+                    val colors=MaterialTheme.colorScheme
+                    NativeSheetCard(
+                        accentBorder=incoming,
+                        padding=PaddingValues(horizontal=14.dp,vertical=12.dp),
+                        contentSpacing=8.dp,
+                    ){
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            Text(friend.optString("name"),Modifier.weight(1f),style=MaterialTheme.typography.titleSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Box(
+                                Modifier
+                                    .background((if(incoming)colors.primary else colors.onSurfaceVariant).copy(alpha=0.10f))
+                                    .border(1.dp,(if(incoming)colors.primary else colors.outlineVariant).copy(alpha=0.45f))
+                                    .padding(horizontal=7.dp,vertical=2.dp),
+                            ){
+                                Text(
+                                    if(incoming)cloudText("收到邀请","Incoming")else cloudText("等待对方接受","Waiting for acceptance"),
+                                    style=MaterialTheme.typography.labelSmall,
+                                    color=if(incoming)colors.primary else colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            val id=friend.getString("id")
+                            if(incoming)NativeAction(cloudText("接受邀请","Accept invite"),{controller.respond(id,"accept")},
+                                Modifier.weight(1f),enabled=!view.busy)
+                            NativeAction(if(incoming)cloudText("拒绝","Decline")else cloudText("撤回","Withdraw"),
+                                {controller.respond(id,"remove")},Modifier.weight(1f),enabled=!view.busy,primary=false,icon="close")
+                        }
                     }
                 }
             }
@@ -443,15 +477,23 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     }
 
     NativeSection(cloudText("添加好友","Add friend")){
+        val colors=MaterialTheme.colorScheme
         val code=account.optString("friendCode")
         if(code.isNotBlank()){
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Column(Modifier.weight(1f)){
-                    Text(cloudText("我的好友码","My friend code"),style=MaterialTheme.typography.bodySmall)
-                    Text(groupedFriendCode(code),style=MaterialTheme.typography.bodyLarge)
+            NativeSheetCard(
+                modifier=Modifier.padding(bottom=10.dp),
+                accentBorder=true,
+                padding=PaddingValues(horizontal=14.dp,vertical=12.dp),
+                contentSpacing=6.dp,
+            ){
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                        Text(cloudText("我的好友码","My friend code"),style=MaterialTheme.typography.labelSmall,color=colors.primary)
+                        Text(groupedFriendCode(code),style=MaterialTheme.typography.titleMedium,color=colors.onBackground)
+                    }
+                    NativeCopyFriendCode(code)
+                    NativeIconAction(cloudText("分享好友码","Share friend code"),"export",{shareFriendCode(context,code)})
                 }
-                NativeCopyFriendCode(code)
-                NativeIconAction(cloudText("分享好友码","Share friend code"),"export",{shareFriendCode(context,code)})
             }
         }
         val normalized=normalizeFriendCode(invite)
@@ -463,14 +505,16 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
             focus.clearFocus()
             keyboard?.hide()
         }
-        FriendCodeField(cloudText("添加好友码","Add friend code"),invite,normalized.length,{if(it.length<=64){invite=it;pasteFailed=false}},{ send() }){
-            val code=clipboard.getText()?.text?.let(::pastedFriendCode)
-            pasteFailed=code==null
-            if(code!=null)invite=code
+        NativeSheetCard(padding=PaddingValues(horizontal=14.dp,vertical=10.dp),contentSpacing=8.dp){
+            FriendCodeField(cloudText("添加好友码","Add friend code"),invite,normalized.length,{if(it.length<=64){invite=it;pasteFailed=false}},{ send() }){
+                val pasted=clipboard.getText()?.text?.let(::pastedFriendCode)
+                pasteFailed=pasted==null
+                if(pasted!=null)invite=pasted
+            }
+            if(pasteFailed)Text(cloudText("请复制一个完整的好友码。","Copy one complete friend code."),
+                style=MaterialTheme.typography.bodySmall,color=colors.error)
+            NativeAction(cloudText("发送邀请","Send invite"),{ send() },Modifier.fillMaxWidth(),enabled=canSend,primary=true,icon="plus")
         }
-        if(pasteFailed)Text(cloudText("请复制一个完整的好友码。","Copy one complete friend code."),
-            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
-        NativeAction(cloudText("发送邀请","Send invite"),{ send() },Modifier.fillMaxWidth(),enabled=canSend,primary=false,icon="plus")
     }
 }
 
@@ -754,44 +798,88 @@ private fun parseFriendToday(data: JSONObject): Long? {
     }
     val duration=today?.takeUnless { expanded }?.let { val d=formatDuration(it);cloudText("今日 $d","Today $d") }
     val description=listOfNotNull(summary,time,duration).joinToString("\n").ifEmpty{null}
-    Column(modifier.fillMaxWidth().then(if(dragging)Modifier.border(1.dp,colors.primary).background(colors.surfaceVariant).padding(horizontal=12.dp)else Modifier)){
-        NativeDisclosure(name,description,expanded,{expanded=it},
-            titleStyle=MaterialTheme.typography.titleMedium,
-            descriptionStyle=MaterialTheme.typography.bodySmall.copy(color=if(active)colors.primary else colors.onSurfaceVariant),
-            rowHeight=if(thumbnail==null)52.dp else if(largeType)64.dp else 80.dp,
-            rowPadding=if(thumbnail==null)8.dp else 12.dp,indicatorSize=16.dp,
-            trailing=thumbnail,
-            leading={
-                val peer=friend.villagePeer()
-                if(peer!=null) FriendHouse(peer,active)
-                else PixelGlyph("friends",Modifier.size(20.dp),colors.onSurfaceVariant)
-            }){
-            Column(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                if(revision!=null){
-                    NativeSeparator()
-                    if(error){
-                        Text(cloudText("暂时无法读取专注统计","Focus history is unavailable"),style=MaterialTheme.typography.bodySmall)
-                        NativeAction(cloudText("重试","Retry"),{retry++},Modifier.fillMaxWidth(),primary=false,icon="reset")
-                    }else{
-                        val data=history
-                        if(data==null)NativeBusy(Modifier.padding(8.dp).size(18.dp))else NativeFriendHistory(data)
+    val dark=colors.background.luminance()<.5f
+    val cardBg=when{
+        dragging->colors.surfaceVariant
+        active->colors.primary.copy(alpha=if(dark)0.10f else 0.05f)
+        else->if(dark)colors.surfaceContainer.copy(alpha=0.78f)else colors.background.copy(alpha=0.84f)
+    }
+    val cardBorder=when{
+        dragging->colors.primary
+        active->colors.primary.copy(alpha=0.48f)
+        else->colors.outlineVariant
+    }
+    Box(modifier.fillMaxWidth().padding(bottom=10.dp)){
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(cardBg)
+                .border(1.dp,cardBorder)
+                .drawWithContent{
+                    drawContent()
+                    if(active||dragging){
+                        drawRect(colors.primary,Offset.Zero,Size(3.dp.toPx(),size.height))
                     }
                 }
-                if(readOnly)Text(cloudText("Mutsumi Focus · 公开只读数据","Mutsumi Focus · public, read-only"),style=MaterialTheme.typography.bodySmall)
-                else NativeDisclosure(cloudText("对该好友可见","Visible to this friend"),expanded=sharingOpen,
-                    onExpandedChange={sharingOpen=it},rowHeight=44.dp){
-                    villageActions()
-                    CloudSharing(friend.optJSONObject("sharing")?:defaultSharing,enabled,onChange=changeSharing)
-                    NativeAction(cloudText("使用默认设置","Use defaults"),{changeSharing(null)},Modifier.fillMaxWidth(),enabled=enabled,primary=false)
-                }
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
-                    CompositionLocalProvider(LocalContentColor provides colors.error){
-                        FormalTextAction(cloudText("移除好友","Remove friend"),"close",remove,enabled=enabled)
+                .padding(horizontal=12.dp,vertical=2.dp),
+        ){
+            NativeDisclosure(name,description,expanded,{expanded=it},
+                titleStyle=MaterialTheme.typography.titleMedium,
+                descriptionStyle=MaterialTheme.typography.bodySmall.copy(color=if(active)colors.primary else colors.onSurfaceVariant),
+                rowHeight=if(thumbnail==null)58.dp else if(largeType)68.dp else 82.dp,
+                rowPadding=if(thumbnail==null)8.dp else 10.dp,indicatorSize=16.dp,
+                trailing=thumbnail,
+                leading={
+                    val peer=friend.villagePeer()
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .background(if(active)colors.primary.copy(alpha=if(dark)0.18f else 0.10f)else colors.surfaceContainerLow)
+                            .border(1.dp,if(active)colors.primary.copy(alpha=0.50f)else colors.outlineVariant),
+                        contentAlignment=Alignment.Center,
+                    ){
+                        if(peer!=null) FriendHouse(peer,active)
+                        else PixelGlyph("friends",Modifier.size(20.dp),colors.onSurfaceVariant)
+                    }
+                }){
+                Column(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                    if(revision!=null){
+                        NativeSeparator()
+                        if(error){
+                            NativeSheetCallout(cloudText("暂时无法读取专注统计","Focus history is unavailable"),icon="info",danger=true)
+                            NativeAction(cloudText("重试","Retry"),{retry++},Modifier.fillMaxWidth(),primary=false,icon="reset")
+                        }else{
+                            val data=history
+                            if(data==null)Row(Modifier.fillMaxWidth().padding(vertical=12.dp),horizontalArrangement=Arrangement.Center){NativeBusy(Modifier.size(18.dp))}
+                            else NativeFriendHistory(data)
+                        }
+                    }
+                    if(readOnly){
+                        NativeSheetCallout(cloudText("Mutsumi Focus · 公开只读数据","Mutsumi Focus · public, read-only"),icon="cloud")
+                    } else {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(if(dark)colors.background.copy(alpha=0.35f)else colors.surfaceContainerLow.copy(alpha=0.7f))
+                                .border(1.dp,colors.outlineVariant.copy(alpha=0.8f))
+                                .padding(horizontal=10.dp),
+                        ){
+                            NativeDisclosure(cloudText("对该好友可见","Visible to this friend"),expanded=sharingOpen,
+                                onExpandedChange={sharingOpen=it},rowHeight=44.dp){
+                                villageActions()
+                                CloudSharing(friend.optJSONObject("sharing")?:defaultSharing,enabled,onChange=changeSharing)
+                                NativeAction(cloudText("使用默认设置","Use defaults"),{changeSharing(null)},Modifier.fillMaxWidth().padding(bottom=8.dp),enabled=enabled,primary=false)
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
+                        CompositionLocalProvider(LocalContentColor provides colors.error){
+                            FormalTextAction(cloudText("移除好友","Remove friend"),"close",remove,enabled=enabled)
+                        }
                     }
                 }
             }
         }
-        if(!dragging)NativeSeparator()
     }
 }
 
@@ -903,20 +991,26 @@ private fun parseFriendCalendar(data:JSONObject):FriendCalendar{
 }
 
 @Composable private fun NativeFriendHistory(data:FriendCalendar){
+    val colors=MaterialTheme.colorScheme
+    val dark=colors.background.luminance()<.5f
+    val context=LocalContext.current
+    val english=LocalNativeUi.current.language=="en"
     val today=data.today
     val earliest=data.earliest
     var total by rememberSaveable{mutableStateOf(false)}
+    var selectedText by rememberSaveable(today.toString(),earliest?.toString()){mutableStateOf(today.toString())}
+    var band by remember(today.toString(),earliest?.toString()){mutableStateOf<Int?>(null)}
     val duration=if(total)data.total else data.todayDuration
     val options=listOf(false to cloudText("今日","Today"),true to cloudText("总计","Total"))
     val summary:@Composable ()->Unit={
-        Column {
+        Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
             Text(if(total)cloudText("累计专注","Total focus")else cloudText("今日专注","Today's focus"),
-                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(duration?.let{formatDuration(it)}?:cloudText("暂不可用","Unavailable"),style=MaterialTheme.typography.titleMedium)
+                style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+            Text(duration?.let{formatDuration(it)}?:cloudText("暂不可用","Unavailable"),style=MaterialTheme.typography.titleMedium,color=colors.onBackground)
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if(maxWidth<288.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale>=1.35f) {
+        if(maxWidth<288.dp || LocalDensity.current.fontScale>=1.35f) {
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 summary()
                 NativeSegments(options,total,{total=it})
@@ -928,39 +1022,215 @@ private fun parseFriendCalendar(data:JSONObject):FriendCalendar{
         }
     }
     if(earliest==null){
-        Text(cloudText("暂无专注记录","No focus history"),style=MaterialTheme.typography.bodyMedium)
+        Text(cloudText("暂无专注记录","No focus history"),style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
         return
     }
-    // One shared day already fits in the summary. A single coloured pixel
-    // inside an otherwise empty seven-row graph adds no information.
+    val selectedDate=runCatching{LocalDate.parse(selectedText)}.getOrDefault(today).coerceIn(earliest,today)
+    val dayFormat=remember(english){
+        DateTimeFormatter.ofPattern(
+            if(english)"MMM d · EEE" else "M月d日 · EEE",
+            if(english)Locale.ENGLISH else Locale.SIMPLIFIED_CHINESE,
+        )
+    }
+    val selectedDuration=data.days[selectedDate] ?: 0L.takeIf{data.complete}
+    val selectedDateLabel=selectedDate.format(dayFormat) + if(selectedDate==today) cloudText(" · 今天"," · Today") else ""
+    val selectedDurationLabel=when{
+        selectedDuration==null->cloudText("未提供数据","No shared data")
+        selectedDuration==0L->cloudText("0 分钟","0 min")
+        else->formatDuration(selectedDuration)
+    }
+
+    // One shared day already fits cleanly in the selected-day readout card.
     if (earliest == today) {
-        Text(today.toString(), style=MaterialTheme.typography.bodySmall,
-            color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(if(dark)colors.background.copy(alpha=0.35f)else colors.surfaceContainerLow.copy(alpha=0.75f))
+                .border(1.dp,colors.outlineVariant)
+                .padding(horizontal=10.dp,vertical=8.dp),
+        ){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                Text(selectedDateLabel,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                Text(selectedDurationLabel,style=MaterialTheme.typography.labelLarge,color=if((selectedDuration?:0L)>0L)colors.primary else colors.onSurfaceVariant)
+            }
+        }
         return
     }
+
     val start=earliest.minusDays((earliest.dayOfWeek.value-1).toLong())
     val count=(ChronoUnit.DAYS.between(start,today)/7+1).toInt()
     val complete=data.complete
-    val list=rememberLazyListState(initialFirstVisibleItemIndex=count-1)
+    val list=rememberLazyListState(initialFirstVisibleItemIndex=(count-1).coerceAtLeast(0))
+    val scope=rememberCoroutineScope()
     val palette=nativeFocusHeatmapColors()
     val title=cloudText("专注热力图","Focus heatmap")
-    Text("$earliest – $today",style=MaterialTheme.typography.bodySmall)
-    LazyRow(Modifier.fillMaxWidth().height(81.dp).semantics{contentDescription=title},state=list,horizontalArrangement=Arrangement.spacedBy(3.dp)){
-        items(count){column->
-            Canvas(Modifier.size(9.dp,81.dp)){
-                val edge=9.dp.toPx()
-                for(row in 0..6){
-                    val date=start.plusDays(column*7L+row)
-                    if(date<earliest||date>today)continue
-                    val duration=data.days[date]
-                    val origin=Offset(0f,row*12.dp.toPx())
-                    if(duration!=null||complete)drawFocusHeatmapCell(palette,heatmapBand(duration?:0L),origin,edge)
+    val ink=colors.onSurface
+    val muted=colors.onSurfaceVariant
+    val todayMark=colors.primary
+
+    fun selectDay(next:LocalDate,scrollIfNeeded:Boolean=false){
+        val clamped=next.coerceIn(earliest,today)
+        selectedText=clamped.toString()
+        NativeTactileAudio.tick(context,1220f)
+        if(scrollIfNeeded){
+            val col=(ChronoUnit.DAYS.between(start,clamped)/7).toInt().coerceIn(0,count-1)
+            scope.launch{ list.animateScrollToItem(col) }
+        }
+    }
+
+    // Clickable day-inspection readout plate (aligned with main Statistics heatmap).
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(if(dark)colors.background.copy(alpha=0.40f)else colors.surfaceContainerLow.copy(alpha=0.80f))
+            .border(1.dp,colors.outlineVariant)
+            .padding(horizontal=6.dp,vertical=4.dp),
+    ){
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            NativeIconAction(
+                cloudText("前一天","Previous day"),
+                "chevron",
+                { selectDay(selectedDate.minusDays(1),scrollIfNeeded=true) },
+                Modifier.graphicsLayer{rotationZ=90f},
+                enabled=selectedDate>earliest,
+            )
+            Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(2.dp)){
+                Text(selectedDateLabel,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(
+                    selectedDurationLabel,
+                    style=MaterialTheme.typography.titleSmall,
+                    color=if((selectedDuration?:0L)>0L)colors.primary else colors.onSurfaceVariant,
+                    maxLines=1,
+                )
+            }
+            NativeIconAction(
+                cloudText("后一天","Next day"),
+                "chevron",
+                { selectDay(selectedDate.plusDays(1),scrollIfNeeded=true) },
+                Modifier.graphicsLayer{rotationZ=-90f},
+                enabled=selectedDate<today,
+            )
+            if(selectedDate!=today){
+                FormalTextAction(cloudText("今天","Today"),"",{ selectDay(today,scrollIfNeeded=true) })
+            }
+        }
+    }
+
+    val textMeasurer=rememberTextMeasurer()
+    val axisStyle=MaterialTheme.typography.labelSmall.copy(color=muted)
+    val weekdayChars=remember(english){
+        if(english)listOf("M","T","W","T","F","S","S") else listOf("一","二","三","四","五","六","日")
+    }
+    val cellSize=12.dp
+    val cellPitch=15.dp
+    val monthHeader=18.dp
+    val gridHeight=monthHeader + cellPitch * 7
+
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+        Column(
+            Modifier.padding(top=monthHeader).height(cellPitch*7),
+            verticalArrangement=Arrangement.SpaceBetween,
+            horizontalAlignment=Alignment.End,
+        ){
+            for(row in 0..6){
+                Box(Modifier.height(cellPitch),contentAlignment=Alignment.CenterEnd){
+                    if(row==0||row==2||row==4||row==6){
+                        Text(weekdayChars[row],style=MaterialTheme.typography.labelSmall,color=muted)
+                    }
+                }
+            }
+        }
+        LazyRow(
+            Modifier
+                .weight(1f)
+                .height(gridHeight)
+                .semantics{
+                    contentDescription=title
+                    stateDescription="$selectedDateLabel · $selectedDurationLabel"
+                },
+            state=list,
+            horizontalArrangement=Arrangement.spacedBy(0.dp),
+        ){
+            items(count){column->
+                val colStart=start.plusDays(column*7L)
+                val monthMark=remember(colStart,earliest,today,column){
+                    val firstDayInCol=(0..6).map{colStart.plusDays(it.toLong())}.firstOrNull{it in earliest..today && it.dayOfMonth==1}
+                    val nextColHasNewMonth=column==0 && (7..13).any{
+                        val d=colStart.plusDays(it.toLong())
+                        d in earliest..today && d.dayOfMonth==1
+                    }
+                    when{
+                        firstDayInCol!=null->firstDayInCol.monthValue
+                        column==0 && !nextColHasNewMonth->earliest.monthValue
+                        else->null
+                    }
+                }
+                val zhMonthSuffix=cloudText("月","")
+                val monthLabel=monthMark?.let{m->
+                    if(english)java.time.Month.of(m).getDisplayName(java.time.format.TextStyle.SHORT,Locale.ENGLISH)
+                    else "$m$zhMonthSuffix"
+                }
+                Canvas(
+                    Modifier
+                        .size(cellPitch,gridHeight)
+                        .pointerInput(column,start,earliest,today){
+                            val headerPx=monthHeader.toPx()
+                            val pitchPx=cellPitch.toPx()
+                            detectTapGestures{offset->
+                                if(offset.y<headerPx)return@detectTapGestures
+                                val row=((offset.y-headerPx)/pitchPx).toInt()
+                                if(row !in 0..6)return@detectTapGestures
+                                val tapped=start.plusDays(column*7L+row)
+                                if(tapped in earliest..today){
+                                    selectDay(tapped)
+                                }
+                            }
+                        },
+                ){
+                    val headerPx=monthHeader.toPx()
+                    val pitchPx=cellPitch.toPx()
+                    val side=cellSize.toPx()
+                    val pad=(pitchPx-side)/2f
+                    if(monthLabel!=null){
+                        val measured=textMeasurer.measure(monthLabel,axisStyle,softWrap=false,maxLines=1)
+                        drawText(measured,topLeft=Offset(pad,0f))
+                    }
+                    val selStroke=1.5.dp.toPx()
+                    val selInset=1.2.dp.toPx()
+                    val tickH=1.8.dp.toPx()
+                    val tickW=4.dp.toPx()
+                    for(row in 0..6){
+                        val date=start.plusDays(column*7L+row)
+                        if(date<earliest||date>today)continue
+                        val dayDuration=data.days[date]
+                        val origin=Offset(pad,headerPx+row*pitchPx+pad)
+                        if(dayDuration!=null||complete){
+                            val actual=heatmapBand(dayDuration?:0L)
+                            val alpha=if(band==null||band==actual)1f else 0.18f
+                            drawFocusHeatmapCell(palette,actual,origin,side,alpha)
+                        }else{
+                            val alpha=if(band==null)0.40f else 0.12f
+                            drawRect(muted.copy(alpha=alpha),origin,Size(side,side),style=Stroke(0.75.dp.toPx()))
+                        }
+                        if(date==selectedDate){
+                            val edge=side+selInset*2f
+                            drawRect(ink,origin-Offset(selInset,selInset),Size(edge,edge),style=Stroke(selStroke))
+                        }
+                        if(date==today){
+                            drawRect(todayMark,Offset(origin.x+(side-tickW)/2f,headerPx+(row+1)*pitchPx-tickH),Size(tickW,tickH))
+                        }
+                    }
                 }
             }
         }
     }
-    NativeFocusHeatmapLegend(palette)
-    if(data.hasMissing)Text(cloudText("留白日期未提供数据","Blank dates have no shared data"),style=MaterialTheme.typography.bodySmall)
+    NativeFocusHeatmapLegend(palette,band,{value->band=if(band==value)null else value})
+    Text(
+        if(data.hasMissing)cloudText("点击日期查看当日时长 · 虚框日期未提供数据","Tap a day for its duration · Outlined days have no shared data")
+        else cloudText("点击任意日期可查看当日专注时长 · $earliest – $today","Tap any day for its focus duration · $earliest – $today"),
+        style=MaterialTheme.typography.bodySmall,
+        color=colors.onSurfaceVariant,
+    )
 }
 
 /** Square code entry with its own paste action and an 18-character count. */

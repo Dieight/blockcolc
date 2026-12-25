@@ -100,7 +100,7 @@ import com.blockcolc.world.importing.NativeLitematicLimits
             Modifier.fillMaxWidth(),pending=request.busy,enabled=renameValue.text.isNotBlank()&&!s.busy)
     }
     NativeSheet(deleting,{ui.text("从蓝图库删除？")},{deleting=null},!request.busy){id->
-        Text(ui.text("不会改变使用这份蓝图创建的已有大型任务。"),style=MaterialTheme.typography.bodySmall)
+        NativeSheetCallout(ui.text("不会改变使用这份蓝图创建的已有大型任务。"),icon="trash",danger=true)
         NativeRequestError(request)
         NativeAction(ui.text("删除蓝图"),{request.submit{runtime.dispatch(WorkspaceMutation.DeleteBlueprint(id),it)}},Modifier.fillMaxWidth(),pending=request.busy,enabled=!s.busy,danger=true)
     }

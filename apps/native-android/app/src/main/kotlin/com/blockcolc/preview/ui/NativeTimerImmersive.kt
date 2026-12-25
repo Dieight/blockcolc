@@ -118,7 +118,11 @@ import kotlinx.coroutines.launch
                         else -> FormalFocusFace(
                             stretch = true,
                             context = {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(
+                                    Modifier.padding(horizontal = 44.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
                                     NativeDateCountdown(countdown, now)
                                     if (waitingHabit != null) {
                                         val banked = s.workspace?.projects?.find { it.id == waitingHabit.id }?.habitApplied ?: 0

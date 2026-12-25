@@ -124,23 +124,11 @@ internal class CloudSyncEngine(
         val rawChanges = if (strategy == "cloud" || reset) emptyList() else {
             CloudWorkspace.changes(encoded.entries, previous?.hashes.orEmpty())
         }
-        // In shared-focus mode, active focus mutations route through /v1/focus/command.
-        // Only idle DeleteMonument(purgeHistory=true) deletions of focusHistory/* or
-        // progressReports/* alongside a project/habitBuilding change travel in sync/commit.
-        val isIdleMonumentPurge = sharedFocus &&
-            currentView().sharedFocus?.isActivePlan != true &&
-            rawChanges.any { c ->
-                val k = c.getString("key")
-                k.startsWith("projects/") || k.startsWith("habitBuildings/")
-            } &&
-            rawChanges.all { c ->
-                val k = c.getString("key")
-                CloudWorkspace.packageOf(k) != "focus" ||
-                    ((k.startsWith("focusHistory/") || k.startsWith("progressReports/")) && c.isNull("canonical"))
-            }
-        val changes = if (sharedFocus && !isIdleMonumentPurge) {
-            rawChanges.filter { CloudWorkspace.packageOf(it.getString("key")) != "focus" }
-        } else rawChanges
+        val changes = filterSharedFocusChanges(
+            rawChanges = rawChanges,
+            sharedFocus = sharedFocus,
+            hasActivePlan = currentView().sharedFocus?.isActivePlan == true,
+        )
         var preserveLocal = reset || strategy == "cloud"
         var remote: JSONObject
         if (strategy == "local" && status.getLong("revision") != 0L) {
@@ -284,5 +272,38 @@ internal class CloudSyncEngine(
         refreshConstruction(login, baseline.epoch, local.database, profile || reset)
         if (profile && account?.optBoolean("friendsEnabled") == true) refreshFriends()
         return CloudResult.COMPLETE
+    }
+
+    companion object {
+        /** Filters outgoing sync/commit changes for shared-focus accounts.
+         * Active focus mutations route through /v1/focus/command, while idle
+         * DeleteMonument(purgeHistory=true) deletes focusHistory/<id> or
+         * progressReports/<id> and re-indexes surviving ordinals (!before.isNull). */
+        internal fun filterSharedFocusChanges(
+            rawChanges: List<JSONObject>,
+            sharedFocus: Boolean,
+            hasActivePlan: Boolean,
+        ): List<JSONObject> {
+            if (!sharedFocus) return rawChanges
+            val nonPlanFocus = rawChanges.filter {
+                val k = it.getString("key")
+                k.startsWith("focusHistory/") || k.startsWith("progressReports/")
+            }
+            val isIdleMonumentPurge = !hasActivePlan &&
+                rawChanges.any { c ->
+                    val k = c.getString("key")
+                    k.startsWith("projects/") || k.startsWith("habitBuildings/")
+                } &&
+                nonPlanFocus.any { it.isNull("canonical") } &&
+                nonPlanFocus.all { !it.isNull("before") }
+            return if (isIdleMonumentPurge) {
+                rawChanges.filter {
+                    val k = it.getString("key")
+                    CloudWorkspace.packageOf(k) != "focus" || k.startsWith("focusHistory/") || k.startsWith("progressReports/")
+                }
+            } else {
+                rawChanges.filter { CloudWorkspace.packageOf(it.getString("key")) != "focus" }
+            }
+        }
     }
 }

@@ -195,7 +195,7 @@ private fun DrawScope.lightning(width:Float,strike:PanelLightning,ageMs:Double,b
                     paperTopSnowEaves(width, height, weather.visualPrecipitationIntensity, dark)
                 }
                 // Sparse, calm snowflakes fading gently over the lower workbench.
-                val limit = if (reducedMotion) 8 else min(24, current.flakes.size)
+                val limit = min(if (reducedMotion) 8 else 24, current.flakes.size)
                 for (i in 0 until limit) {
                     val flake = current.flakes[i]
                     val yFade = (1f - (flake.y.toFloat() / height) * 0.65f).coerceIn(0.18f, 1f)

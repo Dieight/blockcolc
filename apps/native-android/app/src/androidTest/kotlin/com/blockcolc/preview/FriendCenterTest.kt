@@ -333,4 +333,67 @@ class FriendCenterTest {
         compose.onNodeWithText("Show friends in world").performScrollTo().assertIsOn()
         photo("english-settings")
     }
+
+    @Test fun friendHistoryHeatmapSupportsDaySelectionAndInspection() {
+        val resources = UiResources.load()
+        val now = Instant.now()
+        val reading = row("ink", "小满", true, false).put("currentName", "编译原理")
+            .put("startedAt", now.minusSeconds(600).toString()).put("endsAt", now.plusSeconds(1200).toString())
+            .put("historyRevision", "multi-day").put("todayActualFocusMs", 5_400_000L)
+        val days = JSONArray()
+        val end = java.time.LocalDate.of(2026, 12, 25)
+        for (offset in 35 downTo 0) {
+            val d = end.minusDays(offset.toLong())
+            val ms = when (offset) {
+                0 -> 5_400_000L // 1 小时 30 分钟
+                1 -> 2_700_000L // 45 分钟
+                2 -> 0L
+                3 -> 7_200_000L // 2 小时
+                else -> if (offset % 3 == 0) 0L else ((offset % 4) + 1) * 1_800_000L
+            }
+            days.put(JSONObject().put("date", d.toString()).put("actualFocusMs", ms))
+        }
+        val history = JSONObject().put("today", end.toString()).put("complete", true).put("days", days)
+        val state = CloudView(ready = true, account = account(), friends = listOf(reading))
+        compose.setContent {
+            NativeTheme(ClientPreferences(language = "zh-CN", themeMode = "light", fontStyle = "pixel"), resources, reduceMotion = true) {
+                Box(Modifier.fillMaxSize())
+                CompositionLocalProvider(LocalFriendTarget provides "ink") {
+                    NativeSheet(Unit, { "好友" }, {}, initiallyExpanded = true, contentSpacing = androidx.compose.ui.unit.Dp(0f)) {
+                        NativeFriendDirectory(
+                            view = state,
+                            now = now.toEpochMilli(),
+                            loadThumbnail = { error("no thumbnail grant") },
+                            loadHistory = { check(it == "ink"); history },
+                            grantThumbnail = { _, _ -> false },
+                            onOrder = {},
+                            onHouses = {},
+                            onSharing = { _, _ -> },
+                            onRemove = {},
+                            refresh = {},
+                            invitations = {},
+                            privacy = {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithContentDescription("专注热力图").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("专注热力图").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("12月25日", substring = true).assertIsDisplayed()
+        photo("heatmap-today")
+        compose.onNodeWithContentDescription("前一天").performScrollTo().performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("12月24日", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("45 分钟").assertIsDisplayed()
+        compose.onNodeWithText("今天").assertIsDisplayed()
+        photo("heatmap-prev-day")
+        compose.onNodeWithText("今天").performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("12月25日", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
 }
