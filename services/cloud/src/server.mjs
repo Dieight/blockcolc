@@ -50,7 +50,7 @@ export function createCloudHandler(store,{onError=()=>{},weather=null,sandboxSyn
         }
         throw new ApiError(405,'METHOD_NOT_ALLOWED');
       }
-      const session=store.authenticate(header.slice(7),{touch:path!==durationPath&&path!=='/v1/sync/head'&&path!=='/v1/weather/token'});limit('user:'+session.user,240,60000);
+      const session=store.authenticate(header.slice(7),{touch:path!==durationPath&&path!=='/v1/sync/head'&&path!=='/v1/weather/token'&&path!=='/v1/focus/current'&&path!=='/v1/focus/events'});limit('user:'+session.user,240,60000);
       if((path==='/v1/workspace'||path.startsWith('/v1/workspace/')||path==='/v1/backup/restore') &&
           req.headers['x-blockcolc-focus-credits']!=='1' && store.integrations.hasSettledFocus(session.user)){
         throw new ApiError(409,'CLIENT_UPDATE_REQUIRED');
@@ -58,7 +58,7 @@ export function createCloudHandler(store,{onError=()=>{},weather=null,sandboxSyn
       const settlements=req.headers['x-blockcolc-settlement']==='1';
       const advertiseSandbox=settlements&&req.headers['x-blockcolc-sandbox']==='2';
       const sandbox=advertiseSandbox&&sandboxSyncEnabled;
-      const syncOptions={sandbox,advertiseSandbox};
+      const syncOptions={sandbox,advertiseSandbox,sharedFocus:req.headers['x-blockcolc-shared-focus']==='1'};
       const workspaceData=path==='/v1/workspace'||path.startsWith('/v1/workspace/')||
         path==='/v1/sync/pull'||path==='/v1/sync/commit'||path==='/v1/backup/restore';
       const checkReader=()=>{
@@ -87,6 +87,23 @@ export function createCloudHandler(store,{onError=()=>{},weather=null,sandboxSyn
       else if(req.method==='POST'&&path==='/v1/logout'){store.logout(session);result={ok:true};}
       else if(req.method==='GET'&&path==='/v1/devices')result={devices:store.devices(session)};
       else if(req.method==='POST'&&path==='/v1/devices/revoke'){store.revokeDevice(session,(await authorizedJson()).id);result={ok:true};}
+      else if(req.method==='GET'&&path==='/v1/focus/current')result=store.sharedFocus.current(session);
+      else if(req.method==='GET'&&path==='/v1/focus/events'){
+        fail(syncOptions.sharedFocus,'SHARED_FOCUS_REQUIRED',409);
+        store.sharedFocus.openEventStream(session,req,res);
+        return;
+      }
+      else if(req.method==='POST'&&path==='/v1/focus/enable'){
+        fail(syncOptions.sharedFocus,'SHARED_FOCUS_REQUIRED',409);
+        result=store.sharedFocus.enable(session,await authorizedJson(4096));
+      }
+      else if(req.method==='POST'&&path==='/v1/focus/disable'){
+        fail(syncOptions.sharedFocus,'SHARED_FOCUS_REQUIRED',409);
+        result=store.sharedFocus.disable(session,await authorizedJson(4096));
+      }
+      else if(req.method==='POST'&&path==='/v1/focus/command')result=store.sharedFocus.command(session,await authorizedJson(65536));
+      else if(req.method==='POST'&&path==='/v1/focus/receipts')result=store.sharedFocus.receipts(session,await authorizedJson(16384));
+      else if(req.method==='POST'&&path==='/v1/focus/reconcile')result=store.sharedFocus.reconcile(session,await authorizedJson(512*1024));
       else if(req.method==='GET'&&path==='/v1/sync/head')result=store.sync.head(session,syncOptions);
       else if(req.method==='POST'&&path==='/v1/sync/pull')result=store.sync.pull(session,await authorizedJson(4096),syncOptions);
       else if(req.method==='POST'&&path==='/v1/sync/commit'){
@@ -114,7 +131,7 @@ export function createCloudHandler(store,{onError=()=>{},weather=null,sandboxSyn
         else if(req.method==='GET'){sendWire(store.asset(session.user,key),200,true);return;}
         else throw new ApiError(405,'METHOD_NOT_ALLOWED');
       }else if(req.method==='POST'&&path==='/v1/backup/capture')result=store.capture(session.user);
-      else if(req.method==='POST'&&path==='/v1/backup/restore')result=store.restore(session,await authorizedJson(),{settlements,sandbox});
+      else if(req.method==='POST'&&path==='/v1/backup/restore')result=store.restore(session,await authorizedJson(),{settlements,...syncOptions});
       else if(req.method==='GET'&&path==='/v1/blueprints/submissions')result=store.submissions.list(session.user);
       else if(req.method==='POST'&&path==='/v1/blueprints/submissions'){
         limit('blueprints:'+session.user,12,3600000);

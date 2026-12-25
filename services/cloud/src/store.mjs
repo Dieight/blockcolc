@@ -13,6 +13,7 @@ import { Villages } from './villages.mjs';
 import { installDurationConstruction } from './duration-construction.mjs';
 import { FriendsStore } from './friends.mjs';
 import { Integrations } from './integrations.mjs';
+import { SharedFocus } from './shared-focus.mjs';
 import { SyncV2, focusEffect, focusEntry, hasOverlappingHistory } from './sync-v2.mjs';
 
 const DAY=86400000;
@@ -50,6 +51,7 @@ export class CloudStore {
     this.submissions=new BlueprintQueue(this.db,clock);
     this.integrations=new Integrations(this);
     this.sync=new SyncV2(this);
+    this.sharedFocus=new SharedFocus(this);
   }
   transaction(work){this.db.exec('BEGIN IMMEDIATE');try{const result=work();this.db.exec('COMMIT');return result;}catch(error){try{this.db.exec('ROLLBACK');}catch{}throw error;}}
   close(){this.db.close();}
@@ -80,7 +82,7 @@ export class CloudStore {
   assetStatus(s,keys){return this.assets.assetStatus(s,keys);}
 
   workspace(s,{sandbox=true}={}){const h=this.head(s.user);return {schema:1,epoch:h.epoch,revision:h.revision,entries:projectSandboxEntries(this.entries(s.user),sandbox),execution:{owner:h.owner,generation:h.execution},devices:this.devices(s),backup:this.backupInfo(s)};}
-  claim(s,{generation,takeover=false}){this.assertSession(s);return this.transaction(()=>{const h=this.head(s.user);fail(Number.isSafeInteger(generation)&&generation===h.execution,'EXECUTION_CHANGED',409);
+  claim(s,{generation,takeover=false}){this.assertSession(s);return this.transaction(()=>{this.sharedFocus.requireLegacy(s.user);const h=this.head(s.user);fail(Number.isSafeInteger(generation)&&generation===h.execution,'EXECUTION_CHANGED',409);
     fail(h.owner==null||h.owner===s.device||takeover===true,'EXECUTING_ELSEWHERE',409);
     if(h.owner!==s.device){
       this.db.prepare('UPDATE heads SET owner=?,execution=execution+1,changed=? WHERE user=?').run(s.device,this.clock(),s.user);
@@ -88,14 +90,15 @@ export class CloudStore {
       if(!this.integrations.externalBusy(s.user))this.db.prepare('DELETE FROM presence WHERE user=?').run(s.user);
     }
     const actual=this.head(s.user);return {owner:actual.owner,generation:actual.execution};});}
-  release(s,{generation}){this.assertSession(s);return this.transaction(()=>{const h=this.head(s.user);fail(h.owner===s.device&&h.execution===generation,'EXECUTION_CHANGED',409);
+  release(s,{generation}){this.assertSession(s);return this.transaction(()=>{this.sharedFocus.requireLegacy(s.user);const h=this.head(s.user);fail(h.owner===s.device&&h.execution===generation,'EXECUTION_CHANGED',409);
     this.db.prepare('UPDATE heads SET owner=NULL,execution=execution+1,changed=? WHERE user=?').run(this.clock(),s.user);
     this.integrations.forgetNativeReservations(s.user);
     if(!this.integrations.externalBusy(s.user))this.db.prepare('DELETE FROM presence WHERE user=?').run(s.user);
     return {owner:null,generation:h.execution+1};});}
-  commit(s,input,{protocol2=false,sandbox=true,advertiseSandbox=false}={}){this.assertSession(s);fail(input&&typeof input.requestId==='string'&&/^[a-zA-Z0-9_:-]{8,128}$/.test(input.requestId));
+  commit(s,input,{protocol2=false,sandbox=true,advertiseSandbox=false,sharedFocus=false}={}){this.assertSession(s);fail(input&&typeof input.requestId==='string'&&/^[a-zA-Z0-9_:-]{8,128}$/.test(input.requestId));
     fail(Array.isArray(input.changes)&&input.changes.length<=100000);const requestSha=sha(canonical(input));
     return this.transaction(()=>{
+      this.sharedFocus.checkCommit(s.user,sharedFocus&&protocol2,input.changes);
       const response=result=>protocol2?{...result,winners:projectSandboxEntries(result.winners??{},sandbox),
         state:this.sync.pull(s,{epoch:input.knownEpoch,known:input.known??{}},{sandbox,advertiseSandbox})}:result;
       const replay=this.db.prepare('SELECT request_sha,result FROM receipts WHERE user=? AND id=?').get(s.user,input.requestId);
@@ -117,7 +120,8 @@ export class CloudStore {
           ? {...change,canonical:mergeLegacySandbox(raw,change.canonical)} : change);
       }
       if(conflicts.length&&!protocol2)throw new ApiError(409,'SYNC_CONFLICT',{keys:conflicts});
-      let protectedChange=accepted.some(c=>focusEntry(c.key))||conflicts.some(focusEntry);
+      const isShared=!!this.sharedFocus.account(s.user);
+      let protectedChange=!isShared&&(accepted.some(c=>focusEntry(c.key))||conflicts.some(focusEntry));
       let canAcquire=protocol2&&protectedChange&&h.owner==null&&!this.sync.locked(s.user);
       let changes=accepted;
       if(protocol2&&protectedChange&&(conflicts.some(focusEffect)||h.owner!==s.device&&!canAcquire||input.execution!==h.execution||
@@ -162,13 +166,16 @@ export class CloudStore {
       return response(result);
     });
   }
-  replace(s,{revision,entries,requestId,execution},{sandbox=true}={}){this.assertSession(s);fail(Number.isSafeInteger(revision)&&entries&&typeof entries==='object'&&!Array.isArray(entries));
+  replace(s,{revision,entries,requestId,execution},{sandbox=true,sharedFocus=false}={}){this.assertSession(s);fail(Number.isSafeInteger(revision)&&entries&&typeof entries==='object'&&!Array.isArray(entries));
     fail(typeof requestId==='string'&&/^[a-zA-Z0-9_:-]{8,128}$/.test(requestId));
     const keepExecution=execution!==undefined;
     const requestSha=sha(canonical(keepExecution?{revision,entries,requestId,execution}:{revision,entries,requestId}));
     // A deliberate whole-workspace choice gets a new epoch. No stale device
     // can silently reapply changes made against the discarded history.
-    return this.transaction(()=>{const replay=this.db.prepare('SELECT request_sha,result FROM receipts WHERE user=? AND id=?').get(s.user,requestId);
+    return this.transaction(()=>{
+      const shared=this.sharedFocus.account(s.user);
+      if(shared)fail(sharedFocus&&!keepExecution,'SHARED_FOCUS_REQUIRED',409);
+      const replay=this.db.prepare('SELECT request_sha,result FROM receipts WHERE user=? AND id=?').get(s.user,requestId);
       if(replay){
         fail(replay.request_sha===requestSha,'REQUEST_ID_REUSED',409);
         const stored=JSON.parse(replay.result);
@@ -188,6 +195,7 @@ export class CloudStore {
         if(merged!=null)entries={...entries,[worldSettingsKey]:merged};
       }
       this.workspaceValidation.validate(s.user,entries);
+      if(shared)this.sharedFocus.beforeReplace(s.user,old,entries);
       const oldKeys=Object.keys(old);
       this.db.prepare('DELETE FROM sync_entries WHERE user=?').run(s.user);
       for(const [key,value]of Object.entries(entries))this.db.prepare('INSERT INTO sync_entries VALUES(?,?,?,?)').run(s.user,key,value,sha(value));
@@ -198,7 +206,9 @@ export class CloudStore {
       this.db.prepare('DELETE FROM receipts WHERE user=? AND created<?').run(s.user,this.clock()-30*DAY);
       const result=this.workspace(s,{sandbox});
       const {entries:_omitted,...meta}=result;
-      this.db.prepare('INSERT INTO receipts VALUES(?,?,?,?,?)').run(s.user,requestId,requestSha,canonical({compactReplace:true,...meta}),this.clock());return result;});
+      this.db.prepare('INSERT INTO receipts VALUES(?,?,?,?,?)').run(s.user,requestId,requestSha,canonical({compactReplace:true,...meta}),this.clock());
+      if(shared)this.sharedFocus.notify(s.user);
+      return result;});
   }
 
   backupInfo(s){return this.backups.backupInfo(s);}

@@ -11,6 +11,8 @@ import com.blockcolc.cloud.CloudSession
 import com.blockcolc.cloud.CloudSessionStorage
 import com.blockcolc.cloud.CloudTransport
 import com.blockcolc.domain.StrictJson
+import com.blockcolc.presentation.FocusDecision
+import com.blockcolc.presentation.ReportDraft
 import org.json.JSONObject
 import java.io.File
 import java.net.SocketTimeoutException
@@ -22,7 +24,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLException
 
-internal enum class CloudAction { SYNC, USE_CLOUD, REPLACE_CLOUD, TAKEOVER, BACKUP, RESTORE, REVOKE_DEVICE }
+internal enum class CloudAction { SYNC, USE_CLOUD, REPLACE_CLOUD, TAKEOVER, BACKUP, RESTORE, REVOKE_DEVICE, ENABLE_SHARED_FOCUS, DISABLE_SHARED_FOCUS, RECONCILE_OFFLINE }
 internal enum class CloudResult { WORKING, COMPLETE, NEEDS_CHOICE, RETRY_PENDING, FAILED }
 internal data class CloudReceipt(val action: CloudAction, val result: CloudResult, val error: String? = null)
 
@@ -49,6 +51,13 @@ internal data class CloudView(
     val showFriendHouses: Boolean = true,
     val sandboxLocalOnly: Boolean = false,
     val sandboxConflict: Boolean = false,
+    val sharedFocusEnabled: Boolean = false,
+    val sharedFocus: SharedFocusSnapshot? = null,
+    val sharedFocusError: String? = null,
+    val sharedFocusOfflineStoppedPlanId: String? = null,
+    val offlinePendingCount: Int = 0,
+    val offlineRunning: OfflineFocusRecord? = null,
+    val focusConflicts: List<OfflineFocusConflict> = emptyList(),
 ) {
     val busy get() = requestBusy || receipt?.result == CloudResult.WORKING
     val syncIssue get() = syncRetry.visibleError
@@ -85,6 +94,7 @@ internal class NativeCloudController private constructor(
     private val device by lazy {
         prefs.getString("id", null) ?: UUID.randomUUID().toString().also { check(prefs.edit().putString("id", it).commit()) }
     }
+    internal val deviceId: String get() = device
     private val listeners = CopyOnWriteArrayList<(CloudView) -> Unit>()
     private val viewGate = Any()
     @Volatile private var value = CloudView()
@@ -140,6 +150,28 @@ internal class NativeCloudController private constructor(
         read = { transport.text("/v1/duration-construction", "GET", it.token, null, 8000, 65536) },
         view = { value },
         publish = ::publish,
+    )
+    private val sharedFocus = SharedFocusCoordinator(
+        context = context,
+        runtime = runtime,
+        transport = transport,
+        worker = worker,
+        serverClock = serverClock,
+        api = ::api,
+        currentSession = { session },
+        currentView = { value },
+        publish = ::publish,
+        triggerWorkspaceSync = {
+            worker.execute {
+                if (session != null && !value.working(CloudAction.SYNC)) {
+                    perform(false, synchronizing = true) { syncEngine.sync(profile = false) }
+                }
+            }
+        },
+        ioAllowed = { runtime.cloudIoAllowed(isolatedTransport) },
+        directory = directory,
+        deviceId = { device },
+        isolated = isolatedTransport,
     )
     private val syncEngine = CloudSyncEngine(
         progress = progress,
@@ -240,7 +272,12 @@ internal class NativeCloudController private constructor(
             try {
                 session = storage.read()
                 loaded = true
-                if (session != null) serverClock.load()
+                if (session != null) {
+                    serverClock.load()
+                    val cachedShared = prefs.getBoolean("shared-focus-enabled", false)
+                    sharedFocus.loadOfflineState()
+                    if (cachedShared) publish { it.copy(sharedFocusEnabled = true) }
+                }
                 if (session == null) runtime.cloudPermission(owned = true, bound = false).get()
                 publish { current ->
                     current.copy(
@@ -250,7 +287,18 @@ internal class NativeCloudController private constructor(
                         },
                     )
                 }
-                if (session != null && syncOnOpen) perform(synchronizing = true) { syncEngine.sync() }
+                if (session != null && syncOnOpen) {
+                    // Cold-start fast path: read /v1/focus/current first so the live countdown renders
+                    // immediately without waiting for workspace deltas or blueprint downloads.
+                    if (prefs.getBoolean("shared-focus-enabled", false)) {
+                        sharedFocus.fetchCurrentSilent()
+                        if (foreground) sharedFocus.openStreamIfNeeded()
+                    }
+                    perform(synchronizing = true) {
+                        syncEngine.sync()
+                        if (value.sharedFocusEnabled) sharedFocus.reconcileIfNeeded()
+                    }
+                }
             } catch (error: Exception) {
                 if (!loaded) synchronized(this@NativeCloudController) { started = false }
                 failure(error, synchronizing = true)
@@ -296,6 +344,7 @@ internal class NativeCloudController private constructor(
     fun foreground(active: Boolean) {
         val previous = foreground
         foreground = active
+        sharedFocus.setForeground(active)
         if (active == previous || !started) return
         worker.execute {
             if (!foreground) scheduleNextPoll()
@@ -337,7 +386,14 @@ internal class NativeCloudController private constructor(
             known.optLong("revision") == head.optLong("revision") &&
             syncEngine.packageHeads(known) == syncEngine.packageHeads(head) &&
             known.getJSONObject("execution").optLong("generation") == head.getJSONObject("execution").optLong("generation") &&
-            known.optBoolean("focusLocked") == head.optBoolean("focusLocked")
+            known.optBoolean("focusLocked") == head.optBoolean("focusLocked") &&
+            known.optInt("sharedFocusVersion", 0) == head.optInt("sharedFocusVersion", 0) &&
+            known.optLong("focusRevision", -1L) == head.optLong("focusRevision", -1L)
+        if (head.optInt("sharedFocusVersion", 0) == 1) {
+            if (!same || sharedFocus.snapshot() == null) sharedFocus.fetchCurrentSilent()
+            sharedFocus.openStreamIfNeeded()
+            sharedFocus.reconcileIfNeeded()
+        }
         if (same && localChanges.get() == acknowledgedChanges) {
             remoteHead = head
             if (value.syncRetry.failures > 0) publish { current ->
@@ -503,6 +559,8 @@ internal class NativeCloudController private constructor(
 
     private fun resetSyncState() {
         construction.invalidate()
+        sharedFocus.reset()
+        prefs.edit().remove("shared-focus-enabled").apply()
         execution = 0
         remoteHead = null
         serverClock.clear()
@@ -543,18 +601,154 @@ internal class NativeCloudController private constructor(
 
     private fun adoptHead(remote: JSONObject) {
         construction.adoptEpoch(remote.getString("epoch"))
+        val isShared = remote.optInt("sharedFocusVersion", 0) == 1
+        if (prefs.getBoolean("shared-focus-enabled", false) != isShared) {
+            prefs.edit().putBoolean("shared-focus-enabled", isShared).apply()
+        }
+        sharedFocus.onSharedFocusStatus(isShared)
         val control = remote.getJSONObject("execution")
         val owner = control.opt("owner") as? String
-        val owned = owner == session?.device
+        val owned = !isShared && owner == session?.device
         val editable = owned
-        if (remoteHead == null || editable != focusEditable || control.getLong("generation") != execution) {
-            runtime.cloudPermission(editable).get()
+        if (isShared) {
+            val prevRev = remoteHead?.optLong("focusRevision", -1L) ?: -1L
+            val nextRev = remote.optLong("focusRevision", -1L)
+            val origin = sharedFocus.snapshot()?.isOrigin(device) == true
+            val offlineRunning = value.offlineRunning != null
+            runtime.cloudPermission(
+                owned = false,
+                bound = true,
+                sharedFocus = true,
+                sharedOrigin = origin,
+                offlineTemporary = offlineRunning,
+            ).get()
+            if (sharedFocus.snapshot() == null || nextRev != prevRev) {
+                sharedFocus.fetchCurrentSilent()
+            }
+        } else if (remoteHead == null || editable != focusEditable || control.getLong("generation") != execution) {
+            runtime.cloudPermission(editable, bound = true, sharedFocus = false, sharedOrigin = false, offlineTemporary = false).get()
         }
         focusEditable = editable
         execution = control.getLong("generation")
-        publish { view -> view.copy(owner = owner, owned = owned, backup = remote.optJSONObject("backup"),
-            duration = view.duration?.takeIf { it.snapshot.epoch == remote.optString("epoch") && it.snapshot.account == session?.account }) }
+        publish { view ->
+            view.copy(
+                owner = owner,
+                owned = owned,
+                sharedFocusEnabled = isShared,
+                backup = remote.optJSONObject("backup"),
+                duration = view.duration?.takeIf { it.snapshot.epoch == remote.optString("epoch") && it.snapshot.account == session?.account },
+            )
+        }
     }
+
+    fun enableSharedFocus() = runAction(CloudAction.ENABLE_SHARED_FOCUS) {
+        val head = fetchHead()
+        val snap = SharedFocusSnapshot.parse(
+            api(
+                "focus/enable",
+                "POST",
+                JSONObject().put("epoch", head.getString("epoch")).put("revision", head.getLong("revision")),
+                10_000,
+            ),
+        )
+        prefs.edit().putBoolean("shared-focus-enabled", true).apply()
+        sharedFocus.applySnapshot(snap, fromEvent = false)
+        sharedFocus.openStreamIfNeeded()
+        syncEngine.sync(profile = false)
+    }
+
+    fun disableSharedFocus() = runAction(CloudAction.DISABLE_SHARED_FOCUS) {
+        val head = fetchHead()
+        api(
+            "focus/disable",
+            "POST",
+            JSONObject().put("epoch", head.getString("epoch")).put("revision", head.getLong("revision")),
+            10_000,
+        )
+        prefs.edit().putBoolean("shared-focus-enabled", false).apply()
+        sharedFocus.onSharedFocusStatus(false)
+        remoteHead = null
+        syncEngine.sync(profile = false)
+    }
+
+    fun retrySharedFocus() {
+        if (!started || session == null) return
+        worker.execute {
+            sharedFocus.fetchCurrentSilent()
+            sharedFocus.openStreamIfNeeded()
+            sharedFocus.reconcileIfNeeded()
+        }
+    }
+
+    fun resolveOfflineConflict(localId: String, choice: String) = runAction(CloudAction.RECONCILE_OFFLINE) {
+        sharedFocus.reconcileIfNeeded(mapOf(localId to choice))
+        syncEngine.sync(profile = false)
+    }
+
+    internal fun sharedFocusSnapshot(): SharedFocusSnapshot? = sharedFocus.snapshot()
+
+    internal fun sharedStart(
+        requestId: String,
+        spec: SharedStartSpec,
+        onResult: (SharedCommandOutcome) -> Unit,
+    ) = worker.execute {
+        val outcome = sharedFocus.sendStart(requestId, spec)
+        onResult(outcome)
+    }
+
+    internal fun sharedResume(
+        requestId: String,
+        automatic: Boolean,
+        onResult: (SharedCommandOutcome) -> Unit,
+    ) = worker.execute {
+        onResult(sharedFocus.sendResume(requestId, automatic))
+    }
+
+    internal fun sharedDecision(
+        requestId: String,
+        decision: FocusDecision,
+        onResult: (SharedCommandOutcome) -> Unit,
+    ) = worker.execute {
+        onResult(sharedFocus.sendDecision(requestId, decision))
+    }
+
+    internal fun sharedReport(
+        requestId: String,
+        draft: ReportDraft,
+        onResult: (SharedCommandOutcome) -> Unit,
+    ) = worker.execute {
+        onResult(sharedFocus.sendReport(requestId, draft))
+    }
+
+    internal fun sharedPartialHabitReport(
+        requestId: String,
+        habitProjectId: String,
+        rounds: Int,
+        onResult: (SharedCommandOutcome) -> Unit,
+    ) = worker.execute {
+        onResult(sharedFocus.sendPartialHabitReport(requestId, habitProjectId, rounds))
+    }
+
+    internal fun sharedLifecycle(foreground: Boolean, reason: String) = worker.execute {
+        sharedFocus.sendLifecycle(foreground, reason)
+    }
+
+    internal fun startOfflineTemporary(spec: SharedStartSpec, projectTitle: String?, taskTitle: String?, startedAt: Long) =
+        sharedFocus.startOfflineTemporaryRecord(spec, projectTitle, taskTitle, startedAt)
+
+    internal fun finishOfflineTemporary(
+        status: String,
+        endedAt: Long,
+        interruptionCategory: String? = null,
+        interruptionNote: String? = null,
+        nextStep: String? = null,
+        reportJson: String? = null,
+    ) = sharedFocus.finishOfflineTemporaryRecord(status, endedAt, interruptionCategory, interruptionNote, nextStep, reportJson)
+
+    internal fun attachOfflineReport(reportJson: String, nextStep: String?) =
+        sharedFocus.attachOfflineReport(reportJson, nextStep)
+
+    internal fun onSharedDeadlineReached(done: () -> Unit) = sharedFocus.onDeadlineReached(done)
 
     fun takeover() = runAction(CloudAction.TAKEOVER) {
         val head = fetchHead()
@@ -666,6 +860,7 @@ internal class NativeCloudController private constructor(
         check(BuildConfig.NATIVE_DIAGNOSTICS)
         synchronized(this) {
             started = false
+            sharedFocus.reset()
             worker.shutdownNow()
             social.shutdownNow()
             construction.shutdownNow()

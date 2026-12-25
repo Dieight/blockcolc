@@ -182,3 +182,24 @@ test('countdown data in a live workspace or its daily backup requires a compatib
     assert.equal(f.check(currentRelease).status, 0);
   } finally { db.close(); }
 });
+
+test('shared-focus accounts require a rollback target declaring sharedFocus: 1', async t => {
+  const f = fixture(t);
+  const store = new CloudStore(f.dir);
+  try {
+    const formats = join(f.previous, 'src/workspace-formats.json');
+    writeFileSync(formats, JSON.stringify({ supportedMigrations:[0,2,3], settlementExtensions:1, durationConstruction:1, settlementSandbox:2, countdown:1 }));
+    const login = await store.register({ username:'shared', password:'fictional-local-login', name:'S',
+      deviceId:'rollback-device-04', deviceName:'Phone', timeZone:'UTC' });
+    const s = store.authenticate(login.token);
+    const base = createInitialState('UTC');
+    store.replace(s, { revision:0, entries:splitDomain(base).entries, requestId:'init-shared-01' });
+    assert.equal(f.check().status, 0);
+    const head = store.sync.head(s);
+    store.sharedFocus.enable(s, { epoch: head.epoch, revision: head.revision });
+    assert.match(f.check().stderr, /shared-focus/);
+    assert.equal(f.check(currentRelease).status, 0);
+    writeFileSync(formats, JSON.stringify({ supportedMigrations:[0,2,3], settlementExtensions:1, durationConstruction:1, settlementSandbox:2, countdown:1, sharedFocus:1 }));
+    assert.equal(f.check().status, 0);
+  } finally { store.close(); }
+});

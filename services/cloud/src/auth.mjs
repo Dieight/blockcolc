@@ -64,6 +64,7 @@ export class AuthStore {
       this.store.integrations.forgetNativeReservations(user);
       if(!this.store.integrations.externalBusy(user))this.db.prepare('DELETE FROM presence WHERE user=?').run(user);
     }
+    this.store.sharedFocus?.clearOrigin(user,id);
   }
   revokeDevice(s,id){fail(typeof id==='string');this.store.transaction(()=>{this.assertSession(s);this.removeDevice(s.user,id);});}
   updateAccount(s,input){this.assertSession(s);const current=this.account(s.user),policy=input.sharing==null?current.sharing:sharing(input.sharing);
@@ -108,6 +109,7 @@ export class AuthStore {
       }else{
         this.store.integrations.forgetNativeReservations(user);
       }
+      this.store.sharedFocus?.pruneMissingOrigin(user);
       renewViewer(salt);
     });
   }

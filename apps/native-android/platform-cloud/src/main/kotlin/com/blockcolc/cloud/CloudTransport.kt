@@ -12,6 +12,7 @@ import java.net.Proxy
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import javax.crypto.Cipher
@@ -51,6 +52,7 @@ class CloudTransport(context:Context,private val base:String="https://107.150.98
         connection.setRequestProperty("X-Blockcolc-Settlement", "1")
         connection.setRequestProperty("X-Blockcolc-Sandbox", "2")
         connection.setRequestProperty("X-Blockcolc-Sync-Protocol", "2")
+        connection.setRequestProperty("X-Blockcolc-Shared-Focus", "1")
         if(path=="/healthz")connection.useCaches=false
         connection.sslSocketFactory=ssl;connection.connectTimeout=minOf(15000L,budget).toInt();connection.readTimeout=minOf(90000L,budget).toInt()
         connection.instanceFollowRedirects=false;connection.requestMethod=method
@@ -84,6 +86,77 @@ class CloudTransport(context:Context,private val base:String="https://107.150.98
             return result
         }catch(error:Exception){if(expired.get())throw CloudFailure("REQUEST_TIMEOUT")else throw error}
         finally{deadline.cancel(false);release?.invoke(connection);connection.disconnect()}
+    }
+
+    /** Opens a foreground Server-Sent Events stream for real-time focus version
+     * pushes. Returns a cancel handle that disconnects the socket immediately. */
+    fun openEventStream(
+        path: String,
+        token: String,
+        onEvent: (JSONObject) -> Unit,
+        onClosed: (Throwable?) -> Unit,
+    ): () -> Unit {
+        require(path.startsWith("/v1/"))
+        val closed = AtomicBoolean(false)
+        val activeConnection = AtomicReference<HttpsURLConnection?>(null)
+        val thread = Thread({
+            var cause: Throwable? = null
+            var connection: HttpsURLConnection? = null
+            try {
+                connection = (if (proxy == null) URL(base + path).openConnection() else URL(base + path).openConnection(proxy)) as HttpsURLConnection
+                activeConnection.set(connection)
+                connection.setRequestProperty("X-Blockcolc-Focus-Credits", "1")
+                connection.setRequestProperty("X-Blockcolc-Settlement", "1")
+                connection.setRequestProperty("X-Blockcolc-Sandbox", "2")
+                connection.setRequestProperty("X-Blockcolc-Sync-Protocol", "2")
+                connection.setRequestProperty("X-Blockcolc-Shared-Focus", "1")
+                connection.setRequestProperty("Accept", "text/event-stream")
+                connection.setRequestProperty("Cache-Control", "no-store")
+                connection.setRequestProperty("Authorization", "Bearer $token")
+                connection.sslSocketFactory = ssl
+                connection.connectTimeout = 15000
+                // Longer than server's 25s ping heartbeat so half-open sockets reconnect cleanly.
+                connection.readTimeout = 45000
+                connection.instanceFollowRedirects = false
+                connection.requestMethod = "GET"
+                if (closed.get()) return@Thread
+                val status = connection.responseCode
+                if (status !in 200..299) {
+                    val body = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    val err = runCatching { JSONObject(body) }.getOrNull()
+                    throw CloudFailure(err?.optString("error")?.takeIf { it.isNotEmpty() } ?: "HTTP_$status", err?.optJSONObject("details"))
+                }
+                connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    val dataLines = StringBuilder()
+                    while (!closed.get()) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) {
+                            if (dataLines.isNotEmpty()) {
+                                val payload = dataLines.toString()
+                                dataLines.setLength(0)
+                                runCatching { JSONObject(payload) }.getOrNull()?.let(onEvent)
+                            }
+                        } else if (line.startsWith("data:")) {
+                            if (dataLines.isNotEmpty()) dataLines.append('\n')
+                            dataLines.append(line.removePrefix("data:").trimStart())
+                        }
+                    }
+                }
+            } catch (error: Throwable) {
+                if (!closed.get()) cause = error
+            } finally {
+                activeConnection.set(null)
+                runCatching { connection?.disconnect() }
+                if (closed.compareAndSet(false, true)) onClosed(cause)
+            }
+        }, "blockcolc-focus-sse").apply { isDaemon = true }
+        thread.start()
+        return {
+            if (closed.compareAndSet(false, true)) {
+                runCatching { activeConnection.getAndSet(null)?.disconnect() }
+                thread.interrupt()
+            }
+        }
     }
     companion object {
         private val deadlines=ScheduledThreadPoolExecutor(1){work->Thread(work,"blockcolc-cloud-deadlines").apply{isDaemon=true}}.apply{removeOnCancelPolicy=true}

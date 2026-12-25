@@ -102,7 +102,8 @@ internal class CloudSyncEngine(
         }
         var status = header ?: fetchHead()
         adoptHead(status)
-        if (status.optBoolean("claimable")) {
+        val sharedFocus = status.optInt("sharedFocusVersion") == 1
+        if (!sharedFocus && status.optBoolean("claimable")) {
             api("execution/claim", "POST", JSONObject().put("generation", currentExecution()), null)
             status = fetchHead()
             adoptHead(status)
@@ -120,24 +121,37 @@ internal class CloudSyncEngine(
         val knownEpoch = previous?.epoch
         val known = JSONObject(previous?.packages.orEmpty().mapValues { it.value.json() })
         val incoming = encoded.entries.toMutableMap()
-        val changes = if (strategy == "cloud" || reset) emptyList() else {
+        val rawChanges = if (strategy == "cloud" || reset) emptyList() else {
             CloudWorkspace.changes(encoded.entries, previous?.hashes.orEmpty())
         }
+        // In shared-focus mode, active focus mutations route through /v1/focus/command.
+        // Only idle DeleteMonument(purgeHistory=true) deletions of focusHistory/* or
+        // progressReports/* alongside a project/habitBuilding change travel in sync/commit.
+        val isIdleMonumentPurge = sharedFocus &&
+            currentView().sharedFocus?.isActivePlan != true &&
+            rawChanges.any { c ->
+                val k = c.getString("key")
+                k.startsWith("projects/") || k.startsWith("habitBuildings/")
+            } &&
+            rawChanges.all { c ->
+                val k = c.getString("key")
+                CloudWorkspace.packageOf(k) != "focus" ||
+                    ((k.startsWith("focusHistory/") || k.startsWith("progressReports/")) && c.isNull("canonical"))
+            }
+        val changes = if (sharedFocus && !isIdleMonumentPurge) {
+            rawChanges.filter { CloudWorkspace.packageOf(it.getString("key")) != "focus" }
+        } else rawChanges
         var preserveLocal = reset || strategy == "cloud"
         var remote: JSONObject
         if (strategy == "local" && status.getLong("revision") != 0L) {
-            if (!currentView().owned) throw CloudFailure("EXECUTION_CHANGED")
+            if (!sharedFocus && !currentView().owned) throw CloudFailure("EXECUTION_CHANGED")
             assetCache.upload(encoded.assets)
-            api(
-                "workspace/replace",
-                "POST",
-                JSONObject()
-                    .put("revision", status.getLong("revision"))
-                    .put("execution", currentExecution())
-                    .put("entries", JSONObject(encoded.entries))
-                    .put("requestId", UUID.randomUUID().toString()),
-                null,
-            )
+            val replaceBody = JSONObject()
+                .put("revision", status.getLong("revision"))
+                .put("entries", JSONObject(encoded.entries))
+                .put("requestId", UUID.randomUUID().toString())
+            if (!sharedFocus) replaceBody.put("execution", currentExecution())
+            api("workspace/replace", "POST", replaceBody, null)
             remote = api("sync/pull", "POST", JSONObject().put("known", JSONObject()), null)
         } else if (changes.isNotEmpty()) {
             val wantedAssets = CloudAssetCache.requiredAssets(changes)
@@ -204,10 +218,13 @@ internal class CloudSyncEngine(
             var recovery = CloudWorkspace.recovery(incoming, document)
             val replaced = previous != null && previous.epoch != baseline.epoch
             val targetGeneration = if (replaced) Math.addExact(local.token.replacementGeneration, 1) else local.token.replacementGeneration
-            if (currentView().owned) {
+            val keepsLocalAlerts = if (sharedFocus) {
+                currentView().sharedFocus?.isOrigin(login.device) == true
+            } else currentView().owned
+            if (keepsLocalAlerts) {
                 val old = local.recovery.automatic?.takeIf { !replaced && local.recovery.plan == recovery.plan }
                 val plan = recovery.plan
-                val grant = old ?: if (takeover && local.preferences.autoContinueFocus &&
+                val grant = old ?: if ((takeover || sharedFocus) && local.preferences.autoContinueFocus &&
                     JSONObject(incoming["@plan"] ?: "{}").optBoolean("automaticEnabled") && plan != null &&
                     plan.extensionStartedAt == null && !plan.cancelled
                 ) {

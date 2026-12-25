@@ -336,13 +336,14 @@ private data class ManualFocusSheet(val planId:String,val timer:TimerPresentatio
     val deferred get()=timer.mode==PlanMode.MINIMAL||(timer.mode==PlanMode.MARATHON&&!habit)
 }
 
-@Composable fun NativeManualEditor(open:Boolean,s:WorkspaceUiState,runtime:WorkspaceActions,onClose:()->Unit){
+@Composable fun NativeManualEditor(open:Boolean,s:WorkspaceUiState,runtime:WorkspaceActions,overrideTimer:TimerPresentation?=null,onClose:()->Unit){
     val ui=LocalNativeUi.current;val request=rememberNativeRequest(s,onClose)
-    val liveTimer=s.timer
-    var operation by rememberSaveable(open,s.planId,liveTimer?.surface,liveTimer?.extensionStartedAt){mutableStateOf<String?>(null)}
-    val liveEntry=remember(open,s.planId,liveTimer?.surface,liveTimer?.extensionStartedAt,liveTimer?.completedRounds,liveTimer?.mayCancelRunning){
-        val planId=s.planId
-        val timer=s.timer
+    val liveTimer=overrideTimer?:s.timer
+    val livePlanId=overrideTimer?.planId?:s.planId
+    var operation by rememberSaveable(open,livePlanId,liveTimer?.surface,liveTimer?.extensionStartedAt){mutableStateOf<String?>(null)}
+    val liveEntry=remember(open,livePlanId,liveTimer?.surface,liveTimer?.extensionStartedAt,liveTimer?.completedRounds,liveTimer?.mayCancelRunning){
+        val planId=livePlanId
+        val timer=liveTimer
         if(open&&planId!=null&&timer!=null&&timer.surface in setOf(TimerSurface.FOCUS,TimerSurface.REST)){
             ManualFocusSheet(planId,timer,s.choices.any{it.id==timer.projectId&&it.habit})
         }else null

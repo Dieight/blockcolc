@@ -34,11 +34,13 @@ if(viewerPort){
 server.listen(port,process.env.BLOCKCOLC_CLOUD_BIND??'0.0.0.0',()=>console.log('blockcolc cloud ready'));
 const daily=setInterval(()=>{try{store.daily();}catch(error){console.error('Daily capture failed:',error.constructor.name);}},60000);
 const settling=setInterval(()=>{try{store.integrations.sweep();}catch(error){console.error('Integration settlement failed:',error.constructor.name);}},5000);
+const advancing=setInterval(()=>{try{store.sharedFocus.sweep();}catch(error){console.error('Shared focus advance failed:',error.constructor.name);}},5000);
 const importing=setInterval(()=>{void external.poll();},5000);void external.poll();
 let stopping=false;
 const stop=async()=>{
   if(stopping)return;stopping=true;
-  clearInterval(daily);clearInterval(settling);clearInterval(importing);
+  clearInterval(daily);clearInterval(settling);clearInterval(advancing);clearInterval(importing);
+  store.sharedFocus.closeAllStreams();
   setTimeout(()=>process.exit(1),10000).unref();
   const stopped=[new Promise(resolve=>server.close(resolve)),external.stop()];
   if(viewer){

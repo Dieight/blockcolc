@@ -131,8 +131,14 @@ internal class PreviewCloudBridge(
         Unit
     }
 
-    fun permission(owned: Boolean, bound: Boolean = true): Future<Unit> = actor.submit<Unit> {
-        val changed = currentCloudGate().update(bound, owned)
+    fun permission(
+        owned: Boolean,
+        bound: Boolean = true,
+        sharedFocus: Boolean = if (!bound) false else currentCloudGate().isSharedFocus(),
+        sharedOrigin: Boolean = if (!bound || !sharedFocus) false else currentCloudGate().isSharedOrigin(),
+        offlineTemporary: Boolean = if (!bound || !sharedFocus) false else currentCloudGate().isOfflineTemporary(),
+    ): Future<Unit> = actor.submit<Unit> {
+        val changed = currentCloudGate().update(bound, owned, sharedFocus, sharedOrigin, offlineTemporary)
         if (changed && currentLatest().ready) {
             val c = openCoordinator()
             adoptQuiet(c.load())

@@ -168,6 +168,7 @@ export class Integrations {
     this.cloud.assertSession(session);
     fail(typeof request === 'string' && idPattern.test(request));
     return this.cloud.transaction(() => {
+      this.cloud.sharedFocus?.requireLegacy(session.user);
       const head = this.cloud.head(session.user);
       fail(head.owner === session.device && head.execution === generation, 'EXECUTION_CHANGED', 409);
       const now = this.cloud.clock();
@@ -180,6 +181,7 @@ export class Integrations {
   }
   nativeCancel(session, { request }) {
     this.cloud.assertSession(session);
+    this.cloud.sharedFocus?.requireLegacy(session.user);
     fail(typeof request === 'string' && idPattern.test(request));
     this.db.prepare('DELETE FROM native_focus_reservations WHERE user=? AND owner=? AND request=?').run(session.user, session.device, request);
     return { ok: true };
@@ -271,6 +273,7 @@ export class Integrations {
       updatedAt: new Date(now).toISOString() };
     this.db.prepare("UPDATE presence SET value=?,expires=? WHERE user=? AND json_extract(value,'$.externalState') IS NOT NULL")
       .run(canonical(idle), now + freshness, row.user);
+    this.cloud.sharedFocus?.notify(row.user);
   }
   settlePending(user, key) {
     let attempts;
@@ -372,6 +375,7 @@ export class Integrations {
         sourceName: token.name, externalState: state, updatedAt: stamp, estimatedElapsedMs: now - (run.focusFrom ?? now), todayActualFocusMs: 0 };
       this.db.prepare('INSERT INTO presence VALUES(?,?,?) ON CONFLICT(user) DO UPDATE SET value=excluded.value,expires=excluded.expires')
         .run(token.user, canonical(snapshot), expires);
+      if (!existing) this.cloud.sharedFocus?.notify(token.user);
       return { accepted: true, expiresAt: new Date(expires).toISOString() };
     });
     // Commit the release before attempting settlement; failing to credit the

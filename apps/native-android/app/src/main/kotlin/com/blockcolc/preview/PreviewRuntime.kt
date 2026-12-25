@@ -258,8 +258,23 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
 
     private fun committedEvents(result: Operation) {
         if (!result.replayed) {
-            result.reachedDeadline?.takeIf { !recordingTest && cloudGate.canExecute() }?.let(platform::phaseEnded)
+            result.reachedDeadline?.takeIf { !recordingTest && cloudGate.ownsAlerts() }?.let(platform::phaseEnded)
             cloudBridge.observeFocus(result.state)
+            if (cloudGate.isOfflineTemporary() && result.state.domain.activeFocusSession() == null && result.state.recovery.plan?.phase != PlanPhase.FOCUS) {
+                val history = result.state.domain.json().optJSONArray("focusHistory")
+                val last = if (history != null && history.length() > 0) history.getJSONObject(history.length() - 1) else null
+                if (last != null) {
+                    val status = last.optString("status", "completed")
+                    val endIso = last.optString("completedAt").ifEmpty { last.optString("interruptedAt") }
+                    val endedAt = runCatching { DomainTime.millis(endIso) }.getOrElse { focusNow() }
+                    NativeCloudController.peek()?.finishOfflineTemporary(
+                        status = status,
+                        endedAt = endedAt,
+                        interruptionCategory = last.optString("interruptionCategory").takeIf { !last.isNull("interruptionCategory") && it.isNotEmpty() },
+                        interruptionNote = last.optString("interruptionNote").takeIf { !last.isNull("interruptionNote") && it.isNotEmpty() },
+                    )
+                }
+            }
         }
         val target = celebrations
         if (!result.replayed && result.events.isNotEmpty()) {
@@ -774,8 +789,19 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
 
     fun receive(raw: String?, done: () -> Unit) {
         actor.execute {
+            var delegated = false
             try {
                 val ticket = raw?.let { DeadlineTicket.parse(JSONObject(it)) }
+                if ((!recordingTest || cloudTesting) && cloudGate.isSharedFocus() && !cloudGate.isOfflineTemporary()) {
+                    if (!cloudGate.isSharedOrigin()) {
+                        NativeStartupTrace.point("receiver-shared-viewer")
+                        platform.update(null, PreviewSnapshot())
+                        return@execute
+                    }
+                    delegated = true
+                    NativeCloudController.get(context, this).onSharedDeadlineReached(done)
+                    return@execute
+                }
                 if (coordinator == null && !context.getDatabasePath(databaseName()).exists()) {
                     NativeStartupTrace.point("receiver-no-local-state")
                     return@execute
@@ -822,7 +848,7 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
             } catch (error: Exception) {
                 android.util.Log.e("BlockcolcP2", "Deadline not committed; retained for foreground recovery", error)
             } finally {
-                done()
+                if (!delegated) done()
             }
         }
     }
@@ -859,10 +885,75 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
         }
     }
 
+    private fun isSharedFocusRouted(): Boolean =
+        (!recordingTest || cloudTesting) && cloudGate.isSharedFocus() && !cloudGate.isOfflineTemporary() && NativeCloudController.peek() != null
+
+    private fun publishSharedReceipt(uiRequest: String?, saved: Boolean, reason: String? = null, onFinished: (() -> Unit)? = null) {
+        actor.execute {
+            uiPending.set(false)
+            publish(latest.copy(busy = false, receipts = receipt(uiRequest, saved, reason)))
+            onFinished?.let { runCatching { it() } }
+        }
+    }
+
+    private fun buildSharedStartSpec(draft: FocusDraft, now: Long): SharedStartSpec {
+        val prefs = latest.preferences
+        val project = latest.choices.find { it.id == draft.projectId }
+        val focusMin = if (project?.habit == true && draft.mode == PlanMode.ROUNDS) prefs.habitFocusMinutes else prefs.focusMinutes
+        val focusMs = focusMin * 60_000L
+        val restMs = prefs.breakMinutes * 60_000L
+        return when (val schedule = draft.schedule) {
+            is DraftSchedule.Rounds -> SharedStartSpec(
+                projectId = draft.projectId,
+                subtaskId = if (draft.mode == PlanMode.MINIMAL || project?.habit == true) null else draft.subtaskId,
+                mode = draft.mode,
+                rounds = schedule.count.coerceIn(1, 24),
+                focusMs = focusMs,
+                restMs = restMs,
+                automatic = prefs.autoContinueFocus,
+                extendAfterPlan = prefs.autoExtendFocus,
+                exactEndAt = null,
+            )
+            is DraftSchedule.EndAt -> {
+                val computed = EndTimeSchedule.forDuration((schedule.epochMs - now).coerceAtLeast(1L), focusMin, prefs.breakMinutes, maxRounds = 24)
+                SharedStartSpec(
+                    projectId = draft.projectId,
+                    subtaskId = if (draft.mode == PlanMode.MINIMAL || project?.habit == true) null else draft.subtaskId,
+                    mode = draft.mode,
+                    rounds = (computed?.rounds ?: 1).coerceIn(1, 24),
+                    focusMs = focusMs,
+                    restMs = restMs,
+                    automatic = prefs.autoContinueFocus,
+                    extendAfterPlan = prefs.autoExtendFocus,
+                    exactEndAt = schedule.epochMs,
+                )
+            }
+        }
+    }
+
     override fun decideFocus(decision: FocusDecision, uiRequest: String) =
         decideFocus(decision, uiRequest, onFinished = null)
 
     internal fun decideFocus(decision: FocusDecision, uiRequest: String, noticeKey: String? = null, onFinished: (() -> Unit)?) {
+        if (isSharedFocusRouted()) {
+            val cloud = NativeCloudController.peek()!!
+            if (!uiPending.compareAndSet(false, true)) {
+                publishSharedReceipt(uiRequest, false, "BUSY", onFinished)
+                return
+            }
+            actor.execute { publish(latest.copy(busy = true, message = null)) }
+            cloud.sharedDecision(uiRequest, decision) { outcome ->
+                when (outcome) {
+                    is SharedCommandOutcome.Applied, is SharedCommandOutcome.OfflineQueued ->
+                        publishSharedReceipt(uiRequest, true, null, onFinished)
+                    is SharedCommandOutcome.Failed ->
+                        publishSharedReceipt(uiRequest, false, outcome.code, onFinished)
+                    SharedCommandOutcome.OfflineStartAllowed ->
+                        publishSharedReceipt(uiRequest, false, "NETWORK_UNAVAILABLE", onFinished)
+                }
+            }
+            return
+        }
         val completesRound = decision == FocusDecision.CompleteEarly || decision == FocusDecision.FinishExtension
         enqueue("focus-decision", uiRequest, prepareRewardsBefore = completesRound, onFinished = onFinished) { c ->
             c.requireFocusNotice(noticeKey)
@@ -919,7 +1010,7 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
                         } else view
                     }
                     publish(latest.copy(preferences = saved.value, preferencesReadFailed = saved.readFailed, preferencesSaving = pending, message = failure, timer = timer))
-                    val notice = if (recordingTest && !cloudTesting || cloudGate.canExecute()) latest else PreviewSnapshot()
+                    val notice = if (recordingTest && !cloudTesting || cloudGate.ownsAlerts()) latest else PreviewSnapshot()
                     runCatching { platform.update(notice.ticket, notice) }.onFailure {
                         android.util.Log.w("BlockcolcP3", "Saved preference; notification refresh unavailable", it)
                     }
@@ -949,6 +1040,22 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
     internal fun startPlan(uiRequest: String?, noticeKey: String? = null, onFinished: (() -> Unit)?) {
         NativeStartupTrace.point("focus-action-accepted")
         val request = uiRequest ?: id()
+        if (isSharedFocusRouted()) {
+            val cloud = NativeCloudController.peek()!!
+            if (!uiPending.compareAndSet(false, true)) {
+                publishSharedReceipt(uiRequest, false, "BUSY", onFinished)
+                return
+            }
+            actor.execute { publish(latest.copy(busy = true, message = null)) }
+            cloud.sharedResume(request, latest.preferences.autoContinueFocus) { outcome ->
+                when (outcome) {
+                    is SharedCommandOutcome.Applied -> publishSharedReceipt(uiRequest, true, null, onFinished)
+                    is SharedCommandOutcome.Failed -> publishSharedReceipt(uiRequest, false, outcome.code, onFinished)
+                    else -> publishSharedReceipt(uiRequest, false, "NETWORK_UNAVAILABLE", onFinished)
+                }
+            }
+            return
+        }
         enqueue("start-plan", uiRequest, prepareRewardsBefore = false, focusRequest = request,
             replayBeforeReservation = if (uiRequest == null) null else { c -> c.replayStartFromUi(request) }, onFinished = onFinished) { c ->
             c.requireFocusNotice(noticeKey)
@@ -958,6 +1065,34 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
 
     override fun beginFocus(draft: FocusDraft, uiRequest: String) {
         NativeStartupTrace.point("focus-action-accepted")
+        if (isSharedFocusRouted()) {
+            val cloud = NativeCloudController.peek()!!
+            if (!uiPending.compareAndSet(false, true)) {
+                publishSharedReceipt(uiRequest, false, "BUSY")
+                return
+            }
+            val now = focusNow()
+            val spec = buildSharedStartSpec(draft, now)
+            val project = latest.choices.find { it.id == draft.projectId }
+            val taskTitle = project?.tasks?.find { it.id == draft.subtaskId }?.title ?: project?.title
+            actor.execute { publish(latest.copy(busy = true, message = null)) }
+            cloud.sharedStart(uiRequest, spec) { outcome ->
+                when (outcome) {
+                    is SharedCommandOutcome.Applied -> publishSharedReceipt(uiRequest, true)
+                    SharedCommandOutcome.OfflineStartAllowed -> {
+                        // Seamless offline temporary focus ("本机待同步") when disconnected while idle.
+                        cloud.startOfflineTemporary(spec, project?.title, taskTitle, now)
+                        uiPending.set(false)
+                        enqueue("begin-focus", uiRequest, prepareRewardsBefore = false) { c ->
+                            FocusActions(c, clientPreferences).begin(uiRequest, draft, now, backgroundFocusReason)
+                        }
+                    }
+                    is SharedCommandOutcome.Failed -> publishSharedReceipt(uiRequest, false, outcome.code)
+                    is SharedCommandOutcome.OfflineQueued -> publishSharedReceipt(uiRequest, true)
+                }
+            }
+            return
+        }
         enqueue("begin-focus", uiRequest, prepareRewardsBefore = false, focusRequest = uiRequest,
             replayBeforeReservation = { c -> FocusActions(c, clientPreferences).replayBegin(uiRequest, draft) }) { c ->
             FocusActions(c, clientPreferences).begin(uiRequest, draft, focusNow(), backgroundFocusReason)
@@ -991,14 +1126,74 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
 
     override fun submitReport(draft: ReportDraft, uiRequest: String?) {
         NativeStartupTrace.point("report-input-accepted")
+        if (isSharedFocusRouted()) {
+            val cloud = NativeCloudController.peek()!!
+            val req = uiRequest ?: id()
+            if (!uiPending.compareAndSet(false, true)) {
+                publishSharedReceipt(uiRequest, false, "BUSY")
+                return
+            }
+            actor.execute { publish(latest.copy(busy = true, message = null)) }
+            cloud.sharedReport(req, draft) { outcome ->
+                when (outcome) {
+                    is SharedCommandOutcome.Applied -> publishSharedReceipt(uiRequest, true)
+                    is SharedCommandOutcome.Failed -> publishSharedReceipt(uiRequest, false, outcome.code)
+                    else -> publishSharedReceipt(uiRequest, false, "NETWORK_UNAVAILABLE")
+                }
+            }
+            return
+        }
+        val wasOffline = cloudGate.isSharedFocus() && !isSharedFocusRouted()
         enqueue("report-draft", uiRequest) { c ->
             FocusActions(c, clientPreferences).report(uiRequest ?: id(), draft, focusNow()).also {
                 NativeStartupTrace.point("report-saved")
+                if (wasOffline) {
+                    val reportPayload = JSONObject()
+                    if (draft.tasks.size == 1 && draft.habits.isEmpty()) {
+                        reportPayload.put("progressBasisPoints", draft.tasks.first().progress)
+                    } else {
+                        reportPayload.put(
+                            "entries",
+                            JSONArray(
+                                draft.tasks.filter { it.rounds > 0 }.map { t ->
+                                    JSONObject()
+                                        .put("projectId", t.projectId)
+                                        .put("subtaskId", t.taskId)
+                                        .put("progressBasisPoints", t.progress)
+                                        .put("rounds", t.rounds)
+                                },
+                            ),
+                        )
+                        reportPayload.put(
+                            "habitAllocations",
+                            JSONArray(draft.habits.map { h -> JSONObject().put("projectId", h.projectId).put("rounds", h.rounds) }),
+                        )
+                    }
+                    val step = draft.nextSteps.values.firstOrNull { it.isNotBlank() }?.trim()
+                    NativeCloudController.peek()?.attachOfflineReport(reportPayload.toString(), step)
+                }
             }
         }
     }
 
     override fun submitPartialHabitReport(planId: String, habitProjectId: String, rounds: Int, uiRequest: String?, nextStep: String) {
+        if (isSharedFocusRouted()) {
+            val cloud = NativeCloudController.peek()!!
+            val req = uiRequest ?: id()
+            if (!uiPending.compareAndSet(false, true)) {
+                publishSharedReceipt(uiRequest, false, "BUSY")
+                return
+            }
+            actor.execute { publish(latest.copy(busy = true, message = null)) }
+            cloud.sharedPartialHabitReport(req, habitProjectId, rounds) { outcome ->
+                when (outcome) {
+                    is SharedCommandOutcome.Applied -> publishSharedReceipt(uiRequest, true)
+                    is SharedCommandOutcome.Failed -> publishSharedReceipt(uiRequest, false, outcome.code)
+                    else -> publishSharedReceipt(uiRequest, false, "NETWORK_UNAVAILABLE")
+                }
+            }
+            return
+        }
         enqueue("report-partial-habit", uiRequest) { c ->
             FocusActions(c, clientPreferences).reportPartialHabit(uiRequest ?: id(), planId, habitProjectId, rounds, focusNow(), nextStep)
         }
@@ -1092,7 +1287,13 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
         replacement: Boolean = false,
         preserveRollback: Boolean = replacement,
     ): Future<Unit> = cloudBridge.apply(expected, domain, recovery, preferences, baseline, replacement, preserveRollback)
-    internal fun cloudPermission(owned: Boolean, bound: Boolean = true): Future<Unit> = cloudBridge.permission(owned, bound)
+    internal fun cloudPermission(
+        owned: Boolean,
+        bound: Boolean = true,
+        sharedFocus: Boolean = if (!bound) false else cloudGate.isSharedFocus(),
+        sharedOrigin: Boolean = if (!bound || !sharedFocus) false else cloudGate.isSharedOrigin(),
+        offlineTemporary: Boolean = if (!bound || !sharedFocus) false else cloudGate.isOfflineTemporary(),
+    ): Future<Unit> = cloudBridge.permission(owned, bound, sharedFocus, sharedOrigin, offlineTemporary)
 
     fun openSystemSettings(intent: Intent) {
         main.post {
@@ -1121,11 +1322,18 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
             "app-switch"
         } else navigation.backgroundReason(screenLocked)
         backgroundFocusReason = reason.takeUnless { foreground }
-        enqueue(if (foreground) "RecordFocusForegrounded" else "RecordFocusBackgrounded", lockUi = false, prepareRewardsBefore = false) { c ->
-            val now = focusNow()
-            val ticket = if (latest.refreshRequired) c.deadline(c.load()) else latest.ticket
-            prepareDueRewards(c, ticket, now)
-            c.observeLifecycle(foreground, reason, now) { id() }
+        if (isSharedFocusRouted()) {
+            // In shared-focus mode, only the origin device reports focus-integrity excursions.
+            if (cloudGate.isSharedOrigin()) {
+                NativeCloudController.peek()?.sharedLifecycle(foreground, reason)
+            }
+        } else {
+            enqueue(if (foreground) "RecordFocusForegrounded" else "RecordFocusBackgrounded", lockUi = false, prepareRewardsBefore = false) { c ->
+                val now = focusNow()
+                val ticket = if (latest.refreshRequired) c.deadline(c.load()) else latest.ticket
+                prepareDueRewards(c, ticket, now)
+                c.observeLifecycle(foreground, reason, now) { id() }
+            }
         }
         actor.execute {
             dailyBackups.foreground(foreground)

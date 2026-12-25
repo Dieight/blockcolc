@@ -132,6 +132,12 @@ import org.json.JSONObject
         "EXECUTION_CHANGED","EXECUTING_ELSEWHERE"->if(english)"Another device controls this plan. Refresh or take over."else"计划由另一台设备执行，请刷新或主动接管。"
         "BACKUP_NOT_SYNCED"->if(english)"Local changes are still syncing. Try backing up again."else"本机改动正在同步，稍后再备份。"
         "EXTERNAL_FOCUS_IN_PROGRESS"->if(english)"This account is focusing in another app."else"这个账号正在其他软件专注。"
+        "SHARED_FOCUS_REQUIRED"->if(english)"Update Blockcolc to sync this shared-focus account."else"该账户已开启多设备共用专注，请更新方块钟后继续同步。"
+        "SHARED_FOCUS_DISABLED"->if(english)"Shared focus is not enabled on this account."else"该账户未开启多设备共用专注。"
+        "PLAN_IN_PROGRESS"->if(english)"Finish or cancel the active focus plan first."else"请先结束当前进行中的专注计划，再调整此项设置。"
+        "PLAN_NOT_FOUND","PLAN_NOT_READY"->if(english)"Focus status changed on another device. Refreshing now."else"专注状态已在另一台设备更新。"
+        "ORIGIN_ONLY"->if(english)"Only the device that started this focus reports background checks."else"仅发起专注的设备记录后台离开次数。"
+        "OFFLINE_ROUND_ALREADY_ENDED"->if(english)"The offline round already ended; syncing its history now."else"离线专注轮次已结束，正在合并历史记录。"
         "CLIENT_UPDATE_REQUIRED"->if(english)"Update Blockcolc to continue cloud sync."else"请更新方块钟后继续云同步。"
         "EXTERNAL_FOCUS_OVERLAP"->if(english)"An offline record overlaps an accepted external session."else"有本机离线记录与已同步的第三方专注重叠。"
         "FRIEND_NOT_FOUND"->if(english)"Friend not found or friends are disabled."else"没有找到好友，或对方未开启好友功能。"
@@ -190,6 +196,9 @@ import org.json.JSONObject
             CloudAction.BACKUP->cloudText("云端备份已保存","Cloud backup saved")
             CloudAction.RESTORE->cloudText("云端备份已恢复","Cloud backup restored")
             CloudAction.REVOKE_DEVICE->cloudText("设备已移除","Device removed")
+            CloudAction.ENABLE_SHARED_FOCUS->cloudText("已开启多设备共用专注","Shared focus enabled")
+            CloudAction.DISABLE_SHARED_FOCUS->cloudText("已切回单设备执行权","Returned to single-device mode")
+            CloudAction.RECONCILE_OFFLINE->cloudText("离线记录已处理","Offline records reconciled")
         }
         CloudResult.NEEDS_CHOICE->cloudText("同步暂停，请选择处理方式","Sync paused. Choose how to continue.")
         CloudResult.RETRY_PENDING->cloudText("本机有新改动，稍后继续同步","Local changes pending. Sync will retry.")
@@ -284,7 +293,7 @@ import org.json.JSONObject
     }
 }
 
-@Composable internal fun NativeCloudPanels(controller:NativeCloudController,view:CloudView,accountOpen:Boolean,friendsOpen:Boolean,onCloseAccount:()->Unit,onCloseFriends:()->Unit){
+@Composable internal fun NativeCloudPanels(controller:NativeCloudController,view:CloudView,accountOpen:Boolean,friendsOpen:Boolean,onCloseAccount:()->Unit,onCloseFriends:()->Unit,onOpenFocusConflicts:()->Unit={}){
     val english=LocalNativeUi.current.language=="en"
     val focus=LocalFocusManager.current
     val keyboard=LocalSoftwareKeyboardController.current
@@ -337,16 +346,86 @@ import org.json.JSONObject
                 }
             }
             NativeSeparator()
-            CloudGroup(tr("执行设备","Execution device"),tr("一台执行，其他设备可接管","One executor; other devices can take over")){
-                if(!view.owned)NativeInlineAction(tr("本机仅查看","View only"),controller::takeover,"play",
-                    tr("接管","Take over"),enabled=!view.busy,pending=view.working(CloudAction.TAKEOVER))
-                view.devices.forEachIndexed{index,device->
-                    if(index>0||!view.owned)NativeSeparator()
-                    Row(Modifier.fillMaxWidth().heightIn(min=NativeSettingsRowHeight),
-                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(NativeSettingActionGap)){
-                        Text(device.optString("name"),Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge)
-                        if(device.optBoolean("current"))Text(tr("本机","This device"),style=MaterialTheme.typography.bodySmall)
-                        else NativeIconAction(tr("移除设备","Revoke device"),"close",{controller.revokeDevice(device.getString("id"))},enabled=!view.busy)
+            if (view.sharedFocusEnabled) {
+                CloudGroup(
+                    tr("多设备共用专注与设备", "Shared focus & devices"),
+                    tr("任一设备可直接开始、查看与结束同一份专注计划，无需手动接管", "Start, view or finish the same focus plan from any device without manual takeover"),
+                ) {
+                    val activePhase = view.sharedFocus?.phase
+                    val statusSummary = when {
+                        view.offlineRunning != null -> tr("当前为本机离线临时专注（待同步）", "Local temporary focus active (pending sync)")
+                        view.focusConflicts.isNotEmpty() -> tr("有 {0} 条离线专注重叠待选择", "{0} offline overlap(s) awaiting choice").replace("{0}", view.focusConflicts.size.toString())
+                        view.offlinePendingCount > 0 -> tr("有 {0} 条本机专注记录待连网同步", "{0} offline focus record(s) pending sync").replace("{0}", view.offlinePendingCount.toString())
+                        activePhase in setOf("focus", "extension", "rest", "ready", "report") -> tr("已开启 · 当前多端同步进行中", "Enabled · active plan synced across devices")
+                        else -> tr("已开启 · 任一设备可直接开始专注", "Enabled · start directly from any device")
+                    }
+                    Text(statusSummary, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+                    if (view.focusConflicts.isNotEmpty()) {
+                        NativeSeparator()
+                        NativeInlineAction(
+                            tr("处理离线专注重叠", "Resolve offline focus overlaps"),
+                            { onCloseAccount(); onOpenFocusConflicts() },
+                            "info",
+                            tr("前往选择", "Resolve"),
+                            enabled = !view.busy,
+                        )
+                    }
+                    if (view.sharedFocus?.isActivePlan != true && view.offlineRunning == null) {
+                        NativeSeparator()
+                        NativeInlineAction(
+                            tr("切回单设备执行权", "Switch back to single-device executor"),
+                            controller::disableSharedFocus,
+                            "reset",
+                            tr("切回", "Switch"),
+                            enabled = !view.busy,
+                            pending = view.working(CloudAction.DISABLE_SHARED_FOCUS),
+                        )
+                    }
+                    view.devices.forEach { device ->
+                        NativeSeparator()
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = NativeSettingsRowHeight),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(NativeSettingActionGap),
+                        ) {
+                            Text(device.optString("name"), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                            if (device.optBoolean("current")) Text(tr("本机", "This device"), style = MaterialTheme.typography.bodySmall)
+                            else NativeIconAction(tr("移除设备", "Revoke device"), "close", { controller.revokeDevice(device.getString("id")) }, enabled = !view.busy)
+                        }
+                    }
+                }
+            } else {
+                CloudGroup(
+                    tr("多设备共用专注", "Shared multi-device focus"),
+                    tr("开启后任一设备可直接开始与结束专注，去掉日常接管；需已登录设备更新至支持版本", "Start and finish focus from any device without takeover; all signed-in devices must support shared focus"),
+                ) {
+                    Text(
+                        tr("开启后多端直接同步同一份倒计时，不再区分执行设备与仅查看。若还有旧版设备未更新，可暂缓开启。",
+                            "Devices share one live countdown without manual takeover. Wait to enable if an older client still signs in to this account."),
+                        Modifier.padding(top = 6.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    NativeInlineAction(
+                        tr("开启多设备共用专注", "Enable shared focus"),
+                        controller::enableSharedFocus,
+                        "play",
+                        tr("开启", "Enable"),
+                        enabled = !view.busy,
+                        pending = view.working(CloudAction.ENABLE_SHARED_FOCUS),
+                    )
+                }
+                NativeSeparator()
+                CloudGroup(tr("执行设备","Execution device"),tr("一台执行，其他设备可接管","One executor; other devices can take over")){
+                    if(!view.owned)NativeInlineAction(tr("本机仅查看","View only"),controller::takeover,"play",
+                        tr("接管","Take over"),enabled=!view.busy,pending=view.working(CloudAction.TAKEOVER))
+                    view.devices.forEachIndexed{index,device->
+                        if(index>0||!view.owned)NativeSeparator()
+                        Row(Modifier.fillMaxWidth().heightIn(min=NativeSettingsRowHeight),
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(NativeSettingActionGap)){
+                            Text(device.optString("name"),Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge)
+                            if(device.optBoolean("current"))Text(tr("本机","This device"),style=MaterialTheme.typography.bodySmall)
+                            else NativeIconAction(tr("移除设备","Revoke device"),"close",{controller.revokeDevice(device.getString("id"))},enabled=!view.busy)
+                        }
                     }
                 }
             }

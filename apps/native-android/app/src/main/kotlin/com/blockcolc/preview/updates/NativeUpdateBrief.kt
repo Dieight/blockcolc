@@ -13,22 +13,22 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.13", 160),
+    BriefBuild("3.3.0-beta.14", 161),
     listOf(
         BriefItem(
             BriefKind.NEW,
-            BriefCopy("交互新手教程与天气画纸", "新手教程新增可旋转互动建造演示，普通模式计时页加入素雅画纸雨雪，并支持两档拆除已落成纪念建筑。"),
-            BriefCopy("Interactive tour and gallery weather", "Try building a landmark in the quick tour, enjoy subtle weather on the timer sheet, and remove completed monuments."),
+            BriefCopy("多设备共用专注", "账户页可开启多端共用专注，任一设备直接开始与同步倒计时，断网也支持本机临时专注。"),
+            BriefCopy("Shared multi-device focus", "Enable shared focus in Account to sync one timer across devices, with offline focus and overlap choice."),
         ),
         BriefItem(
-            BriefKind.EXPERIENCE_FIX,
-            BriefCopy("镜头旋转与飞跃流畅度", "修复室内转角、大建筑飞跃起手以及近距环绕小建筑时的卡顿，世界拖动与缩放更跟手。"),
-            BriefCopy("Smoother world camera motion", "Eliminated stutters during indoor turns, large building flights, and close orbits around small landmarks."),
+            BriefKind.NEW,
+            BriefCopy("圣诞与节日焕新界面", "全新像素节日徽章与庆祝礼卡，重做「礼物松林屋」三维蓝图，并加入雪夜微光与冬季极光。"),
+            BriefCopy("Holiday UI and winter skies", "Refined pixel holiday emblems and festive cards, a rebuilt Gift Pine Cabin, plus winter sparkle and aurora."),
         ),
         BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("世界好友浮卡与像素图标", "好友卡片改为悬浮跟随世界建筑，新增多枚专属像素图标，并统一说明气泡与页面防跳动布局。"),
-            BriefCopy("Floating friend cards and icons", "Anchored friend cards above world cottages, added dedicated pixel icons, and stabilized layout shifts across pages."),
+            BriefCopy("触觉音效与桌面小组件", "升级预缓存触觉音效，校准五款小组件对齐，新增四项隐藏成就并修复教程预览与动效问题。"),
+            BriefCopy("Audio widgets and achievements", "Upgraded tactile audio and haptics, aligned all five widgets, added four hidden achievements, and polished motion."),
         ),
     ),
 )

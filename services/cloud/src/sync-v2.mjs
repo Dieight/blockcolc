@@ -118,6 +118,7 @@ export class SyncV2 {
   head(s, {sandbox = true, advertiseSandbox = false} = {}) {
     const h = this.cloud.head(s.user);
     const focusLocked = this.locked(s.user);
+    const shared = this.cloud.sharedFocus?.account(s.user);
     const packageHeads = this.packageHeads(s.user);
     if (!sandbox) packageHeads.building.hash = this.legacyBuildingHash(s.user,packageHeads.building);
     return {
@@ -125,7 +126,8 @@ export class SyncV2 {
       execution: { owner: h.owner, generation: h.execution }, packages: packageHeads,
       ...(advertiseSandbox ? { settlementSandboxVersion: sandbox ? 2 : 0 } : {}),
       focusLocked,
-      claimable: h.owner == null && !focusLocked,
+      ...(shared ? { sharedFocusVersion: 1, focusRevision: shared.version } : {}),
+      claimable: !shared && h.owner == null && !focusLocked,
       backup: this.cloud.backupInfo(s),
     };
   }

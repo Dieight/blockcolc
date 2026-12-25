@@ -79,9 +79,17 @@ import kotlin.math.roundToInt
     onPrepareEndTime: () -> Unit = {},
     minimalHabitPickerId: String? = null,
     onCloseMinimalHabitPicker: () -> Unit = {},
+    cloudView: CloudView = CloudView(),
+    onRetrySharedFocus: () -> Unit = {},
+    onOpenFocusConflicts: () -> Unit = {},
 ) {
     val ui = LocalNativeUi.current
-    val timer = s.timer ?: return
+    val remoteOverlayTimer = remember(cloudView.sharedFocusEnabled, cloudView.sharedFocus, s.planId) {
+        cloudView.sharedFocus
+            ?.takeIf { cloudView.sharedFocusEnabled && it.isActivePlan && s.planId != it.planId }
+            ?.toTimerPresentation(clockNow())
+    }
+    val timer = remoteOverlayTimer ?: s.timer ?: return
     val view = LocalView.current
     val context = LocalContext.current
     var now by remember(timer.planId, timer.surface, timer.deadline) { mutableLongStateOf(clockNow()) }
@@ -518,7 +526,7 @@ import kotlin.math.roundToInt
             if (notice != null) {
                 NativeTimerNotice(
                     message = notice,
-                    takeover = overrides == "CLOUD_VIEW_ONLY",
+                    takeover = !cloudView.sharedFocusEnabled && overrides == "CLOUD_VIEW_ONLY",
                     onClose = {
                         when {
                             failedReport != null -> onDismissReportError()
@@ -534,6 +542,14 @@ import kotlin.math.roundToInt
                         .widthIn(max = 400.dp),
                 )
             }
+            NativeSharedFocusStatusPill(
+                view = cloudView,
+                onRetry = onRetrySharedFocus,
+                onOpenConflicts = onOpenFocusConflicts,
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(start = 16.dp, end = 16.dp, top = if (notice != null) 112.dp else 12.dp),
+            )
         }
     }
 

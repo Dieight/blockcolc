@@ -614,6 +614,8 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     var villagePlanner2DOpen by rememberSaveable(s.generation) { mutableStateOf(false) }
     var tutorial by rememberSaveable { mutableStateOf(false) }
     var about by rememberSaveable { mutableStateOf(false) }
+    var conflictSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var dismissedRemotePlanId by rememberSaveable { mutableStateOf<String?>(null) }
     var countdownSettleOpen by rememberSaveable(s.generation, s.roomContext) { mutableStateOf(false) }
     var settlingCountdownSnapshot by rememberSaveable(s.generation, s.roomContext) { mutableStateOf<List<String>?>(null) }
     var autoOfferedCountdownKey by rememberSaveable(s.generation, s.roomContext) { mutableStateOf<String?>(null) }
@@ -651,7 +653,15 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     }
     LaunchedEffect(interruption?.sessionId) { if (interruption != null) manual = false }
     val pool = reportHold.heldReport ?: s.reportPool
-    val ongoing = s.timer?.surface in setOf(TimerSurface.FOCUS, TimerSurface.REST, TimerSurface.WAITING, TimerSurface.REPORT) || pool != null
+    val remoteSharedFocus = cloudView.sharedFocus?.takeIf { cloudView.sharedFocusEnabled && it.isActivePlan }
+    val remoteOnlyFocus = remoteSharedFocus != null && !remoteSharedFocus.isOrigin(cloud.deviceId)
+    val userBusyElsewhere = page != "timer" || projectEditor != null || titleEditor != null || editor != null || accountOpen || friendsOpen
+    val deferRemoteImmersive = remoteOnlyFocus && userBusyElsewhere
+    val remoteOverlayTimer = remoteSharedFocus
+        ?.takeIf { s.planId != it.planId }
+        ?.toTimerPresentation(runtime.focusNow())
+    val effectiveTimer = remoteOverlayTimer ?: s.timer
+    val ongoing = (effectiveTimer?.surface in setOf(TimerSurface.FOCUS, TimerSurface.REST, TimerSurface.WAITING, TimerSurface.REPORT) || pool != null) && !deferRemoteImmersive
     LaunchedEffect(ongoing, s.preferences.worldDisplayMode, projectEditor, s.roomContext, minimal) {
         if (worldSandbox.open && (ongoing || s.preferences.worldDisplayMode == "single" || projectEditor != null || minimal)) {
             worldSandbox.close()
@@ -810,7 +820,8 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         NativeCloudPanels(cloud, cloudView, accountOpen, friendsOpen, { accountOpen = false }, {
             friendsOpen = false
             requestedFriend = null
-        })
+        }, onOpenFocusConflicts = { conflictSheetOpen = true })
+        NativeFocusConflictSheet(conflictSheetOpen, cloud, cloudView) { conflictSheetOpen = false }
     }
 
     val timerOverSky = page == "timer" && !displayedImmersive && !pageMoving &&
@@ -1148,6 +1159,9 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                                                 onPrepareEndTime = runtime::warmFocusConnection,
                                                 minimalHabitPickerId = minimalHabitPickerProjectId,
                                                 onCloseMinimalHabitPicker = { minimalHabitPickerProjectId = null },
+                                                cloudView = cloudView,
+                                                onRetrySharedFocus = cloud::retrySharedFocus,
+                                                onOpenFocusConflicts = { conflictSheetOpen = true },
                                             )
                                         }
                                     }
@@ -1267,6 +1281,24 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                         onOpen2D = { villagePlanner2DOpen = true },
                     )
                 }
+                if (deferRemoteImmersive && dismissedRemotePlanId != remoteSharedFocus.planId) {
+                    NativeRemoteFocusBanner(
+                        taskTitle = remoteSharedFocus.taskTitle ?: remoteSharedFocus.projectTitle,
+                        onJumpToTimer = {
+                            projectEditor = null
+                            titleEditor = null
+                            editor = null
+                            accountOpen = false
+                            friendsOpen = false
+                            page = "timer"
+                        },
+                        onDismiss = { dismissedRemotePlanId = remoteSharedFocus.planId },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
                 if (showSyncIssue) NativeSyncIssueBanner(cloud, cloudView, Modifier.align(Alignment.BottomCenter))
                 if (modeMotion) {
                     Box(Modifier.fillMaxSize().testTag("mode-transition").pointerInput(Unit) {
@@ -1306,7 +1338,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     NativePlanEditor(editor, s, runtime, clockNow = runtime::focusNow, onPrepareEndTime = runtime::warmFocusConnection, onNextBlueprint = { openNextHabitBlueprint(it) }) { editor = null }
     NativeTitleEditor(titleEditor, s, runtime) { titleEditor = null }
     NativeGoalEditor(goal, s, runtime) { goal = false }
-    NativeManualEditor(manual, s, runtime) { manual = false }
+    NativeManualEditor(manual, s, runtime, overrideTimer = remoteOverlayTimer) { manual = false }
     NativeVillagePlanner(villagePlanner2DOpen && s.preferences.worldDisplayMode != "single" && !ongoing, s, runtime, onClose = { villagePlanner2DOpen = false })
     val achievementSafe = !briefOpen.value && foreground && startupOpen && !s.busy && !s.refreshRequired && s.error == null && !s.setupRequired &&
         !s.tutorialPending && !ongoing && !modeMotion && !manual && !goal && !tutorial && !about &&

@@ -107,7 +107,7 @@ internal class PreviewPlatformProjector(
         adoptReminder: (StoredState) -> Unit,
     ): Boolean {
         cancelDeadline()
-        if ((!isRecordingTest() || isCloudTesting()) && !currentCloudGate().canExecute()) {
+        if ((!isRecordingTest() || isCloudTesting()) && !currentCloudGate().ownsAlerts()) {
             platform.update(null, PreviewSnapshot())
             return false
         }

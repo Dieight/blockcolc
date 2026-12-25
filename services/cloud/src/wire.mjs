@@ -33,6 +33,25 @@ export function splitDomain(domain){
 }
 export const workspaceLimits=Object.freeze({maxEntryBytes:100*1024*1024,maxExpandedBytes:512*1024*1024});
 export function assembleDomain(entries,asset,{maxEntryBytes=workspaceLimits.maxEntryBytes,maxExpandedBytes=workspaceLimits.maxExpandedBytes,onSize}={}){
+  const root=decodeRows(entries,{maxEntryBytes,maxExpandedBytes,onSize},(reference,addExpanded)=>{
+    const body=asset(reference.$asset);addExpanded(Buffer.byteLength(body));
+    return JSON.parse(body);
+  });
+  try{return parseDomainState(root);}catch{throw new ApiError(409,'DOMAIN_CONFLICT');}
+}
+
+// For commands on already validated database facts only. A focus command
+// neither accepts a blueprint from the client nor needs its voxel payload.
+export function storedFocusFacts(entries,assetSize,limits=workspaceLimits){
+  const facts=decodeRows(entries,limits,(ref,addExpanded)=>{
+    addExpanded(assetSize(ref.$asset));
+    return ref;
+  });
+  fail(facts.schemaVersion===16,'WORKSPACE_UPGRADE_REQUIRED',409);
+  return facts;
+}
+
+function decodeRows(entries,{maxEntryBytes,maxExpandedBytes,onSize},resolveAsset){
   const root={},rows={};let entryBytes=0,expanded=0;
   const addExpanded=bytes=>{expanded+=bytes;fail(expanded<=maxExpandedBytes,'WORKSPACE_TOO_LARGE',413);};
   for(const [key,wire] of Object.entries(entries)){
@@ -49,8 +68,7 @@ export function assembleDomain(entries,asset,{maxEntryBytes=workspaceLimits.maxE
     const slot=assetSlot(section);
     if(slot&&value[slot]!=null){
       const reference=value[slot];fail(reference&&typeof reference==='object'&&!Array.isArray(reference)&&Object.keys(reference).join()==='$asset'&&hashPattern.test(reference.$asset));
-      const body=asset(reference.$asset);addExpanded(Buffer.byteLength(body));
-      value[slot]=JSON.parse(body);
+      value[slot]=resolveAsset(reference,addExpanded);
     }
     (rows[section]??=[]).push({ordinal:row.ordinal,id,value});
   }
@@ -65,9 +83,8 @@ export function assembleDomain(entries,asset,{maxEntryBytes=workspaceLimits.maxE
     if (legacy && (name === 'countdownTrophies' || name === 'discoveryFlags') && !rows[name]) continue;
     root[name]=(rows[name]??[]).sort((a,b)=>a.ordinal-b.ordinal||(a.id<b.id?-1:a.id>b.id?1:0)).map(row=>row.value);
   }
-  let domain;try{domain=parseDomainState(root);}catch{throw new ApiError(409,'DOMAIN_CONFLICT');}
   onSize?.(entryBytes,expanded);
-  return domain;
+  return root;
 }
 export function assetKeys(entries){
   const keys=new Set();

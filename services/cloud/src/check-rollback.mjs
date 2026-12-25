@@ -60,6 +60,9 @@ function databaseMigration(path, formats) {
         throw new Error('Target release cannot serve duration construction data');
       if (formats.versions.includes(versions.at(-1)) && !formats.countdown && needsCountdownReader(db,table))
         throw new Error('Target release cannot read countdown workspaces or backups');
+      if (formats.versions.includes(versions.at(-1)) && !formats.sharedFocus && table('shared_focus_accounts') &&
+          db.prepare('SELECT 1 FROM shared_focus_accounts LIMIT 1').get())
+        throw new Error('Target release cannot serve shared-focus accounts; freeze new writes before rollback');
       return versions.at(-1);
     }
     if (table('sync_entries') && db.prepare('SELECT 1 FROM sync_entries LIMIT 1').get())
@@ -77,10 +80,10 @@ function supportedMigrations(release) {
     if (error.code === 'ENOENT') return { versions: [0], settlements: false };
     throw error;
   }
-  const { supportedMigrations: versions, countdown, settlementExtensions, durationConstruction, settlementSandbox } = JSON.parse(declaration);
+  const { supportedMigrations: versions, countdown, settlementExtensions, durationConstruction, settlementSandbox, sharedFocus } = JSON.parse(declaration);
   if (!Array.isArray(versions) || !versions.length || !versions.every(n => Number.isSafeInteger(n) && n >= 0))
     throw new Error('Invalid workspace format declaration');
-  return { versions, countdown: countdown === 1, settlements: settlementExtensions === 1, duration: durationConstruction === 1, sandbox: settlementSandbox === 2 };
+  return { versions, countdown: countdown === 1, settlements: settlementExtensions === 1, duration: durationConstruction === 1, sandbox: settlementSandbox === 2, sharedFocus: sharedFocus === 1 };
 }
 
 try {

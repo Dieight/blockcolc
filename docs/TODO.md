@@ -6,9 +6,11 @@
 
 ## v3.3.0 Beta
 
-开发分支为 `codex/native-beta`，本轮修复基于 `v3.3.0-beta.5`（152）。正式版交付见 [v3.2.0 交付索引](versions/V147.md)。
+开发分支为 `codex/native-beta`，当前推进至 `v3.3.0-beta.14`（161）。正式版交付见 [v3.2.0 交付索引](versions/V147.md)。
 
 ## 待办与延后项
+
+- **[多设备共用一份专注计划](research/multi-device-focus.md)**：云服务与 Android 客户端（含账户开启、SSE 实时推送、跨端开始/结束/汇报、发起端独占提醒、断网临时专注与重叠冲突选择）已实现；iPad 独立工程待同步接入后可全面默认启用。
 
 - **延后处理的 PR**（在 `v3.2.0` 正式版基础上复核）：
   - PR #12（`issue-1-iris-rendering`：按需安装的 Iris 光影渲染与聚落桥接）

@@ -8,17 +8,33 @@ const DAY=86400000;
 export class BackupStore {
   constructor(store){this.store=store;this.db=store.db;}
   backupInfo(s){const row=this.db.prepare('SELECT date,at FROM backups WHERE user=?').get(s.user);return row?{date:row.date,createdAt:new Date(row.at).toISOString()}:null;}
-  capture(user,date=undefined){const account=this.store.account(user),day=date??accountDate(this.store.clock(),account.timeZone),entries=this.store.entries(user);if(!Object.keys(entries).length)return null;
+  capture(user,date=undefined){
+    const entries=this.store.entries(user);if(!Object.keys(entries).length)return null;
+    const account=this.store.account(user),day=date??accountDate(this.store.clock(),account.timeZone);
     fail(/^\d{4}-\d{2}-\d{2}$/.test(day));const old=this.db.prepare('SELECT date FROM backups WHERE user=?').get(user);if(old&&old.date>day)return this.backupInfo({user});
     // Validate all referenced bytes before replacing the sole recovery root.
     assembleDomain(entries,key=>this.store.asset(user,key));
     if(entries['@preferences']!=null)validateExtra('@preferences',entries['@preferences']);
-    return this.store.transaction(()=>{const manifest={schema:1,entries:{},assets:[...assetKeys(entries)]};
-      for(const [key,wire] of Object.entries(entries)){if(key==='@plan')continue;const digest=sha(wire);manifest.entries[key]=digest;
-        this.db.prepare('INSERT OR IGNORE INTO backup_blocks VALUES(?,?,?)').run(user,digest,wire);}
-      this.db.prepare('INSERT INTO backups VALUES(?,?,?,?) ON CONFLICT(user) DO UPDATE SET date=excluded.date,at=excluded.at,manifest=excluded.manifest').run(user,day,this.store.clock(),canonical(manifest));
-      const referenced=new Set(Object.values(manifest.entries));for(const row of this.db.prepare('SELECT sha FROM backup_blocks WHERE user=?').all(user))if(!referenced.has(row.sha))this.db.prepare('DELETE FROM backup_blocks WHERE user=? AND sha=?').run(user,row.sha);
-      return this.backupInfo({user});});
+    return this.store.transaction(()=>this.writeBackup(user,day,entries));
+  }
+  // Called when already inside an open BEGIN IMMEDIATE transaction (e.g. conflict rollback point).
+  captureInTransaction(user,date=undefined,{force=false}={}){
+    const entries=this.store.entries(user);if(!Object.keys(entries).length)return null;
+    const account=this.store.account(user),day=date??accountDate(this.store.clock(),account.timeZone);
+    fail(/^\d{4}-\d{2}-\d{2}$/.test(day));
+    const old=this.db.prepare('SELECT date FROM backups WHERE user=?').get(user);
+    if(!force&&old&&old.date>day)return this.backupInfo({user});
+    assembleDomain(entries,key=>this.store.asset(user,key));
+    if(entries['@preferences']!=null)validateExtra('@preferences',entries['@preferences']);
+    return this.writeBackup(user,day,entries);
+  }
+  writeBackup(user,day,entries){
+    const manifest={schema:1,entries:{},assets:[...assetKeys(entries)]};
+    for(const [key,wire] of Object.entries(entries)){if(key==='@plan')continue;const digest=sha(wire);manifest.entries[key]=digest;
+      this.db.prepare('INSERT OR IGNORE INTO backup_blocks VALUES(?,?,?)').run(user,digest,wire);}
+    this.db.prepare('INSERT INTO backups VALUES(?,?,?,?) ON CONFLICT(user) DO UPDATE SET date=excluded.date,at=excluded.at,manifest=excluded.manifest').run(user,day,this.store.clock(),canonical(manifest));
+    const referenced=new Set(Object.values(manifest.entries));for(const row of this.db.prepare('SELECT sha FROM backup_blocks WHERE user=?').all(user))if(!referenced.has(row.sha))this.db.prepare('DELETE FROM backup_blocks WHERE user=? AND sha=?').run(user,row.sha);
+    return this.backupInfo({user});
   }
   daily(){for(const row of this.db.prepare('SELECT id,zone FROM accounts').all()){
     try{
@@ -26,7 +42,7 @@ export class BackupStore {
       if(!last||last.date<date)this.capture(row.id,date);
     }catch(error){console.error(`[cloud] daily backup failed for account ${row.id}:`,error?.code??error?.message??error);}
   }this.collect();}
-  restore(s,{revision,requestId},{settlements=true,sandbox=true}={}){const backup=this.db.prepare('SELECT manifest FROM backups WHERE user=?').get(s.user);fail(backup,'NO_BACKUP',404);
+  restore(s,{revision,requestId},{settlements=true,sandbox=true,sharedFocus=false}={}){const backup=this.db.prepare('SELECT manifest FROM backups WHERE user=?').get(s.user);fail(backup,'NO_BACKUP',404);
     const manifest=JSON.parse(backup.manifest),entries={};for(const [key,digest]of Object.entries(manifest.entries)){
       const wire=this.db.prepare('SELECT canonical FROM backup_blocks WHERE user=? AND sha=?').get(s.user,digest)?.canonical;fail(wire&&sha(wire)===digest,'BACKUP_CORRUPT',503);entries[key]=wire;}
     if(!settlements){
@@ -39,7 +55,7 @@ export class BackupStore {
     }
     // A restored active session remains a fact, but no local automatic grant
     // or execution permission is resurrected by this snapshot.
-    return this.store.replace(s,{revision,entries:projectSandboxEntries(entries,sandbox),requestId},{sandbox});}
+    return this.store.replace(s,{revision,entries:projectSandboxEntries(entries,sandbox),requestId},{sandbox,sharedFocus});}
   collect(){const now=this.store.clock();for(const account of this.db.prepare('SELECT id FROM accounts').all()){
     try{
       const used=assetKeys(this.store.entries(account.id)),root=this.db.prepare('SELECT manifest FROM backups WHERE user=?').get(account.id);
