@@ -271,17 +271,20 @@ internal object WidgetGraphics {
     }
 
     /** 18-week pixel focus heatmap strictly honoring Statistics rules:
-     * 0-minute cells stay BLANK, 4-band brand pine green, and goal-reached
-     * days display the signature top champagne bar + bright corner jewel. */
+     * 0-minute cells stay BLANK, 4-band brand pine green, goal-reached days
+     * display the champagne jewel, and weekday rows align cleanly Mon..Sun. */
     fun heatmap(
         levels: IntArray,
         goalMet: BooleanArray,
         dark: Boolean,
         widthPx: Int = 720,
         heightPx: Int = 216,
+        festive: BooleanArray = BooleanArray(0),
+        todayWeekdayIndex: Int = 6,
     ): Bitmap {
         val cols = 18
         val rows = 7
+        val clampedTodayRow = todayWeekdayIndex.coerceIn(0, 6)
         val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint().apply { isAntiAlias = false; style = Paint.Style.FILL }
@@ -294,6 +297,7 @@ internal object WidgetGraphics {
         }
         val goalJewel = if (dark) 0xFFE8D9AC.toInt() else 0xFFC9B374.toInt()
         val goalBright = if (dark) 0xFFF7F1DE.toInt() else 0xFFFAF6E8.toInt()
+        val festiveMark = if (dark) 0xFFE96E5A.toInt() else 0xFFC94538.toInt()
         val todayRing = if (dark) 0xFFEFEEE9.toInt() else 0xFF151715.toInt()
         val blankDot = if (dark) 0x24A7B3AB else 0x24535854
 
@@ -308,13 +312,17 @@ internal object WidgetGraphics {
         val startX = floor(((widthPx - gridW) / 2f).toDouble()).toFloat()
         val startY = floor(((heightPx - gridH) / 2f).toDouble()).toFloat()
 
-        val total = cols * rows
-        val srcOffset = (levels.size - total).coerceAtLeast(0)
+        val lastDataIdx = levels.size - 1
+        val todaySlot = (cols - 1) * rows + clampedTodayRow
         for (col in 0 until cols) {
             for (row in 0 until rows) {
-                val idx = srcOffset + col * rows + row
-                val level = levels.getOrElse(idx) { 0 }.coerceIn(0, 4)
-                val met = goalMet.getOrElse(idx) { false }
+                val slot = col * rows + row
+                val daysAgo = todaySlot - slot
+                if (daysAgo < 0) continue // Future days in current week remain cleanly blank
+                val idx = lastDataIdx - daysAgo
+                val level = if (idx in levels.indices) levels[idx].coerceIn(0, 4) else 0
+                val met = if (idx in goalMet.indices) goalMet[idx] else false
+                val isFestiveDay = if (idx in festive.indices) festive[idx] else false
                 val x = startX + col * (side + gap)
                 val y = startY + row * (side + gap)
                 if (level > 0) {
@@ -329,18 +337,44 @@ internal object WidgetGraphics {
                         c.drawRect(x + side - jewel, y, x + side, y + jewel, p)
                     }
                 } else {
-                    // Truly blank 0-min day with only a whisper-faint 2px registration dot so grid rhythm stays readable
                     val d = maxOf(1.5f, side * 0.09f)
                     val cx = x + side / 2f
                     val cy = y + side / 2f
                     p.color = blankDot
                     c.drawRect(cx - d / 2f, cy - d / 2f, cx + d / 2f, cy + d / 2f, p)
                 }
-                if (col == cols - 1 && row == rows - 1) {
+                if (isFestiveDay) {
+                    val fSize = maxOf(3f, floor((side * 0.34f).toDouble()).toFloat())
+                    p.color = festiveMark
+                    c.drawRect(x, y + side - fSize, x + fSize, y + side, p)
+                }
+                if (daysAgo == 0) {
                     stroke.color = if (met) goalJewel else todayRing
                     stroke.strokeWidth = maxOf(2f, side * 0.11f)
                     val inset = stroke.strokeWidth / 2f + 1.5f
                     c.drawRect(x - inset, y - inset, x + side + inset, y + side + inset, stroke)
+                }
+            }
+        }
+        return bmp
+    }
+
+    /** Crisp integer-snapped multicolor pixel emblem from HolidayPixels for festive widgets. */
+    fun holidayGlyph(emblem: String, sizePx: Int = 36): Bitmap? {
+        val glyph = runCatching { com.blockcolc.preview.ui.HolidayPixels.glyph(emblem) }.getOrNull() ?: return null
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint().apply { isAntiAlias = false; style = Paint.Style.FILL }
+        val cols = glyph.rows.maxOfOrNull { it.length }?.coerceAtLeast(10) ?: 10
+        val grid = maxOf(cols + 1, glyph.rows.size + 1, 11)
+        val cell = floor(sizePx.toDouble() / grid).toFloat().coerceAtLeast(1f)
+        val ox = floor((sizePx - cols * cell) / 2.0).toFloat()
+        val oy = floor((sizePx - glyph.rows.size * cell) / 2.0).toFloat()
+        glyph.rows.forEachIndexed { y, row ->
+            row.forEachIndexed { x, ch ->
+                if (ch in 'a'..'c') {
+                    p.color = glyph.colors[ch - 'a'].toInt()
+                    c.drawRect(ox + x * cell, oy + y * cell, ox + (x + 1) * cell, oy + (y + 1) * cell, p)
                 }
             }
         }

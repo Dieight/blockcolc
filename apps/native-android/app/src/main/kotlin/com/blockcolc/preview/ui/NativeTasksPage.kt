@@ -125,7 +125,11 @@ import kotlin.math.*
                         .fillMaxWidth()
                         .heightIn(min=44.dp)
                         .combinedClickable(role=Role.Button,interactionSource=goalInteraction,indication=null,
-                            onClick=onGoal,onLongClick={goalKnock++})
+                            onClick=onGoal,onLongClick={
+                                goalKnock++
+                                NativeTactileAudio.easterEgg(context,"target")
+                                NativeHaptics.confirm(view)
+                            })
                         .nativePressMotion(goalInteraction),
                     verticalAlignment=Alignment.CenterVertically,
                     horizontalArrangement=Arrangement.spacedBy(10.dp),
@@ -252,9 +256,17 @@ import kotlin.math.*
                     horizontalArrangement=Arrangement.spacedBy(12.dp),
                 ){
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                        Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             Text("$heroPercent%",style=MaterialTheme.typography.displayMedium,color=colors.onBackground,maxLines=1)
-                            workspace?.let{NativeOccasionEmblems(it.today,1,it.settings.birthday)}
+                            workspace?.let{
+                                NativeOccasionEmblems(
+                                    date=it.today,
+                                    slot=1,
+                                    birthday=it.settings.birthday,
+                                    rewards=it.memories.rewards,
+                                    onInspectReward=onView,
+                                )
+                            }
                         }
                         NativeText(summaryLine,NativeTextRole.CAPTION,color=colors.onSurfaceVariant,maxLines=2)
                     }
@@ -380,7 +392,7 @@ import kotlin.math.*
                     if(managing&&details?.structureLocked!=true)FormalTextAction(ui.text("新增小任务"),"plus",{onEdit(TitleEditor(projectId=current.id,taskId=null,initial="",add=true))},Modifier.padding(top=8.dp),enabled=!s.busy)
                 }
                 if(managing){
-                    FormalTextAction(ui.text("删除当前任务"),"close",{deleting=true},Modifier.padding(top=12.dp),s.planId==null&&!s.busy)
+                    FormalTextAction(ui.text("删除当前任务"),"trash",{deleting=true},Modifier.padding(top=12.dp),s.planId==null&&!s.busy)
                     NativeSheet(if(deleting)current.id else null,{ui.text("删除任务")},{deleting=false},!edit.busy){
                         NativeText(ui.text("删除前会自动创建本地回滚备份，可在设置中恢复。"),NativeTextRole.BODY)
                         NativeAction(ui.text("确认删除"),{edit.submit{runtime.dispatch(WorkspaceMutation.DeleteProject(current.id),it)}},Modifier.fillMaxWidth(),pending=edit.busy,danger=true,enabled=!s.busy)

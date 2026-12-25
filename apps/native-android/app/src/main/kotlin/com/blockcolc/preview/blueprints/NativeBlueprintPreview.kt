@@ -201,6 +201,7 @@ private class NativeProgressivePreviewOwner(
     private var view: NativeWorldView? = null
     @Volatile private var closed = false
     @Volatile private var epoch = 0L
+    @Volatile private var viewEpoch = 0L
     private var active = false
     private var width = 0
     private var height = 0
@@ -251,6 +252,7 @@ private class NativeProgressivePreviewOwner(
         val targetCompletion = completion
         future?.cancel(true)
         if (rebuildView) {
+            viewEpoch++
             view?.close(); view = null; initialScene = null; loading = true; failed = false
         }
         val aspect = width.toDouble() / height
@@ -306,21 +308,21 @@ private class NativeProgressivePreviewOwner(
 
     fun createView(context: Context, prepared: NativeGeneratedScene): NativeWorldView {
         check(!closed && initialScene === prepared && view == null)
-        val token = epoch
+        val vToken = viewEpoch
         val next = NativeWorldView.preview(
             context,
             prepared,
             reduceMotion,
             onFrame = { _, _, identity ->
                 main.post {
-                    if (!closed && epoch == token && (prepared.presentationIdentity == identity || !loading)) {
+                    if (!closed && viewEpoch == vToken && (prepared.presentationIdentity == identity || !loading)) {
                         loading = false; failed = false
                     }
                 }
             },
             status = { status ->
                 if (status.startsWith("ERROR:") || status == "NATIVE_UPDATE_ERROR") {
-                    main.post { if (!closed && epoch == token) { loading = false; failed = true } }
+                    main.post { if (!closed && viewEpoch == vToken) { loading = false; failed = true } }
                 }
             },
         )
@@ -331,7 +333,7 @@ private class NativeProgressivePreviewOwner(
 
     override fun close() {
         if (closed) return
-        closed = true; epoch++
+        closed = true; epoch++; viewEpoch++
         future?.cancel(true); future = null
         initialScene = null; view?.close(); view = null
         worker.execute { lease?.close(); lease = null; cachedAssets = null; cachedBlueprint = null; compiler.clear() }

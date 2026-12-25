@@ -204,6 +204,7 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
             }
         }
     }
+    val hostView = androidx.compose.ui.platform.LocalView.current
     SideEffect {
         owner.onBuildingPicked = {
             latestGlassFriends?.state?.dismiss()
@@ -211,6 +212,10 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
         }
         owner.onEmptyWorldTap = {
             latestGlassFriends?.state?.dismiss()
+        }
+        owner.onAnimalTapped = { animalId ->
+            com.blockcolc.preview.ui.NativeTactileAudio.animalTap(context, animalId)
+            com.blockcolc.preview.ui.NativeHaptics.softTap(hostView)
         }
         backdrop?.ready = owner.hasScene && !owner.loading && !owner.error && appearanceReady
         backdrop?.opening = owner.opening

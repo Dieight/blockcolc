@@ -30,6 +30,8 @@ import kotlin.math.cos
 
 @Composable fun NativeBrand(modifier:Modifier=Modifier){
     val reduced=LocalNativeUi.current.reduceMotion
+    val context=androidx.compose.ui.platform.LocalContext.current
+    val view=androidx.compose.ui.platform.LocalView.current
     val onDiscovery=LocalDiscoveryAction.current
     val scale=remember{Animatable(1f)}
     val sprout=remember{Animatable(0f)}
@@ -57,7 +59,15 @@ import kotlin.math.cos
         val now=SystemClock.uptimeMillis()
         if(taps==0||now-firstTap>850){firstTap=now;taps=0}
         taps++
-        if(taps==3){taps=0;seed++;onDiscovery("egg-brand-sprout")}
+        if(taps==3){
+            taps=0;seed++
+            NativeTactileAudio.easterEgg(context,"sprout")
+            NativeHaptics.confirm(view)
+            onDiscovery("egg-brand-sprout")
+        }else{
+            NativeTactileAudio.tick(context,1080f+taps*110f)
+            NativeHaptics.softTap(view)
+        }
     }.semantics{contentDescription="blockcolc"},contentAlignment=Alignment.Center){
         Image(painterResource(R.drawable.native_brand),null,Modifier.fillMaxSize().padding(6.dp).graphicsLayer{
             transformOrigin=TransformOrigin(.5f,1f)

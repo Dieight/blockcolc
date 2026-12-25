@@ -64,6 +64,10 @@ object AchievementProjection {
         AchievementDefinition("deep-flow-hour","心流深潜","完成一轮实际投入 60 分钟及以上的专注","max-session-minutes",60,"分钟",hidden=true,hint="试着把一整段时光留给同一件事"),
         AchievementDefinition("weather-rain-focus","听雨而筑","在真实雨天完成一轮专注","discovery:weather-rain-focus",1,"次",hidden=true,hint="窗外落雨时，屋檐下正适合专心"),
         AchievementDefinition("weather-snow-focus","踏雪而筑","在真实雪天完成一轮专注","discovery:weather-snow-focus",1,"次",hidden=true,hint="雪落满山谷那天，也留下一行足迹"),
+        AchievementDefinition("year-end-flame","岁末长明","在 12 月 24 日至 31 日的岁末冬夜完成一轮专注","year-end-flame",1,"次",hidden=true,hint="一年将尽的最后一周，给冬天留一盏暖灯"),
+        AchievementDefinition("midnight-crossing","跨夜守望","完成一轮跨越 00:00 的专注","midnight-crossing",1,"轮",hidden=true,hint="从今天跨进明天，灯火一直陪着你"),
+        AchievementDefinition("streak-seven","七日连灯","连续 7 天每日至少完成一轮专注","max-streak-days",7,"天",hidden=true,hint="把一整个星期的灯火连成一条光带"),
+        AchievementDefinition("weekend-builder","周末工坊","在同一个周末的周六与周日都完成专注","weekend-builder",1,"次",hidden=true,hint="难得的周末两天，也没放下手边的建造"),
     )
     private data class Point(val at:String?,val amount:Long)
     fun from(s:JSONObject):List<AchievementProgress>{
@@ -80,6 +84,11 @@ object AchievementProjection {
         var nightOwlAt:String?=null
         var earlyBirdAt:String?=null
         var birthdayFocusAt:String?=null
+        var yearEndFlameAt:String?=null
+        var midnightCrossingAt:String?=null
+        val weekendDays=HashMap<LocalDate,String>()
+        var weekendBuilderAt:String?=null
+        val sortedDayList=ArrayList<Pair<LocalDate,String>>()
         val birthday=s.optJSONObject("birthday")
         val birthdayEnabled=birthday?.optBoolean("enabled")==true
         val birthdayMonth=birthday?.optInt("month")?:0
@@ -122,12 +131,27 @@ object AchievementProjection {
                     if(birthdayEnabled&&birthdayFocusAt==null&&parsedDate.monthValue==birthdayMonth&&parsedDate.dayOfMonth==minOf(birthdayDay,parsedDate.lengthOfMonth())){
                         birthdayFocusAt=at
                     }
+                    if(yearEndFlameAt==null&&parsedDate.monthValue==12&&parsedDate.dayOfMonth in 24..31){
+                        yearEndFlameAt=at
+                    }
+                    if(!weekendDays.containsKey(parsedDate)){
+                        sortedDayList.add(parsedDate to at)
+                        weekendDays[parsedDate]=at
+                        if(weekendBuilderAt==null){
+                            if(parsedDate.dayOfWeek==java.time.DayOfWeek.SUNDAY&&weekendDays.containsKey(parsedDate.minusDays(1)))weekendBuilderAt=at
+                            else if(parsedDate.dayOfWeek==java.time.DayOfWeek.SATURDAY&&weekendDays.containsKey(parsedDate.plusDays(1)))weekendBuilderAt=at
+                        }
+                    }
                 }
                 val zone=runCatching{ZoneId.of(session.optString("timeZoneAtStart").ifBlank{fallbackZone})}.getOrElse{runCatching{ZoneId.of(fallbackZone)}.getOrDefault(ZoneId.of("UTC"))}
                 val localTime=runCatching{Instant.parse(at).atZone(zone).toLocalTime()}.getOrNull()
                 if(localTime!=null){
                     if(nightOwlAt==null&&localTime.hour in 0..4)nightOwlAt=at
                     if(earlyBirdAt==null&&(localTime.hour==5||localTime.hour==6||(localTime.hour==7&&localTime.minute<30)))earlyBirdAt=at
+                }
+                if(midnightCrossingAt==null&&parsedDate!=null){
+                    val startDate=runCatching{Instant.parse(session.getString("startedAt")).atZone(zone).toLocalDate()}.getOrNull()
+                    if(startDate!=null&&startDate.isBefore(parsedDate))midnightCrossingAt=at
                 }
             }
         }
@@ -164,6 +188,17 @@ object AchievementProjection {
         val discoveries=if(s.has("discoveryFlags"))s.getJSONArray("discoveryFlags").let{a->(0 until a.length()).map{a.getString(it)}.toSet()}else emptySet()
         for(metric in listOf("buildings","habit-buildings","holiday-focus-days"))milestones.getValue(metric).sortWith(compareBy<Point>{it.at==null}.thenBy{it.at})
 
+        sortedDayList.sortBy{it.first}
+        var curStreak=0;var bestStreak=0;var prevDay:LocalDate?=null;var streakSevenAt:String?=null
+        for((day,at) in sortedDayList){
+            curStreak=if(prevDay!=null&&prevDay.plusDays(1)==day)curStreak+1 else 1
+            prevDay=day
+            if(curStreak>bestStreak){
+                bestStreak=curStreak
+                if(bestStreak==7&&streakSevenAt==null)streakSevenAt=at
+            }
+        }
+
         return definitions.map{definition->
             when{
                 definition.metric.startsWith("discovery:")->{
@@ -174,6 +209,10 @@ object AchievementProjection {
                 definition.metric=="night-owl"->AchievementProgress(definition,if(nightOwlAt!=null)1 else 0,nightOwlAt!=null,nightOwlAt)
                 definition.metric=="early-bird"->AchievementProgress(definition,if(earlyBirdAt!=null)1 else 0,earlyBirdAt!=null,earlyBirdAt)
                 definition.metric=="birthday-focus"->AchievementProgress(definition,if(birthdayFocusAt!=null)1 else 0,birthdayFocusAt!=null,birthdayFocusAt)
+                definition.metric=="year-end-flame"->AchievementProgress(definition,if(yearEndFlameAt!=null)1 else 0,yearEndFlameAt!=null,yearEndFlameAt)
+                definition.metric=="midnight-crossing"->AchievementProgress(definition,if(midnightCrossingAt!=null)1 else 0,midnightCrossingAt!=null,midnightCrossingAt)
+                definition.metric=="weekend-builder"->AchievementProgress(definition,if(weekendBuilderAt!=null)1 else 0,weekendBuilderAt!=null,weekendBuilderAt)
+                definition.metric=="max-streak-days"->AchievementProgress(definition,minOf(definition.target,bestStreak),bestStreak>=definition.target,if(definition.target==7)streakSevenAt else null)
                 definition.metric=="max-session-minutes"->{
                     val mins=(maxSessionMs/60000L).toInt()
                     val hit=sessions.firstOrNull{countsAsFocusRound(it)&&it.getLong("actualDurationMs")>=definition.target*60000L}?.getString("completedAt")

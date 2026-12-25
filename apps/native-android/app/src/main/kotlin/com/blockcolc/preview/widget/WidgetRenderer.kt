@@ -163,7 +163,10 @@ internal object WidgetRenderer {
         bindSurface(views, dark, gold)
         views.setOnClickPendingIntent(android.R.id.background, openApp(context, "tasks", 201))
 
-        val pct = if (s.activeProjectHabit && s.habitTarget > 0) {
+        val awaitingNext = s.activeProjectHabit && s.activeHabitAwaitingBuilding
+        val pct = if (awaitingNext) {
+            100
+        } else if (s.activeProjectHabit && s.habitTarget > 0) {
             ((s.habitCompleted * 100f) / s.habitTarget).toInt().coerceIn(0, 100)
         } else {
             ((s.activeProjectProgress + 50) / 100).coerceIn(0, 100)
@@ -174,9 +177,13 @@ internal object WidgetRenderer {
         views.setImageViewBitmap(R.id.wg_icon, WidgetGraphics.glyph(if (s.activeProjectHabit) "house" else "cube", accent, 32))
         views.setTextViewText(R.id.wg_title, title)
         views.setTextColor(R.id.wg_title, ink)
+        val festiveBmp = s.todayOccasionEmblem?.let { WidgetGraphics.holidayGlyph(it, 28) }
         if (gold) {
             views.setViewVisibility(R.id.wg_sparkle, View.VISIBLE)
             views.setImageViewBitmap(R.id.wg_sparkle, WidgetGraphics.glyph("sparkle", accent, 28))
+        } else if (festiveBmp != null) {
+            views.setViewVisibility(R.id.wg_sparkle, View.VISIBLE)
+            views.setImageViewBitmap(R.id.wg_sparkle, festiveBmp)
         } else {
             views.setViewVisibility(R.id.wg_sparkle, View.GONE)
         }
@@ -202,9 +209,12 @@ internal object WidgetRenderer {
             )
             views.setTextViewText(
                 R.id.wg_sub_center,
-                if (s.activeProjectHabit && s.habitTarget > 0) "${s.habitCompleted}/${s.habitTarget}"
-                else if (gold) (if (en) "GOAL MET" else "已达标")
-                else (if (en) "BUILT" else "施工进度"),
+                when {
+                    awaitingNext -> if (en) "PICK NEXT" else "选下一栋"
+                    s.activeProjectHabit && s.habitTarget > 0 -> "${s.habitCompleted}/${s.habitTarget}"
+                    gold -> if (en) "GOAL MET" else "已达标"
+                    else -> if (en) "BUILT" else "施工进度"
+                },
             )
         }
         views.setTextColor(R.id.wg_sub_center, sub)
@@ -271,7 +281,11 @@ internal object WidgetRenderer {
         views.setInt(R.id.wr_v_divider, "setBackgroundColor", div)
 
         val proj = s.activeProjectTitle?.takeIf { it.isNotBlank() } ?: if (en) "No active project" else "暂无进行中任务"
-        val pct = if (s.activeProjectHabit && s.habitTarget > 0) "${s.habitCompleted}/${s.habitTarget}" else "${(s.activeProjectProgress + 50) / 100}%"
+        val pct = when {
+            s.activeProjectHabit && s.activeHabitAwaitingBuilding -> if (en) "100% · Pick next" else "100% · 选下一栋"
+            s.activeProjectHabit && s.habitTarget > 0 -> "${s.habitCompleted}/${s.habitTarget}"
+            else -> "${(s.activeProjectProgress + 50) / 100}%"
+        }
         val taskLine = s.activeSubtaskTitle?.takeIf { it.isNotBlank() }?.let { "$it · $pct" } ?: pct
         views.setTextViewText(R.id.wr_project, proj)
         views.setTextColor(R.id.wr_project, ink)
@@ -312,19 +326,28 @@ internal object WidgetRenderer {
 
         val dateObj = runCatching { LocalDate.parse(s.todayDate) }.getOrDefault(LocalDate.now())
         val dateText = dateObj.format(if (en) DATE_EN else DATE_CN)
+        val festiveBmp = s.todayOccasionEmblem?.let { WidgetGraphics.holidayGlyph(it, 24) }
+        val festiveTint = if (dark) 0xFFE8B66C.toInt() else 0xFFB84336.toInt()
         views.setInt(R.id.wh_seal, "setBackgroundResource", plaqueDrawable(dark, gold))
         if (gold) {
             views.setViewVisibility(R.id.wh_seal_icon, View.VISIBLE)
-            views.setImageViewBitmap(R.id.wh_seal_icon, WidgetGraphics.glyph("sparkle", accent, 24))
+            views.setImageViewBitmap(R.id.wh_seal_icon, festiveBmp ?: WidgetGraphics.glyph("sparkle", accent, 24))
             views.setTextViewText(R.id.wh_date, if (en) "Goal met" else "今日已达标")
             views.setTextColor(R.id.wh_date, accent)
+        } else if (festiveBmp != null && !s.todayOccasionName.isNullOrBlank()) {
+            views.setViewVisibility(R.id.wh_seal_icon, View.VISIBLE)
+            views.setImageViewBitmap(R.id.wh_seal_icon, festiveBmp)
+            val occTitle = com.blockcolc.presentation.UiResources.load().text(if (en) "en" else "zh-CN", s.todayOccasionName)
+            views.setTextViewText(R.id.wh_date, occTitle)
+            views.setTextColor(R.id.wh_date, festiveTint)
         } else {
             views.setViewVisibility(R.id.wh_seal_icon, View.GONE)
             views.setTextViewText(R.id.wh_date, dateText)
             views.setTextColor(R.id.wh_date, sub)
         }
 
-        views.setImageViewBitmap(R.id.wh_grid, WidgetGraphics.heatmap(s.heatmapLevels, s.heatmapGoalMet, dark, 680, 196))
+        val todayWeekdayIndex = (dateObj.dayOfWeek.value - 1).coerceIn(0, 6)
+        views.setImageViewBitmap(R.id.wh_grid, WidgetGraphics.heatmap(s.heatmapLevels, s.heatmapGoalMet, dark, 680, 196, s.heatmapFestive, todayWeekdayIndex))
         views.setInt(R.id.wh_divider, "setBackgroundColor", div)
 
         val todayStr = formatShortDuration(s.todayDurationMs, en)
@@ -461,7 +484,8 @@ internal object WidgetRenderer {
                 views.setImageViewBitmap(R.id.wc_icon, WidgetGraphics.glyph(if (gold) "sparkle" else "calendar", accent, 38))
                 val label = s.countdownTitle?.takeIf { it.isNotBlank() } ?: if (en) "Countdown" else "日期倒计时"
                 views.setTextViewText(R.id.wc_title, label)
-                views.setTextViewText(R.id.wc_sub, "${s.countdownDate.replace('-', '.')}  ·  $todayPart")
+                val dueSuffix = if (days <= 0L) (if (en) " · Settle" else " · 可结算") else ""
+                views.setTextViewText(R.id.wc_sub, "${s.countdownDate.replace('-', '.')}  ·  $todayPart$dueSuffix")
                 val numText = when {
                     days > 0L -> "$days"
                     days == 0L -> if (en) "TODAY" else "今天"
@@ -470,14 +494,21 @@ internal object WidgetRenderer {
                 val unitText = if (days == 0L) "" else if (en) "d" else "天"
                 views.setImageViewBitmap(
                     R.id.wc_value_bmp,
-                    WidgetGraphics.pixelText(context, numText, if (gold) accent else ink, 38f, 48, Paint.Align.CENTER, 32, 160),
+                    WidgetGraphics.pixelText(context, numText, if (gold || days <= 0L) accent else ink, 38f, 48, Paint.Align.CENTER, 32, 160),
                 )
                 views.setViewVisibility(R.id.wc_unit, if (unitText.isEmpty()) View.GONE else View.VISIBLE)
                 views.setTextViewText(R.id.wc_unit, unitText)
             } else {
-                views.setImageViewBitmap(R.id.wc_icon, WidgetGraphics.glyph(if (gold) "sparkle" else "house", accent, 38))
-                views.setTextViewText(R.id.wc_title, s.activeProjectTitle ?: if (en) "blockcolc" else "方块钟")
-                views.setTextViewText(R.id.wc_sub, "${formatRounds(s, en)}  ·  " + if (gold) (if (en) "Goal reached" else "今日已达标") else (if (en) "Tap to focus" else "轻点开始专注"))
+                val festiveBmp = s.todayOccasionEmblem?.let { WidgetGraphics.holidayGlyph(it, 38) }
+                views.setImageViewBitmap(R.id.wc_icon, festiveBmp ?: WidgetGraphics.glyph(if (gold) "sparkle" else "house", accent, 38))
+                val occTitle = s.todayOccasionName?.let { com.blockcolc.presentation.UiResources.load().text(if (en) "en" else "zh-CN", it) }
+                views.setTextViewText(R.id.wc_title, s.activeProjectTitle ?: occTitle ?: if (en) "blockcolc" else "方块钟")
+                val tail = when {
+                    gold -> if (en) "Goal reached" else "今日已达标"
+                    occTitle != null -> occTitle
+                    else -> if (en) "Tap to focus" else "轻点开始专注"
+                }
+                views.setTextViewText(R.id.wc_sub, "${formatRounds(s, en)}  ·  $tail")
                 views.setImageViewBitmap(
                     R.id.wc_value_bmp,
                     WidgetGraphics.pixelText(context, formatClockDuration(s.todayDurationMs), accent, 36f, 48, Paint.Align.CENTER, 64, 160),

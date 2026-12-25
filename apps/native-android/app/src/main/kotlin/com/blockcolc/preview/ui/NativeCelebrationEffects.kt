@@ -1,7 +1,9 @@
 package com.blockcolc.preview.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -224,6 +226,7 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs: Long, dark: Boolean) {
     glassTransparency: Int = 100,
     timeline: CelebrationTimeline = remember(burst.serial) { CelebrationTimeline() },
     elapsedState: MutableLongState = remember(burst.serial) { mutableLongStateOf(0L) },
+    onInspectReward: ((String) -> Unit)? = null,
     onFinished: () -> Unit,
 ) {
     val ui = LocalNativeUi.current
@@ -232,35 +235,57 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs: Long, dark: Boolean) {
     val dark = MaterialTheme.colorScheme.background.luminance() < .5f
     val isGoal = kind == CelebrationKind.GOAL || kind == CelebrationKind.GOAL_PREVIEW
     val isAchievement = kind == CelebrationKind.ACHIEVEMENT || kind == CelebrationKind.ACHIEVEMENT_PREVIEW
+    val isBirthday = kind == CelebrationKind.BIRTHDAY
+    val isHoliday = kind == CelebrationKind.HOLIDAY || kind == CelebrationKind.HOLIDAY_PREVIEW
+    val isFestive = isBirthday || isHoliday
+    val festiveHolidayId = if (isBirthday) "birthday" else (burst.holidayId ?: "christmas")
+    val festiveEmblem = if (isFestive) com.blockcolc.presentation.HolidayEmblems.primaryEmblem(festiveHolidayId) else null
+    val festiveHolidayName = if (isHoliday) com.blockcolc.presentation.HolidayEmblems.name(festiveHolidayId)?.let(ui::text) else null
+    val festiveBuildingName = if (isFestive) com.blockcolc.presentation.HolidayEmblems.buildingName(festiveHolidayId)?.let(ui::text) else null
     val confettiDuration = when {
-        ui.reduceMotion -> if (isAchievement) 1400L else 1200L
+        ui.reduceMotion -> if (isAchievement || isFestive) 1500L else 1200L
         isAchievement -> ACHIEVEMENT_CELEBRATION_DURATION_MS
+        isFestive -> 4200L
         else -> CelebrationFrames.DURATION_MS.toLong()
     }
     val showTopBanner = banner && kind != CelebrationKind.ACHIEVEMENT
     val exitDuration = if (showTopBanner && !ui.reduceMotion) 300L else 0L
     val totalDuration = confettiDuration + exitDuration
     var sounded by remember(burst.serial) { mutableStateOf(false) }
+    var dismissedEarly by remember(burst.serial) { mutableStateOf(false) }
+    val dragOffset = remember(burst.serial) { Animatable(0f) }
+    val manualUnfold = remember(burst.serial) { Animatable(1f) }
+    val view = androidx.compose.ui.platform.LocalView.current
     val finish by rememberUpdatedState(onFinished)
     LaunchedEffect(burst.serial, active) {
         if (active && !sounded && banner && kind in setOf(
                 CelebrationKind.BUILDING,
                 CelebrationKind.GOAL,
                 CelebrationKind.BIRTHDAY,
+                CelebrationKind.HOLIDAY,
+                CelebrationKind.HOLIDAY_PREVIEW,
                 CelebrationKind.ACHIEVEMENT,
                 CelebrationKind.ACHIEVEMENT_PREVIEW,
             )
         ) {
             sounded = true
+            NativeHaptics.confirm(view)
             when {
                 isAchievement -> NativeTactileAudio.achievementChime(context)
+                isFestive -> NativeTactileAudio.festiveChime(context)
                 isGoal -> NativeTactileAudio.goalChime(context)
                 else -> NativeTactileAudio.chime(context)
             }
         }
     }
-    LaunchedEffect(active, totalDuration, ui.reduceMotion) {
-        if (active) {
+    LaunchedEffect(dismissedEarly, ui.reduceMotion) {
+        if (dismissedEarly) {
+            if (!ui.reduceMotion) manualUnfold.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
+            finish()
+        }
+    }
+    LaunchedEffect(active, totalDuration, ui.reduceMotion, dismissedEarly) {
+        if (active && !dismissedEarly) {
             if (ui.reduceMotion) {
                 val remaining = (totalDuration - elapsedState.longValue).coerceAtLeast(0L)
                 if (remaining > 0L) delay(remaining)
@@ -277,37 +302,44 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs: Long, dark: Boolean) {
         }
     }
     if (!active) return
-    val announcement = ui.text(
-        when (kind) {
-            CelebrationKind.BIRTHDAY -> "生日快乐！小蛋糕已送到聚落。"
-            CelebrationKind.BUILDING -> "建筑落成！"
-            CelebrationKind.GOAL -> "今日目标达成！"
-            CelebrationKind.ACHIEVEMENT, CelebrationKind.ACHIEVEMENT_PREVIEW -> "新的成就！"
-            else -> "彩纸预览"
-        },
-    )
-    val subtitle = ui.text(
-        when (kind) {
-            CelebrationKind.BIRTHDAY -> "一份温暖的小蛋糕已送达"
-            CelebrationKind.BUILDING -> "已在聚落留下完整建筑记录"
-            CelebrationKind.GOAL -> "今日专注节律圆满达成"
-            CelebrationKind.ACHIEVEMENT -> "新陈设已自动摆放入书房"
-            CelebrationKind.ACHIEVEMENT_PREVIEW -> "成就解锁 · 星印烟花预览"
-            else -> "体素庆祝效果预览"
-        },
-    )
+    val announcement = when (kind) {
+        CelebrationKind.BIRTHDAY -> ui.text("生日快乐！小蛋糕已送到聚落。")
+        CelebrationKind.HOLIDAY, CelebrationKind.HOLIDAY_PREVIEW ->
+            if (festiveHolidayName != null) ui.text("{0}快乐！", festiveHolidayName) else ui.text("节日快乐！")
+        CelebrationKind.BUILDING -> ui.text("建筑落成！")
+        CelebrationKind.GOAL -> ui.text("今日目标达成！")
+        CelebrationKind.ACHIEVEMENT, CelebrationKind.ACHIEVEMENT_PREVIEW -> ui.text("新的成就！")
+        else -> ui.text("彩纸预览")
+    }
+    val subtitle = when (kind) {
+        CelebrationKind.BIRTHDAY -> ui.text("一份温暖的小蛋糕已送达")
+        CelebrationKind.HOLIDAY ->
+            if (festiveBuildingName != null) ui.text("节日建筑「{0}」已入驻聚落", festiveBuildingName)
+            else ui.text("专属节日建筑已入驻聚落")
+        CelebrationKind.HOLIDAY_PREVIEW ->
+            if (festiveBuildingName != null) ui.text("节日礼卡预览 ·「{0}」", festiveBuildingName)
+            else ui.text("节日礼卡与礼花预览")
+        CelebrationKind.BUILDING -> ui.text("已在聚落留下完整建筑记录")
+        CelebrationKind.GOAL -> ui.text("今日专注节律圆满达成")
+        CelebrationKind.ACHIEVEMENT -> ui.text("新陈设已自动摆放入书房")
+        CelebrationKind.ACHIEVEMENT_PREVIEW -> ui.text("成就解锁 · 星印烟花预览")
+        else -> ui.text("体素庆祝效果预览")
+    }
     val safeTopInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).union(WindowInsets.waterfall)
     val showParticles by remember(ui.reduceMotion, confettiDuration) {
         derivedStateOf { !ui.reduceMotion && elapsedState.longValue <= confettiDuration }
     }
     val enterEasing = remember { CubicBezierEasing(0.16f, 1f, 0.3f, 1f) }
-    fun currentReveal(): Float = if (ui.reduceMotion) 1f else {
-        val t = elapsedState.longValue
-        when {
-            t < 360L -> enterEasing.transform((t / 360f).coerceIn(0f, 1f))
-            t > confettiDuration -> 1f - FastOutSlowInEasing.transform(((t - confettiDuration) / exitDuration.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f))
-            else -> 1f
+    fun currentReveal(): Float {
+        val base = if (ui.reduceMotion) 1f else {
+            val t = elapsedState.longValue
+            when {
+                t < 360L -> enterEasing.transform((t / 360f).coerceIn(0f, 1f))
+                t > confettiDuration -> 1f - FastOutSlowInEasing.transform(((t - confettiDuration) / exitDuration.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f))
+                else -> 1f
+            }
         }
+        return (base * manualUnfold.value).coerceIn(0f, 1f)
     }
     Box(Modifier.fillMaxSize().semantics { contentDescription = announcement; liveRegion = LiveRegionMode.Polite }) {
         if (showParticles) {
@@ -316,12 +348,16 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs: Long, dark: Boolean) {
                     drawAchievementFireworks(elapsedState.longValue, dark)
                 }
             } else {
-                val confettiColors = remember(isGoal) {
-                    if (isGoal) listOf(0xffdccba0L, 0xffeadec0L, 0xffb59f68L, 0xff6fce96L, 0xff256244L, 0xfffaf6e8L).map(::Color)
-                    else listOf(0xff256244L, 0xff6fce96L, 0xffdccba0L, 0xffd46b5cL, 0xff73b2c8L, 0xfff6f5f1L).map(::Color)
+                val confettiColors = remember(isGoal, isFestive) {
+                    when {
+                        isFestive -> listOf(0xffd9584aL, 0xfff0c45cL, 0xff4f9468L, 0xfffaf3e3L, 0xffe48f4dL, 0xff8ec5d6L).map(::Color)
+                        isGoal -> listOf(0xffdccba0L, 0xffeadec0L, 0xffb59f68L, 0xff6fce96L, 0xff256244L, 0xfffaf6e8L).map(::Color)
+                        else -> listOf(0xff256244L, 0xff6fce96L, 0xffdccba0L, 0xffd46b5cL, 0xff73b2c8L, 0xfff6f5f1L).map(::Color)
+                    }
                 }
+                val frameKind = if (isFestive) CelebrationKind.BUILDING else kind
                 Canvas(Modifier.fillMaxSize()) {
-                    CelebrationFrames.frame(kind, elapsedState.longValue, size.width / density, size.height / density).forEach { pixel ->
+                    CelebrationFrames.frame(frameKind, elapsedState.longValue, size.width / density, size.height / density).forEach { pixel ->
                         val w = if (pixel.turn % 2 == 0) pixel.width else pixel.height
                         val h = if (pixel.turn % 2 == 0) pixel.height else pixel.width
                         drawRect(confettiColors[pixel.color], Offset(pixel.x * density, pixel.y * density), Size(w * density, h * density))
@@ -330,35 +366,64 @@ private fun DrawScope.drawAchievementFireworks(elapsedMs: Long, dark: Boolean) {
             }
         }
         if (showTopBanner) {
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(safeTopInsets)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .widthIn(max = 420.dp)
-                    .fillMaxWidth()
-                    .graphicsLayer { alpha = currentReveal() }
-                    .clipToBounds()
-                    .layout { measurable, constraints ->
-                        val placeable = measurable.measure(constraints)
-                        val shown = (placeable.height * currentReveal()).roundToInt().coerceAtLeast(0)
-                        layout(placeable.width, shown) {
-                            placeable.place(0, shown - placeable.height)
-                        }
-                    },
-            ) {
+            val targetId = burst.rewardTargetId?.takeIf { isFestive && !burst.preview && onInspectReward != null }
+            val revealUnfold = remember(burst.serial) { Animatable(1f) }
+            val currentRevealValue = currentReveal()
+            val topModifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(safeTopInsets)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .testTag(if (isFestive) "festive-celebration-plaque" else "burst-celebration-plaque")
+                .let { base ->
+                    if (isFestive) {
+                        base.dismissibleTopPlaque(
+                            unfold = revealUnfold,
+                            dragOffset = dragOffset,
+                            dragEnabled = !dismissedEarly,
+                            clickEnabled = !dismissedEarly,
+                            onClick = { dismissedEarly = true },
+                            onSwipeDismiss = { dismissedEarly = true },
+                        )
+                    } else base
+                }
+                .graphicsLayer { alpha = currentRevealValue }
+                .clipToBounds()
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    val shown = (placeable.height * currentRevealValue).roundToInt().coerceAtLeast(0)
+                    layout(placeable.width, shown) {
+                        placeable.place(0, shown - placeable.height)
+                    }
+                }
+            Box(topModifier) {
                 CelebrationTopPlate(
                     minimal = minimal,
                     style = when {
                         isAchievement -> CelebrationPlateStyle.ACHIEVEMENT
+                        isFestive -> CelebrationPlateStyle.FESTIVE
                         isGoal -> CelebrationPlateStyle.GOAL
                         else -> CelebrationPlateStyle.BUILDING
                     },
-                    eyebrow = if (isAchievement) ui.text("新的成就") else null,
+                    eyebrow = when {
+                        isAchievement -> ui.text("新的成就")
+                        isBirthday -> ui.text("生辰纪念")
+                        isHoliday -> ui.text("节日限定")
+                        else -> null
+                    },
                     title = if (isAchievement) ui.text("新的成就！") else announcement,
                     subtitle = subtitle,
                     glassTransparency = glassTransparency,
                     active = active,
+                    holidayEmblem = festiveEmblem,
+                    actionLabel = if (targetId != null) ui.text("前往查看") else null,
+                    onAction = if (targetId != null) {
+                        {
+                            dismissedEarly = true
+                            onInspectReward?.invoke(targetId)
+                        }
+                    } else null,
                 )
             }
         }

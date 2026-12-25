@@ -24,9 +24,16 @@ object BirthdayObservation {
     }
 }
 
-enum class CelebrationKind { BIRTHDAY, BUILDING, GOAL, ACHIEVEMENT, BUILDING_PREVIEW, GOAL_PREVIEW, ACHIEVEMENT_PREVIEW }
-data class CelebrationBurst(val serial:Long,val kind:CelebrationKind,val completion:ProjectCompletion?=null,val goalDate:String?=null) {
-    val preview:Boolean get()=kind==CelebrationKind.BUILDING_PREVIEW||kind==CelebrationKind.GOAL_PREVIEW||kind==CelebrationKind.ACHIEVEMENT_PREVIEW
+enum class CelebrationKind { BIRTHDAY, HOLIDAY, BUILDING, GOAL, ACHIEVEMENT, BUILDING_PREVIEW, GOAL_PREVIEW, ACHIEVEMENT_PREVIEW, HOLIDAY_PREVIEW }
+data class CelebrationBurst(
+    val serial:Long,
+    val kind:CelebrationKind,
+    val completion:ProjectCompletion?=null,
+    val goalDate:String?=null,
+    val holidayId:String?=null,
+    val rewardTargetId:String?=null,
+) {
+    val preview:Boolean get()=kind==CelebrationKind.BUILDING_PREVIEW||kind==CelebrationKind.GOAL_PREVIEW||kind==CelebrationKind.ACHIEVEMENT_PREVIEW||kind==CelebrationKind.HOLIDAY_PREVIEW
     val milestone:Boolean get()=kind==CelebrationKind.BUILDING||kind==CelebrationKind.GOAL
 }
 
@@ -35,20 +42,37 @@ data class CelebrationBurst(val serial:Long,val kind:CelebrationKind,val complet
 class CelebrationQueue {
     private val pending=java.util.ArrayDeque<CelebrationBurst>()
     private val goals=hashSetOf<String>()
+    private val holidays=hashSetOf<String>()
     private var serial=0L
-    private fun add(kind:CelebrationKind,completion:ProjectCompletion?=null,goalDate:String?=null){pending.add(CelebrationBurst(++serial,kind,completion,goalDate))}
+    private fun add(
+        kind:CelebrationKind,
+        completion:ProjectCompletion?=null,
+        goalDate:String?=null,
+        holidayId:String?=null,
+        rewardTargetId:String?=null,
+    ){pending.add(CelebrationBurst(++serial,kind,completion,goalDate,holidayId,rewardTargetId))}
     fun accept(events:List<String>,replayed:Boolean=false,completion:ProjectCompletion?=null) {
         if(replayed)return
         val parsed=events.map{JSONObject(it)}
-        if(parsed.any{it.optString("type")=="BirthdayRewardGranted"})add(CelebrationKind.BIRTHDAY)
+        for(event in parsed)if(event.optString("type")=="BirthdayRewardGranted"){
+            val year=event.optInt("year",0)
+            add(CelebrationKind.BIRTHDAY,holidayId="birthday",rewardTargetId=if(year>0)"reward:birthday:$year" else null)
+        }
         if(parsed.any{it.optString("type") in setOf("ProjectSealedAsMonument","HabitBuildingCompleted")})add(CelebrationKind.BUILDING,completion)
         for(event in parsed)if(event.optString("type")=="DailyGoalReached"){
             val date=event.getString("date")
             if(goals.add(date))add(CelebrationKind.GOAL,goalDate=date)
         }
+        for(event in parsed)if(event.optString("type")=="HolidayRewardGranted"){
+            val holidayId=event.optString("holidayId").takeIf(String::isNotBlank)?:continue
+            val year=event.optInt("year",0)
+            val key="$holidayId:$year"
+            if(holidays.add(key))add(CelebrationKind.HOLIDAY,holidayId=holidayId,rewardTargetId=if(year>0)"reward:holiday:$holidayId:$year" else null)
+        }
     }
     fun preview(goal:Boolean){if(pending.none{it.preview})add(if(goal)CelebrationKind.GOAL_PREVIEW else CelebrationKind.BUILDING_PREVIEW)}
     fun previewAchievement(){if(pending.none{it.preview})add(CelebrationKind.ACHIEVEMENT_PREVIEW)}
+    fun previewHoliday(holidayId:String="christmas"){if(pending.none{it.preview})add(CelebrationKind.HOLIDAY_PREVIEW,holidayId=holidayId)}
     fun peek(worldReady:Boolean=true):CelebrationBurst?=if(worldReady)pending.peek()else pending.firstOrNull{it.preview}
     fun take(worldReady:Boolean=true):CelebrationBurst?=peek(worldReady)?.also{pending.remove(it)}
     fun hasMilestone():Boolean=pending.any{it.milestone}

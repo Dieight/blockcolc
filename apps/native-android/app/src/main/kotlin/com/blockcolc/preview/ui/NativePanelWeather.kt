@@ -47,10 +47,11 @@ import kotlin.math.*
         var last=0L
         while(true){
             withInfiniteAnimationFrameNanos{now->
-                val dt=if(last==0L)0.0 else (now-last)/1e9
-                frame=simulation.frame(width,height,dt);last=now
+                if(last==0L||now-last>=30_000_000L){
+                    val dt=if(last==0L)0.0 else ((now-last)/1e9).coerceIn(0.0,0.05)
+                    frame=simulation.frame(width,height,dt);last=now
+                }
             }
-            kotlinx.coroutines.delay(32)
         }
     }
     val reducedMotion=ui.reduceMotion;val baseAlpha=if(ui.reduceTransparency).42f else .78f
@@ -60,7 +61,7 @@ import kotlin.math.*
             val current=frame
             if(snow){
                 current.flakes.forEach{flake->snowflake(flake,baseAlpha*(if(reducedMotion).65f else .76f))}
-                snowbank(width,height,weather.precipitationIntensity,baseAlpha)
+                snowbank(width,height,weather.visualPrecipitationIntensity,baseAlpha)
             }else current.drops.forEach{drop->raindrop(drop,baseAlpha*simulation.rainProfile.opacity.toFloat()*(if(reducedMotion).8f else 1f),reducedMotion,simulation.rainProfile.trailScale)}
             current.lightning?.let{lightning(width,it,current.lightningAgeMs,baseAlpha)}
         }
@@ -123,7 +124,7 @@ private fun DrawScope.lightning(width:Float,strike:PanelLightning,ageMs:Double,b
  * Distinct from minimal glass droplets: fine angled ink rain & eaves beads, thin top-edge
  * pixel snow sill & sparse drifting flakes, and soft upper-edge cold thunderstorm wash.
  * Hidden in maquette plinth mode, inert to gestures, zero redraws off-page or in background. */
-@Composable internal fun NativeGalleryPaperWeather(modifier: Modifier) {
+@Composable internal fun NativeGalleryPaperWeather(modifier: Modifier, wide: Boolean = false) {
     val weather = LocalNativeAtmosphere.current?.weather ?: return
     val snow = weather.kind == NativeWeatherKind.SNOW
     val intensity = PanelWeatherPhysics.intensity(weather.visualPrecipitationIntensity)
@@ -165,12 +166,13 @@ private fun DrawScope.lightning(width:Float,strike:PanelLightning,ageMs:Double,b
         var last = 0L
         while (true) {
             withInfiniteAnimationFrameNanos { now ->
-                val dt = if (last == 0L) 0.0 else ((now - last) / 1e9).coerceIn(0.0, 0.05)
-                frame = simulation.frame(width, height, dt)
-                elapsedSec += dt
-                last = now
+                if (last == 0L || now - last >= 30_000_000L) {
+                    val dt = if (last == 0L) 0.0 else ((now - last) / 1e9).coerceIn(0.0, 0.05)
+                    frame = simulation.frame(width, height, dt)
+                    elapsedSec += dt
+                    last = now
+                }
             }
-            kotlinx.coroutines.delay(32)
         }
     }
 
@@ -183,13 +185,15 @@ private fun DrawScope.lightning(width:Float,strike:PanelLightning,ageMs:Double,b
             val current = frame
             val seamH = min(56f, height * 0.22f)
             if (snow) {
-                val washTop = if (dark) Color(0x1C9BC0D4) else Color(0x145E8399)
-                drawRect(
-                    Brush.verticalGradient(0f to washTop, 1f to Color.Transparent, startY = 0f, endY = seamH),
-                    Offset.Zero,
-                    Size(width, seamH),
-                )
-                paperTopSnowEaves(width, height, weather.precipitationIntensity, dark)
+                if (!wide) {
+                    val washTop = if (dark) Color(0x1C9BC0D4) else Color(0x145E8399)
+                    drawRect(
+                        Brush.verticalGradient(0f to washTop, 1f to Color.Transparent, startY = 0f, endY = seamH),
+                        Offset.Zero,
+                        Size(width, seamH),
+                    )
+                    paperTopSnowEaves(width, height, weather.visualPrecipitationIntensity, dark)
+                }
                 // Sparse, calm snowflakes fading gently over the lower workbench.
                 val limit = if (reducedMotion) 8 else min(24, current.flakes.size)
                 for (i in 0 until limit) {

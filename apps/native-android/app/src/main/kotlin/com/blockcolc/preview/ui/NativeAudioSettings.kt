@@ -36,7 +36,7 @@ import com.blockcolc.presentation.*
                             PixelGlyph(if(current.primary==id)"check"else"audio",color=if(current.primary==id)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                             Text(title,style=MaterialTheme.typography.bodyLarge,modifier=Modifier.weight(1f))
                         }
-                        library.items.find{it.id==id}?.let{item->NativeIconAction(ui.text("删除音频：{0}",title),"close",{deleting=item.id},enabled=available)}
+                        library.items.find{it.id==id}?.let{item->NativeIconAction(ui.text("删除音频：{0}",title),"trash",{deleting=item.id},enabled=available)}
                     }
                 }
                 NativeSeparator()

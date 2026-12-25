@@ -48,7 +48,7 @@ for(const entry of blueprint.BUILTIN_BLUEPRINT_CATALOG)add(entry.blueprint,entry
 for(const value of blueprint.BUILTIN_DAILY_REWARD_BLUEPRINTS)add(value,'daily',value.title,blueprint.localBuiltinBlueprintDescription(value.id,value.title));
 for(const holiday of holidaysForYear(2026))add(holidayBuildingBlueprint(holiday.id,holiday.buildingName),'holiday',holiday.buildingName,holiday.description,'simple',holiday.id);
 add(birthdayBuildingBlueprint(),'birthday','生日小蛋糕','开启生日祝福，生日当天启动即可获得。');
-add(blueprint.UNKNOWN_BLUEPRINT_PLACEHOLDER,'placeholder','???','也许在某些特定节日启动方块钟会发现它');
+add(blueprint.UNKNOWN_BLUEPRINT_PLACEHOLDER,'placeholder','???','在对应节日完成一轮专注后会发现它');
 for(const source of Object.values(LOCAL_BUILTIN_SOURCES))assert.ok(index.some(entry=>entry.id===source.id),'Registered supplemental asset is absent: '+source.id);
 track('apps/native-android/tools/export-bundled-blueprints.mjs');track('package-lock.json');
 writeFileSync(path.join(directory,'catalog.json'),canonical({schema:1,sourceHashes,entries:index}));

@@ -18,6 +18,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -458,7 +459,7 @@ private data class MonumentEntry(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable private fun MonumentTimelineRow(
     entry: MonumentEntry,
     journal: List<com.blockcolc.presentation.ConstructionNote>,
@@ -805,13 +806,18 @@ private data class MonumentEntry(
                         }
                     }
 
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween) {
-                        FormalTextAction(ui.text("回看落成"), "clock", onReplay, Modifier.weight(1f, fill = false))
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        FormalTextAction(ui.text("回看落成"), "clock", onReplay)
                         if (canJumpToSettlement) {
-                            FormalTextAction(ui.text("前往聚落查看"), "map", onViewInWorld, Modifier.weight(1.2f, fill = false))
+                            FormalTextAction(ui.text("前往聚落查看"), "map", onViewInWorld)
                         }
-                        FormalTextAction(ui.text("拆除"), "trash", onDelete, enabled = canDelete)
+                        CompositionLocalProvider(LocalContentColor provides colors.error) {
+                            FormalTextAction(ui.text("拆除"), "trash", onDelete, enabled = canDelete)
+                        }
                     }
                 }
             }

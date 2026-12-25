@@ -145,9 +145,7 @@ class WorldPlanBuilder(private val sources:BlueprintSources=NativeBlueprintSourc
         val horizontal=VillageLayout.plannedDecorations(rewardInputs.map { (building,reward,blueprint) ->
             val bounds=blueprint.bounds.footprint
             val saved=Position2(reward.localX,reward.localZ)
-            val position=if(environment==WorldEnvironment.FLOATING)
-                SettlementSupport.floatingRewardOffset(byIndex.getValue(building.settlementIndex),bounds,saved)
-            else saved
+            val position=SettlementSupport.nearbyRewardOffset(byIndex.getValue(building.settlementIndex),bounds,saved,environment)
             DecorationInput(reward.rewardId,reward.resourceId,reward.date,building.id,bounds,position,reward.quarterTurns)
         },facts.buildings.map{DecorationHost(it.id,byIndex.getValue(it.settlementIndex))},spatial.roads,grid.lots,cancelled).associateBy{it.input.rewardId}
         val rewards=com.blockcolc.preview.NativeStartupTrace.measure("layout-rewards"){rewardInputs.map { (_,fact,blueprint) ->
@@ -184,7 +182,23 @@ class WorldPlanBuilder(private val sources:BlueprintSources=NativeBlueprintSourc
             val terrain=(restored?:SteppedTerrain.generate(p.placements,input.spatial.roads,p.pads,minimum,generatorOptions,cancelled)).inNativeStorage(cancelled)
             CachedTerrain(key,terrain,TerrainSurfaceTable.from(terrain,cancelled))
         }
-        val rewards=input.rewards.map{reward->checkpoint(cancelled);PreparedReward(reward,DecorationSupport.place(reward.horizontalPlacement,reward.blueprint,cached.surfaces,cancelled))}
+        val blockedRewards=ArrayList<OccupiedBox>(input.buildings.size+input.facts.plan.lots.size+input.rewards.size)
+        for(b in input.buildings) {
+            val bp=b.placement;val hw=bp.footprint.width/2.0+1.0;val hd=bp.footprint.depth/2.0+1.0
+            blockedRewards+=OccupiedBox(bp.worldPosition.x-hw,bp.worldPosition.x+hw,bp.worldPosition.z-hd,bp.worldPosition.z+hd)
+        }
+        for(lot in input.facts.plan.lots) {
+            val half=lot.size/2.0+1.0
+            blockedRewards+=OccupiedBox(lot.x-half,lot.x+half,lot.z-half,lot.z+half)
+        }
+        val roadSet=input.spatial.roads.toHashSet()
+        val rewards=input.rewards.map{reward->
+            checkpoint(cancelled)
+            val placed=DecorationSupport.placeDry(reward.horizontalPlacement,reward.blueprint,cached.surfaces,blockedRewards,roadSet,cancelled)
+            val rp=placed.placement
+            blockedRewards+=OccupiedBox(rp.worldPosition.x-rp.footprint.width/2.0,rp.worldPosition.x+rp.footprint.width/2.0,rp.worldPosition.z-rp.footprint.depth/2.0,rp.worldPosition.z+rp.footprint.depth/2.0)
+            PreparedReward(reward,placed)
+        }
         val protected=input.buildings.map{it.placement.let{p->SceneryRect(p.worldPosition.x,p.worldPosition.z,p.footprint.width+5,p.footprint.depth+5)}}+
             rewards.map{it.support.placement.let{p->SceneryRect(p.worldPosition.x,p.worldPosition.z,p.footprint.width+5,p.footprint.depth+5)}} +
             input.facts.plan.lots.map { SceneryRect(it.x.toDouble(),it.z.toDouble(),it.size+3.0,it.size+3.0) } +

@@ -383,7 +383,13 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                 if (LocalNativePageActive.current) NativeNotificationSettings(snapshot.preferences.language, runtime::openSystemSettings)
             },
             debugSettings = {
-                NativeWorldDebugSettings(worldDebug, { worldDebug = it }, runtime.celebrations::preview, runtime.celebrations::previewAchievement)
+                NativeWorldDebugSettings(
+                    worldDebug,
+                    { worldDebug = it },
+                    runtime.celebrations::preview,
+                    runtime.celebrations::previewAchievement,
+                    { runtime.celebrations.previewHoliday("christmas") },
+                )
             },
             resourceSettings = {
                 NativeResourceSettings(
@@ -406,18 +412,27 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                 val darkTheme = MaterialTheme.colorScheme.background.luminance() < .5f
                 val details = snapshot.workspace?.takeIf { it.details == WorkspaceDetails.READY }
                 val memories = details?.memories
-                val labels = remember(memories, snapshot.preferences.language) {
+                val labels = remember(memories, snapshot.preferences.language, snapshot.blueprintNames) {
                     memories?.buildings?.associate {
                         it.id to if (it.cycleNumber == null) it.title else resources.text(snapshot.preferences.language, "{0} · 第 {1} 座", it.title, it.cycleNumber)
                     }.orEmpty() + memories?.rewards?.associate {
-                        it.id to (it.title ?: resources.text(
-                            snapshot.preferences.language,
-                            when (it.kind) {
-                                WorldAssetKind.BIRTHDAY -> "生日蛋糕"
-                                WorldAssetKind.HOLIDAY -> "节日奖励"
-                                else -> "每日奖励"
-                            },
-                        ))
+                        val holidayKey = when (it.kind) {
+                            WorldAssetKind.BIRTHDAY -> "birthday"
+                            WorldAssetKind.HOLIDAY -> it.holidayId
+                            else -> null
+                        }
+                        val resolved = it.title
+                            ?: snapshot.blueprintNames[it.resource]?.let { name -> resources.text(snapshot.preferences.language, name) }
+                            ?: HolidayEmblems.buildingName(holidayKey)?.let { name -> resources.text(snapshot.preferences.language, name) }
+                            ?: resources.text(
+                                snapshot.preferences.language,
+                                when (it.kind) {
+                                    WorldAssetKind.BIRTHDAY -> "生日小蛋糕"
+                                    WorldAssetKind.HOLIDAY -> "节日奖励"
+                                    else -> "每日奖励"
+                                },
+                            )
+                        it.id to resolved
                     }.orEmpty()
                 }
                 val room = remember(details?.achievements) { details?.achievements?.let { RoomPresentationProjection.from(it) } }
@@ -1309,6 +1324,11 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
             dailyTargets = s.workspace?.dailyTargets.orEmpty(),
             glassTransparency = s.preferences.focusGlassTransparency,
             onSelectNextHabit = { habitId -> openNextHabitBlueprint(habitId) },
+            onInspectReward = { targetId ->
+                if (minimalSelection.value == true) minimalSelection.value = false
+                worldInteraction.pick(targetId)
+                page = "timer"
+            },
         )
     }
     key(s.generation, runtime.committedWorld?.identity?.database) {

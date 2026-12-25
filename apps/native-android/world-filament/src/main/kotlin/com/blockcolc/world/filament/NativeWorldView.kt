@@ -71,6 +71,7 @@ class NativeWorldView(
     private val generatedSelection: ((Long, Long, Long, String) -> Unit)? = null,
     private val onHousePicked: ((Long, NativeHousePicks, Int, BlockPoint, Float?, Float?) -> Unit)? = null,
     private val onEmptyWorldTap: (() -> Unit)? = null,
+    private val onAnimalTapped: ((Int) -> Unit)? = null,
     private val fixedGeneratedCamera: Boolean = false,
     private val optimizeRendering: Boolean = false,
     private val onCameraMoved: (() -> Unit)? = null,
@@ -101,6 +102,7 @@ class NativeWorldView(
             onWorldTap: (() -> Unit)? = null,
             onHousePicked: ((Long, NativeHousePicks, Int, BlockPoint, Float?, Float?) -> Unit)? = null,
             onEmptyWorldTap: (() -> Unit)? = null,
+            onAnimalTapped: ((Int) -> Unit)? = null,
             measuredWidth: Int = 720,
             measuredHeight: Int = 960,
         ) = NativeWorldView(
@@ -108,7 +110,7 @@ class NativeWorldView(
             surfaceOptics = true, nightReflections = true, fogEnabled = true, runtimeEnabled = true, weatherOnly = false, animalOnly = false, animalProbe = null, benchmarkRun = null,
             skyProbe = false, moonProbe = false, generatedInput = input, generatedFrame = onFrame, generatedSelection = onSelection, fixedGeneratedCamera = fixedCamera,
             optimizeRendering = optimizeRendering, onCameraMoved = onCameraMoved, onWorldTap = onWorldTap,
-            onHousePicked = onHousePicked, onEmptyWorldTap = onEmptyWorldTap, measuredWidth = measuredWidth, measuredHeight = measuredHeight, status = status,
+            onHousePicked = onHousePicked, onEmptyWorldTap = onEmptyWorldTap, onAnimalTapped = onAnimalTapped, measuredWidth = measuredWidth, measuredHeight = measuredHeight, status = status,
         )
     }
 
@@ -1494,7 +1496,11 @@ class NativeWorldView(
                             val sy = projected?.second?.plus(presentationTop)?.toFloat()?.takeIf { it.isFinite() }
                             main.post { if (!closed && pickGate.accepts(ticket)) onHousePicked?.invoke(presentation, houses, house.slot, house.anchor, sx, sy) }
                         } else {
-                            if (animal != null && packets?.tapAnimal(animal.id) == true) requestFrame()
+                            if (animal != null && packets?.tapAnimal(animal.id) == true) {
+                                requestFrame()
+                                val tappedId = animal.id
+                                main.post { if (!closed && pickGate.accepts(ticket)) onAnimalTapped?.invoke(tappedId) }
+                            }
                             if (hit != null) {
                                 main.post { if (!closed && pickGate.accepts(ticket)) generatedSelection?.invoke(generation, revision, presentation, hit.id) }
                             } else if (animal == null) {

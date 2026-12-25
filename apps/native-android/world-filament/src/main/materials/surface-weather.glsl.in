@@ -66,7 +66,11 @@ BcWeatherFinish bcWeatherSurface(vec3 pigment, float up, vec2 weather, highp vec
         float whiten = mix(smoothstep(grains - 0.08, grains + 0.08, weather.x), weather.x, distant);
         float lip = step(-0.12, below) * (1.0 - smoothstep(0.04, 0.13 + 0.20 * weather.x, below));
         result.snow = whiten * exposed * max(top, lip * 0.65) * (0.78 + 0.19 * weather.x);
-        result.pigment = mix(pigment, mix(vec3(0.72, 0.82, 0.89), vec3(0.89, 0.94, 0.97), grains), result.snow);
+        float crystalA = bcWeatherNoise(floor(square * 6.5));
+        float crystalB = bcWeatherNoise(floor(square * 6.5) + vec2(37.0, 17.0));
+        float sparkle = smoothstep(0.92, 0.992, crystalA * crystalB) * (1.0 - distant) * result.snow * top;
+        result.pigment = mix(pigment, mix(vec3(0.72, 0.82, 0.89), vec3(0.89, 0.94, 0.97), grains), result.snow)
+            + vec3(0.15, 0.19, 0.22) * sparkle;
     } else {
         float pooling = 0.34;
         if (top > 0.0 && distant < 1.0) {

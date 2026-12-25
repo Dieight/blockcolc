@@ -109,7 +109,7 @@ data class NativeBlueprintLibrary(
                 val holidayId=e.holidayId
                 val locked=e.category=="holiday"&&(holidayId==null||holidayId !in unlocked)||e.category=="birthday"&&!birthday
                 NativeBlueprintItem(e.id,if(locked)"???" else e.displayName,
-                    if(locked&&e.category=="holiday")"也许在某些特定节日启动方块钟会发现它" else e.description,e.category,true,locked,voxelCount=if(locked)0 else e.voxelCount,
+                    if(locked&&e.category=="holiday")"在对应节日完成一轮专注后会发现它" else e.description,e.category,true,locked,voxelCount=if(locked)0 else e.voxelCount,
                     width=if(locked)0 else (e.bounds.maxX-e.bounds.minX+1).toInt(),depth=if(locked)0 else (e.bounds.maxZ-e.bounds.minZ+1).toInt(),height=if(locked)0 else (e.bounds.maxY-e.bounds.minY+1).toInt(),complexity=e.complexity)
             }.toMutableList()
             result+=rows("buildingBlueprintResources").map{r->val b=r.getJSONObject("blueprint");val box=b.getJSONObject("bounds");val count=voxelCount(b)

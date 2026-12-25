@@ -57,7 +57,13 @@ class NativeOriginalMaterials(private val library:OriginalMaterialLibrary=Origin
                     emission=if(water)LinearRgb.BLACK else LinearRgb.fromSrgb(0x8f1f08),emissionStrength=if(water)0f else .68f)
                     .withSurface(state,NativeSurfaceBinding(if(water).22f else 0f,fluid=true))}
         }
-        return if(batch.emission.level>0)result.copy(emission=LinearRgb.fromSrgb(when{batch.emission.kind.contains("soul",true)->0x65cfe3;batch.emission.kind.contains("redstone",true)->0xe94b35;else->0xffb45f}),
+        return if(batch.emission.level>0)result.copy(emission=LinearRgb.fromSrgb(when{
+            batch.emission.kind.equals("ice_crystal",true)->0xb0dad3
+            batch.emission.kind.contains("festive_green",true)->0x6ee093
+            batch.emission.kind.contains("soul",true)->0x65cfe3
+            batch.emission.kind.contains("redstone",true)->0xe94b35
+            else->0xffb45f
+        }),
             emissionStrength=state.nightFactor*(batch.emission.level/15f)*1.55f,
             environment=NativeMaterialBinding(result.environment?.surface,(batch.emission.level/15f)*1.55f))else result
     }

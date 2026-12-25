@@ -30,6 +30,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.blockcolc.presentation.*
 import com.blockcolc.preview.WorkspaceUiState
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.*
 
 internal data class TrophyPalette(
@@ -292,25 +294,28 @@ private fun formatStageDuration(ms: Long, ui: NativeUi): String {
     }
 
     var ceremonyElapsed by remember(activeId, stage) { mutableLongStateOf(0L) }
-    val shimmerAnim = rememberInfiniteTransition(label = "trophy-shimmer")
-    val shimmer by shimmerAnim.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(if (ui.reduceMotion) 1 else 2600, easing = LinearEasing), RepeatMode.Restart),
-        label = "shimmer",
-    )
+    val shimmer = if (stage == "ceremony" && !ui.reduceMotion) {
+        rememberInfiniteTransition(label = "trophy-shimmer").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
+            label = "shimmer",
+        ).value
+    } else 0.5f
     val pedestalSpring = remember(activeId, stage) { Animatable(if (ui.reduceMotion || stage != "ceremony") 1f else 0f) }
 
     LaunchedEffect(activeId, stage, ui.reduceMotion) {
         if (stage == "ceremony") {
-            NativeTactileAudio.achievementChime(context)
-            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            NativeTactileAudio.trophyFanfare(context, shown.tier)
+            NativeHaptics.confirm(view)
             if (!ui.reduceMotion) {
                 pedestalSpring.snapTo(0f)
-                pedestalSpring.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 260f))
-                val startNs = withFrameNanos { it }
-                while (ceremonyElapsed < 6000L) {
-                    ceremonyElapsed = ((withFrameNanos { it } - startNs) / 1_000_000L).coerceAtLeast(0L)
+                kotlinx.coroutines.coroutineScope {
+                    launch { pedestalSpring.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 260f)) }
+                    val startNs = withFrameNanos { it }
+                    while (ceremonyElapsed < 6000L) {
+                        ceremonyElapsed = ((withFrameNanos { it } - startNs) / 1_000_000L).coerceAtLeast(0L)
+                    }
                 }
             }
         }

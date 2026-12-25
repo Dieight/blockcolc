@@ -29,6 +29,8 @@ import java.time.LocalDate
 @OptIn(ExperimentalFoundationApi::class)
 @Composable fun NativeStatisticsPage(s:WorkspaceUiState,runtime:WorkspaceActions,onViewMonument:(String)->Unit={}){
     val ui=LocalNativeUi.current;val workspace=s.workspace?:return
+    val context=androidx.compose.ui.platform.LocalContext.current
+    val view=androidx.compose.ui.platform.LocalView.current
     val colors=MaterialTheme.colorScheme
     var first by rememberNativePageState("statistics/first"){workspace.today};var last by rememberNativePageState("statistics/last"){workspace.today}
     var seenToday by rememberNativePageState("statistics/seenToday"){workspace.today}
@@ -67,7 +69,12 @@ import java.time.LocalDate
                         .size(36.dp)
                         .clickable(role=Role.Button,interactionSource=clockInteraction,indication=null){
                             winding++
-                            if(winding>=3)onDiscovery("egg-stats-clock")
+                            NativeTactileAudio.easterEgg(context,"clock")
+                            NativeHaptics.clockTick(view)
+                            if(winding>=3){
+                                NativeHaptics.confirm(view)
+                                onDiscovery("egg-stats-clock")
+                            }
                         }
                         .semantics{contentDescription=ui.text("统计时钟")},
                     contentAlignment=Alignment.Center,
@@ -85,7 +92,13 @@ import java.time.LocalDate
                         modifier=Modifier.testTag("statistics-goal-seal"),
                     )
                 }
-                NativeOccasionEmblems(workspace.today,2,workspace.settings.birthday)
+                NativeOccasionEmblems(
+                    date=workspace.today,
+                    slot=2,
+                    birthday=workspace.settings.birthday,
+                    rewards=workspace.memories.rewards,
+                    onInspectReward=onViewMonument,
+                )
             }
             FormalStatisticDuration(summary.durationMs,gilded=selectionGoalReached)
             Row(Modifier.fillMaxWidth().padding(bottom=4.dp),horizontalArrangement=Arrangement.spacedBy(20.dp)){
@@ -100,7 +113,7 @@ import java.time.LocalDate
                     NativeText(ui.text("活跃日"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
                 }
             }
-            NativeHeatmap(workspace,first,last,selectionGoalReached){a,b->first=a;last=b}
+            NativeHeatmap(workspace,first,last,selectionGoalReached,onViewReward=onViewMonument){a,b->first=a;last=b}
         }
     }
 
@@ -167,7 +180,12 @@ import java.time.LocalDate
                         .testTag("monuments-open")
                         .combinedClickable(role=Role.Button,interactionSource=monInteraction,indication=null,
                             onLongClickLabel=if(ui.language=="en")"Knock on the chest"else"敲敲箱盖",
-                            onLongClick={knock++;onDiscovery("egg-monument-chest")},onClick={monumentsOpen=true})
+                            onLongClick={
+                                knock++
+                                NativeTactileAudio.easterEgg(context,"chest")
+                                NativeHaptics.confirm(view)
+                                onDiscovery("egg-monument-chest")
+                            },onClick={monumentsOpen=true})
                         .nativePressMotion(monInteraction)
                         .padding(vertical=6.dp),
                     verticalAlignment=Alignment.CenterVertically,
@@ -291,8 +309,16 @@ import java.time.LocalDate
                         NativeText("?",NativeTextRole.BODY,color=colors.onSurfaceVariant,accent=true)
                     }
                 }else{
+                    val iconName=when(achievement.definition.metric){
+                        "focus-minutes","max-session-minutes","night-owl","early-bird","midnight-crossing"->"clock"
+                        "buildings","habit-buildings","distinct-blueprints"->"cube"
+                        "goal-days","max-day-rounds","max-streak-days"->"target"
+                        "countdown-trophies"->"medal"
+                        "holiday-focus-days","birthday-focus","year-end-flame","weekend-builder"->"flag"
+                        else->"trophy"
+                    }
                     Box(Modifier.size(24.dp),contentAlignment=Alignment.Center){
-                        PixelGlyph("trophy",Modifier.size(20.dp),if(achievement.unlocked)if(achievement.definition.hidden)NativePalette.achievementInk(dark) else colors.primary else colors.onSurfaceVariant)
+                        PixelGlyph(iconName,Modifier.size(20.dp),if(achievement.unlocked)if(achievement.definition.hidden)NativePalette.achievementInk(dark) else colors.primary else colors.onSurfaceVariant)
                     }
                 }
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -366,11 +392,23 @@ import java.time.LocalDate
 
 /** Same 26-week calendar as the formal page, rendered framelessly on canvas. */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun NativeHeatmap(workspace:WorkspaceProjection,first:String,last:String,selectionGoalReached:Boolean=false,onSelection:(String,String)->Unit){
+@Composable private fun NativeHeatmap(
+    workspace:WorkspaceProjection,
+    first:String,
+    last:String,
+    selectionGoalReached:Boolean=false,
+    onViewReward:((String)->Unit)?=null,
+    onSelection:(String,String)->Unit,
+){
     val ui=LocalNativeUi.current;val today=LocalDate.parse(workspace.today)
     val start=remember(today){today.minusDays((today.dayOfWeek.value-1).toLong()+25*7)}
     val dates=remember(start){List(26*7){start.plusDays(it.toLong()).toString()}}
     val days=remember(workspace){workspace.days.associateBy{it.date}}
+    val festiveRewardsByDate=remember(workspace){
+        workspace.memories.rewards
+            .filter{it.kind==WorldAssetKind.HOLIDAY||it.kind==WorldAssetKind.BIRTHDAY}
+            .groupBy{it.date}
+    }
     val goalReachedDates=remember(workspace,dates){
         val byDate=workspace.dailyTargets.associateBy{it.date}
         dates.filterTo(HashSet()){d->
@@ -466,6 +504,11 @@ import java.time.LocalDate
                     drawRect(goalJewel.copy(alpha=0.95f*opacity),origin,Size(side,cap))
                     drawRect(NativePalette.goalGoldBright(dark).copy(alpha=0.92f*opacity),Offset(origin.x+side-jewel,origin.y),Size(jewel,jewel))
                 }
+                if(date in festiveRewardsByDate){
+                    val mark=maxOf(2.4f,side*0.34f)
+                    val festiveDot=if(dark)androidx.compose.ui.graphics.Color(0xffe96e5a)else androidx.compose.ui.graphics.Color(0xffc94538)
+                    drawRect(festiveDot.copy(alpha=0.94f*opacity),Offset(origin.x,origin.y+side-mark),Size(mark,mark))
+                }
             }
             if(date in selectedFrom..selectedTo){
                 val edge=side+2*selectionInset
@@ -477,7 +520,53 @@ import java.time.LocalDate
         }
     }
     NativeFocusHeatmapLegend(palette,band,{value->band=if(band==value)null else value}){
-        NativeInfoAction(ui.text("专注日历"),ui.text("按住拖动，可选多天；金标表示当日达成目标"))
+        NativeInfoAction(ui.text("专注日历"),ui.text("按住拖动，可选多天；金标为达成目标，红标为节日或生日纪念"))
+    }
+    val selectedFestiveRewards=remember(selectedFrom,selectedTo,festiveRewardsByDate){
+        if(selectedFrom==selectedTo)festiveRewardsByDate[selectedFrom].orEmpty() else emptyList()
+    }
+    val selectedOccasions=remember(selectedFrom,selectedTo,workspace.settings.birthday){
+        if(selectedFrom==selectedTo)HolidayEmblems.at(selectedFrom,0,workspace.settings.birthday) else emptyList()
+    }
+    if(selectedFestiveRewards.isNotEmpty()){
+        val reward=selectedFestiveRewards.first()
+        val holidayKey=if(reward.kind==WorldAssetKind.BIRTHDAY)"birthday" else reward.holidayId
+        val emblem=holidayKey?.let(HolidayEmblems::primaryEmblem)
+        val festiveAccent=if(dark)androidx.compose.ui.graphics.Color(0xffe8b66c)else androidx.compose.ui.graphics.Color(0xffb84336)
+        val buildingTitle=reward.title?:HolidayEmblems.buildingName(holidayKey)?.let(ui::text)?:ui.text("节日奖励")
+        val holidayLabel=holidayKey?.let(HolidayEmblems::name)?.let(ui::text)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .border(1.dp,festiveAccent.copy(alpha=0.4f))
+                .background(festiveAccent.copy(alpha=if(dark)0.12f else 0.06f))
+                .padding(horizontal=10.dp,vertical=6.dp),
+            verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(8.dp),
+        ){
+            if(emblem!=null)NativeHolidayPixelIcon(emblem,Modifier.size(20.dp))
+            NativeText(
+                listOfNotNull(holidayLabel,ui.text("获得「{0}」",buildingTitle)).joinToString(" · "),
+                NativeTextRole.CAPTION,
+                Modifier.weight(1f),
+                color=festiveAccent,
+                maxLines=1,
+            )
+            if(onViewReward!=null){
+                FormalTextAction(ui.text("前往查看"),"compass",{onViewReward(reward.id)})
+            }
+        }
+    }else if(selectedOccasions.isNotEmpty()){
+        val occ=selectedOccasions.first()
+        val festiveAccent=if(dark)androidx.compose.ui.graphics.Color(0xffe8b66c)else androidx.compose.ui.graphics.Color(0xffb84336)
+        Row(
+            Modifier.fillMaxWidth().padding(vertical=2.dp),
+            verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(6.dp),
+        ){
+            NativeHolidayPixelIcon(occ.emblem,Modifier.size(18.dp))
+            NativeText(ui.text(occ.name)+" · "+ui.text(occ.description),NativeTextRole.CAPTION,Modifier.weight(1f),color=festiveAccent,maxLines=1)
+        }
     }
     Box(Modifier.fillMaxWidth().heightIn(min=18.dp),contentAlignment=Alignment.CenterStart){
         if(band==4&&longest!=null)NativeText(ui.text("最长一天 ·")+longest,NativeTextRole.CAPTION,maxLines=1)

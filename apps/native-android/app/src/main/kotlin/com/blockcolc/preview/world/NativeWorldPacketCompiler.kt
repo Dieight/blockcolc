@@ -105,10 +105,12 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         }
         val camera=camera(world,options.aspect,paper);val t=world.terrain;val b=t.bounds
         val half=maxOf(abs(b.minX),abs(b.maxX),abs(b.minZ),abs(b.maxZ));val core=camera.volume.framingRadius
+        val localDateStr=options.atmosphere?.weather?.localDate?:NativeEnvironment.localDate(options.time,TimeZone.getTimeZone(options.zone))
+        val winterAurora=winterAuroraBoost(localDateStr,options.coordinates?.latitude,options.atmosphere?.inputs?.season?:NativeSeason.AUTO,world.input.spatial.environment==WorldEnvironment.VALLEY)
         val environmentContext=NativeEnvironmentContext(options.zone,options.quality,core,half,camera.fittedDistance*.45,
             world.input.spatial.environment==WorldEnvironment.OCEAN,options.coordinates,options.weather,
             NativeSkyOptions(world.input.spatial.environment==WorldEnvironment.FLOATING,world.input.spatial.environment==WorldEnvironment.COAST,
-                world.input.spatial.environment==WorldEnvironment.VALLEY),options.atmosphere?.inputs?.timeMinutes,options.atmosphere?.inputs?.season?:NativeSeason.AUTO)
+                world.input.spatial.environment==WorldEnvironment.VALLEY,auroraBoost=winterAurora),options.atmosphere?.inputs?.timeMinutes,options.atmosphere?.inputs?.season?:NativeSeason.AUTO)
         val sample=options.atmosphere?.let(environmentContext::project)?:environmentContext.sample(options.time)
         // AO is baked into instance rows. Sun, night, water reflection and
         // weather tint are uniforms and must not invalidate these CPU packets.
@@ -289,10 +291,14 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
 
         val atmo=options.atmosphere?.inputs
         val ocean=atmo?.ocean?:(world.input.spatial.environment==WorldEnvironment.OCEAN)
+        val singleDateStr=options.atmosphere?.weather?.localDate?:NativeEnvironment.localDate(options.time,TimeZone.getTimeZone(atmo?.zone?:options.zone))
+        val singleAurora=winterAuroraBoost(singleDateStr,(atmo?.coordinates?:options.coordinates)?.latitude,atmo?.season?:NativeSeason.AUTO,false)
         val environmentContext=NativeEnvironmentContext(atmo?.zone?:options.zone,options.quality,framing,max(sceneWidth,sceneDepth),fitted,
-            ocean=ocean,atmo?.coordinates?:options.coordinates,atmo?.weather?:options.weather,NativeSkyOptions(floating=true,coldRegion=false),atmo?.timeMinutes,atmo?.season?:NativeSeason.AUTO)
+            ocean=ocean,atmo?.coordinates?:options.coordinates,atmo?.weather?:options.weather,NativeSkyOptions(floating=true,coldRegion=false,auroraBoost=singleAurora),atmo?.timeMinutes,atmo?.season?:NativeSeason.AUTO)
         val baseSample=options.atmosphere?.let(environmentContext::project)?:environmentContext.sample(options.time)
         val sample=if(maquette) maquetteEnvironment(baseSample,options.quality,options.darkSurface) else baseSample
+        val singleSnowy=!maquette&&(baseSample.weather.kind==NativeWeatherKind.SNOW||baseSample.surface.season.winter>=0.85f)
+        val singleFestive=isFestiveDate(singleDateStr)
         val materialState=NativeSurfaceState(ambientOcclusion=options.quality.ambientOcclusion)
         val feedback=if(completed!=null)completedFeedback else constructionFeedback.prepare(request,constructionView,
             (building?:finishedBuilding)?.let{listOf(it to singlePlacement(it.blueprint.bounds))}.orEmpty(),finishedBuilding?.fact?.settlementIndex,cancelled)
@@ -303,9 +309,9 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
             prepareSingleBuilding(request,world,options.copy(singleOwnerId=nextModelId),cancelled,completed=it,completedFeedback=feedback).scene
         }
 
-        val plinthKey="single-plinth:${options.singleBackdrop.wire}:${hx}x${hz}:${options.darkSurface}:${materialState.ambientOcclusion}:$paper:${options.resources?.stack?.identity.orEmpty()}"
+        val plinthKey="single-plinth:${options.singleBackdrop.wire}:${hx}x${hz}:${options.darkSurface}:$singleSnowy:$singleFestive:${materialState.ambientOcclusion}:$paper:${options.resources?.stack?.identity.orEmpty()}"
         val plinthSource=singlePlinth?.takeIf{it.first==plinthKey}?.second?:run{
-            val plinthVoxels=buildSinglePlinth(hx,hz,maquette,options.darkSurface)
+            val plinthVoxels=buildSinglePlinth(hx,hz,maquette,options.darkSurface,singleSnowy,singleFestive)
             val plinthOrigin=BlockPoint(0.0,0.0,0.0)
             val plinthPose=NativeStructurePlacement(BlockPoint(0.0,0.0,0.0))
             NativePacketBuilder("world").also{plinth->
@@ -372,8 +378,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
 
         val targets=modelProject?.let{listOf(NativeOrbitTarget(it,BlockPoint(0.0,0.0,0.0),width,depth,height))}.orEmpty()
         val pickIndex=if(building==null)NativeWorldPickIndex.EMPTY else picking.prepare(inputs.filter{it.owner!="world"},false,cancelled)
-        val post=if(maquette)SourcePost.NONE.copy(direct=true,samples=if(paper)0 else 4,worldColor=options.worldColor)
-            else sample.post.copy(worldColor=options.worldColor)
+        val post=sample.post.copy(worldColor=options.worldColor)
         check(cancelled)
         val arrival=if(completed!=null)null else feedback?.arrival(finishedFrame?.sources?:listOf(buildingSource))
         val singleModel=nextModelId?.let{NativeSingleModel(it,owner,options.singleBackdrop.wire)}
@@ -397,6 +402,16 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         }
         private val WAITING_RECIPE by lazy {
             BuildingPreparation.staticStructure(WAITING_BLUEPRINT.voxels,PacketOwners.BLUEPRINT_PLACEHOLDER)
+        }
+
+        private fun isFestiveDate(localDate:String):Boolean =
+            com.blockcolc.domain.HolidayDates.onDate(localDate).isNotEmpty()
+
+        private fun winterAuroraBoost(localDate:String,latitude:Double?,seasonSetting:NativeSeason,valley:Boolean):Float {
+            val mmdd=if(localDate.length>=10)localDate.substring(5,10) else ""
+            if(mmdd in setOf("12-24","12-25","12-26","12-27","01-01","01-02","01-03"))return 0.58f
+            val palette=runCatching{SeasonalPalette.at(java.time.LocalDate.parse(localDate),latitude,seasonSetting,valley)}.getOrNull()
+            return if(palette!=null&&palette.winter>=0.65f)0.36f else 0f
         }
 
         internal fun maquetteEnvironment(base:NativeEnvironmentSample,quality:NativeLightingQuality,dark:Boolean):NativeEnvironmentSample {
@@ -445,30 +460,45 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
                 shadowsEnabled=quality!=NativeLightingQuality.PAPER,pending=emptyList(),fog=null)
             val effects=SurfaceEffects(keyDir.map{-it},keyRgb,rgb(quality.coolColor),quality.faceContrast,0f)
             val surface=NativeSurfaceState(effects,NightField.NONE,max(if(dark)0.22f else 0f,night),quality.ambientOcclusion,1f,1f,base.surface.weather)
-            return base.copy(lighting=lighting,surface=surface,post=SourcePost.NONE.copy(direct=true,samples=if(quality==NativeLightingQuality.PAPER)0 else 4),
+            val maquettePost=if(dark&&quality==NativeLightingQuality.HIGH)
+                SourcePost(bloom=true,threshold=0.72f,knee=0.22f,strength=0.28f,samples=2)
+            else SourcePost.NONE.copy(direct=true,samples=if(quality==NativeLightingQuality.PAPER)0 else 4)
+            return base.copy(lighting=lighting,surface=surface,post=maquettePost,
                 sky=null,fogProjection=null)
         }
     }
 
-    private fun buildSinglePlinth(hx:Int,hz:Int,maquette:Boolean,dark:Boolean):List<RenderVoxel> {
+    private fun buildSinglePlinth(hx:Int,hz:Int,maquette:Boolean,dark:Boolean,snowy:Boolean=false,festive:Boolean=false):List<RenderVoxel> {
         val out=ArrayList<RenderVoxel>()
         var order=0
         if(maquette){
             val topBlock=if(dark)"minecraft:deepslate_tiles" else "minecraft:quartz_block"
             val rimBlock=if(dark)"minecraft:polished_deepslate" else "minecraft:smooth_quartz"
+            val cornerBlock=if(festive)"minecraft:gold_block" else if(dark)"minecraft:gilded_blackstone" else "minecraft:chiseled_quartz_block"
             val baseBlock=if(dark)"minecraft:blackstone" else "minecraft:polished_andesite"
             for(x in -hx..hx)for(z in -hz..hz){
+                val corner=abs(x)==hx&&abs(z)==hz
                 val edge=abs(x)==hx||abs(z)==hz
-                out+=RenderVoxel(x.toDouble(),-1.0,z.toDouble(),"stone",order++,if(edge)rimBlock else topBlock)
+                val block=when{corner->cornerBlock;edge->rimBlock;else->topBlock}
+                out+=RenderVoxel(x.toDouble(),-1.0,z.toDouble(),"stone",order++,block)
             }
             val bx=(hx-1).coerceAtLeast(2);val bz=(hz-1).coerceAtLeast(2)
             for(x in -bx..bx)for(z in -bz..bz){
                 out+=RenderVoxel(x.toDouble(),-2.0,z.toDouble(),"stone",order++,baseBlock)
             }
+            if(festive&&hx>=4&&hz>=4){
+                out+=RenderVoxel((hx-1).toDouble(),0.0,(hz-1).toDouble(),"glass",order++,"minecraft:lantern",mapOf("hanging" to "false","waterlogged" to "false"),emissiveKind="lantern",emissiveLevel=14)
+                out+=RenderVoxel(-(hx-1).toDouble(),0.0,(hz-1).toDouble(),"glass",order++,"minecraft:lantern",mapOf("hanging" to "false","waterlogged" to "false"),emissiveKind="lantern",emissiveLevel=14)
+            }
         }else{
+            val grassProps=mapOf("snowy" to if(snowy)"true" else "false")
             for(x in -hx..hx)for(z in -hz..hz){
                 if(abs(x)==hx&&abs(z)==hz)continue
-                out+=RenderVoxel(x.toDouble(),-1.0,z.toDouble(),"stone",order++,"minecraft:grass_block",mapOf("snowy" to "false"))
+                out+=RenderVoxel(x.toDouble(),-1.0,z.toDouble(),"stone",order++,"minecraft:grass_block",grassProps)
+            }
+            if(festive&&hx>=4&&hz>=4){
+                out+=RenderVoxel((hx-1).toDouble(),0.0,(hz-1).toDouble(),"glass",order++,"minecraft:lantern",mapOf("hanging" to "false","waterlogged" to "false"),emissiveKind="lantern",emissiveLevel=15)
+                out+=RenderVoxel(-(hx-1).toDouble(),0.0,(hz-1).toDouble(),"accent",order++,"minecraft:red_concrete")
             }
             val d1x=(hx-1).coerceAtLeast(2);val d1z=(hz-1).coerceAtLeast(2)
             for(x in -d1x..d1x)for(z in -d1z..d1z){

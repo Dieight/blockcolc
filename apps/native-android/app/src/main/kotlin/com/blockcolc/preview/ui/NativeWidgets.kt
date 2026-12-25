@@ -316,8 +316,14 @@ internal fun nativeSegmentRows(count:Int,fits:(perRow:Int)->Boolean):List<Int>{
 
 @Composable internal fun NativeInfoAction(title:String,enabled:Boolean=true,content:@Composable ColumnScope.()->Unit){
     var open by remember{mutableStateOf(false)}
+    val colors=MaterialTheme.colorScheme
     Box{
         NativeIconAction(LocalNativeUi.current.text("{0}说明",title),"info",{open=!open},enabled=enabled)
-        DropdownMenu(open&&enabled,{open=false},content=content)
+        DropdownMenu(
+            expanded=open&&enabled,
+            onDismissRequest={open=false},
+            modifier=Modifier.background(colors.surface).border(1.dp,colors.outlineVariant),
+            content=content,
+        )
     }
 }

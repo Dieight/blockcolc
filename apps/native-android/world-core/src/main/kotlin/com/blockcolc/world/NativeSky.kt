@@ -6,7 +6,7 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.*
 
-data class NativeSkyOptions(val floating:Boolean=false,val coldRegion:Boolean=false,val valley:Boolean=false)
+data class NativeSkyOptions(val floating:Boolean=false,val coldRegion:Boolean=false,val valley:Boolean=false,val auroraBoost:Float=0f)
 data class NativeSkyGradient(val zenith:LinearRgb,val horizon:LinearRgb,val lower:LinearRgb)
 enum class NativeSkyRole { DOME,SUN,MOON }
 data class NativeSkyState(val gradient:NativeSkyGradient,val sunDirection:BlockPoint,val moonDirection:BlockPoint,
@@ -65,8 +65,9 @@ object NativeSky {
             (rgb.red+(tint.red-rgb.red)*blend).toFloat(),(rgb.green+(tint.green-rgb.green)*blend).toFloat(),(rgb.blue+(tint.blue-rgb.blue)*blend).toFloat())}
         fun direction(p:BlockPoint):BlockPoint {val length=max(1e-6,sqrt((0..2).sumOf{p[it]*p[it]}));return BlockPoint(p.x/length,p.y/length,p.z/length)}
         val dark=1-smooth(-17.0,-7.0,altitude(state));val moon=state.moonVisibility*state.lunar.fraction.coerceIn(0.0,1.0)
+        val auroraScale=if(options.coldRegion)1.0 else options.auroraBoost.coerceIn(0f,1f).toDouble()
         val night=NightField((dark*response.starScale*(1-moon*.35)).toFloat(),(dark*response.starScale*(1-moon*.62)).toFloat(),
-            (if(options.coldRegion)dark*response.starScale*(1-moon*.3)else 0.0).toFloat(),0f,if(quality==NativeLightingQuality.HIGH)1f else .65f,-1f,.44f,
+            (dark*response.starScale*(1-moon*.3)*auroraScale).toFloat(),0f,if(quality==NativeLightingQuality.HIGH)1f else .65f,-1f,.44f,
             listOf(-1f,0f,0f),if(options.floating)listOf(-.27f,.925f,-.27f)else listOf(.82f,.22f,-.52f))
         val a=LinearRgb.fromSrgb(state.skyHorizonColor);val b=LinearRgb.fromSrgb(0xd7e3ef);val m=state.moonVisibility
         val moonColor=LinearRgb((a.red+(b.red-a.red)*m).toFloat(),(a.green+(b.green-a.green)*m).toFloat(),(a.blue+(b.blue-a.blue)*m).toFloat())

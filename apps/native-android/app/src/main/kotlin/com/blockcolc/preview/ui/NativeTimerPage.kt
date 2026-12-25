@@ -313,7 +313,7 @@ import kotlin.math.roundToInt
                 ) {
                     val workbenchHeight = maxHeight
                     if (!maquetteMode) {
-                        NativeGalleryPaperWeather(Modifier.matchParentSize())
+                        NativeGalleryPaperWeather(Modifier.matchParentSize(), wide = wide)
                     }
                     val workbenchWidthMod = if (centerWorkbench) Modifier.widthIn(max = 560.dp).fillMaxWidth() else Modifier.fillMaxWidth()
                     Box(workbenchWidthMod.fillMaxHeight()) {
@@ -372,6 +372,7 @@ import kotlin.math.roundToInt
                             onOpenSubtaskSheet = { subtaskSheetOpen = true },
                             onNextBlueprint = onNextBlueprint,
                             onBegin = { begin() },
+                            onInspectReward = if (worldInteraction != null) { targetId -> worldInteraction.pick(targetId) } else null,
                         )
                     }
                     }
@@ -397,6 +398,7 @@ import kotlin.math.roundToInt
                 NativeGlass(
                     s.preferences.focusGlassTransparency,
                     panel.then(if (wide) Modifier else Modifier.height(focusPanelHeight)).testTag("formal-minimal-panel").onGloballyPositioned { onPanelTop(it.positionInRoot().y.roundToInt()) }.then(reveal),
+                    goalReached = goalComplete,
                 ) {
                     NativeTimerImmersivePanel(
                         s = s,
@@ -429,6 +431,10 @@ import kotlin.math.roundToInt
                         onMinimal = onMinimal,
                         onBegin = { begin() },
                         onManual = onManual,
+                        onInspectReward = if (worldInteraction != null) { targetId ->
+                            onMinimal(false)
+                            worldInteraction.pick(targetId)
+                        } else null,
                     )
                 }
             }
@@ -492,10 +498,11 @@ import kotlin.math.roundToInt
 
         if (!immersive && reward != null) {
             NativeRewardMemoryPlate(
-                reward,
-                onCloseMemory,
-                if (wide) Modifier.width(wideWorld).align(Alignment.BottomStart).padding(12.dp)
-                else Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = (normalWorldHeight - 76.dp).coerceAtLeast(0.dp)),
+                reward = reward,
+                onClose = onCloseMemory,
+                modifier = if (wide) Modifier.width(wideWorld).align(Alignment.BottomStart).padding(12.dp)
+                else Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = (normalWorldHeight - 92.dp).coerceAtLeast(12.dp)),
+                blueprintNames = s.blueprintNames,
             )
         }
         if (active) {

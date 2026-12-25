@@ -145,7 +145,7 @@ class CountdownAndAchievementsTest {
                 .put("focusSessionIds", JSONArray()))
         }
         val progress = AchievementProjection.from(state).associateBy { it.definition.id }
-        assertEquals(38, progress.size)
+        assertEquals(42, progress.size)
         assertTrue(progress.getValue("egg-brand-sprout").unlocked)
         assertTrue(progress.getValue("weather-snow-focus").unlocked)
         assertFalse(progress.getValue("weather-rain-focus").unlocked)
@@ -159,6 +159,9 @@ class CountdownAndAchievementsTest {
         assertTrue(progress.getValue("birthday-focus").unlocked)
         assertTrue(progress.getValue("holiday-first").unlocked)
         assertTrue(progress.getValue("holiday-three").unlocked)
+        assertTrue(progress.getValue("year-end-flame").unlocked)
+        assertTrue(progress.getValue("year-end-flame").definition.hidden)
+        assertFalse(progress.getValue("streak-seven").unlocked)
         assertTrue(progress.getValue("egg-brand-sprout").definition.hidden)
         assertFalse(progress.getValue("marathon-four").definition.hidden)
         assertEquals("座奖杯", progress.getValue("countdown-first").definition.unit)

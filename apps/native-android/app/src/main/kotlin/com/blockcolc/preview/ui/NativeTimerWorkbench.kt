@@ -166,6 +166,7 @@ private val TIME_QUOTES = listOf(
     onOpenSubtaskSheet: () -> Unit,
     onNextBlueprint: (String) -> Unit,
     onBegin: () -> Unit,
+    onInspectReward: ((String) -> Unit)? = null,
 ) {
     val ui = LocalNativeUi.current
     val view = LocalView.current
@@ -372,10 +373,10 @@ private val TIME_QUOTES = listOf(
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val heroStyle = if (compact) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayMedium
-                val clockModifier = Modifier.testTag("normal-hero-clock").graphicsLayer {
+                val clockModifier = Modifier.weight(1f, fill = false).testTag("normal-hero-clock").graphicsLayer {
                     transformOrigin = TransformOrigin(0f, 0.6f)
                     scaleX = clockScale.value
                     scaleY = clockScale.value
@@ -398,7 +399,16 @@ private val TIME_QUOTES = listOf(
                         maxLines = 1,
                     )
                 }
-                s.workspace?.let { NativeOccasionEmblems(it.today, 0, it.settings.birthday) }
+                Spacer(Modifier.weight(1f, fill = true).widthIn(min = 0.dp))
+                s.workspace?.let {
+                    NativeOccasionEmblems(
+                        date = it.today,
+                        slot = 0,
+                        birthday = it.settings.birthday,
+                        rewards = it.memories.rewards,
+                        onInspectReward = onInspectReward,
+                    )
+                }
             }
 
             Spacer(Modifier.height(if (compact) 4.dp else 7.dp))

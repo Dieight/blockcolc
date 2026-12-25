@@ -115,6 +115,7 @@ internal class NativeWorldHostOwner(
     private var trackedAnchor: com.blockcolc.world.generation.BlockPoint? = null
     private var trackedAnchorCallback: ((Float?, Float?) -> Unit)? = null
     var onEmptyWorldTap: () -> Unit = {}
+    var onAnimalTapped: (Int) -> Unit = {}
     private var neighboursRendered = false
     private var nextPlannerSurfaces: TerrainSurfaceTable? = null
     private var plannerSurfaces: TerrainSurfaceTable? = null
@@ -436,6 +437,9 @@ internal class NativeWorldHostOwner(
             },
             onEmptyWorldTap = {
                 main.post { if (!closed && key == viewKey) onEmptyWorldTap() }
+            },
+            onAnimalTapped = { animalId ->
+                main.post { if (!closed && key == viewKey) onAnimalTapped(animalId) }
             },
         )
         view = next

@@ -160,9 +160,11 @@ import java.util.concurrent.atomic.AtomicBoolean
     val fireworksTimeline = remember(batchKey) { CelebrationTimeline() }
     val fireworksElapsed = remember(batchKey) { mutableLongStateOf(0L) }
 
+    val view = androidx.compose.ui.platform.LocalView.current
     LaunchedEffect(batchKey, canPresent, hasFreshUnlock) {
         if (canPresent && hasFreshUnlock && !sounded) {
             NativeTactileAudio.achievementChime(context)
+            NativeHaptics.confirm(view)
             sounded = true
         }
     }

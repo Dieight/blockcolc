@@ -56,13 +56,13 @@ class P3NativeRewardsTest {
         compose.onNode(isDialog()).assertDoesNotExist()
         compose.onNodeWithTag("achievement-celebration-plaque").assertIsDisplayed()
         compose.onNodeWithText("全部关闭").performClick()
-        compose.runOnIdle{assertEquals(19,port.requested.size);assertTrue(port.saved.isEmpty());port.finish(true)}
+        compose.runOnIdle{assertEquals(AchievementProjection.definitions.size-1,port.requested.size);assertTrue(port.saved.isEmpty());port.finish(true)}
         compose.onNodeWithText("展示回执未保存，请重试。").assertIsDisplayed()
         compose.onNodeWithText("重试").performClick()
         compose.runOnIdle{port.finish(false)}
         compose.onNodeWithText("新的成就").assertDoesNotExist()
         compose.runOnIdle{visit++};compose.onNodeWithText("新的成就").assertDoesNotExist()
-        compose.runOnIdle{assertEquals(19,port.saved.size);entries=achievements()}
+        compose.runOnIdle{assertEquals(AchievementProjection.definitions.size-1,port.saved.size);entries=achievements()}
         compose.onNode(isDialog()).assertDoesNotExist()
         compose.onNodeWithText("七次如约").assertIsDisplayed()
         compose.onNodeWithText("全部关闭").performClick()

@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.blockcolc.presentation.*
@@ -78,7 +79,9 @@ import com.blockcolc.preview.WorkspaceUiState
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     NativeText(ui.text("已完成并保留为聚落记忆。投入分布见统计页“纪念建筑”。"),NativeTextRole.CAPTION,Modifier.weight(1f))
                     if(monumentArchive!=null){
-                        FormalTextAction(ui.text("拆除"),"trash",{deletingArchive=monumentArchive},enabled=s.planId==null&&!s.busy)
+                        CompositionLocalProvider(LocalContentColor provides colors.error){
+                            FormalTextAction(ui.text("拆除"),"trash",{deletingArchive=monumentArchive},enabled=s.planId==null&&!s.busy)
+                        }
                     }
                 }
             }
@@ -96,16 +99,72 @@ import com.blockcolc.preview.WorkspaceUiState
     Column(modifier,verticalArrangement=Arrangement.Center){NativeSeparator();Spacer(Modifier.height(6.dp));NativeText(label,NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.onSurfaceVariant);Spacer(Modifier.height(4.dp));content();Spacer(Modifier.height(6.dp))}
 }
 
-@Composable internal fun NativeRewardMemoryPlate(reward:RewardMemoryFact,onClose:()->Unit,modifier:Modifier=Modifier){
+@Composable internal fun NativeRewardMemoryPlate(
+    reward:RewardMemoryFact,
+    onClose:()->Unit,
+    modifier:Modifier=Modifier,
+    blueprintNames:Map<String,String> = emptyMap(),
+){
     val ui=LocalNativeUi.current
-    Row(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha=.94f)).padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-        PixelGlyph("chest",Modifier.size(22.dp),MaterialTheme.colorScheme.primary)
-        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
-            NativeText(reward.title?:ui.text(when(reward.kind){WorldAssetKind.BIRTHDAY->"生日蛋糕";WorldAssetKind.HOLIDAY->"节日奖励";else->"每日奖励"}),NativeTextRole.BODY)
-            NativeText(reward.date.replace('-','.')+" "+ui.text("获得的建造奖励"),NativeTextRole.CAPTION)
-            reward.holidayId?.let(com.blockcolc.presentation.HolidayEmblems::name)?.let{NativeText(ui.text(it),NativeTextRole.CAPTION)}
+    val colors=MaterialTheme.colorScheme
+    val dark=colors.background.luminance()<.5f
+    val festive=reward.kind==WorldAssetKind.HOLIDAY||reward.kind==WorldAssetKind.BIRTHDAY
+    val holidayKey=when(reward.kind){
+        WorldAssetKind.BIRTHDAY->"birthday"
+        WorldAssetKind.HOLIDAY->reward.holidayId
+        else->null
+    }
+    val emblem=holidayKey?.let(HolidayEmblems::primaryEmblem)
+    val accent=if(festive){if(dark)androidx.compose.ui.graphics.Color(0xffe8b66c)else androidx.compose.ui.graphics.Color(0xffb84336)}else colors.primary
+    val title=reward.title
+        ?:blueprintNames[reward.resource]?.let(ui::text)
+        ?:HolidayEmblems.buildingName(holidayKey)?.let(ui::text)
+        ?:ui.text(when(reward.kind){WorldAssetKind.BIRTHDAY->"生日小蛋糕";WorldAssetKind.HOLIDAY->"节日奖励";else->"每日奖励"})
+    val holidayLabel=holidayKey?.let(HolidayEmblems::name)?.let(ui::text)
+    val holidayNote=holidayKey?.let(HolidayEmblems::description)?.let(ui::text)
+    val surfaceColor=if(dark)colors.surfaceContainer.copy(alpha=.96f) else colors.surface.copy(alpha=.97f)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .border(1.dp,accent.copy(alpha=if(festive).58f else .38f))
+            .background(surfaceColor),
+    ){
+        Canvas(Modifier.matchParentSize()){
+            val len=5.dp.toPx();val t=1.5.dp.toPx();val c=accent.copy(alpha=.85f)
+            drawRect(c,androidx.compose.ui.geometry.Offset.Zero,androidx.compose.ui.geometry.Size(len,t))
+            drawRect(c,androidx.compose.ui.geometry.Offset.Zero,androidx.compose.ui.geometry.Size(t,len))
+            drawRect(c,androidx.compose.ui.geometry.Offset(size.width-len,0f),androidx.compose.ui.geometry.Size(len,t))
+            drawRect(c,androidx.compose.ui.geometry.Offset(size.width-t,0f),androidx.compose.ui.geometry.Size(t,len))
+            drawRect(c,androidx.compose.ui.geometry.Offset(0f,size.height-t),androidx.compose.ui.geometry.Size(len,t))
+            drawRect(c,androidx.compose.ui.geometry.Offset(0f,size.height-len),androidx.compose.ui.geometry.Size(t,len))
+            drawRect(c,androidx.compose.ui.geometry.Offset(size.width-len,size.height-t),androidx.compose.ui.geometry.Size(len,t))
+            drawRect(c,androidx.compose.ui.geometry.Offset(size.width-t,size.height-len),androidx.compose.ui.geometry.Size(t,len))
         }
-        NativeIconAction(ui.text("关闭奖励记忆"),"close",onClose)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=10.dp),
+            verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(12.dp),
+        ){
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .background(accent.copy(alpha=if(dark).18f else .10f))
+                    .border(1.dp,accent.copy(alpha=.45f)),
+                contentAlignment=Alignment.Center,
+            ){
+                if(emblem!=null)NativeHolidayPixelIcon(emblem,Modifier.size(24.dp),gentleTwinkle=true)
+                else PixelGlyph("chest",Modifier.size(20.dp),accent)
+            }
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    NativeText(title,NativeTextRole.BODY,accent=festive)
+                    if(holidayLabel!=null)NativeText("· $holidayLabel",NativeTextRole.CAPTION,color=accent)
+                }
+                NativeText(reward.date.replace('-','.')+" "+ui.text("获得的建造奖励"),NativeTextRole.CAPTION,color=colors.onSurfaceVariant)
+                if(holidayNote!=null)NativeText(holidayNote,NativeTextRole.CAPTION,color=colors.onSurfaceVariant,maxLines=2)
+            }
+            NativeIconAction(ui.text("关闭奖励记忆"),"close",onClose)
+        }
     }
 }
 

@@ -50,13 +50,21 @@ class NativeEnvironmentSession private constructor(private val runtime:PreviewRu
     fun debug(value:NativeWorldDebug){checkMain();if(closed||value==debug)return;debug=value;configure()}
     fun subscribe(listener:(NativeAtmosphereFacts?)->Unit):()->Unit {checkMain();check(!closed);listeners+=listener;listener(latest)
         return {checkMain();listeners-=listener}}
+    private fun christmasSnowFallback(zoneId:String):NativeWeatherOverride? {
+        val today=com.blockcolc.world.NativeEnvironment.localDate(System.currentTimeMillis(),TimeZone.getTimeZone(zoneId))
+        val mmdd=today.substring(5)
+        if(mmdd !in setOf("12-25","12-26","12-27"))return null
+        return NativeWeatherOverride(NativeWeatherKind.SNOW,false,0.44,0.26,0.38)
+    }
     private fun configure(){
         if(closed)return
+        val zoneId=TimeZone.getDefault().id
         val real=weather.snapshot().takeIf{it.enabled&&!it.clearFailed&&weather.permissionGranted()}
         val coordinates=real?.location?.coordinates?.let{NativeCoordinates(it.latitude,it.longitude)}
         val visual=real?.current?.let(WeatherAppearance::from)
         val override=visual?.let{value->NativeWeatherOverride(NativeWeatherKind.entries.first{it.wire==value.kind},value.thunderstorm,value.cloudIntensity,value.precipitationIntensity)}
-        val selected=ocean?.let{debug.project(NativeAtmosphereInputs(TimeZone.getDefault().id,it,coordinates,override))}
+            ?:if(!debug.enabled)christmasSnowFallback(zoneId) else null
+        val selected=ocean?.let{debug.project(NativeAtmosphereInputs(zoneId,it,coordinates,override))}
         clock.configure(selected,owners.values.any{it}||AmbientAudioHost.snapshot().active)
     }
     private fun publish(facts:NativeAtmosphereFacts){

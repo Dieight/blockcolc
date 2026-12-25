@@ -97,11 +97,32 @@ const nativeIcons={
  paste:['000011110000','001110011100','001011110100','001000000100','001011110100','001000000100','001011100100','001000000100','001011110100','001000000100','001111111100','000000000000'],
  trash:['000011110000','011111111110','001000000100','001010010100','001010010100','001010010100','001010010100','001010010100','001010010100','001000000100','000111111000','000000000000']
 };
+const nativeIconMotions={
+ rotate:{keyframes:[{transform:'rotate(0deg)'},{transform:'rotate(52deg)',offset:.55},{transform:'rotate(0deg)'}],origin:'6px 6px',delay:0,duration:420,easing:'ease-out'},
+ study:{keyframes:[{transform:'scale(1)'},{transform:'scale(1.12) translateY(-.5px)',offset:.45},{transform:'scale(1)'}],origin:'6px 6px',delay:0,duration:380,easing:'ease-out'},
+ back:{keyframes:[{transform:'translateX(0px)'},{transform:'translateX(-1.5px)',offset:.45},{transform:'translateX(0px)'}],origin:'6px 6px',delay:0,duration:260,easing:'ease-out'},
+ info:{keyframes:[{transform:'scale(1)'},{transform:'scale(1.12)',offset:.45},{transform:'scale(1)'}],origin:'6px 6px',delay:0,duration:320,easing:'ease-out'},
+ friends:{keyframes:[{transform:'translateY(0px)'},{transform:'translateY(-1.2px)',offset:.42},{transform:'translateY(0px)'}],origin:'6px 6px',delay:0,duration:360,easing:'ease-out'},
+ search:{keyframes:[{transform:'rotate(0deg)'},{transform:'rotate(-14deg) scale(1.08)',offset:.48},{transform:'rotate(0deg)'}],origin:'5px 5px',delay:0,duration:360,easing:'ease-out'},
+ copy:{keyframes:[{transform:'translate(0px,0px)'},{transform:'translate(.8px,-.8px)',offset:.45},{transform:'translate(0px,0px)'}],origin:'6px 6px',delay:0,duration:300,easing:'ease-out'},
+ export:{keyframes:[{transform:'translateY(0px)'},{transform:'translateY(-1.4px)',offset:.45},{transform:'translateY(0px)'}],origin:'6px 6px',delay:0,duration:320,easing:'ease-out'},
+ import:{keyframes:[{transform:'translateY(0px)'},{transform:'translateY(1.4px)',offset:.45},{transform:'translateY(0px)'}],origin:'6px 6px',delay:0,duration:320,easing:'ease-out'},
+ cloud:{keyframes:[{transform:'translateY(0px)'},{transform:'translateY(-1px)',offset:.5},{transform:'translateY(0px)'}],origin:'6px 6px',delay:0,duration:420,easing:'ease-out'},
+ target:{keyframes:[{transform:'scale(1)'},{transform:'scale(1.14)',offset:.42},{transform:'scale(1)'}],origin:'6px 6px',delay:0,duration:360,easing:'ease-out'},
+ recent:{keyframes:[{transform:'rotate(0deg)'},{transform:'rotate(-36deg)',offset:.5},{transform:'rotate(0deg)'}],origin:'6px 6px',delay:0,duration:380,easing:'ease-out'},
+ medal:{keyframes:[{transform:'scale(1)'},{transform:'scale(1.14) rotate(6deg)',offset:.42},{transform:'scale(1.04) rotate(-5deg)',offset:.72},{transform:'scale(1)'}],origin:'6px 5px',delay:0,duration:480,easing:'ease-out'},
+ audio:{keyframes:[{transform:'scale(1)'},{transform:'scale(1.1) translateY(-.8px)',offset:.45},{transform:'scale(1)'}],origin:'6px 6px',delay:0,duration:340,easing:'ease-out'},
+ undo:{keyframes:[{transform:'rotate(0deg)'},{transform:'rotate(-24deg)',offset:.45},{transform:'rotate(0deg)'}],origin:'6px 6px',delay:0,duration:300,easing:'ease-out'},
+ redo:{keyframes:[{transform:'rotate(0deg)'},{transform:'rotate(24deg)',offset:.45},{transform:'rotate(0deg)'}],origin:'6px 6px',delay:0,duration:300,easing:'ease-out'},
+ compass:{keyframes:[{transform:'rotate(0deg)'},{transform:'rotate(32deg)',offset:.42},{transform:'rotate(-14deg)',offset:.72},{transform:'rotate(0deg)'}],origin:'6px 6px',delay:0,duration:460,easing:'ease-out'},
+ trash:{keyframes:[{transform:'rotate(0deg)'},{transform:'rotate(-10deg)',offset:.3},{transform:'rotate(10deg)',offset:.62},{transform:'rotate(0deg)'}],origin:'6px 8px',delay:0,duration:360,easing:'ease-out'},
+};
 for(const [name,rows] of Object.entries(nativeIcons)){
  assert.match(name,/^[a-z]+$/);assert.equal(rows.length,12);assert.ok(rows.every(row=>/^[01]{12}$/.test(row)));
  icons[name]=rows;
  const d=rows.flatMap((row,y)=>[...row.matchAll(/1+/g)].map(m=>`M${m.index} ${y}h${m[0].length}v1h-${m[0].length}z`)).join('');
- iconMotion[name]={viewBox:[0,0,12,12],layers:[{part:'',path:d,background:false}],motions:iconMotion[name]?.motions??{}};
+ const motion=nativeIconMotions[name]?{'':nativeIconMotions[name]}:(iconMotion[name]?.motions??{});
+ iconMotion[name]={viewBox:[0,0,12,12],layers:[{part:'',path:d,background:false}],motions:motion};
 }
 writeFileSync(path.join(assets,'native-ui-assets.json'),JSON.stringify({schema:1,sourceHashes,en:EN,icons,brand,iconMotion}));
 writeFileSync(path.join(res,'native_brand.xml'),'<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="32dp" android:height="32dp" android:viewportWidth="16" android:viewportHeight="16">\n'+brand.map(p=>`    <path android:fillColor="${p.fill}" android:pathData="${p.path}"/>`).join('\n')+'\n</vector>\n');

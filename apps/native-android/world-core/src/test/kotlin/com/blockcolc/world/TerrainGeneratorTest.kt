@@ -207,4 +207,34 @@ class TerrainGeneratorTest {
         assertTrue(index.overlapping(40.0,48.0).isEmpty())
         assertEquals(TerrainCoordinate.at(-0.0,0.0),TerrainCoordinate.at(0.0,-0.0))
     }
+
+    @Test fun placeDryMovesOceanWaterRewardOntoDryIslandLand() {
+        val host=VillageLayout.generate(listOf(VillageInput(0,FootprintBounds(0,12,0,12)))).single()
+        val supported=SettlementSupport.align(listOf(host),WorldEnvironment.OCEAN)
+        val terrain=SteppedTerrain.generate(supported.placements,emptyList(),supported.pads,options=TerrainOptions(WorldEnvironment.OCEAN,"christmas-ocean-seed",4))
+        val table=TerrainSurfaceTable.from(terrain)
+        val catalog=BuiltinBlueprintCatalog.load()
+        val christmas=BlueprintSnapshot.read(catalog.content("builtin-holiday-christmas-v1").json())
+        val bounds=christmas.bounds.footprint
+        // Force a starting coordinate out in open water far from the island center
+        val waterReward=DecorationPlacement(
+            DecorationInput("holiday:christmas:2026","builtin-holiday-christmas-v1","2026-12-25","p1",bounds,Position2(72.0,72.0),0),
+            Position3(72.0,0.0,72.0),0.0,Footprint(bounds.width.toDouble(),bounds.depth.toDouble()),
+            Position2(-(christmas.bounds.minX+christmas.bounds.maxX)/2.0,-(christmas.bounds.minZ+christmas.bounds.maxZ)/2.0),
+        )
+        val hostBox=OccupiedBox(
+            supported.placements[0].worldPosition.x-8.0,supported.placements[0].worldPosition.x+8.0,
+            supported.placements[0].worldPosition.z-8.0,supported.placements[0].worldPosition.z+8.0,
+        )
+        // Nearby offset brings far saved position within habitable reach, and placeDry avoids any water tile
+        val pulled=SettlementSupport.nearbyRewardOffset(supported.placements[0],bounds,Position2(88.0,64.0),WorldEnvironment.OCEAN)
+        assertTrue(kotlin.math.hypot(pulled.x,pulled.z)<=36.0)
+        val placed=DecorationSupport.placeDry(
+            waterReward.copy(worldPosition=Position3(supported.placements[0].worldPosition.x+pulled.x,0.0,supported.placements[0].worldPosition.z+pulled.z)),
+            christmas,table,listOf(hostBox),emptySet(),
+        )
+        val centerSurface=table.sample(placed.placement.worldPosition.x,placed.placement.worldPosition.z)
+        assertNotNull(centerSurface)
+        assertFalse("Placed holiday reward must sit on dry land, not water",centerSurface!!.water)
+    }
 }

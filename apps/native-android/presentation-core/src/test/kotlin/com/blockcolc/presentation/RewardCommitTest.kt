@@ -99,6 +99,9 @@ class RewardCommitTest {
         assertEquals(1,completed.state.domain.json().getJSONArray("focusHistory").length())
         assertEquals(1,completed.state.domain.json().getJSONArray("decorationRewards").length())
         assertEquals(CelebrationKind.GOAL,queue.take()!!.kind)
+        val holidayBurst=queue.take()!!
+        assertEquals(CelebrationKind.HOLIDAY,holidayBurst.kind)
+        assertEquals("christmas",holidayBurst.holidayId)
         feed(queue,c.reconcile("due",at+2000));assertNull(queue.take())
     }
 
@@ -162,6 +165,7 @@ class RewardCommitTest {
             assertEquals("christmas",state.getJSONArray("holidayRewards").getJSONObject(0).getString("holidayId"))
             val kinds=generateSequence{queue.take()}.map{it.kind}.toList()
             assertEquals(1,kinds.count{it==CelebrationKind.BIRTHDAY});assertEquals(1,kinds.count{it==CelebrationKind.GOAL})
+            assertEquals(1,kinds.count{it==CelebrationKind.HOLIDAY})
             assertEquals(0,kinds.count{it==CelebrationKind.BUILDING})
         }
     }
@@ -174,7 +178,7 @@ class RewardCommitTest {
         val completed=c.reconcile("due",at+10000);val queue=CelebrationQueue();feed(queue,completed)
         assertEquals(10,completed.state.domain.json().getJSONArray("focusHistory").length())
         assertEquals(1,completed.state.domain.json().getJSONArray("habitBuildings").length())
-        assertEquals(listOf(CelebrationKind.BUILDING,CelebrationKind.GOAL),List(2){queue.take()!!.kind})
+        assertEquals(listOf(CelebrationKind.BUILDING,CelebrationKind.GOAL,CelebrationKind.HOLIDAY),List(3){queue.take()!!.kind})
         feed(queue,c.reconcile("due",at+10000));assertNull(queue.take())
     }
 

@@ -55,6 +55,23 @@ object SettlementSupport {
         return Position2(saved.x*scale,saved.z*scale)
     }
 
+    /** Keeps far-away holiday/birthday keepsakes within habitable settlement
+     * reach across every biome while preserving the saved bearing from host. */
+    fun nearbyRewardOffset(host:VillagePlacement,reward:FootprintBounds,saved:Position2,environment:WorldEnvironment):Position2 {
+        if(environment==WorldEnvironment.FLOATING)return floatingRewardOffset(host,reward,saved)
+        val distance=hypot(saved.x,saved.z)
+        val margin=when(environment){
+            WorldEnvironment.OCEAN->10.0
+            WorldEnvironment.COAST->11.0
+            WorldEnvironment.VALLEY->12.0
+            WorldEnvironment.FLOATING->8.0
+        }
+        val reach=(hypot(host.footprint.width,host.footprint.depth)+hypot(reward.width.toDouble(),reward.depth.toDouble()))/2+margin
+        if(distance<=reach)return saved
+        val scale=reach/distance
+        return Position2(saved.x*scale,saved.z*scale)
+    }
+
     fun groundHeightAt(x:Double,z:Double,environment:WorldEnvironment,placements:List<VillagePlacement> = emptyList(),pads:List<TerrainPad> = emptyList()):Double {
         var height=VillageLayout.terrainHeightAt(x,z)
         if(environment==WorldEnvironment.OCEAN)height=maxOf(4.0,height)

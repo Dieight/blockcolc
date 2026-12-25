@@ -35,6 +35,7 @@ internal data class WidgetSnapshot(
     val habitCycle: Int? = null,
     val habitCompleted: Int = 0,
     val habitTarget: Int = 0,
+    val activeHabitAwaitingBuilding: Boolean = false,
     val todayDurationMs: Long = 0L,
     val todayCompletedRounds: Int = 0,
     val todayTargetRounds: Int = 8,
@@ -45,6 +46,7 @@ internal data class WidgetSnapshot(
     val todayQuarters: IntArray = IntArray(96) { -1 },
     val heatmapLevels: IntArray = IntArray(HEATMAP_DAYS) { 0 },
     val heatmapGoalMet: BooleanArray = BooleanArray(HEATMAP_DAYS) { false },
+    val heatmapFestive: BooleanArray = BooleanArray(HEATMAP_DAYS) { false },
     val heatmapActiveDays: Int = 0,
     val notesEnabled: Boolean = false,
     val activeNotes: List<String> = emptyList(),
@@ -52,6 +54,8 @@ internal data class WidgetSnapshot(
     val topSubtasks: List<WidgetSubtaskItem> = emptyList(),
     val countdownTitle: String? = null,
     val countdownDate: String? = null,
+    val todayOccasionName: String? = null,
+    val todayOccasionEmblem: String? = null,
 ) {
     /** Reconciles calendar rollover and expired deadlines purely at render time
      * so widgets never display yesterday's focus totals or negative countdowns. */
@@ -73,14 +77,18 @@ internal data class WidgetSnapshot(
         }
         val shiftedLevels = IntArray(HEATMAP_DAYS)
         val shiftedGold = BooleanArray(HEATMAP_DAYS)
+        val shiftedFestive = BooleanArray(HEATMAP_DAYS)
         if (dayShift < HEATMAP_DAYS) {
             for (i in 0 until (HEATMAP_DAYS - dayShift)) {
                 shiftedLevels[i] = heatmapLevels.getOrElse(i + dayShift) { 0 }
                 shiftedGold[i] = heatmapGoalMet.getOrElse(i + dayShift) { false }
+                shiftedFestive[i] = heatmapFestive.getOrElse(i + dayShift) { false }
             }
         }
+        val nextDateStr = currentLocalDate.toString()
+        val nextOccasion = com.blockcolc.presentation.HolidayEmblems.at(nextDateStr, 0, null).firstOrNull()
         return copy(
-            todayDate = currentLocalDate.toString(),
+            todayDate = nextDateStr,
             phase = effectivePhase,
             deadlineMs = effectiveDeadline,
             todayDurationMs = 0L,
@@ -89,7 +97,10 @@ internal data class WidgetSnapshot(
             todayQuarters = IntArray(96) { -1 },
             heatmapLevels = shiftedLevels,
             heatmapGoalMet = shiftedGold,
+            heatmapFestive = shiftedFestive,
             heatmapActiveDays = shiftedLevels.count { it > 0 },
+            todayOccasionName = nextOccasion?.name,
+            todayOccasionEmblem = nextOccasion?.emblem,
         )
     }
 
@@ -132,6 +143,7 @@ internal data class WidgetSnapshot(
         if (habitCycle != null) obj.put("habitCycle", habitCycle)
         obj.put("habitCompleted", habitCompleted)
         obj.put("habitTarget", habitTarget)
+        obj.put("activeHabitAwaitingBuilding", activeHabitAwaitingBuilding)
         obj.put("todayDurationMs", todayDurationMs)
         obj.put("todayCompletedRounds", todayCompletedRounds)
         obj.put("todayTargetRounds", todayTargetRounds)
@@ -142,6 +154,7 @@ internal data class WidgetSnapshot(
         obj.put("todayQuarters", encodeQuarters(todayQuarters))
         obj.put("heatmapLevels", encodeDigits(heatmapLevels, HEATMAP_DAYS))
         obj.put("heatmapGoalMet", encodeBits(heatmapGoalMet, HEATMAP_DAYS))
+        obj.put("heatmapFestive", encodeBits(heatmapFestive, HEATMAP_DAYS))
         obj.put("heatmapActiveDays", heatmapActiveDays)
         obj.put("notesEnabled", notesEnabled)
         val notesArr = JSONArray()
@@ -160,6 +173,8 @@ internal data class WidgetSnapshot(
         obj.put("topSubtasks", subArr)
         if (countdownTitle != null) obj.put("countdownTitle", countdownTitle)
         if (countdownDate != null) obj.put("countdownDate", countdownDate)
+        if (todayOccasionName != null) obj.put("todayOccasionName", todayOccasionName)
+        if (todayOccasionEmblem != null) obj.put("todayOccasionEmblem", todayOccasionEmblem)
         return obj.toString()
     }
 
@@ -189,6 +204,7 @@ internal data class WidgetSnapshot(
             habitCycle == other.habitCycle &&
             habitCompleted == other.habitCompleted &&
             habitTarget == other.habitTarget &&
+            activeHabitAwaitingBuilding == other.activeHabitAwaitingBuilding &&
             todayDurationMs == other.todayDurationMs &&
             todayCompletedRounds == other.todayCompletedRounds &&
             todayTargetRounds == other.todayTargetRounds &&
@@ -199,13 +215,16 @@ internal data class WidgetSnapshot(
             todayQuarters.contentEquals(other.todayQuarters) &&
             heatmapLevels.contentEquals(other.heatmapLevels) &&
             heatmapGoalMet.contentEquals(other.heatmapGoalMet) &&
+            heatmapFestive.contentEquals(other.heatmapFestive) &&
             heatmapActiveDays == other.heatmapActiveDays &&
             notesEnabled == other.notesEnabled &&
             activeNotes == other.activeNotes &&
             activeNotesTotal == other.activeNotesTotal &&
             topSubtasks == other.topSubtasks &&
             countdownTitle == other.countdownTitle &&
-            countdownDate == other.countdownDate
+            countdownDate == other.countdownDate &&
+            todayOccasionName == other.todayOccasionName &&
+            todayOccasionEmblem == other.todayOccasionEmblem
     }
 
     override fun hashCode(): Int = toJson().hashCode()
@@ -239,6 +258,7 @@ internal data class WidgetSnapshot(
                 } else emptyList()
                 val levels = decodeDigits(obj.optString("heatmapLevels", ""), HEATMAP_DAYS)
                 val gold = decodeBits(obj.optString("heatmapGoalMet", ""), HEATMAP_DAYS)
+                val festive = decodeBits(obj.optString("heatmapFestive", ""), HEATMAP_DAYS)
                 WidgetSnapshot(
                     savedAtMs = obj.optLong("savedAtMs", 0L),
                     hasWorkspace = obj.optBoolean("hasWorkspace", false),
@@ -260,6 +280,7 @@ internal data class WidgetSnapshot(
                     habitCycle = if (obj.has("habitCycle") && !obj.isNull("habitCycle")) obj.getInt("habitCycle") else null,
                     habitCompleted = obj.optInt("habitCompleted", 0),
                     habitTarget = obj.optInt("habitTarget", 0),
+                    activeHabitAwaitingBuilding = obj.optBoolean("activeHabitAwaitingBuilding", false),
                     todayDurationMs = obj.optLong("todayDurationMs", 0L),
                     todayCompletedRounds = obj.optInt("todayCompletedRounds", 0),
                     todayTargetRounds = obj.optInt("todayTargetRounds", 8),
@@ -270,6 +291,7 @@ internal data class WidgetSnapshot(
                     todayQuarters = decodeQuarters(obj.optString("todayQuarters", "")),
                     heatmapLevels = levels,
                     heatmapGoalMet = gold,
+                    heatmapFestive = festive,
                     heatmapActiveDays = obj.optInt("heatmapActiveDays", levels.count { it > 0 }),
                     notesEnabled = obj.optBoolean("notesEnabled", false),
                     activeNotes = notes,
@@ -277,6 +299,8 @@ internal data class WidgetSnapshot(
                     topSubtasks = subtasks,
                     countdownTitle = if (obj.has("countdownTitle") && !obj.isNull("countdownTitle")) obj.getString("countdownTitle") else null,
                     countdownDate = if (obj.has("countdownDate") && !obj.isNull("countdownDate")) obj.getString("countdownDate") else null,
+                    todayOccasionName = if (obj.has("todayOccasionName") && !obj.isNull("todayOccasionName")) obj.getString("todayOccasionName") else null,
+                    todayOccasionEmblem = if (obj.has("todayOccasionEmblem") && !obj.isNull("todayOccasionEmblem")) obj.getString("todayOccasionEmblem") else null,
                 )
             }.getOrNull()
         }

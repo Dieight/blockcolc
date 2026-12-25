@@ -189,6 +189,21 @@ private val DEMO_PROJECT_STEPS = listOf("选题", "提纲", "初稿", "修改")
     val pct = completionBasisPoints / 100
     val completed = completionBasisPoints >= 10000
 
+    val lifecycle = remember(context) {
+        generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+            .filterIsInstance<androidx.lifecycle.LifecycleOwner>().firstOrNull()?.lifecycle
+    }
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && habitRunning) {
+                habitRunning = false
+                habitPaused = true
+            }
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
+
     // Accelerated 10-second habit focus timer (1s = 1 round)
     LaunchedEffect(mode, habitRunning) {
         if (mode != "habit" || !habitRunning) return@LaunchedEffect
@@ -212,6 +227,7 @@ private val DEMO_PROJECT_STEPS = listOf("选题", "提纲", "初稿", "修改")
         habitPaused = false
         habitRounds = 0
         projectSteps = 0
+        celebrationSerial = 0
     }
 
     val stageLabel = when {
@@ -356,7 +372,8 @@ private val DEMO_PROJECT_STEPS = listOf("选题", "提纲", "初稿", "修改")
                 Box(Modifier.weight(1f)) {
                     FormalProgress(projectSteps, max = 4, segments = 4, height = 4.dp)
                 }
-                NativeText("$projectSteps / 4 " + ui.text("项"), NativeTextRole.CAPTION, color = colors.onSurfaceVariant)
+                val unitGap = if (ui.language == "en") "" else " "
+                NativeText("$projectSteps / 4$unitGap" + ui.text("项"), NativeTextRole.CAPTION, color = colors.onSurfaceVariant)
             }
         }
 
@@ -441,9 +458,9 @@ private val DEMO_PROJECT_STEPS = listOf("选题", "提纲", "初稿", "修改")
             val angle = (i * 2.39996f) + (serial * 0.7f)
             val speed = 0.28f + (i % 7) * 0.11f
             val dist = size.minDimension * speed * (1f - (1f - t) * (1f - t))
-            val x = cx + cos(angle) * dist
-            val y = cy + sin(angle) * dist * 0.78f + t * t * size.height * 0.34f
-            val px = if (i % 3 == 0) 6.dp.toPx() else 4.dp.toPx()
+            val x = kotlin.math.floor(cx + cos(angle) * dist)
+            val y = kotlin.math.floor(cy + sin(angle) * dist * 0.78f + t * t * size.height * 0.34f)
+            val px = kotlin.math.floor(if (i % 3 == 0) 6.dp.toPx() else 4.dp.toPx()).coerceAtLeast(2f)
             drawRect(palette[i % palette.size].copy(alpha = alpha), Offset(x, y), Size(px, px))
         }
     }

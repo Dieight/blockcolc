@@ -187,10 +187,23 @@ vec3 bcNightSkyField(vec3 direction, bool floatingBackdrop){
   vec3 aurora=mix(vec3(0.06,0.32,0.2),vec3(0.23,0.09,0.32),smoothstep(wave,wave+0.2,d.y))*curtain*(0.35+0.65*rays)*bcSkyAurora;
   float mProg=bcSkyMeteor;
   float meteor=0.0;
+  vec3 meteorTint=vec3(0.76,0.89,1.0);
   if(mProg>=0.0 && bcSkyStars>0.001){
     float mp=clamp(mProg,0.0,1.0);
+    float mCycle=floor(skyT/48.0);
     vec3 mStart=vec3(-0.476,0.809,-0.346);
     vec3 mEnd=vec3(-0.407,0.536,-0.740);
+    if(mCycle>=0.5){
+      vec3 mh=bcStarHash3(vec3(mCycle,19.3,47.1));
+      float yaw=mh.x*6.2831853;
+      float cy=cos(yaw);float sy=sin(yaw);
+      float tilt=(mh.y-0.5)*0.22;
+      vec3 rStart=vec3(mStart.x*cy-mStart.z*sy,clamp(mStart.y+tilt,0.52,0.92),mStart.x*sy+mStart.z*cy);
+      vec3 rEnd=vec3(mEnd.x*cy-mEnd.z*sy,clamp(mEnd.y+tilt*0.7,0.22,0.68),mEnd.x*sy+mEnd.z*cy);
+      mStart=normalize(rStart);
+      mEnd=normalize(rEnd);
+      meteorTint=mix(vec3(0.74,0.89,1.0),vec3(1.0,0.90,0.74),smoothstep(0.35,0.85,mh.z));
+    }
     vec3 mHead=normalize(mix(mStart,mEnd,mp));
     vec3 mTail=normalize(mix(mStart,mEnd,max(0.0,mp-0.24)));
     vec3 mSeg=mHead-mTail;
@@ -204,7 +217,7 @@ vec3 bcNightSkyField(vec3 direction, bool floatingBackdrop){
   }
   vec3 dh=bcStarHash3(vec3(floor(gl_FragCoord.xy),3.7));
   float dither=(dh.x+dh.y-1.0)*0.00065*min(1.0,bcSkyGalaxy+bcSkyStars);
-  return max(vec3(0.0),(stars+milk+aurora+vec3(0.76,0.89,1.0)*meteor*2.4+vec3(dither))*horizon);
+  return max(vec3(0.0),(stars+milk+aurora+meteorTint*meteor*2.4+vec3(dither))*horizon);
 }
 vec3 bcNightSky(vec3 direction){return bcNightSkyField(direction,false);}
 vec3 bcFloatingNightSky(vec3 direction){return bcNightSkyField(direction,true);}`;

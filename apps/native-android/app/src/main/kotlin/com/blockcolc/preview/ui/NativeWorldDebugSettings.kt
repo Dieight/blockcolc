@@ -23,6 +23,7 @@ import kotlin.math.roundToInt
     onChange:(NativeWorldDebug)->Unit,
     onPreviewCelebration:(Boolean)->Unit={},
     onPreviewAchievement:()->Unit={},
+    onPreviewHoliday:()->Unit={},
 ){
     val ui=LocalNativeUi.current
     NativeToggle(ui.text("画面调试"),value=value.enabled){onChange(value.copy(enabled=it))}
@@ -55,6 +56,7 @@ import kotlin.math.roundToInt
             NativeAction(ui.text("播放落成彩纸"),{onPreviewCelebration(false)},primary=false)
             NativeAction(ui.text("播放目标彩纸"),{onPreviewCelebration(true)},primary=false)
             NativeAction(ui.text("播放成就礼花"),onPreviewAchievement,primary=false)
+            NativeAction(ui.text("播放节日礼卡"),onPreviewHoliday,primary=false)
         }
     }
 }

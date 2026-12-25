@@ -151,7 +151,9 @@ internal class CountdownPreference(context:Context) {
     var sheet by remember{mutableStateOf<NativeDateDraft?>(null)}
     var cabinetOpen by rememberSaveable{mutableStateOf(false)}
     var openSettleAfterMigration by remember{mutableStateOf(false)}
-    val today = LocalDate.now()
+    val today = remember(s?.workspace?.today) {
+        s?.workspace?.today?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
+    }
     val saveRequest = s?.let { rememberNativeRequest(it) {
         // A user may explicitly remove an old countdown after its migration
         // failed. A committed empty workspace is authoritative in that case.
@@ -196,7 +198,7 @@ internal class CountdownPreference(context:Context) {
             NativeSeparator()
             NativeInlineAction(ui.text("目标日期"),{editing=true},"edit",shown(current.date),enabled=!busy)
             NativeSeparator()
-            NativeInlineAction(ui.text("移除倒计时"),{applyCountdown(null)},"close",enabled=!busy)
+            NativeInlineAction(ui.text("移除倒计时"),{applyCountdown(null)},"trash",enabled=!busy)
         }else{
             // The date sheet saves name and date together; explicit Save/Cancel
             // also allow renaming without being trapped in edit mode.
@@ -281,10 +283,19 @@ internal class CountdownPreference(context:Context) {
     val glassLightInk=LocalNativeGlassLightInk.current
     val dueAccent=if(glassLightInk!=null)NativePalette.goalGlassInk(glassLightInk)
         else NativePalette.goalText(MaterialTheme.colorScheme.background.luminance()<.5f)
+    val context=LocalContext.current
+    val view=androidx.compose.ui.platform.LocalView.current
     Row(modifier.heightIn(min=44.dp).clickable(role=Role.Button,interactionSource=interaction,indication=null,
         onClickLabel=ui.text(if(due)"结算倒计时" else "播放倒计时图标动画")){
         motion++
-        if(motion>=3)discovery("egg-countdown-icon")
+        if(motion>=3){
+            NativeTactileAudio.easterEgg(context,"hourglass")
+            NativeHaptics.confirm(view)
+            discovery("egg-countdown-icon")
+        }else{
+            NativeTactileAudio.tick(context,1160f+motion*80f)
+            NativeHaptics.softTap(view)
+        }
         if(due)settle()
     }.nativePressMotion(interaction),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){

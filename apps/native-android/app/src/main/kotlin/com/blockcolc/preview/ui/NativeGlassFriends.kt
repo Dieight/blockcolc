@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.luminance
@@ -98,7 +99,13 @@ internal val LocalGlassFriends = compositionLocalOf<GlassFriends?> { null }
     BackHandler(onBack = state::dismiss)
 
     val density = LocalDensity.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
     val ui = LocalNativeUi.current
+    LaunchedEffect(id) {
+        NativeTactileAudio.tick(context, 1260f)
+        NativeHaptics.softTap(view)
+    }
     val colors = MaterialTheme.colorScheme
     val paneLabel = cloudText("好友状态", "Friend status")
     val friendName = peer.optString("name").ifBlank { paneLabel }
@@ -131,6 +138,7 @@ internal val LocalGlassFriends = compositionLocalOf<GlassFriends?> { null }
     val caretGapPx = with(density) { 4.dp.toPx() }
 
     val worldContainerMod = when {
+        immersive && wide && wideWorld > 0.dp -> Modifier.width(wideWorld).fillMaxHeight().align(Alignment.TopStart)
         immersive -> Modifier.fillMaxSize()
         wide -> Modifier.width(wideWorld).fillMaxHeight().align(Alignment.TopStart)
         else -> Modifier.fillMaxWidth().height(normalWorldHeight.coerceAtLeast(160.dp)).align(Alignment.TopStart)
@@ -174,7 +182,7 @@ internal val LocalGlassFriends = compositionLocalOf<GlassFriends?> { null }
                 .testTag(if (immersive) "minimal-friend-detail" else "world-friend-callout"),
         ) {
             if (!placeAbove) {
-                Canvas(Modifier.fillMaxWidth().height(caretH)) {
+                Canvas(Modifier.fillMaxWidth().height(caretH).offset(y = 1.dp)) {
                     val hw = caretW.toPx() * 0.5f
                     val path = Path().apply {
                         moveTo(caretLocalX, 0f)
@@ -187,104 +195,116 @@ internal val LocalGlassFriends = compositionLocalOf<GlassFriends?> { null }
                     drawLine(cardBorder, Offset(caretLocalX, 0f), Offset(caretLocalX + hw, size.height), 1.dp.toPx())
                 }
             }
-            Column(
+            Box(
                 Modifier
                     .fillMaxWidth()
                     .onSizeChanged { cardSize = it }
                     .background(cardBg)
-                    .border(1.dp, cardBorder)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .border(1.dp, cardBorder),
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FriendHouse(id, live.focusing)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            friendName,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = cardInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            liveText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (live.focusing) focusingTint else mutedInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    val closeLabel = cloudText("关闭好友信息", "Close friends")
-                    Box(
-                        Modifier
-                            .size(28.dp)
-                            .clickable(role = Role.Button, interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = state::dismiss)
-                            .semantics { contentDescription = closeLabel },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        PixelGlyph("close", Modifier.size(13.dp), mutedInk)
-                    }
+                // Seamlessly bridge the 1dp border right underneath the caret base.
+                Canvas(Modifier.matchParentSize()) {
+                    val hw = (caretW.toPx() * 0.5f - 1.dp.toPx()).coerceAtLeast(2f)
+                    val seamY = if (placeAbove) size.height - 1.5.dp.toPx() else 0f
+                    drawRect(cardBg, Offset(caretLocalX - hw, seamY), Size(hw * 2f, 1.5.dp.toPx()))
                 }
-                val distinctTask = currentTask?.takeIf { !liveText.contains(it) }
-                if (distinctTask != null || todayMs != null) {
-                    val summaryParts = buildList {
-                        if (distinctTask != null) add(distinctTask)
-                        if (todayMs != null) {
-                            add(
-                                if (todayMs > 0L) cloudText("今日专注 ${formatDuration(todayMs)}", "Today ${formatDuration(todayMs)}")
-                                else cloudText("今日尚无专注", "No focus today"),
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FriendHouse(id, live.focusing)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                friendName,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = cardInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                liveText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (live.focusing) focusingTint else mutedInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        val closeLabel = cloudText("关闭好友信息", "Close friends")
+                        Box(
+                            Modifier
+                                .size(38.dp)
+                                .clickable(role = Role.Button, interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = state::dismiss)
+                                .semantics { contentDescription = closeLabel },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            PixelGlyph("close", Modifier.size(14.dp), mutedInk)
+                        }
                     }
-                    Text(
-                        summaryParts.joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = mutedInk,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (openFriendCenter != null) {
-                    HorizontalDivider(color = cardBorder.copy(alpha = 0.55f))
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(
-                                role = Role.Button,
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) {
-                                state.dismiss()
-                                openFriendCenter()
+                    val distinctTask = currentTask?.takeIf { !liveText.contains(it) }
+                    if (distinctTask != null || todayMs != null) {
+                        val summaryParts = buildList {
+                            if (distinctTask != null) add(distinctTask)
+                            if (todayMs != null) {
+                                add(
+                                    if (todayMs > 0L) cloudText("今日专注 ${formatDuration(todayMs)}", "Today ${formatDuration(todayMs)}")
+                                    else cloudText("今日尚无专注", "No focus today"),
+                                )
                             }
-                            .padding(top = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        PixelGlyph("friends", Modifier.size(13.dp), colors.primary)
+                        }
                         Text(
-                            cloudText("好友中心", "Friends"),
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.primary,
-                            maxLines = 1,
-                        )
-                        Text(
-                            ui.text("详情"),
+                            summaryParts.joinToString(" · "),
                             style = MaterialTheme.typography.labelSmall,
                             color = mutedInk,
-                            maxLines = 1,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    if (openFriendCenter != null) {
+                        HorizontalDivider(color = cardBorder.copy(alpha = 0.55f))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 36.dp)
+                                .clickable(
+                                    role = Role.Button,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {
+                                    state.dismiss()
+                                    openFriendCenter()
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            PixelGlyph("friends", Modifier.size(14.dp), colors.primary)
+                            Text(
+                                cloudText("好友中心", "Friends"),
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.primary,
+                                maxLines = 1,
+                            )
+                            Text(
+                                ui.text("详情"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = mutedInk,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
             if (placeAbove) {
-                Canvas(Modifier.fillMaxWidth().height(caretH)) {
+                Canvas(Modifier.fillMaxWidth().height(caretH).offset(y = (-1).dp)) {
                     val hw = caretW.toPx() * 0.5f
                     val path = Path().apply {
                         moveTo(caretLocalX - hw, 0f)

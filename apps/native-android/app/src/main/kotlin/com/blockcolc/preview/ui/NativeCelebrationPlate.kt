@@ -36,7 +36,7 @@ import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-internal enum class CelebrationPlateStyle { BUILDING, GOAL, ACHIEVEMENT }
+internal enum class CelebrationPlateStyle { BUILDING, GOAL, ACHIEVEMENT, FESTIVE }
 
 internal const val ACHIEVEMENT_CELEBRATION_DURATION_MS = 3800L
 
@@ -120,6 +120,7 @@ internal fun plaqueDragAlpha(unfold: Float, dragPx: Float, swipeThresholdPx: Flo
     errorMessage: String? = null,
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
+    holidayEmblem: String? = null,
 ) {
     val ui = LocalNativeUi.current
     val colors = MaterialTheme.colorScheme
@@ -128,7 +129,8 @@ internal fun plaqueDragAlpha(unfold: Float, dragPx: Float, swipeThresholdPx: Flo
     val useGlass = minimal && backdrop != null && !ui.reduceTransparency
     val goal = style == CelebrationPlateStyle.GOAL
     val achievement = style == CelebrationPlateStyle.ACHIEVEMENT
-    val phase = rememberGildedPhase((goal || achievement) && active)
+    val festive = style == CelebrationPlateStyle.FESTIVE
+    val phase = rememberGildedPhase((goal || achievement || festive) && active)
 
     @Composable fun plateContent(onGlass: Boolean) {
         val lightInk = if (onGlass) (LocalNativeGlassLightInk.current ?: dark) else dark
@@ -138,6 +140,8 @@ internal fun plaqueDragAlpha(unfold: Float, dragPx: Float, swipeThresholdPx: Flo
             goal -> NativePalette.goalText(dark)
             achievement && onGlass -> NativePalette.achievementGlassInk(lightInk)
             achievement -> NativePalette.achievementInk(dark)
+            festive && onGlass -> if (lightInk) Color(0xfff5c97a) else Color(0xffb84336)
+            festive -> if (dark) Color(0xfff0b86e) else Color(0xffb34134)
             onGlass -> if (lightInk) Color(0xff84e0a8) else Color(0xff256244)
             else -> colors.primary
         }
@@ -146,12 +150,15 @@ internal fun plaqueDragAlpha(unfold: Float, dragPx: Float, swipeThresholdPx: Flo
             goal -> NativePalette.goalBorder(dark)
             achievement && onGlass -> NativePalette.achievementGlassBorder(lightInk)
             achievement -> NativePalette.achievementBorder(dark)
+            festive && onGlass -> if (lightInk) Color(0x88f5c97a) else Color(0x66b84336)
+            festive -> if (dark) Color(0x70e8b366) else Color(0x55b34134)
             onGlass -> if (lightInk) Color(0x52ffffff) else Color(0x44151715)
             else -> colors.outlineVariant
         }
         val bracketColor = when {
             goal -> if (onGlass && lightInk) NativePalette.goalGoldBright(true) else NativePalette.goalGoldDeep(dark)
             achievement -> if (onGlass && lightInk) NativePalette.achievementBright(true) else NativePalette.achievementDeep(dark)
+            festive -> if (onGlass && lightInk) Color(0xfff5c97a) else if (dark) Color(0xffdf6d5a) else Color(0xffb84336)
             else -> accentInk
         }
         val starStudColor = if (onGlass && lightInk) NativePalette.goalGoldBright(true) else NativePalette.goalGoldDeep(dark)
@@ -160,6 +167,8 @@ internal fun plaqueDragAlpha(unfold: Float, dragPx: Float, swipeThresholdPx: Flo
             goal -> NativePalette.goalTint(dark)
             achievement && onGlass -> NativePalette.achievementGlassTint(lightInk)
             achievement -> NativePalette.achievementTint(dark)
+            festive && onGlass -> if (lightInk) Color(0x2cf5c97a) else Color(0x1cb84336)
+            festive -> if (dark) Color(0x28e8a85e) else Color(0x16c84b3c)
             onGlass -> accentInk.copy(alpha = if (lightInk) 0.16f else 0.10f)
             else -> colors.primary.copy(alpha = if (dark) 0.16f else 0.10f)
         }
@@ -230,7 +239,9 @@ internal fun plaqueDragAlpha(unfold: Float, dragPx: Float, swipeThresholdPx: Flo
                             .border(1.dp, accentInk.copy(alpha = 0.56f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (achievement) {
+                        if (festive && holidayEmblem != null) {
+                            NativeHolidayPixelIcon(holidayEmblem, Modifier.size(22.dp), gentleTwinkle = !ui.reduceMotion && active)
+                        } else if (achievement) {
                             Canvas(Modifier.matchParentSize()) {
                                 val dot = 1.5.dp.toPx()
                                 val pad = 2.5.dp.toPx()

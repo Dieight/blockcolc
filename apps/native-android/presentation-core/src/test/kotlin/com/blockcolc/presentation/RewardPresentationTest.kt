@@ -14,6 +14,13 @@ class RewardPresentationTest {
         val both=listOf(event("HabitBuildingCompleted"),event("DailyGoalReached","date" to "2026-12-25"))
         queue.accept(both,true);assertNull(queue.peek())
         queue.accept(listOf(event("StateRestored"),event("HolidayRewardGranted")));assertNull(queue.peek())
+        queue.accept(listOf(event("HolidayRewardGranted","holidayId" to "christmas","year" to 2026)),true);assertNull(queue.peek())
+        queue.accept(listOf(event("HolidayRewardGranted","holidayId" to "christmas","year" to 2026)))
+        val festive=queue.take()!!
+        assertEquals(CelebrationKind.HOLIDAY,festive.kind)
+        assertEquals("christmas",festive.holidayId)
+        assertEquals("reward:holiday:christmas:2026",festive.rewardTargetId)
+        queue.accept(listOf(event("HolidayRewardGranted","holidayId" to "christmas","year" to 2026)));assertNull(queue.peek())
         queue.accept(both);val building=queue.take()!!;val goal=queue.take()!!
         assertEquals(CelebrationKind.BUILDING,building.kind);assertEquals(CelebrationKind.GOAL,goal.kind)
         assertTrue(building.serial<goal.serial)

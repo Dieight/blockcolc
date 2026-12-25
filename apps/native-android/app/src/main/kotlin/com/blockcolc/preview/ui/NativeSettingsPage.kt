@@ -310,7 +310,8 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
                                 style=MaterialTheme.typography.bodySmall,
                                 color=if(planned)MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=0.55f),
                             )
-                            if(planned)Text("▪",color=MaterialTheme.colorScheme.primary)
+                            if(planned)Box(Modifier.padding(top=4.dp).size(4.dp).background(MaterialTheme.colorScheme.primary))
+                            else Spacer(Modifier.height(8.dp))
                         }
                     }
                 }
@@ -332,14 +333,31 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
             NativeSeparator()
             NativeSettingGroup("生日祝福"){
                 val birthday=workspace.settings.birthday
+                val currentYear=workspace.today.take(4)
+                val receivedThisYear=remember(workspace.memories.rewards,currentYear){
+                    workspace.memories.rewards.any{it.kind==com.blockcolc.presentation.WorldAssetKind.BIRTHDAY&&it.date.startsWith(currentYear)}
+                }
                 var sheet by remember{mutableStateOf<NativeDateDraft?>(null)}
                 val birthdaySave=rememberNativeRequest(s){sheet=null}
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom=4.dp),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(10.dp),
+                ){
+                    NativeHolidayPixelIcon("生日蛋糕",Modifier.size(22.dp))
+                    Text(
+                        ui.text(if(receivedThisYear)"今年的生日小蛋糕已送达聚落。" else "开启后，生日当天打开方块钟会在聚落收到专属生日小蛋糕。"),
+                        Modifier.weight(1f),
+                        style=MaterialTheme.typography.bodySmall,
+                        color=if(receivedThisYear)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 NativeToggle(ui.text("启用生日祝福"),value=birthday.enabled,enabled=!birthdaySave.busy&&!s.busy){v->
                     val month=birthday.month;val day=birthday.day
                     when{
                         !v->birthdaySave.submit{runtime.dispatch(WorkspaceMutation.Birthday(false,month?:1,day?:1),it)}
                         month!=null&&day!=null->birthdaySave.submit{runtime.dispatch(WorkspaceMutation.Birthday(true,month,day),it)}
-                        else->{val today=java.time.LocalDate.now();sheet=NativeDateDraft(null,today.monthValue,today.dayOfMonth)}
+                        else->{val today=runCatching{java.time.LocalDate.parse(workspace.today)}.getOrElse{java.time.LocalDate.now()};sheet=NativeDateDraft(null,today.monthValue,today.dayOfMonth)}
                     }
                 }
                 val savedMonth=birthday.month;val savedDay=birthday.day

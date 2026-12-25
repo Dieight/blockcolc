@@ -63,6 +63,7 @@ import kotlinx.coroutines.launch
     onMinimal: (Boolean) -> Unit,
     onBegin: () -> Unit,
     onManual: () -> Unit,
+    onInspectReward: ((String) -> Unit)? = null,
 ) {
     val ui = LocalNativeUi.current
     val colors = MaterialTheme.colorScheme
@@ -177,7 +178,7 @@ import kotlinx.coroutines.launch
                                             if (revealed) NativeIconAction(ui.text("返回普通模式"), "minimize", { onMinimal(false) })
                                         }
                                     } else if (revealed) {
-                                        FormalTextAction(ui.text("返回普通模式"), "", { onMinimal(false) }, Modifier.offset(y = (-8).dp))
+                                        FormalTextAction(ui.text("返回普通模式"), "minimize", { onMinimal(false) }, Modifier.offset(y = (-8).dp))
                                     }
                                 }
                             },
@@ -187,7 +188,18 @@ import kotlinx.coroutines.launch
                 NativePagerDots(pages.size, pager.currentPage, goalReached = goalComplete)
             }
             if (pages.getOrNull(pager.currentPage) == "clock") {
-                s.workspace?.let { Box(Modifier.align(Alignment.TopEnd)) { NativeOccasionEmblems(it.today, 0, it.settings.birthday) } }
+                s.workspace?.let {
+                    Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp)) {
+                        NativeOccasionEmblems(
+                            date = it.today,
+                            slot = 0,
+                            birthday = it.settings.birthday,
+                            rewards = it.memories.rewards,
+                            onInspectReward = onInspectReward,
+                            onGlass = true,
+                        )
+                    }
+                }
             }
         } else {
             // Exact 3-slot running focus layout without progress bar.

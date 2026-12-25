@@ -162,18 +162,24 @@ internal object BlockcolcWidgets {
         val daysCount = WidgetSnapshot.HEATMAP_DAYS
         val heatmapLevels = IntArray(daysCount)
         val heatmapGold = BooleanArray(daysCount)
+        val heatmapFestive = BooleanArray(daysCount)
         if (workspace != null) {
             val dayByDate = workspace.days.associateBy { it.date }
             val targetByDate = workspace.dailyTargets.associateBy { it.date }
+            val festiveDates = workspace.memories.rewards
+                .filter { it.kind == com.blockcolc.presentation.WorldAssetKind.HOLIDAY || it.kind == com.blockcolc.presentation.WorldAssetKind.BIRTHDAY }
+                .mapTo(HashSet()) { it.date }
             for (i in 0 until daysCount) {
                 val d = todayLocal.minusDays((daysCount - 1 - i).toLong()).toString()
                 val dur = dayByDate[d]?.durationMs ?: 0L
                 heatmapLevels[i] = WidgetSnapshot.heatmapBand(dur)
                 heatmapGold[i] = targetByDate[d]?.isComplete == true
+                heatmapFestive[i] = d in festiveDates
             }
         } else if (existing != null) {
             existing.heatmapLevels.copyInto(heatmapLevels, endIndex = minOf(existing.heatmapLevels.size, daysCount))
             existing.heatmapGoalMet.copyInto(heatmapGold, endIndex = minOf(existing.heatmapGoalMet.size, daysCount))
+            existing.heatmapFestive.copyInto(heatmapFestive, endIndex = minOf(existing.heatmapFestive.size, daysCount))
         }
 
         val deadlineMs = timer?.deadline?.let { runCatching { DomainTime.millis(it) }.getOrNull() }
@@ -192,7 +198,8 @@ internal object BlockcolcWidgets {
         } else {
             existing?.monumentCount ?: state.projects.count { it.status == "monument" }
         }
-        val countdown = readCountdown(context)
+        val countdown = workspace?.countdown?.let { it.title to it.targetDate } ?: readCountdown(context)
+        val todayOccasion = com.blockcolc.presentation.HolidayEmblems.at(todayStr, 0, workspace?.settings?.birthday).firstOrNull()
         val todayDurMs = timeline?.totalMs ?: todayDay?.durationMs ?: 0L
         val completedRounds = todayGoal?.completed ?: todayDay?.completed ?: 0
         val targetRounds = todayGoal?.target ?: 8
@@ -220,6 +227,7 @@ internal object BlockcolcWidgets {
             habitCycle = projectDetails?.habitCycle,
             habitCompleted = projectDetails?.habitApplied ?: 0,
             habitTarget = projectDetails?.habitTarget ?: 0,
+            activeHabitAwaitingBuilding = projectDetails?.awaitingBuilding == true,
             todayDurationMs = todayDurMs,
             todayCompletedRounds = completedRounds,
             todayTargetRounds = targetRounds,
@@ -230,6 +238,7 @@ internal object BlockcolcWidgets {
             todayQuarters = quarters,
             heatmapLevels = heatmapLevels,
             heatmapGoalMet = heatmapGold,
+            heatmapFestive = heatmapFestive,
             heatmapActiveDays = heatmapLevels.count { it > 0 },
             notesEnabled = state.preferences.quickNotesEnabled,
             activeNotes = activeNotesAll.take(3).map { it.text.trim() },
@@ -237,6 +246,8 @@ internal object BlockcolcWidgets {
             topSubtasks = topSubtasks,
             countdownTitle = countdown?.first,
             countdownDate = countdown?.second,
+            todayOccasionName = todayOccasion?.name,
+            todayOccasionEmblem = todayOccasion?.emblem,
         )
     }
 }

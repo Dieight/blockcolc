@@ -83,7 +83,6 @@ import kotlinx.coroutines.delay
     val active=(s.notes.filter{!it.completed||it.id in held}.map{held[it.id]?:it}+
         held.values.filter{note->s.notes.none{it.id==note.id}}).filter{it.id !in hidden}
     val done=s.notes.filter{it.completed&&it.id !in held&&it.id !in hidden}
-    val decorations=if(compact)s.workspace?.let{HolidayEmblems.at(it.today,0,it.settings.birthday).size}?:0 else 0
     var expanded by rememberNativePageState("notes/completed"){false}
     fun add(){
         if(input.composition!=null||input.text.isBlank()||s.notes.size>=100)return
@@ -98,7 +97,6 @@ import kotlinx.coroutines.delay
                 NativeText(ui.text("简易便签"),NativeTextRole.SECTION,Modifier.weight(1f))
             }
             NativeText(active.size.toString(),NativeTextRole.CAPTION,Modifier.testTag("quick-note-count"))
-            if(decorations>0)Spacer(Modifier.width((decorations*44).dp))
         }
         Column(Modifier.fillMaxWidth().then(if(compact)Modifier.weight(1f)else Modifier.heightIn(max=320.dp)).verticalScroll(rememberScrollState())){
             if(active.isEmpty()&&done.isEmpty()&&removed==null){

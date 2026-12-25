@@ -149,4 +149,25 @@ class WidgetSnapshotTest {
             ),
         )
     }
+
+    @Test fun festiveOccasionAndHabitAwaitingFieldsRoundTripCleanly() {
+        val festive = BooleanArray(WidgetSnapshot.HEATMAP_DAYS) { it == WidgetSnapshot.HEATMAP_DAYS - 1 }
+        val snap = WidgetSnapshot(
+            hasWorkspace = true,
+            todayDate = "2026-12-25",
+            activeProjectHabit = true,
+            activeHabitAwaitingBuilding = true,
+            habitCompleted = 0,
+            habitTarget = 10,
+            heatmapFestive = festive,
+            todayOccasionName = "圣诞节",
+            todayOccasionEmblem = "常青树",
+        )
+        val decoded = WidgetSnapshot.fromJson(snap.toJson())
+        assertEquals(snap, decoded)
+        assertTrue(decoded!!.activeHabitAwaitingBuilding)
+        assertTrue(decoded.heatmapFestive[WidgetSnapshot.HEATMAP_DAYS - 1])
+        assertEquals("圣诞节", decoded.todayOccasionName)
+        assertEquals("常青树", decoded.todayOccasionEmblem)
+    }
 }

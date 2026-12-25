@@ -66,7 +66,7 @@ import com.blockcolc.world.importing.NativeLitematicLimits
         else->"无法读取蓝图，请选择有效的 .litematic 文件。"
     }),color=MaterialTheme.colorScheme.error,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})}
     NativeSheet(preview,{item->if(item.localized)ui.text(item.displayName)else item.displayName},{preview=null},blurBackground=false){item->
-        if(item.locked)NativeBlueprintMystery()else NativeBlueprintPreview(item)
+        if(item.locked)NativeBlueprintMystery(isBirthday=item.category=="birthday")else NativeBlueprintPreview(item)
         Text(ui.text(item.description),style=MaterialTheme.typography.bodySmall)
     }
     val importSheet=state.takeIf{it.busy||it.candidate!=null}
@@ -139,9 +139,40 @@ import com.blockcolc.world.importing.NativeLitematicLimits
                         Modifier.weight(1f).heightIn(min = NativeSettingsRowHeight).clickable(enabled = available,
                             interactionSource = interaction, indication = null) { onPreview(item) }.nativePressMotion(interaction, available),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (item.locked) Text("?", Modifier.width(36.dp), style = MaterialTheme.typography.titleLarge)
-                        else PixelGlyph("cube", Modifier.size(24.dp).padding(end = 4.dp))
+                        val holidayEmblem = remember(item.id, item.category, item.locked) {
+                            if (item.locked) null
+                            else when (item.category) {
+                                "birthday" -> com.blockcolc.presentation.HolidayEmblems.primaryEmblem("birthday")
+                                "holiday" -> item.id.removePrefix("builtin-holiday-").removeSuffix("-v1")
+                                    .let(com.blockcolc.presentation.HolidayEmblems::primaryEmblem)
+                                else -> null
+                            }
+                        }
+                        if (item.locked) {
+                            Box(
+                                Modifier
+                                    .size(28.dp)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("?", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else if (holidayEmblem != null) {
+                            Box(
+                                Modifier
+                                    .size(28.dp)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                NativeHolidayPixelIcon(holidayEmblem, Modifier.size(22.dp))
+                            }
+                        } else {
+                            PixelGlyph("cube", Modifier.size(24.dp))
+                        }
                         Column(Modifier.weight(1f)) {
                             Text(if (item.localized) ui.text(item.displayName) else item.displayName, style = MaterialTheme.typography.bodyLarge)
                             Text(ui.text(if (item.locked) "待发现" else item.description), style = MaterialTheme.typography.bodySmall)
@@ -149,7 +180,7 @@ import com.blockcolc.world.importing.NativeLitematicLimits
                     }
                     if (item.category == "user") {
                         NativeIconAction(ui.text("重命名"), "edit", { onRename(item) }, enabled = available)
-                        NativeIconAction(ui.text("删除蓝图"), "close", { onDelete(item) }, enabled = available)
+                        NativeIconAction(ui.text("删除蓝图"), "trash", { onDelete(item) }, enabled = available)
                     }
                 }
             }
@@ -162,10 +193,11 @@ import com.blockcolc.world.importing.NativeLitematicLimits
     }
 }
 
-@Composable private fun NativeBlueprintMystery(){
+@Composable private fun NativeBlueprintMystery(isBirthday:Boolean=false){
     val color=MaterialTheme.colorScheme.primary;val ui=LocalNativeUi.current
     val pixels=listOf("001111100","011111110","110000011","110000011","000000110","000011100","000110000","000110000","000000000","000000000","000110000","000110000")
-    Canvas(Modifier.fillMaxWidth().height(240.dp).semantics{contentDescription=ui.text("尚未发现的节日建筑")}){
+    val desc=ui.text(if(isBirthday)"尚未发现的生日礼物" else "尚未发现的节日建筑")
+    Canvas(Modifier.fillMaxWidth().height(240.dp).semantics{contentDescription=desc}){
         val side=minOf(size.width/15,size.height/16);val x=(size.width-side*9)/2;val y=(size.height-side*12)/2
         pixels.forEachIndexed{row,line->line.forEachIndexed{column,c->if(c=='1')drawRect(color,Offset(x+column*side,y+row*side),Size(side,side))}}
     }
