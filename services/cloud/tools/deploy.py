@@ -73,7 +73,17 @@ def write_bundle(bundle, *, reuse_tls, viewer_web):
                 tar.add(viewer_web / name, arcname='viewer/' + name)
 
 
+def check_deployment_target():
+    # The private website has its own portal, web assets and service unit.
+    # A viewer bundle would replace them even if its health check passed.
+    probe = 'sudo -n test ! -e /opt/blockcolc-cloud/current/src/website.mjs'
+    result = subprocess.run(SSH + [probe], timeout=30)
+    if result.returncode:
+        raise RuntimeError('Cannot confirm a standalone API/viewer target. Use the full website deployment for production.')
+
+
 def deploy(*, reuse_tls, viewer_web):
+    check_deployment_target()
     if reuse_tls:
         protect_directory(PRIVATE)
     else:
@@ -194,6 +204,11 @@ if sudo -n test -s /etc/blockcolc-cloud/viewer.env; then
   sudo -n bash -eu -c '. /etc/blockcolc-cloud/viewer.env; curl -fsS --max-time 5 \
     -H "Host: ${{BLOCKCOLC_VIEWER_ORIGIN#https://}}" "http://127.0.0.1:$BLOCKCOLC_VIEWER_PORT/healthz"'
 fi
+sudo -n bash -eu -c '
+  if test -s /etc/blockcolc-cloud/viewer.env; then . /etc/blockcolc-cloud/viewer.env; fi
+  if test -n "${{BLOCKCOLC_CLOUD_LOCAL_PORT:-}}"; then
+    curl -fsS --max-time 5 "http://127.0.0.1:$BLOCKCOLC_CLOUD_LOCAL_PORT/healthz"
+  fi'
 sudo -n systemctl is-active blockcolc-cloud
 sudo -n systemctl is-active xray-codex
 sudo -n ss -ltnp | awk 'NR==1 || /:443 |:8443 /'

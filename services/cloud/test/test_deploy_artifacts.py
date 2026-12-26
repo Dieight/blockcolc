@@ -51,6 +51,16 @@ class DeploymentArtifactTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
+    def test_rejects_website_or_unreachable_target_before_packaging(self):
+        from unittest.mock import patch
+        for status in (1, 255):
+            with self.subTest(status=status), patch.object(deploy.subprocess, "run") as remote:
+                remote.return_value.returncode = status
+                with self.assertRaisesRegex(RuntimeError, "full website deployment"):
+                    deploy.deploy(reuse_tls=True, viewer_web=None)
+                remote.assert_called_once()
+                self.assertIn("current/src/website.mjs", remote.call_args.args[0][-1])
+
     def test_prepare_only_protects_new_and_existing_artifacts(self):
         tools = self.root / 'services/cloud/tools'
         tools.mkdir(parents=True)
