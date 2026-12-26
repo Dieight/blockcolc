@@ -262,7 +262,7 @@ describe('packaged daily reward blueprints', () => {
     expect(repository.saveCalls).toBe(2);
   });
 
-  it.skipIf(BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 0)('adds the nine new packaged rewards without changing the original resources or repeating saves', async () => {
+  it.skipIf(BUILTIN_DAILY_REWARD_BLUEPRINTS.length === 0)('adds the new packaged rewards without changing the original resources or repeating saves', async () => {
     const originalIds = new Set([
       'builtin-local-dieight-afk-pool', 'builtin-local-gyp-afk-spot', 'builtin-local-mysterious-enchanting-table',
       'builtin-local-small-water-tank', 'builtin-local-wqh-yellow-duck', 'builtin-local-zdrcgubjo4-iron-golem',
@@ -270,6 +270,8 @@ describe('packaged daily reward blueprints', () => {
     const candidates = BUILTIN_DAILY_REWARD_BLUEPRINTS;
     const originalCandidates = candidates.filter(candidate => originalIds.has(candidate.id));
     expect(originalCandidates).toHaveLength(6);
+    const addedCandidates = candidates.filter(candidate => !originalIds.has(candidate.id));
+    expect(addedCandidates).toHaveLength(39);
     const repository = new CanonicalCasRepository();
     const dependencies = applicationDependencies(repository);
     const originalService = await ApplicationService.initialize(dependencies);
@@ -277,17 +279,14 @@ describe('packaged daily reward blueprints', () => {
     const originalResources = structuredClone(repository.state!.decorationBlueprintResources);
     const beforeUpgrade = { revision: repository.revision, saveCalls: repository.saveCalls };
     const upgraded = await ApplicationService.initialize(dependencies);
-    await expect(registerBuiltinDailyRewardBlueprints(upgraded, candidates)).resolves.toEqual({ examined: 15, accepted: 15, skipped: 0 });
+    await expect(registerBuiltinDailyRewardBlueprints(upgraded, candidates)).resolves.toEqual({ examined: 45, accepted: 45, skipped: 0 });
     expect(repository.state!.decorationBlueprintResources.filter(resource => originalIds.has(resource.id)))
       .toEqual(originalResources);
-    expect(repository.state!.decorationBlueprintResources.filter(resource => !originalIds.has(resource.id)).map(resource => resource.id).sort())
-      .toEqual([
-        'builtin-local-redrock-oasis-glazed-bowl', 'builtin-local-redrock-oasis-pot-stand', 'builtin-local-redrock-oasis-shaded-stool',
-        'builtin-local-snowline-handwarmer', 'builtin-local-snowline-pocket-sled', 'builtin-local-snowline-trailpost',
-        'builtin-local-woodland-craft-bird-feeder', 'builtin-local-woodland-craft-honey-rack', 'builtin-local-woodland-craft-trail-lectern',
-      ]);
-    expect(repository.revision).toBe(beforeUpgrade.revision + 9);
-    expect(repository.saveCalls).toBe(beforeUpgrade.saveCalls + 9);
+    const addedIds = repository.state!.decorationBlueprintResources.filter(resource => !originalIds.has(resource.id)).map(resource => resource.id).sort();
+    expect(addedIds).toEqual(addedCandidates.map(candidate => candidate.id).sort());
+    expect(addedIds.filter(id => id.startsWith('builtin-local-atlas-'))).toHaveLength(30);
+    expect(repository.revision).toBe(beforeUpgrade.revision + 39);
+    expect(repository.saveCalls).toBe(beforeUpgrade.saveCalls + 39);
     const afterUpgrade = { revision: repository.revision, saveCalls: repository.saveCalls };
     const restarted = await ApplicationService.initialize(dependencies);
     await registerBuiltinDailyRewardBlueprints(restarted, candidates);
@@ -296,7 +295,7 @@ describe('packaged daily reward blueprints', () => {
 
   it('is idempotent for whichever optional local reward bundle is present', async () => {
     const candidates = BUILTIN_DAILY_REWARD_BLUEPRINTS;
-    expect(candidates.length === 0 || candidates.length === 15).toBe(true);
+    expect(candidates.length === 0 || candidates.length === 45).toBe(true);
     const repository = new CanonicalCasRepository();
     const dependencies = applicationDependencies(repository);
     const first = await ApplicationService.initialize(dependencies);
