@@ -13,17 +13,12 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.16", 163),
+    BriefBuild("3.3.0-beta.17", 164),
     listOf(
         BriefItem(
-            BriefKind.NEW,
-            BriefCopy("远行图志全套蓝图", "新增三十套原创建筑主题，每套含五座建筑与一款每日奖励小饰。"),
-            BriefCopy("Traveller's Atlas 30 themes", "Added 30 original building themes with 5 buildings and 1 daily reward ornament each."),
-        ),
-        BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("全屏二级页与极简弹窗", "好友、同步、成就、蓝图库与规划等二级页升级为全屏阅读页，弹窗更简洁。"),
-            BriefCopy("Full-screen pages and clean sheets", "Upgraded 9 secondary views including Friends, Sync, Achievements, Blueprints, and Planner to full-screen pages."),
+            BriefCopy("云同步换新地址", "更新后自动使用新的云服务地址，原有账号和存档可以继续使用。"),
+            BriefCopy("New cloud sync address", "Sync switches automatically and keeps your existing account and saved progress."),
         ),
     ),
 )
