@@ -1,10 +1,10 @@
 # 方块钟专注公报 API
 
-朋友可以在自己的服务上复用现有公报接口，读取公报主人 Dieight 的实时状态和逐日专注时长。先用朋友自己的方块钟账号注册或登录公报，登录返回的会话 Cookie 可以供服务端复用。 [专注公报](https://blockcolc.arcol.site/)
+朋友可以在自己的服务上复用现有公报接口，读取公报主人 Dieight 的实时状态和逐日专注时长。先用朋友自己的方块钟账号注册或登录公报，登录返回的会话 Cookie 可以供服务端复用。 [专注公报](https://blockcolc.dieight.com/)
 
 ## 登录与读取
 
-所有请求发往 `https://blockcolc.arcol.site`。所有 `POST` 请求的 `Origin` 必须是 `https://blockcolc.arcol.site`，登录和注册的请求体为 JSON。响应中的 `__Host-blockcolc_viewer` Cookie 有效期最长 30 天。遇到 `401` 时重新登录一次，账号改密后需要重新登录。把朋友自己的登录凭据与 Cookie 放在其服务的密钥配置里。
+所有请求发往 `https://blockcolc.dieight.com`。所有 `POST` 请求的 `Origin` 必须是 `https://blockcolc.dieight.com`，登录和注册的请求体为 JSON。响应中的 `__Host-blockcolc_viewer` Cookie 有效期最长 30 天。遇到 `401` 时重新登录一次，账号改密后需要重新登录。把朋友自己的登录凭据与 Cookie 放在其服务的密钥配置里。
 
 | 方法和路径 | 用途 |
 | --- | --- |
@@ -31,7 +31,7 @@ import json
 import os
 import urllib.request
 
-base = "https://blockcolc.arcol.site"
+base = "https://blockcolc.dieight.com"
 client = urllib.request.build_opener(
     urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
 )
