@@ -10,7 +10,7 @@ Node 24 LTS，使用内置 HTTPS、密码派生和 SQLite。领域验证直接�
 
 `node tools/build.mjs` 生成可重建的 `build/domain.mjs`。`python tools/deploy.py --reuse-tls` 更新现有独立 systemd 服务，沿用带 IP SAN 的 HTTPS 证书。续签服务端证书时需要原账户服务 CA 与私钥。Android 使用仓库中的公开 CA 证书 `blockcolc-cloud-ca.pem`，出包时核对其已正确封装。私钥和部署包保存在忽略目录中。
 
-当前部署使用 8443。服务器安全组还需允许该端口；服务内部 HTTPS 成功不能代替公网可达性。`tools/test-proxy.py` 是只监听电脑回环地址的实验桥，需要独立 SSH 转发；不随 App 打包，也不跳过 TLS 校验。
+公网域名入口通过 `https://api.dieight.com`（由本机反向代理终结 Let's Encrypt TLS 并转发到仅监听 `127.0.0.1` 的 `BLOCKCOLC_CLOUD_LOCAL_PORT`，同时注入 `X-Blockcolc-Client-IP` 以保持按真实来源 IP 限流）对外提供服务；原有 `8443` 端口及带 IP SAN 的自签证书继续保留以兼容已安装的旧版客户端。服务器安全组需允许相应端口；服务内部 HTTPS 成功不能代替公网可达性。`tools/test-proxy.py` 是只监听电脑回环地址的实验桥，需要独立 SSH 转发；不随 App 打包，也不跳过 TLS 校验。
 
 ## 数据与恢复
 
