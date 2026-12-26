@@ -12,6 +12,9 @@ sourceSets.test.resources.srcDir layout.buildDirectory.dir('generated/native-lit
 tasks.named('processTestResources').configure{dependsOn 'exportNativeLitematicOracle'}
 // A host-side dense 60-cubed parse includes the source comparison's canonical
 // text; this heap setting does not change the Android application's heap limit.
+tasks.named('test', Test) {
+    maxHeapSize = '1536m'
+}
 tasks.register('blueprintImportTest',Test){
     testClassesDirs=sourceSets.test.output.classesDirs
     classpath=sourceSets.test.runtimeClasspath

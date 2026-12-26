@@ -51,21 +51,14 @@ internal fun nativeDateDraft(year:String?,month:String,day:String,withYear:Boole
             else->String.format(java.util.Locale.ROOT,"%02d-%02d",draft.month,draft.day)
         }
         val message=if(draft==null)null else caption(draft)
-        NativeSheetCard(
-            accentBorder=draft!=null,
-            accentColor=if(draft==null)colors.error else colors.primary,
-            padding=PaddingValues(horizontal=14.dp,vertical=10.dp),
-            contentSpacing=4.dp,
-        ){
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                PixelGlyph("clock",Modifier.size(16.dp),if(draft==null)colors.error else colors.primary)
-                Text(previewText,style=MaterialTheme.typography.titleMedium,color=if(draft==null)colors.error else colors.onBackground)
-            }
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)){
+            Text(previewText,style=MaterialTheme.typography.headlineSmall,color=if(draft==null)colors.error else colors.primary)
             if(message!=null){
-                Text(message,style=MaterialTheme.typography.bodySmall,color=colors.primary)
+                Text(message,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
             }
         }
-        NativeSheetCard(padding=PaddingValues(horizontal=14.dp,vertical=4.dp),contentSpacing=0.dp){
+        NativeSeparator()
+        Column(Modifier.fillMaxWidth()){
             val editableYear=year
             if(editableYear!=null){NativeDateField(ui.text("年份"),editableYear,4,1..9999,!pending){year=it};NativeSeparator()}
             NativeDateField(ui.text("月份"),month,2,1..12,!pending){month=it}

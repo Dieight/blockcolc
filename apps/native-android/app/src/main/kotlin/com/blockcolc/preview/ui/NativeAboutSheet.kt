@@ -32,25 +32,18 @@ import kotlinx.coroutines.withContext
     fun link(url:String){try{uri.openUri(url);linkFailed=false}catch(e:Exception){linkFailed=true}}
     fun backToAbout(){legal=null;linkFailed=false}
     fun dismissSheet(){legal=null;linkFailed=false;updates.closeAbout();onClose()}
-    NativeSheet(
+    NativeSubPage(
         if(open)true else null,
         {legal?.let{ui.text(it.title)}?:ui.text("关于")},
-        { dismissSheet() },
-        heading=if(legal!=null){{
-            Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                NativeIconAction(ui.text("返回关于"),"back",{ backToAbout() })
-                Text(legal?.let{ui.text(it.title)}?:ui.text("关于"),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,color=colors.onBackground)
-            }
-        }}else null,
+        { if(legal!=null)backToAbout() else dismissSheet() },
         contentSpacing=0.dp,
     ){
-        BackHandler(enabled=legal!=null){backToAbout()}
         val entry=legal
         if(entry!=null){
             NativeSettingLink(ui.text("查看上游来源"),{link(entry.upstream)})
             NativeSeparator()
             Spacer(Modifier.height(12.dp))
-            Box(Modifier.fillMaxWidth().border(1.dp,colors.outlineVariant).background(colors.background).padding(14.dp)){
+            Box(Modifier.fillMaxWidth().padding(vertical=4.dp)){
                 if(legalText==null)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){NativeBusy()}
                 else if(legalText!!.isEmpty())Text(ui.text("许可正文暂不可读，请重试。"),color=colors.error,style=MaterialTheme.typography.bodySmall)
                 else SelectionContainer{Text(legalText!!,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)}

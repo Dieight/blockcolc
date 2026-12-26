@@ -1,5 +1,6 @@
 package com.blockcolc.preview.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -26,6 +27,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.Dp
@@ -286,6 +288,13 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     // A Dialog is an independent window: not placing a page is insufficient.
     // Retain its model and saveable form state; hiding is not user dismissal.
     if(!pageActive)return
+    val subPageHost=LocalNativeSubPageHost.current
+    DisposableEffect(subPageHost){
+        if(subPageHost!=null){
+            subPageHost.activeSheets+=1
+            onDispose{subPageHost.activeSheets=(subPageHost.activeSheets-1).coerceAtLeast(0)}
+        }else onDispose{}
+    }
     val colors=MaterialTheme.colorScheme
     val sheetMaxWidth=LocalNativeWindowLayout.current.sheetMaxWidth
     val boundedSheet=sheetMaxWidth!=Dp.Unspecified
@@ -309,7 +318,6 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
         val bottomAndSides=if(boundedSheet)WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) else WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom+WindowInsetsSides.Horizontal)
         val placedTopOffset=remember{intArrayOf(0)}
         val topBorderColor=colors.outlineVariant
-        val topCornerAccent=colors.primary.copy(alpha=0.72f)
         drafts.SaveableStateProvider(draftKey){NativeFixedSheetGlass(Modifier.fillMaxWidth(),blurBackground,onStatusBarCoverageChanged={sheetCoversStatusBar=it}){
             Layout(
                 modifier=Modifier.fillMaxWidth().drawWithContent{
@@ -317,10 +325,6 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
                     val stroke=1.dp.toPx()
                     if(placedTopOffset[0]==0){
                         drawLine(topBorderColor,Offset(0f,stroke/2f),Offset(size.width,stroke/2f),stroke)
-                        val tick=10.dp.toPx()
-                        val thick=2.dp.toPx()
-                        drawRect(topCornerAccent,Offset.Zero,Size(tick,thick))
-                        drawRect(topCornerAccent,Offset(size.width-tick,0f),Size(tick,thick))
                     }
                     if(boundedSheet){
                         drawLine(topBorderColor,Offset(stroke/2f,0f),Offset(stroke/2f,size.height),stroke)
@@ -331,36 +335,17 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
                     Column(
                         Modifier.fillMaxWidth()
                             .windowInsetsPadding(bottomAndSides)
-                            .padding(start=22.dp,end=22.dp,top=12.dp,bottom=22.dp),
-                        verticalArrangement=Arrangement.spacedBy(12.dp),
+                            .padding(start=24.dp,end=24.dp,top=12.dp,bottom=24.dp),
+                        verticalArrangement=Arrangement.spacedBy(16.dp),
                     ){
                         Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
-                            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
-                                Box(Modifier.size(width=10.dp,height=2.dp).background(colors.outlineVariant))
-                                Box(Modifier.size(width=12.dp,height=2.5.dp).background(colors.primary.copy(alpha=0.65f)))
-                                Box(Modifier.size(width=10.dp,height=2.dp).background(colors.outlineVariant))
-                            }
+                            Box(Modifier.size(width=28.dp,height=2.dp).background(colors.outlineVariant.copy(alpha=0.80f)))
                         }
-                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
                             if(heading==null){
-                                Box(Modifier.size(width=3.dp,height=18.dp).background(colors.primary))
                                 Text(title(held),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,color=colors.onBackground)
                             }else heading(held)
-                            Box(
-                                Modifier.size(44.dp),
-                                contentAlignment=Alignment.Center,
-                            ){
-                                Box(
-                                    Modifier.size(34.dp)
-                                        .background(colors.surfaceContainerLow.copy(alpha=0.72f))
-                                        .border(1.dp,colors.outlineVariant),
-                                )
-                                NativeIconAction(ui.text("返回"),"close",{ close() },enabled=dismissible&&!closing)
-                            }
-                        }
-                        Box(Modifier.fillMaxWidth().height(2.dp)){
-                            Box(Modifier.fillMaxWidth().height(1.dp).align(Alignment.CenterStart).background(colors.outlineVariant.copy(alpha=0.80f)))
-                            Box(Modifier.size(width=28.dp,height=2.dp).align(Alignment.CenterStart).background(colors.primary.copy(alpha=0.78f)))
+                            NativeIconAction(ui.text("返回"),"close",{ close() },Modifier.offset(x=10.dp),enabled=dismissible&&!closing)
                         }
                         Column(Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(contentScroll?:rememberScrollState()),verticalArrangement=Arrangement.spacedBy(contentSpacing)){content(held)}
                     }
@@ -380,43 +365,196 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     }
 }
 
-/** Architectural gallery plate for grouping secondary sheet blocks with crisp
- * hairline framing and an optional vertical status stripe. */
-@Composable internal fun NativeSheetCard(
-    modifier:Modifier=Modifier,
-    accentBorder:Boolean=false,
-    accentColor:Color=MaterialTheme.colorScheme.primary,
-    padding:PaddingValues=PaddingValues(horizontal=14.dp,vertical=12.dp),
-    contentSpacing:Dp=8.dp,
-    content:@Composable ColumnScope.()->Unit,
-){
-    val colors=MaterialTheme.colorScheme
-    val dark=colors.background.luminance()<.5f
-    val fill=if(accentBorder){
-        accentColor.copy(alpha=if(dark)0.10f else 0.05f)
-    }else{
-        if(dark)colors.surfaceContainer.copy(alpha=0.78f) else colors.background.copy(alpha=0.82f)
-    }
-    val stroke=if(accentBorder)accentColor.copy(alpha=0.45f) else colors.outlineVariant
-    Column(
-        modifier
-            .fillMaxWidth()
-            .background(fill)
-            .border(1.dp,stroke)
-            .drawWithContent{
-                drawContent()
-                if(accentBorder){
-                    drawRect(accentColor,Offset.Zero,Size(3.dp.toPx(),size.height))
-                }
-            }
-            .padding(padding),
-        verticalArrangement=Arrangement.spacedBy(contentSpacing),
-        content=content,
-    )
+internal class NativeSubPagePayload(
+    val locals:CompositionLocalContext,
+    val title:String,
+    val dismissible:Boolean,
+    val contentSpacing:Dp,
+    val contentScroll:ScrollState?,
+    val onClose:()->Unit,
+    val actions:(@Composable RowScope.()->Unit)?,
+    val body:@Composable ColumnScope.()->Unit,
+)
+
+internal class NativeSubPageEntry(val id:String){
+    var payload by mutableStateOf<NativeSubPagePayload?>(null)
 }
 
-/** Framed architectural notice box for confirmation prompts, warnings, and
- * contextual guidance inside secondary sheets. */
+internal class NativeSubPageHostState{
+    val entries=mutableStateListOf<NativeSubPageEntry>()
+    var activeSheets by mutableIntStateOf(0)
+    val hasOpenPages:Boolean get()=entries.isNotEmpty()
+}
+
+internal val LocalNativeSubPageHost=staticCompositionLocalOf<NativeSubPageHostState?>{null}
+
+/** Hosts full-screen editorial secondary pages directly inside the main window,
+ * matching Tasks / Statistics / Settings without modal sheet chrome or separate
+ * Dialog window offsets. Nested lightweight NativeSheets naturally float above. */
+@Composable internal fun NativeSubPageHost(content:@Composable ()->Unit){
+    val host=remember{NativeSubPageHostState()}
+    val saveable=rememberSaveableStateHolder()
+    CompositionLocalProvider(LocalNativeSubPageHost provides host){
+        Box(Modifier.fillMaxSize()){
+            Box(Modifier.fillMaxSize().then(if(host.hasOpenPages)Modifier.clearAndSetSemantics{}else Modifier)){
+                content()
+            }
+            host.entries.forEachIndexed{index,entry->
+                val isTop=index==host.entries.lastIndex
+                val obscured=!isTop||host.activeSheets>0
+                key(entry.id){
+                    val payload=entry.payload
+                    if(payload!=null){
+                        CompositionLocalProvider(payload.locals){
+                            saveable.SaveableStateProvider(entry.id){
+                                NativeSubPageSurface(payload,isTop=isTop,obscured=obscured)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun NativeSubPageSurface(
+    payload:NativeSubPagePayload,
+    isTop:Boolean,
+    obscured:Boolean,
+){
+    val ui=LocalNativeUi.current
+    val colors=MaterialTheme.colorScheme
+    val layout=LocalNativeWindowLayout.current
+    val maxW=layout.maxSingleColumnWidth
+    val enter=remember{Animatable(if(ui.reduceMotion)1f else 0f)}
+    LaunchedEffect(Unit){
+        if(enter.value<1f)enter.animateTo(1f,tween(160,easing=FastOutSlowInEasing))
+    }
+    BackHandler(enabled=isTop&&!obscured){
+        if(payload.dismissible)payload.onClose()
+    }
+    val scroll=payload.contentScroll?:rememberScrollState()
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer{
+                alpha=enter.value
+                translationX=(1f-enter.value)*18.dp.toPx()
+            }
+            .background(colors.background)
+            .pointerInput(Unit){}
+            .then(if(obscured)Modifier.clearAndSetSemantics{}else Modifier),
+    ){
+        Column(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ){
+            Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(if(maxW!=Dp.Unspecified)Modifier.widthIn(max=maxW)else Modifier)
+                        .heightIn(min=56.dp)
+                        .padding(horizontal=layout.pageHorizontalPadding,vertical=6.dp),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(4.dp),
+                ){
+                    NativeIconAction(
+                        ui.text("返回"),
+                        "back",
+                        { if(payload.dismissible)payload.onClose() },
+                        Modifier.offset(x=(-10).dp),
+                        enabled=payload.dismissible,
+                    )
+                    Text(
+                        payload.title,
+                        Modifier.weight(1f),
+                        style=MaterialTheme.typography.titleLarge,
+                        color=colors.onBackground,
+                        maxLines=1,
+                        overflow=TextOverflow.Ellipsis,
+                    )
+                    payload.actions?.invoke(this)
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant.copy(alpha=0.55f)))
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(scroll),
+                contentAlignment=Alignment.TopCenter,
+            ){
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(if(maxW!=Dp.Unspecified)Modifier.widthIn(max=maxW)else Modifier)
+                        .padding(start=layout.pageHorizontalPadding,end=layout.pageHorizontalPadding,top=16.dp,bottom=40.dp),
+                    verticalArrangement=Arrangement.spacedBy(payload.contentSpacing),
+                ){
+                    payload.body(this)
+                }
+            }
+        }
+    }
+}
+
+/** Full-screen ordinary secondary page for rich modules (Friends, Account,
+ * Achievements, Trophy Cabinet, Monuments, Planner, Blueprints, About). */
+@Composable fun <T:Any> NativeSubPage(
+    model:T?,
+    title:(T)->String,
+    onClose:()->Unit,
+    dismissible:Boolean=true,
+    onHidden:()->Unit={},
+    actions:(@Composable RowScope.(T)->Unit)?=null,
+    contentSpacing:Dp=16.dp,
+    contentScroll:ScrollState?=null,
+    content:@Composable ColumnScope.(T)->Unit,
+){
+    val pageActive=LocalNativePageActive.current
+    val host=LocalNativeSubPageHost.current
+    val latestClose by rememberUpdatedState(onClose)
+    val latestHidden by rememberUpdatedState(onHidden)
+    var wasOpen by remember{mutableStateOf(false)}
+    LaunchedEffect(model){
+        if(model!=null)wasOpen=true
+        else if(wasOpen){wasOpen=false;latestHidden()}
+    }
+    val visible=model!=null&&pageActive
+    val currentTitle=if(visible)title(model)else ""
+    val payload=if(visible)NativeSubPagePayload(
+        locals=currentCompositionLocalContext,
+        title=currentTitle,
+        dismissible=dismissible,
+        contentSpacing=contentSpacing,
+        contentScroll=contentScroll,
+        onClose={latestClose()},
+        actions=actions?.let{act-> { act(model) }},
+        body={ content(model) },
+    )else null
+    if(host!=null){
+        val entryId=rememberSaveable{java.util.UUID.randomUUID().toString()}
+        val entry=remember(entryId){NativeSubPageEntry(entryId)}
+        SideEffect{ if(visible&&payload!=null)entry.payload=payload }
+        DisposableEffect(host,entry,visible){
+            if(visible){
+                entry.payload=payload
+                if(entry !in host.entries)host.entries.add(entry)
+                onDispose{
+                    host.entries.remove(entry)
+                    entry.payload=null
+                }
+            }else onDispose{}
+        }
+    }else if(payload!=null){
+        NativeSubPageSurface(payload,isTop=true,obscured=false)
+    }
+}
+
+/** Quiet editorial left-rule callout for notices and destructive warnings,
+ * keeping Blockcolc's frameless gallery-paper aesthetic without heavy borders. */
 @Composable internal fun NativeSheetCallout(
     text:String,
     modifier:Modifier=Modifier,
@@ -425,43 +563,30 @@ internal val LocalNativeSettingsActions=staticCompositionLocalOf{false}
     accent:Boolean=false,
 ){
     val colors=MaterialTheme.colorScheme
-    val dark=colors.background.luminance()<.5f
     val tone=when{
         danger->colors.error
         accent->colors.primary
-        else->colors.onSurfaceVariant
-    }
-    val fill=when{
-        danger->colors.error.copy(alpha=if(dark)0.14f else 0.06f)
-        accent->colors.primary.copy(alpha=if(dark)0.12f else 0.05f)
-        else->if(dark)colors.surfaceContainer.copy(alpha=0.72f) else colors.surfaceContainerLow.copy(alpha=0.85f)
-    }
-    val border=when{
-        danger->colors.error.copy(alpha=0.42f)
-        accent->colors.primary.copy(alpha=0.38f)
-        else->colors.outlineVariant
+        else->colors.outline
     }
     Row(
         modifier
             .fillMaxWidth()
-            .background(fill)
-            .border(1.dp,border)
             .drawWithContent{
                 drawContent()
-                drawRect(tone.copy(alpha=if(danger||accent)0.85f else 0.45f),Offset.Zero,Size(3.dp.toPx(),size.height))
+                drawRect(tone.copy(alpha=if(danger||accent)0.82f else 0.55f),Offset.Zero,Size(2.dp.toPx(),size.height))
             }
-            .padding(start=13.dp,end=12.dp,top=10.dp,bottom=10.dp),
+            .padding(start=12.dp,top=2.dp,bottom=2.dp),
         verticalAlignment=Alignment.Top,
-        horizontalArrangement=Arrangement.spacedBy(10.dp),
+        horizontalArrangement=Arrangement.spacedBy(8.dp),
     ){
-        if(icon.isNotEmpty()){
-            Box(Modifier.padding(top=2.dp)){PixelGlyph(icon,Modifier.size(16.dp),tone)}
+        if(icon.isNotEmpty()&&(danger||accent)){
+            Box(Modifier.padding(top=2.dp)){PixelGlyph(icon,Modifier.size(14.dp),tone)}
         }
         Text(
             text,
             Modifier.weight(1f),
             style=MaterialTheme.typography.bodySmall,
-            color=if(danger)colors.onSurface else colors.onSurface.copy(alpha=0.88f),
+            color=if(danger)colors.onSurface else colors.onSurfaceVariant,
         )
     }
 }

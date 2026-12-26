@@ -383,21 +383,19 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     Spacer(Modifier.height(8.dp))
     when(tab) {
         FriendsTab.SETTINGS -> {
-            NativeSheetCard(padding=PaddingValues(horizontal=14.dp,vertical=4.dp),contentSpacing=0.dp){
-                NativeToggle(cloudText("显示世界内好友","Show friends in world"),
-                    value=view.showFriendHouses,
-                    trailing={
-                        NativeInfoAction(
-                            cloudText("显示世界内好友","Show friends in world"),
-                            cloudText("大世界显示好友小屋，单体显示伴学灯；仅影响本机展示，好友分享权限不变。","Shows friend cottages in settlements and gallery study lamps in single-building mode on this device only. Sharing permissions stay unchanged."),
-                        )
-                    },
-                    onChange=onHouses)
-            }
+            NativeToggle(cloudText("显示世界内好友","Show friends in world"),
+                value=view.showFriendHouses,
+                trailing={
+                    NativeInfoAction(
+                        cloudText("显示世界内好友","Show friends in world"),
+                        cloudText("大世界显示好友小屋，单体显示伴学灯；仅影响本机展示，好友分享权限不变。","Shows friend cottages in settlements and gallery study lamps in single-building mode on this device only. Sharing permissions stay unchanged."),
+                    )
+                },
+                onChange=onHouses)
+            NativeSeparator()
+            Spacer(Modifier.height(14.dp))
             NativeSection(cloudText("默认分享","Default sharing")) {
-                NativeSheetCard(padding=PaddingValues(horizontal=14.dp,vertical=10.dp),contentSpacing=4.dp){
-                    privacy()
-                }
+                privacy()
             }
         }
         FriendsTab.INVITATIONS -> invitations()
@@ -422,7 +420,12 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
                 title=if(online)cloudText("此刻没人专注","No one is focusing right now")else cloudText("好友暂不可用","Friends are unavailable"),
                 compact=true,
             )
-            for(item in focusing) key(accountId,item.getString("id")) { card(item, Modifier, false) }
+            focusing.forEachIndexed{ idx, item ->
+                key(accountId,item.getString("id")) {
+                    if (idx > 0) NativeSeparator()
+                    card(item, Modifier, false)
+                }
+            }
         }
     }
 }
@@ -439,29 +442,19 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
     var pasteFailed by remember(accountId){mutableStateOf(false)}
     if(pending.isNotEmpty()){
         NativeSection(cloudText("好友申请","Friend requests")){
-            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
-                for(friend in pending){
+            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(0.dp)){
+                pending.forEachIndexed{ index, friend ->
+                    if(index>0)NativeSeparator()
                     val incoming=friend.optBoolean("incoming")
                     val colors=MaterialTheme.colorScheme
-                    NativeSheetCard(
-                        accentBorder=incoming,
-                        padding=PaddingValues(horizontal=14.dp,vertical=12.dp),
-                        contentSpacing=8.dp,
-                    ){
+                    Column(Modifier.fillMaxWidth().padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             Text(friend.optString("name"),Modifier.weight(1f),style=MaterialTheme.typography.titleSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
-                            Box(
-                                Modifier
-                                    .background((if(incoming)colors.primary else colors.onSurfaceVariant).copy(alpha=0.10f))
-                                    .border(1.dp,(if(incoming)colors.primary else colors.outlineVariant).copy(alpha=0.45f))
-                                    .padding(horizontal=7.dp,vertical=2.dp),
-                            ){
-                                Text(
-                                    if(incoming)cloudText("收到邀请","Incoming")else cloudText("等待对方接受","Waiting for acceptance"),
-                                    style=MaterialTheme.typography.labelSmall,
-                                    color=if(incoming)colors.primary else colors.onSurfaceVariant,
-                                )
-                            }
+                            Text(
+                                if(incoming)cloudText("收到邀请","Incoming")else cloudText("等待对方接受","Waiting for acceptance"),
+                                style=MaterialTheme.typography.labelSmall,
+                                color=if(incoming)colors.primary else colors.onSurfaceVariant,
+                            )
                         }
                         Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                             val id=friend.getString("id")
@@ -474,27 +467,23 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
                 }
             }
         }
+        Spacer(Modifier.height(14.dp))
     }
 
     NativeSection(cloudText("添加好友","Add friend")){
         val colors=MaterialTheme.colorScheme
         val code=account.optString("friendCode")
         if(code.isNotBlank()){
-            NativeSheetCard(
-                modifier=Modifier.padding(bottom=10.dp),
-                accentBorder=true,
-                padding=PaddingValues(horizontal=14.dp,vertical=12.dp),
-                contentSpacing=6.dp,
-            ){
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                        Text(cloudText("我的好友码","My friend code"),style=MaterialTheme.typography.labelSmall,color=colors.primary)
-                        Text(groupedFriendCode(code),style=MaterialTheme.typography.titleMedium,color=colors.onBackground)
-                    }
-                    NativeCopyFriendCode(code)
-                    NativeIconAction(cloudText("分享好友码","Share friend code"),"export",{shareFriendCode(context,code)})
+            Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Text(cloudText("我的好友码","My friend code"),style=MaterialTheme.typography.labelSmall,color=colors.primary)
+                    Text(groupedFriendCode(code),style=MaterialTheme.typography.titleMedium,color=colors.onBackground)
                 }
+                NativeCopyFriendCode(code)
+                NativeIconAction(cloudText("分享好友码","Share friend code"),"export",{shareFriendCode(context,code)})
             }
+            NativeSeparator()
+            Spacer(Modifier.height(10.dp))
         }
         val normalized=normalizeFriendCode(invite)
         val canSend=!view.busy&&!pasteFailed&&isFriendCode(normalized)
@@ -505,7 +494,7 @@ private enum class FriendsTab { ALL, FOCUS, INVITATIONS, SETTINGS }
             focus.clearFocus()
             keyboard?.hide()
         }
-        NativeSheetCard(padding=PaddingValues(horizontal=14.dp,vertical=10.dp),contentSpacing=8.dp){
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
             FriendCodeField(cloudText("添加好友码","Add friend code"),invite,normalized.length,{if(it.length<=64){invite=it;pasteFailed=false}},{ send() }){
                 val pasted=clipboard.getText()?.text?.let(::pastedFriendCode)
                 pasteFailed=pasted==null
@@ -798,88 +787,66 @@ private fun parseFriendToday(data: JSONObject): Long? {
     }
     val duration=today?.takeUnless { expanded }?.let { val d=formatDuration(it);cloudText("今日 $d","Today $d") }
     val description=listOfNotNull(summary,time,duration).joinToString("\n").ifEmpty{null}
-    val dark=colors.background.luminance()<.5f
-    val cardBg=when{
+    val rowBg=when{
         dragging->colors.surfaceVariant
-        active->colors.primary.copy(alpha=if(dark)0.10f else 0.05f)
-        else->if(dark)colors.surfaceContainer.copy(alpha=0.78f)else colors.background.copy(alpha=0.84f)
+        else->androidx.compose.ui.graphics.Color.Transparent
     }
-    val cardBorder=when{
-        dragging->colors.primary
-        active->colors.primary.copy(alpha=0.48f)
-        else->colors.outlineVariant
-    }
-    Box(modifier.fillMaxWidth().padding(bottom=10.dp)){
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(cardBg)
-                .border(1.dp,cardBorder)
-                .drawWithContent{
-                    drawContent()
-                    if(active||dragging){
-                        drawRect(colors.primary,Offset.Zero,Size(3.dp.toPx(),size.height))
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(rowBg)
+            .drawWithContent{
+                drawContent()
+                if(active||dragging){
+                    drawRect(colors.primary,Offset(0f,10.dp.toPx()),Size(2.5.dp.toPx(),(size.height-20.dp.toPx()).coerceAtLeast(12.dp.toPx())))
+                }
+            }
+            .padding(start=if(active||dragging)12.dp else 0.dp),
+    ){
+        NativeDisclosure(name,description,expanded,{expanded=it},
+            titleStyle=MaterialTheme.typography.titleMedium,
+            descriptionStyle=MaterialTheme.typography.bodySmall.copy(color=if(active)colors.primary else colors.onSurfaceVariant),
+            rowHeight=if(thumbnail==null)60.dp else if(largeType)70.dp else 84.dp,
+            rowPadding=if(thumbnail==null)10.dp else 12.dp,indicatorSize=16.dp,
+            trailing=thumbnail,
+            leading={
+                val peer=friend.villagePeer()
+                Box(Modifier.size(28.dp),contentAlignment=Alignment.Center){
+                    if(peer!=null) FriendHouse(peer,active)
+                    else PixelGlyph("friends",Modifier.size(20.dp),colors.onSurfaceVariant)
+                }
+            }){
+            Column(Modifier.fillMaxWidth().padding(bottom=14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                if(revision!=null){
+                    NativeSeparator()
+                    if(error){
+                        NativeSheetCallout(cloudText("暂时无法读取专注统计","Focus history is unavailable"),icon="info",danger=true)
+                        NativeAction(cloudText("重试","Retry"),{retry++},Modifier.fillMaxWidth(),primary=false,icon="reset")
+                    }else{
+                        val data=history
+                        if(data==null)Row(Modifier.fillMaxWidth().padding(vertical=12.dp),horizontalArrangement=Arrangement.Center){NativeBusy(Modifier.size(18.dp))}
+                        else NativeFriendHistory(data)
                     }
                 }
-                .padding(horizontal=12.dp,vertical=2.dp),
-        ){
-            NativeDisclosure(name,description,expanded,{expanded=it},
-                titleStyle=MaterialTheme.typography.titleMedium,
-                descriptionStyle=MaterialTheme.typography.bodySmall.copy(color=if(active)colors.primary else colors.onSurfaceVariant),
-                rowHeight=if(thumbnail==null)58.dp else if(largeType)68.dp else 82.dp,
-                rowPadding=if(thumbnail==null)8.dp else 10.dp,indicatorSize=16.dp,
-                trailing=thumbnail,
-                leading={
-                    val peer=friend.villagePeer()
-                    Box(
-                        Modifier
-                            .size(36.dp)
-                            .background(if(active)colors.primary.copy(alpha=if(dark)0.18f else 0.10f)else colors.surfaceContainerLow)
-                            .border(1.dp,if(active)colors.primary.copy(alpha=0.50f)else colors.outlineVariant),
-                        contentAlignment=Alignment.Center,
-                    ){
-                        if(peer!=null) FriendHouse(peer,active)
-                        else PixelGlyph("friends",Modifier.size(20.dp),colors.onSurfaceVariant)
+                NativeSeparator()
+                if(readOnly){
+                    NativeSheetCallout(cloudText("Mutsumi Focus · 公开只读数据","Mutsumi Focus · public, read-only"),icon="cloud")
+                } else {
+                    NativeDisclosure(cloudText("对该好友可见","Visible to this friend"),expanded=sharingOpen,
+                        onExpandedChange={sharingOpen=it},rowHeight=44.dp){
+                        villageActions()
+                        CloudSharing(friend.optJSONObject("sharing")?:defaultSharing,enabled,onChange=changeSharing)
+                        NativeAction(cloudText("使用默认设置","Use defaults"),{changeSharing(null)},Modifier.fillMaxWidth().padding(bottom=6.dp),enabled=enabled,primary=false)
                     }
-                }){
-                Column(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-                    if(revision!=null){
-                        NativeSeparator()
-                        if(error){
-                            NativeSheetCallout(cloudText("暂时无法读取专注统计","Focus history is unavailable"),icon="info",danger=true)
-                            NativeAction(cloudText("重试","Retry"),{retry++},Modifier.fillMaxWidth(),primary=false,icon="reset")
-                        }else{
-                            val data=history
-                            if(data==null)Row(Modifier.fillMaxWidth().padding(vertical=12.dp),horizontalArrangement=Arrangement.Center){NativeBusy(Modifier.size(18.dp))}
-                            else NativeFriendHistory(data)
-                        }
-                    }
-                    if(readOnly){
-                        NativeSheetCallout(cloudText("Mutsumi Focus · 公开只读数据","Mutsumi Focus · public, read-only"),icon="cloud")
-                    } else {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .background(if(dark)colors.background.copy(alpha=0.35f)else colors.surfaceContainerLow.copy(alpha=0.7f))
-                                .border(1.dp,colors.outlineVariant.copy(alpha=0.8f))
-                                .padding(horizontal=10.dp),
-                        ){
-                            NativeDisclosure(cloudText("对该好友可见","Visible to this friend"),expanded=sharingOpen,
-                                onExpandedChange={sharingOpen=it},rowHeight=44.dp){
-                                villageActions()
-                                CloudSharing(friend.optJSONObject("sharing")?:defaultSharing,enabled,onChange=changeSharing)
-                                NativeAction(cloudText("使用默认设置","Use defaults"),{changeSharing(null)},Modifier.fillMaxWidth().padding(bottom=8.dp),enabled=enabled,primary=false)
-                            }
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
-                        CompositionLocalProvider(LocalContentColor provides colors.error){
-                            FormalTextAction(cloudText("移除好友","Remove friend"),"close",remove,enabled=enabled)
-                        }
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
+                    CompositionLocalProvider(LocalContentColor provides colors.error){
+                        FormalTextAction(cloudText("移除好友","Remove friend"),"close",remove,enabled=enabled)
                     }
                 }
             }
         }
+        NativeSeparator()
     }
 }
 
@@ -1040,19 +1007,11 @@ private fun parseFriendCalendar(data:JSONObject):FriendCalendar{
         else->formatDuration(selectedDuration)
     }
 
-    // One shared day already fits cleanly in the selected-day readout card.
+    // One shared day already fits cleanly in a frameless editorial readout row.
     if (earliest == today) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .background(if(dark)colors.background.copy(alpha=0.35f)else colors.surfaceContainerLow.copy(alpha=0.75f))
-                .border(1.dp,colors.outlineVariant)
-                .padding(horizontal=10.dp,vertical=8.dp),
-        ){
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-                Text(selectedDateLabel,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
-                Text(selectedDurationLabel,style=MaterialTheme.typography.labelLarge,color=if((selectedDuration?:0L)>0L)colors.primary else colors.onSurfaceVariant)
-            }
+        Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+            Text(selectedDateLabel,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+            Text(selectedDurationLabel,style=MaterialTheme.typography.labelLarge,color=if((selectedDuration?:0L)>0L)colors.primary else colors.onSurfaceVariant)
         }
         return
     }
@@ -1078,41 +1037,33 @@ private fun parseFriendCalendar(data:JSONObject):FriendCalendar{
         }
     }
 
-    // Clickable day-inspection readout plate (aligned with main Statistics heatmap).
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .background(if(dark)colors.background.copy(alpha=0.40f)else colors.surfaceContainerLow.copy(alpha=0.80f))
-            .border(1.dp,colors.outlineVariant)
-            .padding(horizontal=6.dp,vertical=4.dp),
-    ){
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-            NativeIconAction(
-                cloudText("前一天","Previous day"),
-                "chevron",
-                { selectDay(selectedDate.minusDays(1),scrollIfNeeded=true) },
-                Modifier.graphicsLayer{rotationZ=90f},
-                enabled=selectedDate>earliest,
+    // Frameless day-inspection header (aligned with main Statistics heatmap).
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+        NativeIconAction(
+            cloudText("前一天","Previous day"),
+            "chevron",
+            { selectDay(selectedDate.minusDays(1),scrollIfNeeded=true) },
+            Modifier.graphicsLayer{rotationZ=90f},
+            enabled=selectedDate>earliest,
+        )
+        Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(2.dp)){
+            Text(selectedDateLabel,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Text(
+                selectedDurationLabel,
+                style=MaterialTheme.typography.titleSmall,
+                color=if((selectedDuration?:0L)>0L)colors.primary else colors.onSurfaceVariant,
+                maxLines=1,
             )
-            Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(2.dp)){
-                Text(selectedDateLabel,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text(
-                    selectedDurationLabel,
-                    style=MaterialTheme.typography.titleSmall,
-                    color=if((selectedDuration?:0L)>0L)colors.primary else colors.onSurfaceVariant,
-                    maxLines=1,
-                )
-            }
-            NativeIconAction(
-                cloudText("后一天","Next day"),
-                "chevron",
-                { selectDay(selectedDate.plusDays(1),scrollIfNeeded=true) },
-                Modifier.graphicsLayer{rotationZ=-90f},
-                enabled=selectedDate<today,
-            )
-            if(selectedDate!=today){
-                FormalTextAction(cloudText("今天","Today"),"",{ selectDay(today,scrollIfNeeded=true) })
-            }
+        }
+        NativeIconAction(
+            cloudText("后一天","Next day"),
+            "chevron",
+            { selectDay(selectedDate.plusDays(1),scrollIfNeeded=true) },
+            Modifier.graphicsLayer{rotationZ=-90f},
+            enabled=selectedDate<today,
+        )
+        if(selectedDate!=today){
+            FormalTextAction(cloudText("今天","Today"),"",{ selectDay(today,scrollIfNeeded=true) })
         }
     }
 

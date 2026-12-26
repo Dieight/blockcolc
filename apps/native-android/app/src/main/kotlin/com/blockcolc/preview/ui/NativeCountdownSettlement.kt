@@ -549,7 +549,7 @@ private fun formatStageDuration(ms: Long, ui: NativeUi): String {
     }
     val selected = selectedId?.let { id -> trophies.firstOrNull { it.id == id } }
 
-    NativeSheet(Unit.takeIf { open }, { ui.text("倒计时奖杯柜") }, onClose, initiallyExpanded = true, contentSpacing = 12.dp) {
+    NativeSubPage(Unit.takeIf { open }, { ui.text("倒计时奖杯柜") }, onClose, contentSpacing = 14.dp) {
         if (trophies.isEmpty()) {
             Column(
                 Modifier.fillMaxWidth().padding(vertical = 28.dp),
@@ -576,11 +576,9 @@ private fun formatStageDuration(ms: Long, ui: NativeUi): String {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .border(1.dp, colors.outlineVariant)
-                    .background(colors.surface.copy(alpha = 0.85f))
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .padding(bottom = 4.dp)
                     .testTag("trophy-cabinet-summary"),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     LedgerMetric(ui.text("累计奖杯"), "${trophies.size}", colors.primary, Modifier.weight(0.9f))
@@ -588,24 +586,21 @@ private fun formatStageDuration(ms: Long, ui: NativeUi): String {
                     LedgerMetric(ui.text("落成建筑"), "${totalBuildings} ${ui.text("栋")}", colors.onBackground, Modifier.weight(0.9f))
                 }
                 if (tierCounts.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         for ((tier, shortLabel, count) in tierCounts) {
                             val pal = trophyPalette(tier, dark)
                             Row(
-                                Modifier
-                                    .border(1.dp, pal.aura.copy(alpha = 0.55f))
-                                    .background(pal.base.copy(alpha = if (dark) 0.30f else 0.10f))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 NativeText(ui.text(shortLabel), NativeTextRole.CAPTION, color = pal.aura, accent = true)
-                                NativeText("×$count", NativeTextRole.CAPTION, color = colors.onBackground)
+                                NativeText("×$count", NativeTextRole.CAPTION, color = colors.onSurfaceVariant)
                             }
                         }
                     }
                 }
             }
+            NativeSeparator()
             trophies.forEachIndexed { idx, trophy ->
                 if (idx > 0) NativeSeparator()
                 val pal = trophyPalette(trophy.tier, dark)

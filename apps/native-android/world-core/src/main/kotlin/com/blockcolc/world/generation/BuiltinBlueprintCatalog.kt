@@ -59,9 +59,9 @@ class BuiltinBlueprintCatalog private constructor(entries:List<BuiltinBlueprintE
         }
         fun load():BuiltinBlueprintCatalog = bundled
         fun load(reader:(String)->ByteArray):BuiltinBlueprintCatalog{
-            val bytes=reader("native-blueprints/catalog.json").copyOf();require(bytes.size in 1..1024*1024){"Bundled catalog budget"}
+            val bytes=reader("native-blueprints/catalog.json").copyOf();require(bytes.size in 1..4*1024*1024){"Bundled catalog budget"}
             val value=JSONObject(utf8(bytes));require(integer(value,"schema")==1L)
-            val raw=value.getJSONArray("entries");require(raw.length() in 4..256)
+            val raw=value.getJSONArray("entries");require(raw.length() in 4..1024)
             val entries=List(raw.length()){i->val item=raw.getJSONObject(i)
                 val category=item.getString("category");val digest=item.getString("sha256");val id=item.getString("id")
                 require(category in categories&&hash.matches(digest)&&Regex("builtin-[a-z0-9-]+").matches(id))

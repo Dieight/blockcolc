@@ -697,9 +697,10 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
     val startupOpen = workspaceShown || s.ready || s.error != null || s.refreshRequired
     val tutorialVisible = !briefOpen.value && (tutorial || s.tutorialPending) && startupOpen && !ongoing && !s.setupRequired &&
         editor == null && projectEditor == null && minimalHabitPickerProjectId == null && s.importSummary == null && s.backupImportIssue == null && !accountOpen
-    // Pause and hide the main world SurfaceView while the interactive 3D tutorial demo is open
-    // so two Filament Engines never compete for memory or SurfaceView Z-order.
-    val worldVisible = s.ready && s.error == null && !s.refreshRequired && projectEditor == null && !tutorialVisible && (immersive || onRoute("timer"))
+    // Pause and hide the main world SurfaceView while the interactive 3D tutorial demo
+    // or a full-screen secondary page is open so SurfaceView never punches through.
+    val subPageOpen = LocalNativeSubPageHost.current?.hasOpenPages == true
+    val worldVisible = s.ready && s.error == null && !s.refreshRequired && projectEditor == null && !tutorialVisible && !subPageOpen && (immersive || onRoute("timer"))
     val corePresented = backdrop?.corePresented != false
     LaunchedEffect(startupOpen, foreground) {
         if (startupOpen && foreground && backdrop?.corePresented == false) {
@@ -824,9 +825,9 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
         NativeFocusConflictSheet(conflictSheetOpen, cloud, cloudView) { conflictSheetOpen = false }
     }
 
-    val timerOverSky = page == "timer" && !displayedImmersive && !pageMoving &&
+    val timerOverSky = page == "timer" && !displayedImmersive && !pageMoving && !subPageOpen &&
         !(s.preferences.worldDisplayMode == "single" && s.preferences.singleBuildingBackdrop == "maquette")
-    NativeSystemBars(displayedImmersive, darkStatusScrim = timerOverSky)
+    NativeSystemBars(displayedImmersive && !subPageOpen, darkStatusScrim = timerOverSky)
     var lastPageInteraction by remember { mutableLongStateOf(0L) }
     var pageTouchActive by remember { mutableStateOf(false) }
     LaunchedEffect(foreground) { if (!foreground) pageTouchActive = false }
@@ -952,7 +953,7 @@ private const val PREPARING_WORLD_PROGRESS = 0.34f
                         }
                     }
                     .nativePageSwipe(
-                        enabled = foreground && startupOpen && !immersive && !sandboxActive && !showSyncIssue && !modeMotion && !s.busy &&
+                        enabled = foreground && startupOpen && !immersive && !sandboxActive && !subPageOpen && !showSyncIssue && !modeMotion && !s.busy &&
                             projectEditor == null && minimalHabitPickerProjectId == null && editor == null && !goal && !manual && !tutorial && !about &&
                             !accountOpen && !friendsOpen && s.importSummary == null && s.backupImportIssue == null,
                         excluded = { point ->

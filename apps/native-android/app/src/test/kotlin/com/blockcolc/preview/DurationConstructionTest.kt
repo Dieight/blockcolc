@@ -73,8 +73,8 @@ class DurationConstructionTest {
         val all=plan.buildings.drop(1)
         assertEquals(58,all.size)
         assertEquals("builtin-local-bottle-lighthouse-cove",all.first().blueprint.id)
-        assertEquals("builtin-village-chapel",all.last().blueprint.id)
-        assertEquals(55,all.count { catalog.find(it.blueprint.id)?.category=="supplemental" })
+        assertTrue(all.last().blueprint.id.startsWith("builtin-local-atlas-"))
+        assertEquals(58,all.count { catalog.find(it.blueprint.id)?.category=="supplemental" })
         for (prepared in all) {
             assertEquals(prepared.fact.blueprint.id,prepared.blueprint.id)
             assertTrue(prepared.fact.rewards.isEmpty() && !prepared.fact.active && prepared.fact.completion==10000)

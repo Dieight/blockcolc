@@ -285,13 +285,8 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
         val shown=preview?:flight?:draft
         val reached=shown>0&&saved.completed>=shown
         val goalInk=NativePalette.goalText(dark)
-        NativeSheetCard(
-            accentBorder=reached,
-            accentColor=if(reached)goalInk else colors.primary,
-            padding=PaddingValues(horizontal=14.dp,vertical=12.dp),
-            contentSpacing=6.dp,
-        ){
-            Row(Modifier.fillMaxWidth().heightIn(min=26.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            Row(Modifier.fillMaxWidth().heightIn(min=24.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
                 NativeText(
                     if(preview!=null)ui.text("预计 {0}",if(shown==0)ui.text("关闭")else ui.rounds(shown))else ui.text("目标轮次"),
                     NativeTextRole.CAPTION,
@@ -318,6 +313,7 @@ private data class SubtaskDraft(val id:String,val value:TextFieldValue)
                 if(request.busy)CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp,color=colors.primary)
             }
         }
+        NativeSeparator()
         NativePhysicalSlider(
             label=ui.text("目标轮次"),
             value=draft,

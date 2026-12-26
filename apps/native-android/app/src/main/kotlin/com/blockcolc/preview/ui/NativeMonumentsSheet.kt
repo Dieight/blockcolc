@@ -83,12 +83,10 @@ private data class MonumentEntry(
     val listScroll = rememberScrollState()
     val albumScroll = rememberScrollState()
 
-    NativeSheet(
+    NativeSubPage(
         model = Unit.takeIf { open },
         title = { ui.text("纪念建筑") },
         onClose = onClose,
-        blurBackground = false,
-        initiallyExpanded = true,
         contentSpacing = 0.dp,
         contentScroll = if (inAlbum) albumScroll else listScroll,
         onHidden = {
@@ -125,7 +123,7 @@ private data class MonumentEntry(
                     inAlbum = false
                 }
             }
-            return@NativeSheet
+            return@NativeSubPage
         }
 
         val duration = com.blockcolc.preview.LocalDurationConstruction.current

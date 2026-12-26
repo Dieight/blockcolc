@@ -173,7 +173,7 @@ internal val LocalDesignAccount=staticCompositionLocalOf<DesignAccount?>{null}
     val client=auth.client
     val scope=rememberCoroutineScope()
     var sending by remember(account){mutableStateOf(false)}
-    NativeSheet(Unit.takeIf{open},{ui.text("蓝图投稿")},{open=false},dismissible=!sending,blurBackground=false){
+    NativeSubPage(Unit.takeIf{open},{ui.text("蓝图投稿")},{open=false},dismissible=!sending,contentSpacing=14.dp){
         val originals=remember(library){library.items.filter{it.category=="user"}}
         var selected by rememberSaveable{mutableStateOf<String?>(null)}
         val item=originals.find{it.id==selected}

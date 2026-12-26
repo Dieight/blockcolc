@@ -39,15 +39,45 @@ import com.blockcolc.world.importing.NativeLitematicLimits
     var decoration by rememberNativePageState("blueprints/decorations"){false}
     val request=rememberNativeRequest(s){deleting=null;renaming=null;importer.clear()}
     val available=!s.busy&&!request.busy&&!state.busy
+    var libraryOpen by rememberSaveable{mutableStateOf(false)}
+    val jump=LocalSettingsJump.current
+    LaunchedEffect(jump?.serial){if(jump?.opens("蓝图库")==true)libraryOpen=true}
     LaunchedEffect(state.candidate){if(state.candidate!=null)decoration=false}
-    NativeSettingGroup("蓝图库","${library.buildingCount} / ${NativeBlueprintLibrary.MAX_BUILDINGS}",trailing={
-        val limits=remember{NativeLitematicLimits()}
-        NativeInfoAction(ui.text("导入 .litematic"),ui.text(
-            "支持 Java 版 .litematic，文件最多 {0} MiB，范围最多 {1} × {2} × {1} 方块。",
-            limits.compressedBytes / (1024 * 1024),limits.horizontal,limits.vertical,
-        ))
-        NativeIconAction(ui.text("导入 .litematic"),"import",onImport,pending=state.busy,enabled=available)
-    }){
+    NativeSettingAnchor("蓝图库"){
+        NativeSettingLink(
+            ui.text("蓝图库"),
+            {libraryOpen=true},
+            value="${library.buildingCount} / ${NativeBlueprintLibrary.MAX_BUILDINGS}",
+        )
+    }
+    NativeSubPage(
+        Unit.takeIf{libraryOpen},
+        {ui.text("蓝图库")},
+        {libraryOpen=false},
+        actions={
+            val limits=remember{NativeLitematicLimits()}
+            NativeInfoAction(ui.text("导入 .litematic"),ui.text(
+                "支持 Java 版 .litematic，文件最多 {0} MiB，范围最多 {1} × {2} × {1} 方块。",
+                limits.compressedBytes / (1024 * 1024),limits.horizontal,limits.vertical,
+            ))
+            NativeIconAction(ui.text("导入 .litematic"),"import",onImport,pending=state.busy,enabled=available)
+        },
+        contentSpacing=0.dp,
+    ){
+        val colors=MaterialTheme.colorScheme
+        Row(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Text("${library.buildingCount}",style=MaterialTheme.typography.displayMedium,color=colors.primary,maxLines=1)
+            NativeText("/ ${NativeBlueprintLibrary.MAX_BUILDINGS}",NativeTextRole.TITLE,Modifier.padding(bottom=6.dp),color=colors.onSurfaceVariant,accent=true)
+        }
+        state.error?.let{code->
+            NativeSheetCallout(ui.text(when(code){
+                "INPUT_TOO_LARGE"->"蓝图文件超过 64 MB 上限。"
+                "NBT_TOO_LARGE","LIMIT_EXCEEDED"->"蓝图超过解析、尺寸或方块数量上限。"
+                "UNSUPPORTED_BLOCK_ENTITY_DATA"->"蓝图含有尚不支持的动态告示牌或物品模型数据。"
+                else->"无法读取蓝图，请选择有效的 .litematic 文件。"
+            }),icon="info",danger=true,modifier=Modifier.padding(bottom=12.dp).semantics{liveRegion=LiveRegionMode.Polite})
+        }
+        NativeSeparator()
         for ((index, section) in sections.withIndex()) {
             if (index > 0) NativeSeparator()
             NativeBlueprintManagementSection(section, listHeight, available, { preview = it }, { item ->
@@ -58,8 +88,8 @@ import com.blockcolc.world.importing.NativeLitematicLimits
         NativeSeparator()
         NativeDesignDesk(library,available)
     }
-    // Failure remains visible even when its catalogue row is collapsed.
-    state.error?.let{code->Text(ui.text(when(code){
+    // Failure remains visible even if the Blueprint Library page is closed.
+    if(!libraryOpen)state.error?.let{code->Text(ui.text(when(code){
         "INPUT_TOO_LARGE"->"蓝图文件超过 64 MB 上限。"
         "NBT_TOO_LARGE","LIMIT_EXCEEDED"->"蓝图超过解析、尺寸或方块数量上限。"
         "UNSUPPORTED_BLOCK_ENTITY_DATA"->"蓝图含有尚不支持的动态告示牌或物品模型数据。"

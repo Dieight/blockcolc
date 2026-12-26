@@ -84,7 +84,7 @@ class NativeLayoutAndCollectionsTest {
     }
 
     @Test
-    fun supplementalBlueprintsGroupIntoTenCollapsedCollectionsAndIncludeHakimiBuilds() {
+    fun supplementalBlueprintsGroupIntoFortyCollapsedCollectionsIncludingTravellersAtlas() {
         val catalog = BuiltinBlueprintCatalog.load()
         val library = NativeBlueprintLibrary(items = catalog.entries.map {
             NativeBlueprintItem(it.id, it.displayName, it.description, it.category, localized = true)
@@ -94,9 +94,9 @@ class NativeLayoutAndCollectionsTest {
         val originals = sections.first()
         assertEquals("原生蓝图", originals.label)
         assertTrue(originals.defaultExpanded)
-        assertEquals(65, originals.items.size)
+        assertEquals(215, originals.items.size)
         assertEquals(originals.items.map { it.id }.sorted(), originals.collections.flatMap { it.items }.map { it.id }.sorted())
-        assertEquals(mapOf(
+        val expectedCollections = linkedMapOf(
             "native/founding" to 7,
             "native/bottle" to 6,
             "native/redrock" to 5,
@@ -107,7 +107,16 @@ class NativeLayoutAndCollectionsTest {
             "native/hakimi-catcafe" to 3,
             "native/hakimi-astral" to 3,
             "native/hakimi-bamboo" to 3,
-        ), originals.collections.associate { it.key to it.items.size })
+        )
+        for (key in listOf(
+            "huizhou", "vermilion", "lotus", "cobalt", "silk", "sunhigh", "marble", "whale", "tulip", "hazel",
+            "iris", "brass", "express", "metro", "sunset", "concrete", "whitesail", "starclub", "mycelium", "baroque",
+            "elftree", "crystal", "skycraft", "abyss", "lunar", "origami", "stationery", "fairground", "seashell", "neonport",
+        )) {
+            expectedCollections["native/atlas-$key"] = 5
+        }
+        assertEquals(expectedCollections, originals.collections.associate { it.key to it.items.size })
+        assertEquals(45, library.librarySections().single { it.key == "daily" }.items.size)
         assertTrue(originals.collections.none { it.defaultExpanded })
         val founding = originals.collections.single { it.key == "native/founding" }
         assertEquals("村史第一卷", founding.label)

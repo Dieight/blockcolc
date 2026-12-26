@@ -1724,4 +1724,394 @@ zdrcgubjo4的小喷泉：围绕中央水景展开的小型喷泉，池边构件�
 已返回整个聚落的总览|Returned to full settlement overview
 首次使用|Getting started
 首次使用可先创建大型任务或习惯任务；有旧记录时可直接恢复本地备份或登录云端账户。|Create a project or habit to begin, or restore a local backup or sign in to sync existing records.
+徽州雨巷|Huizhou Rain Lanes
+朱阙秋声|Vermilion Autumn Court
+莲灯水市|Lotus Lantern Canal
+钴蓝海阶|Cobalt Sea Steps
+琉彩商道|Glazed Silk Road
+赤日高原|Sunlit Highlands
+白石旧都|White-Stone Old Capital
+鲸骨海岬|Whalebone Headland
+郁金运河|Tulip Canal
+榛果小镇|Hazelnut Timber Town
+鸢尾王庭|Iris Royal Court
+黄铜制造局|Brass Foundry Works
+远方专列|Farbound Express
+不夜都会|Sleepless Metropolis
+日落公路|Sunset Highway
+清水与松|Concrete & Pines
+白帆未来港|White-Sail Future Port
+午夜星社|Midnight Star Society
+伞下微光|Cap-Shade Glow
+糖霜巴洛克|Frosting Baroque
+精灵树庭|Elven Tree Court
+地底晶脉|Subterranean Crystal Veins
+浮空工坊|Skycraft Atelier
+深海科考|Abyssal Research
+月面前哨|Lunar Outpost
+折纸动物馆|Origami Menagerie
+巨人文具铺|Giant's Stationery
+汽笛游园会|Steam-Whistle Fairground
+贝壳王国|Seashell Kingdom
+霓虹夜埠|Neon Nightport
+徽州雨巷·墨香印坊|Huizhou Rain Lanes · Inkwood Printshop
+层叠马头墙围着两层木窗，檐下晾着新刻的印版。|Stepped horse-head walls enclose two timber stories with freshly carved blocks drying beneath the eaves.
+徽州雨巷·听雨廊桥|Huizhou Rain Lanes · Rain-Listening Bridge
+双拱托起木廊，桥心的重檐亭正好能避雨。|Twin stone arches carry a covered timber walkway centered on a double-eaved shelter pavilion.
+徽州雨巷·半月茶庭|Huizhou Rain Lanes · Half-Moon Tea Court
+白墙开一扇月洞门，迎面是樱花和映着天光的小池。|A circular moon gate opens through white walls onto cherry blossoms and a sky-lit reflection pool.
+徽州雨巷·青砖书院|Huizhou Rain Lanes · Blue-Brick Academy
+四水归堂围出青石天井，马头墙下隐着两层藏书回廊。|A four-eave rain-well courtyard sits framed by whitewashed horse-head walls and two-story reading galleries.
+徽州雨巷·水榭戏台|Huizhou Rain Lanes · Waterside Opera Stage
+重檐戏台探出荷池，马头山墙映着水面灯影与雕栏。|A double-eaved Huizhou stage cantilevers over a lotus pool before stepped horse-head walls and carved rails.
+徽州雨巷·石狮水缸|Huizhou Rain Lanes · Stone Fire-Water Vat
+白墙黛瓦小照壁前立着盛满清水的青石缸，角上挂一盏暖灯。|A carved stone water vat stands before a miniature white-and-slate screen wall with a warm corner lantern.
+朱阙秋声·四时铜塔|Vermilion Autumn Court · Four-Seasons Copper Pagoda
+四重碧瓦逐层收束，檐角悬灯，塔刹穿起金盘。|Four tapering tiers of teal tiles hang corner lanterns beneath a gilded ringed finial.
+朱阙秋声·双鼓关|Vermilion Autumn Court · Twin-Drum Gatehouse
+两面大鼓守着石关，红木连廊横跨车马门。|Two great drums guard a stone pass spanned by a vermilion timber gallery above the carriage arch.
+朱阙秋声·朱门水殿|Vermilion Autumn Court · Vermilion Water Hall
+朱门立在水面，穿过木栈道能看见满架青瓦。|A crimson gate rises straight from the water, leading across a timber jetty toward a dark-tiled hall.
+朱阙秋声·观星铜阁|Vermilion Autumn Court · Bronze Stargaze Pavilion
+白石高台托起朱柱重檐，阁顶铜仪在秋色里静指星野。|A raised stone terrace bears vermilion colonnades and double upturned eaves beneath a gilded rooftop astrolabe.
+朱阙秋声·九曲听枫廊|Vermilion Autumn Court · Maple Winding Corridor
+朱红游廊在水面折出九曲，尽头的八角亭正对着满枝红枫。|A zigzag vermilion walkway turns across a pond toward an octagonal pavilion framed by autumn maples.
+朱阙秋声·红柱石灯|Vermilion Autumn Court · Vermilion Stone Lantern
+朱红木架护着青瓦小顶，檐下暖灯照亮雕石灯座。|A miniature crimson timber frame shields a carved stone palace lantern under a tiny teal eave.
+莲灯水市·椰叶双栈|Lotus Lantern Canal · Twin Coconut Stilt Houses
+高脚竹屋一高一低，共用一条收货的栈道。|Two staggered bamboo-and-timber stilt lodges share a single unloading jetty over the canal.
+莲灯水市·灯船果摊|Lotus Lantern Canal · Lantern Fruit Boat
+金边翘首的木船载满瓜果，条纹船篷下挂着成对灯笼。|A gilt-prowed wooden market boat piled with fruit hangs paired lanterns beneath its striped canopy.
+莲灯水市·金莲水塔|Lotus Lantern Canal · Golden Lotus Water Pagoda
+鎏金塔心从层层莲座升起，四盏石灯悬在水边。|A gilded spire rises from stepped lotus tiers while four stone lamps hover beside the water.
+莲灯水市·织锦浮坊|Lotus Lantern Canal · Floating Silk Loom House
+临水高脚木坊挂满彩色织锦，长尾小船停在晒布栈道旁。|A stilted waterside workshop hangs colorful dyed silk banners above its drying jetty and moored skiff.
+莲灯水市·双檐河庙|Lotus Lantern Canal · Double-Eave River Shrine
+双层金边翘檐映在水面，莲座香台前泊着点亮河灯的木舟。|Twin gilt-trimmed upturned roofs reflect in the canal before an incense altar and a glowing lantern skiff.
+莲灯水市·荷灯小舟|Lotus Lantern Canal · Lotus Lantern Skiff
+碧水托起一叶翘首木舟，船心盛放着发亮的金色莲花灯。|A tiny turquoise pool cradles an upturned wooden skiff carrying a luminous golden lotus lamp.
+钴蓝海阶·蔚蓝圆顶|Cobalt Sea Steps · Azure Cliff Domes
+石阶从蔚蓝水岸拾级而上，三座圆顶在崖顶错落相望。|Whitewashed steps climb from the sea to three staggered cobalt domes overlooking the cliff edge.
+钴蓝海阶·六叶风磨|Cobalt Sea Steps · Six-Blade Windmill
+六张米色帆围着木轴，旁边是覆满花枝的拱顶磨坊。|Six cream cloth sails circle a wooden hub beside a flower-draped vaulted island mill.
+钴蓝海阶·阶上泳池|Cobalt Sea Steps · Terraced Cliff Pool
+白屋沿海崖叠起，屋顶泳池与海水连成四层蓝。|White houses step up the coastal cliff until the rooftop pool merges with the sea in four tiers of blue.
+钴蓝海阶·海岬小灯屋|Cobalt Sea Steps · Cape Beacon House
+白墙圆塔守着崖下船洞，蓝顶凉棚替海风留下一桌茶座。|A whitewashed cylindrical beacon guards a sea-level boat cave beside a blue-shaded terrace cafe.
+钴蓝海阶·蓝门钟亭|Cobalt Sea Steps · Cobalt Bell Wall
+三孔白石钟墙立在海阶尽头，蓝拱礼堂边攀着玫红花架。|A triple-arched whitewashed belfry crowns the sea stairs beside a cobalt chapel and bougainvillea trellis.
+钴蓝海阶·蓝陶花架|Cobalt Sea Steps · Cobalt Amphora Trellis
+白灰矮墙拱洞前摆着钴蓝大陶罐，花架上爬满玫红三角梅。|A vivid cobalt amphora sits before a miniature whitewashed arch draped in magenta bougainvillea.
+琉彩商道·孔雀穹门|Glazed Silk Road · Peacock Dome Gate
+蓝绿穹顶和金线尖拱相互映衬，门前水渠通向两座细塔。|A turquoise dome and gold-lined pointed arch mirror in a canal leading to twin slender minarets.
+琉彩商道·水镜驿院|Glazed Silk Road · Mirror-Pool Caravanserai
+四个圆顶客房排在拱廊后，中央喷泉夹在两株椰树之间。|Four domed guest chambers line an arcaded courtyard centered on a fountain between two palms.
+琉彩商道·香料篷市|Glazed Silk Road · Spice Awning Market
+染成茜红、孔蓝与橘黄的布篷垂在盛满香料的木桶上。|Crimson, peacock-blue, and saffron cloth awnings shade rows of wooden spice barrels.
+琉彩商道·琉璃钟塔|Glazed Silk Road · Glazed Caravan Clocktower
+八角商道钟塔跨在驼队拱门上，青绿釉带在日光下泛着金边。|An octagonal sandstone clocktower straddles a vaulted camel gate in bands of turquoise glaze and gold.
+琉彩商道·星纹茶楼|Glazed Silk Road · Star-Tile Teahouse
+马蹄石拱围起孔雀蓝花砖，二层茶座俯瞰庭中水渠与椰影。|Horseshoe sandstone arches frame turquoise tilework beneath an upper tea terrace overlooking palms and a water rill.
+琉彩商道·孔雀水盆|Glazed Silk Road · Peacock Fountain Basin
+青绿与金线釉砖围出八角小喷泉，清泉从砂岩泉心汩汩涌出。|Turquoise and gold tiles rim an octagonal desert fountain bubbling from a carved sandstone spout.
+赤日高原·太阳祭台|Sunlit Highlands · Sun Altar
+彩带嵌进层层石台，朝阳从门楣后的金盘升起。|Woven color bands inlay tiered stone platforms where a golden sun disc rises behind the lintel.
+赤日高原·峡谷织桥|Sunlit Highlands · Canyon Woven Bridge
+两端岩台拉起一弯木桥，桥下缀着三色织穗。|Two cliff piers suspend a curved timber span fringed below with tricolor woven tassels.
+赤日高原·织毯人家|Sunlit Highlands · Rug-Weaver's Home
+彩陶土屋沿坡散开，门前摊着刚下织机的斜纹地毯。|Painted terracotta adobe rooms step along the slope with freshly woven twill rugs laid by the door.
+赤日高原·风笛石塔|Sunlit Highlands · Highland Wind-Flute Tower
+锥形赤石塔身开出细长风槽，高处悬着日轮铜饰与彩条挑台。|A tapered red-stone watchtower with narrow wind slits lifts a golden sun crest above a draped timber balcony.
+赤日高原·赤岩梯田仓|Sunlit Highlands · Redrock Terrace Granary
+赤砂岩梯田绕着土坯谷仓逐层抬升，彩布棚下晾着新收的高原谷穗。|Stepped red-sandstone crop terraces climb around an adobe grain storehouse shaded by a bright woven awning.
+赤日高原·日纹织架|Sunlit Highlands · Sun-Pattern Loom
+砂岩小台立着木质织布架，上面绷着一幅红金青彩条挂毯。|An upright timber weaving frame on sandstone displays a vibrant red, gold, and turquoise tapestry.
+白石旧都·日轮柱殿|White-Stone Old Capital · Sundial Colonnade Temple
+白石柱列托着浅赭坡顶，三角山墙下嵌一枚日轮。|White stone columns support a warm ochre pediment inset with a sculpted solar disc.
+白石旧都·双层引水渠|White-Stone Old Capital · Double-Tier Aqueduct
+大小两重拱券跨过河谷，顶部水槽把清水引往城中。|Two tiers of stone arches stride across a valley carrying a fresh-water channel along the crown.
+白石旧都·回声剧场|White-Stone Old Capital · Echo Amphitheatre
+半圆形阶梯抱住红石舞台，观众席尽头环着一道拱廊。|Semicircular marble tiers embrace a red-stone stage rimmed at the top by a curved arcade.
+白石旧都·月桂浴堂|White-Stone Old Capital · Laurel Thermae
+白石柱廊环抱一池碧水，三跨拱顶采光窗把天光落进浴厅。|A white-stone colonnade encircles a glowing turquoise bath pool beneath three vaulted clerestory halls.
+白石旧都·凯旋石门|White-Stone Old Capital · Marble Triumphal Arch
+三拱白石凯旋门横跨大道，檐顶金桂雕饰迎着旧都长街。|A monumental triple-bay white-stone arch spans the forum road beneath a gilded rooftop wreath crest.
+白石旧都·白石日晷|White-Stone Old Capital · White-Stone Sundial
+槽纹白石柱托起斜指晴空的金色晷针，石座刻着四方刻度。|A fluted marble column raises an angled gilded bronze gnomon above a carved compass plinth.
+鲸骨海岬·龙首长厅|Whalebone Headland · Dragon-Prow Longhall
+盾牌列在长厅外墙，双龙从覆着青瓦的屋脊两端探头。|Round shields line the timber walls while twin carved dragons peer from both ends of the dark-tiled ridge.
+鲸骨海岬·绯帆远航|Whalebone Headland · Crimson-Sail Longship
+红白风帆鼓了起来，船舷两侧的圆盾沿着龙骨一字排开。|A billowing red-and-white sail crowns a dragon-prowed hull lined along both gunwales with round shields.
+鲸骨海岬·极昼烽屋|Whalebone Headland · Midnight-Sun Beacon House
+四角燃着火盆，重叠的深色木檐一直收至屋顶的灯芯。|Four corner braziers burn beneath stacked dark-timber eaves tapering to a glowing rooftop lantern core.
+鲸骨海岬·峡湾熏鱼坊|Whalebone Headland · Fjord Smokehouse
+陡峭木檐压着石基熏房，高烟囱吐着暖意，码头木架晾满海鱼。|Steep slate-and-turf eaves cap a stone curing lodge with a tall hearth chimney and dockside drying racks.
+鲸骨海岬·鲸骨船坞|Whalebone Headland · Whalebone Boathouse
+洁白鲸肋拱撑起深木船坞，滑道直通寒海，壁上悬着红白圆盾。|Curving ivory whale-rib trusses arch over a dark-timber slipway hung with red-and-white shields.
+鲸骨海岬·符文火盆|Whalebone Headland · Runic Brazier Stone
+苔石符文立碑旁架起黑铁暖炉，橘红炉火在海风里静静跳动。|A mossy carved rune monolith stands beside an iron-cradled Nordic warming brazier.
+郁金运河·三色山墙|Tulip Canal · Tri-Color Canal Gables
+窄面砖楼沿运河并肩而立，白色阶梯山墙探出吊货横梁。|Narrow brick townhouses stand shoulder-to-shoulder along the canal with stepped white gables and hoist beams.
+郁金运河·郁金风车|Tulip Canal · Tulip Windmill
+斜张的四叶风车迎着花田，腰际一圈木栈台可供眺望。|Four tilted wooden sails face the flower beds above a waist-high timber viewing gallery.
+郁金运河·球根温室|Tulip Canal · Bulb Conservatory
+三跨玻璃拱顶连成花房，铜绿肋架间种着成排花苗。|Three vaulted glass bays join beneath verdigris ribs sheltering neat rows of blooming bulbs.
+郁金运河·奶酪秤房|Tulip Canal · Cheese Weigh-House
+红砖山墙下是敞开的石拱秤厅，金黄圆奶酪整排堆在运河石阶旁。|A stepped brick gable overhangs an open arched arcade stacked with golden cheese wheels beside the quay.
+郁金运河·吊桥花市|Tulip Canal · Drawbridge Flower Market
+白色木吊桥高高架过运河，桥头彩篷花摊摆满各色郁金香。|A tall white wooden Dutch bascule bridge spans the brick canal beside awning-shaded tulip stalls.
+郁金运河·郁金花车|Tulip Canal · Tulip Handcart
+双轮木花车停在红砖路边，车斗里挤满红黄粉三色郁金香。|A two-wheeled wooden barrow parked on brick cobbles overflows with red, yellow, and pink tulips.
+榛果小镇·两顶旅店|Hazelnut Timber Town · Twin-Gable Inn
+高低山墙一红一青，外挑的客房替楼下的临街小酒馆遮雨。|Red and slate gables rise at staggered heights as cantilevered guest rooms shelter the street-level tavern.
+榛果小镇·河轮磨坊|Hazelnut Timber Town · River-Wheel Mill
+木水轮挂在砖瓦磨坊旁，八片水斗贴着溪面。|An eight-paddle wooden waterwheel turns beside a brick-and-timber mill dipping into the creek.
+榛果小镇·榛果报时楼|Hazelnut Timber Town · Hazelnut Clocktower
+深木交叉撑托起三层钟楼，金色轴心嵌在象牙色表面。|Cross-braced dark timber carries a three-story belfry with a gilded hand set against an ivory dial.
+榛果小镇·石炉面包坊|Hazelnut Timber Town · Stone-Oven Bakery
+半木结构角楼外砌着圆肚砖炉，烟囱冒暖，条纹檐下飘着麦香。|A rounded exterior brick oven and warm chimney bulge from a half-timbered corner bakery with a striped awning.
+榛果小镇·橡木邮驿|Hazelnut Timber Town · Oak Courier Post
+双坡深木山墙探出铁艺钟牌，门廊停着信车，二楼花台垂满绿藤。|Steep half-timbered gables extend a wrought-iron clock sign above a mail-cart porch and flower balcony.
+榛果小镇·榛果信箱|Hazelnut Timber Town · Hazelnut Postbox
+深木人字小檐护着乡村木信箱，柱侧挑着一盏暖灯和一盆蕨。|A tiny dark-timber gable shelters a rustic wooden postbox complete with a hanging lantern and fern.
+鸢尾王庭·鸢尾行宫|Iris Royal Court · Iris Chateau
+五顶蓝锥塔错落在浅色石墙之上，矢车菊铺满门前庭院。|Five royal-blue conical turrets rise over pale stone walls fronting a courtyard carpeted in cornflowers.
+鸢尾王庭·玫瑰花窗堂|Iris Royal Court · Rose-Window Cathedral
+铜色辐条把紫红圆窗分成八瓣，石质飞扶壁排在长厅两侧。|Copper mullions divide a crimson-violet rose window into eight petals flanked by stone flying buttresses.
+鸢尾王庭·四季迷园|Iris Royal Court · Four-Season Maze Garden
+双排树篱绕着池中石灯，穿过对称小径便是铜顶花房。|Double trimmed hedges wind around a pool lantern along symmetrical paths leading to a copper-domed conservatory.
+鸢尾王庭·蓝顶橘园|Iris Royal Court · Azure-Roof Orangery
+高挑拱窗将阳光迎进石廊，皇家蓝孟莎顶下排满盆栽橘树。|Tall arched windows flood a pale-stone hall beneath a royal-blue mansard roof lined with potted citrus trees.
+鸢尾王庭·天鹅喷泉亭|Iris Royal Court · Swan Fountain Belvedere
+八角蓝顶凉亭立于水池中央，白石天鹅与修剪树篱映着金尖。|An octagonal blue-domed pavilion stands in a circular basin guarded by sculpted white-stone swans and hedges.
+鸢尾王庭·鸢尾花坛|Iris Royal Court · Iris Parterre Urn
+修剪齐整的绿篱框住雕石花瓶，满丛蓝紫矢车菊向阳绽放。|Trimmed boxwood frames a carved pale-stone pedestal urn brimming with blue cornflowers.
+黄铜制造局·锯齿纺织厂|Brass Foundry Works · Sawtooth Textile Mill
+三跨锯齿顶朝同一侧采光，红砖烟囱上绕着白石箍。|Three north-light sawtooth roof bays align beside a tall red-brick smokestack banded in white stone.
+黄铜制造局·齿轮铸坊|Brass Foundry Works · Gear Foundry
+两枚裸露的大铜齿轮咬合在墙外，管线沿屋面折返。|Two oversized exposed copper gears mesh along the exterior wall while steam conduits double back over the roof.
+黄铜制造局·铜绿蓄水场|Brass Foundry Works · Verdigris Waterworks
+三只铜罐用折角管相连，检修梯沿罐壁爬到顶灯。|Three oxidized copper cisterns link via angled pipes with inspection ladders climbing to rooftop lamps.
+黄铜制造局·气压钟楼|Brass Foundry Works · Barometer Clocktower
+红砖铜管缠绕高耸气压表盘，铁艺栈梯沿锅炉房直上蒸汽穹顶。|Looping copper pipes wrap a brick tower crowned by a glowing brass pressure dial, iron gantry, and steam dome.
+黄铜制造局·蒸汽吊运栈|Brass Foundry Works · Steam-Crane Depot
+高大黄铜龙门吊跨过砖拱货栈，吊钩正稳稳悬起木箱与锅炉管件。|A towering brass traveling gantry crane straddles an arched brick freight hall while hoisting a timber crate.
+黄铜制造局·黄铜压力表|Brass Foundry Works · Brass Pressure Gauge
+铜管弯折连向石基阀门，高处的发光玻璃表盘正读着蒸汽气压。|Bent copper pipes rise from a deepslate valve plinth to a glowing circular glass-and-gold pressure dial.
+远方专列·南站候车厅|Farbound Express · South Station Concourse
+砖砌拱窗与铜顶钟楼俯对着双轨，站台雨棚透进一排灯光。|Brick arched windows and a copper-capped clocktower overlook twin tracks beside a glowing platform canopy.
+远方专列·黑金机车|Farbound Express · Black-Gold Steam Loco
+两支烟囱、铆铜锅炉与红色排障器拼成一台老蒸汽机车。|Twin stacks, a riveted copper boiler, and a crimson cowcatcher assemble into a classic steam locomotive.
+远方专列·红弧铁路桥|Farbound Express · Crimson-Arch Rail Bridge
+朱红钢梁从四个石墩上弯起，细长斜撑托住铁轨。|Vermilion steel arches spring from four stone piers with slender diagonal bracing supporting the tracks.
+远方专列·餐车休息亭|Farbound Express · Dining-Car Lounge
+墨绿镶金老餐车停靠石砌月台，暖黄车窗旁摆着露天咖啡座与站台钟。|A vintage deep-green and brass Pullman dining car rests beside a stone platform with warm windows and cafe seats.
+远方专列·信号扳道塔|Farbound Express · Signal Switch Tower
+红砖信号塔俯瞰双股铁轨，高空红白臂板正向来车打着通行灯号。|A red-brick and glazed interlocking tower overlooks twin tracks beside a tall red-and-white semaphore arm.
+远方专列·铁道信号灯|Farbound Express · Railway Semaphore Post
+黑白铁柱高高探出红金臂板，灯箱亮着准备发车的暖绿信号。|A striped black-and-white iron mast extends a red-and-gold signal blade above a glowing green lamp.
+不夜都会·流金影院|Sleepless Metropolis · Gilded Art-Deco Cinema
+扇形金饰从酒红灯箱上绽开，一条红毯把观众引向放映厅。|Fan-shaped gold ornament radiates above a burgundy marquee as a red carpet leads straight into the foyer.
+不夜都会·鎏金天际线|Sleepless Metropolis · Gilded Skyline Spire
+层层退台把蓝绿窗带收成一根金针，塔顶留着一盏夜灯。|Stepped setbacks gather teal window bands into a soaring golden needle crowned by a single night beacon.
+不夜都会·环波电台|Sleepless Metropolis · Ring-Wave Radio Hall
+三道环窗绕过转角，屋顶的桁架天线朝夜空伸展。|Three wraparound corner glass bands glow beneath a rooftop lattice broadcast mast reaching into the night.
+不夜都会·黄金穹顶银行|Sleepless Metropolis · Gilded-Dome Bank
+高耸金框拱门守着黑石柱廊，八瓣鎏金穹顶在都会夜色里熠熠生辉。|A towering gold-framed arch guards dark fluted pilasters beneath an illuminated eight-ribbed golden dome.
+不夜都会·爵士转角厅|Sleepless Metropolis · Jazz Corner Hall
+流线型弧角立面嵌着竖向金肋，挑出雨棚与蓝绿灯带点亮爵士夜色。|A streamlined curved facade ribbed in gold extends a glowing marquee and cyan glass bands beneath a sunburst crown.
+不夜都会·鎏金路灯钟|Sleepless Metropolis · Gilded Street Clock
+黑石金肋柱顶着四面老式街钟，钟顶明珠在夜色里泛着清光。|A fluted blackstone-and-gold Art Deco post holds a four-sided illuminated clock beneath a sea-lantern globe.
+日落公路·薄荷汽水馆|Sunset Highway · Mint Soda Diner
+薄荷色餐馆撑着红白雨篷，路旁的圆招牌比屋顶还高。|A pastel-mint roadside diner sports red-and-white awnings beside a circular sign taller than the roof.
+日落公路·赤线加油站|Sunset Highway · Redline Gas Station
+猩红大檐探向公路，四台白面油泵在檐下排开。|A sweeping crimson canopy juts toward the highway over four gleaming white roadside fuel pumps.
+日落公路·粉霞旅社|Sunset Highway · Pink-Sunset Motel
+两层粉墙客房面向小泳池，蓝绿色阳台绕到棕榈树下。|Two stories of flamingo-pink guest rooms face a turquoise pool beneath palm trees and teal balconies.
+日落公路·仙人掌修车铺|Sunset Highway · Cactus Auto Garage
+蝴蝶展翼屋顶罩住两座敞开修车间，屋顶巨型轮胎牌旁立着高大仙人掌。|A sweeping Googie butterfly roof covers twin service bays beneath a giant rooftop tire sign and desert cacti.
+日落公路·露天电影屏|Sunset Highway · Desert Drive-In Screen
+巨幅复古银幕面向沙地车位，霓虹招牌塔与红白小卖部亮起落日彩灯。|A giant angled retro projection screen glows above parked pastel convertibles, a marquee tower, and a snack stand.
+日落公路·霓虹路牌柱|Sunset Highway · Neon Route Signpost
+薄荷粉红复古路牌斜指公路远方，柱脚守着一株小小的沙漠仙人掌。|A cantilevered mint-and-pink retro highway arrow sign crowned with a golden star stands beside a little cactus.
+清水与松·溪上叠居|Concrete & Pines · Cantilevered Creek Villa
+白色楼板错层悬挑，脚下的溪流从石坎跌进前院。|Crisp white concrete slabs cantilever in staggered tiers above a creek tumbling over stone ledges into the yard.
+清水与松·层林图书馆|Concrete & Pines · Forest Terrace Library
+混凝土书廊在空中交叠，三棵树从屋顶阅览花园长出来。|Interlocking concrete reading galleries stack aloft as three trees grow right out of the rooftop gardens.
+清水与松·沙丘弧廊|Concrete & Pines · Dune Arch Gallery
+两道奶白色筒拱半埋在沙地里，深色落地窗映着小水池。|Twin cream barrel vaults sit half-nestled in pale sand as dark floor-to-ceiling glass mirrors a quiet pool.
+清水与松·光井美术馆|Concrete & Pines · Lightwell Art Gallery
+交错白灰体块切出锯齿天光井，凌空石梯跨过镜面水庭通往展厅。|Interlocking white-and-gray concrete blocks slice sawtooth skylights above a sunken reflecting pool and stair bridge.
+清水与松·松林茶室|Concrete & Pines · Pine & Concrete Teahouse
+大幅清水混凝土平顶凌空悬挑，落地窗外是白砾石枯山水与青松。|A sweeping exposed-concrete roof cantilevers over a glass tea room beside raked gravel, stepping stones, and pines.
+清水与松·清水石灯凳|Concrete & Pines · Concrete Lamp Bench
+悬挑清水长凳静靠浅灰石灯柱，一株小青松落在一旁砾石上。|A minimalist cantilevered concrete bench rests beside a slotted monolithic garden lantern and a tiny pine.
+白帆未来港·三帆音乐厅|White-Sail Future Port · Three-Sail Concert Hall
+三片白色风帆向海风弯折，青色幕墙从海面一直伸到帆尖。|Three white sculptural sails bend toward the sea breeze as cyan curtain glass climbs from the water to each tip.
+白帆未来港·倾斜琴桥|White-Sail Future Port · Tilted Harp Bridge
+单侧斜塔将五道琴弦拉过水面，冷光路灯勾出桥面。|A single leaning white pylon strings five glowing cable stays across the water along a lamp-lined deck.
+白帆未来港·双轨云庭|White-Sail Future Port · Twin-Rail Sky Court
+两座弧形塔楼在空中以环形花园相接，楼间留出透光的中庭。|Two curved white towers link high in the air with a ringed sky garden framing a luminous central atrium.
+白帆未来港·螺旋灯塔港|White-Sail Future Port · Helix Harbor Beacon
+两道纯白螺旋带绕着青光玻璃芯盘旋而上，栈桥尽头泊着未来感港灯。|Twin smooth-white helical ribbons twist around a glowing cyan glass core above a curved waterfront promenade.
+白帆未来港·浮翼渡轮站|White-Sail Future Port · Gull-Wing Ferry Terminal
+海鸥展翼般的白色弧顶悬于碧水之上，斜向青色幕墙迎向登船栈桥。|Sweeping white gull-wing vaults hover over harbor water with angled cyan glazing and lamp-lined boarding piers.
+白帆未来港·白帆风向标|White-Sail Future Port · White-Sail Wind Vane
+纯白与青色弧帆在发光水环上轻巧扭转，替港湾指示着海风方向。|Twisted white and cyan curved sails spin gracefully above a glowing waterfront ring plinth.
+午夜星社·弯月塔|Midnight Star Society · Crescent Wizard Tower
+歪歪的紫色尖帽擎着一弯金月，林下两盏蓝灯指向塔门。|A crooked purple steeple lifts a golden crescent moon while two blue forest lanterns guide visitors to the door.
+午夜星社·环星仪|Midnight Star Society · Armillary Sphere
+四道相互倾斜的铜环环绕金色星核，彩色行星镶在轨道上。|Four tilted copper orbits circle a glowing golden star core studded with colorful planetary globes.
+午夜星社·羽笔星册|Midnight Star Society · Quill Star Grimoire
+巨书摊开在木座上，红书签垂出纸沿，青色羽笔斜插在墨水瓶里。|A giant tome lies open on a timber stand with a crimson ribbon bookmark and a cyan quill resting in an inkwell.
+午夜星社·秘药温室阁|Midnight Star Society · Elixir Conservatory
+尖拱黑石肋架撑起深紫琉璃花房，月光花丛与铜釜在幽蓝星火中微亮。|Pointed blackstone-and-gold ribs frame deep-violet glass over moonflowers and a glowing bubbling cauldron altar.
+午夜星社·星镜观象台|Midnight Star Society · Star-Mirror Observatory
+紫黑穹顶沿中缝敞开，鎏金望远镜探向星幕，露台嵌着星芒铜纹。|A split violet-and-brass observatory dome opens to extend a gleaming telescope tube over a starry terrace.
+午夜星社·星象路灯|Midnight Star Society · Celestial Crescent Lamp
+微弯的黑铁铜柱挑起一弯金月，下方悬着泛着幽蓝星光的魂灯。|A crooked dark-iron and brass lamppost curves into a golden crescent moon cradling a blue soul lantern.
+伞下微光·红菇邮局|Cap-Shade Glow · Red-Cap Mushroom Post
+白斑落在酒红色伞盖上，石头小径从门口钻进苔丛。|Cream spots dot a wine-red toadstool cap while a stone path winds from its cozy timber doorway into moss.
+伞下微光·苔铃驿站|Cap-Shade Glow · Moss-Bell Waystation
+青绿菌伞垂下宽檐，蕨叶从水边一直长到驿站门口。|A broad mossy-green mushroom cap overhangs fern beds trailing from the creek straight to the station door.
+伞下微光·琥珀灯菇|Cap-Shade Glow · Amber Lamp Mushroom
+琥珀色巨伞下亮着一圈暖灯，低处的小菇也被照亮。|A ring of warm lanterns glows beneath a giant amber toadstool cap, lighting the tiny mushrooms clustered below.
+伞下微光·菌丝酿蜜坊|Cap-Shade Glow · Mycelium Meadery
+层叠金黄耳菌与宽檐巨伞罩住木桶工坊，铜锅与琥珀灯光藏在苔丛间。|Tiered shelf fungi and a spotted golden umbrella cap shelter copper brewing vats, honey barrels, and spore lamps.
+伞下微光·双伞茶菇屋|Cap-Shade Glow · Twin-Cap Tea House
+一高一矮两朵紫奶油色菌伞以木索桥相连，伞下暖灯映着苔石茶台。|Staggered lilac and cream mushroom houses link via a curved wooden footbridge above glowing moss tea benches.
+伞下微光·微光三菇簇|Cap-Shade Glow · Glowing Mushroom Trio
+三朵红斑、琥珀与发光小菇挤在苔藓土丘上，旁生一丛林蕨。|Three miniature spotted red, amber, and shroomlight mushrooms cluster on a mossy tuft beside a fern.
+糖霜巴洛克·莓粉烤坊|Frosting Baroque · Berry-Pink Bakery
+烤坊有浅粉色的拱廊，屋顶挤满了奶油和糖果。|Pastel pink arcades support a whimsical roof piled high with whipped cream frosting and colorful candies.
+糖霜巴洛克·奶油王堡|Frosting Baroque · Cream Royal Castle
+草莓色尖塔围着奶油城堡，玻璃窗下藏着宴会厅。|Strawberry-pink spires encircle a tiered whipped-cream palace hiding a glazed banquet hall inside.
+糖霜巴洛克·樱桃杯屋|Frosting Baroque · Cherry Cupcake House
+一颗樱桃落在糖霜中央，纸杯的褶边成了屋墙。|A bright red cherry crowns swirled frosting atop pleated paper-cup walls turned into a cozy home.
+糖霜巴洛克·马卡龙甜品塔|Frosting Baroque · Macaron Dessert Tower
+四层马卡龙色圆饼叠成奶油高塔，糖霜花边阳台绕着拱门甜品店。|Four pastel macarons stack with ruffled cream balconies and candy pillars above an arched patisserie.
+糖霜巴洛克·华夫钟楼亭|Frosting Baroque · Waffle Clock Pavilion
+格纹华夫饼墙面垂下粉白糖浆屋檐，甜筒尖顶下嵌着彩糖报时钟。|Checkered biscuit walls drip with pink-and-white glaze beneath a pastel candy clock and ice-cream cone spire.
+糖霜巴洛克·糖果旋转柱|Frosting Baroque · Candy-Swirl Streetlamp
+红白螺旋糖杖柱顶着奶油草莓纸杯灯，甜滋滋地亮在街角。|A red-and-white striped candy-cane post lifts a glowing cream-frosted strawberry cupcake lantern.
+精灵树庭·树心议厅|Elven Tree Court · Heart-Tree Council Hall
+树洞口通向议事厅，枝头亮着一串小灯。|A carved trunk doorway opens into an elven council chamber as strings of little lanterns glow in the boughs.
+精灵树庭·三枝客栈|Elven Tree Court · Three-Branch Elf Inn
+树干分出三枝，每枝都托着一间带阳台的客房。|A towering living trunk splits into three boughs, each cradling a timber guest room with its own balcony.
+精灵树庭·月台根桥|Elven Tree Court · Moon-Platform Root Bridge
+两棵古树的根须搭成一座桥，通往树冠上的小屋。|Intertwined ancient tree roots form an arched bridge climbing toward a sunlit cottage nestled in the canopy.
+精灵树庭·花冠观月亭|Elven Tree Court · Blossom Moon Gazebo
+盘旋木梯绕着古樱树干攀上枝桠，半空洁白圆亭在花冠间悬满星灯。|A spiral wooden stair wraps a blossoming cherry elder-tree up to a white lantern-lit circular pavilion.
+精灵树庭·藤瀑树书阁|Elven Tree Court · Vinefall Tree Archive
+两株古树间架起尖窗木书阁，花叶如瀑垂落到树根下的清泉拱洞。|An elevated lancet-windowed timber library spans twin ancient trunks above a spring grotto draped in blossoms.
+精灵树庭·树灵提灯柱|Elven Tree Court · Elven Lantern Bough
+生满青苔的橡木枝弯成柔美弧线，在花泉上方挑起一盏林间提灯。|A gracefully curving mossy oak branch arches over a floral stone spring to suspend a warm woodland lantern.
+地底晶脉·蓝晶议会|Subterranean Crystal Veins · Blue-Crystal Council
+石头议事厅围着蓝色天窗，晶簇从岩层里冒出头。|A stone council chamber rings a luminous blue skylight while towering crystal clusters erupt from the rock.
+地底晶脉·紫晶市集|Subterranean Crystal Veins · Amethyst Bazaar
+紫色晶柱立在摊位之间，头顶是透光的穹顶。|Glowing purple crystal spires rise between underground market stalls beneath a translucent vaulted dome.
+地底晶脉·地火疗院|Subterranean Crystal Veins · Magma-Vein Sanatorium
+橙红矿脉沿着疗养院的外墙延伸，照亮一排长窗。|Warm orange-gold mineral veins trace the outer walls of a cavern sanctuary, lighting a row of long windows.
+地底晶脉·晶簇锻炉坊|Subterranean Crystal Veins · Crystal Forge Hall
+青蓝巨晶从黑岩锻坊中破顶而出，黄铜风箱与熔金火槽照亮矿道。|A towering cyan crystal prism bursts through a deepslate-and-brass smithy lit by glowing forge troughs.
+地底晶脉·棱镜垂灯殿|Subterranean Crystal Veins · Prism Chandelier Vault
+交错紫青晶拱围成地下圣堂，中央垂落的发光棱镜映在镜石地面上。|Crossing violet and aqua crystal arches converge overhead to suspend a luminous faceted prism above mirror stone.
+地底晶脉·双色晶簇墩|Subterranean Crystal Veins · Twin-Crystal Geode
+深板岩矿石裂开一簇青蓝与玫紫水晶，在洞窟暗处自发微光。|Rough deepslate ore cracks open to sprout glowing diagonal shards of cyan and magenta crystal.
+浮空工坊·赤铜巡云艇|Skycraft Atelier · Copper Sky-Airship
+赤铜飞艇停在系泊架上，一排舷窗对着云层。|A riveted copper dirigible rests in its cloud-top mooring cradle with a row of portholes facing the open sky.
+浮空工坊·云务塔|Skycraft Atelier · Cloud-Control Tower
+齿轮状观景台围着圆塔，顶层玻璃舱负责引航。|A gear-toothed observation deck rings a cylindrical tower topped by a glazed airship-guidance cabin.
+浮空工坊·双囊栈桥|Skycraft Atelier · Twin-Balloon Sky Dock
+双气囊之间架着一座玻璃舱，木桁架连到候船楼。|A glazed gondola hangs between twin lifting envelopes linked by timber trusses to the waiting terminal.
+浮空工坊·螺旋桨灯塔|Skycraft Atelier · Propeller Sky Beacon
+赤铜流线塔身托起巨型四叶木旋翼，玻璃航标球在云台之上闪着暖光。|An aerodynamic copper beacon tower lifts a glowing glass navigation globe beneath a huge four-blade wood rotor.
+浮空工坊·风帆浮艇坞|Skycraft Atelier · Sky-Skiff Shipyard
+云朵船台托着展翼赤铜飞艇，黄铜吊臂与木桁架环绕整座空中船坞。|A cloud-ringed timber drydock and brass derrick crane cradle a winged copper sky-skiff with canvas sails.
+浮空工坊·迷你热气球|Skycraft Atelier · Mini Hot-Air Balloon
+橘白条纹小气球用四根细索系在铜木吊篮上，正微微浮离地台。|A striped orange-and-ivory miniature balloon hovers tethered by four stays above a brass-and-wood basket.
+深海科考·蓝鲸潜艇|Abyssal Research · Blue-Whale Submarine
+蓝鲸号靠在海床支架上，前舱开了一面弧形观察窗。|A streamlined deep-sea sub rests on seabed supports with a wide curved observation window at its bow.
+深海科考·海沟观测站|Abyssal Research · Trench Observatory
+短廊把四座透明观测舱连到中央气闸。|Short pressurized corridors join four transparent deep-sea observation domes to a central airlock.
+深海科考·螺潮实验舱|Abyssal Research · Nautilus Lab Pod
+观察廊沿螺壳弯曲，在尾部绕出一圈推进器。|A curved observation gallery follows a spiral shell form, coiling into a ring of thrusters at the stern.
+深海科考·深潜机械坞|Abyssal Research · Bathysphere Dock
+明黄深潜球悬在海底龙门架间，独眼观察窗与机械臂正准备下潜科考。|An underwater gantry bay frames a canary-yellow spherical bathysphere with a glowing viewport and grabber arms.
+深海科考·水母生态穹|Abyssal Research · Jellyfish Biodome
+透明深海生态穹顶立在礁石支架上，中央发光水母在蓝水柱中轻盈舒展。|Four hydro-legs elevate a clear glass ocean biodome housing a luminous jellyfish suspended in a blue water column.
+深海科考·深海声呐浮标|Abyssal Research · Abyssal Sonar Buoy
+明黄青铜浮标立在珊瑚礁盘上，发光声呐窗正朝深海发射微光。|A yellow-and-teal pressurized research buoy flashes a glowing cyan sonar core above a tiny coral seabed.
+月面前哨·银环温室|Lunar Outpost · Silver-Ring Greenhouse
+银白色舱体环抱玻璃温室，一条坡道通往月面。|A sleek silver pressurized habitat ring embraces a glass botanical dome linked by a ramp to the lunar dust.
+月面前哨·静海着陆舱|Lunar Outpost · Tranquillity Lander
+四足着陆架下立着挡尘墙，舱内还亮着返航灯。|Four landing struts stand inside a blast shield while warm return beacons stay lit inside the ascent cabin.
+月面前哨·陨坑天线站|Lunar Outpost · Crater Antenna Station
+天线盘朝向月夜，居住舱就藏在半圈陨坑里。|A sweeping dish antenna aims into the lunar night above living modules tucked inside a half-crater rim.
+月面前哨·月面漫游库|Lunar Outpost · Lunar Rover Hangar
+银白弧顶充气车库敞开气闸门，六轮金白漫游车正顺着坡道驶向月面。|An arched silver inflatable hangar opens its airlock as a six-wheeled white-and-gold rover rolls down the ramp.
+月面前哨·双穹科学塔|Lunar Outpost · Twin-Dome Lunar Tower
+上下两座银白生态穹顶由升降桁架相连，双翼深蓝太阳帆迎着月光展开。|An exterior lift truss links a lower lab pod to a geodesic star-deck flanked by twin blue solar wings.
+月面前哨·月面信标车|Lunar Outpost · Mini Lunar Probe
+银白四轮小探测车停在月尘坡上，斜张深蓝太阳翼与信号天线。|A compact four-wheeled white-and-gold lunar rover parks on pale dust with an angled blue solar wing and mast.
+折纸动物馆·纸鹤旅舍|Origami Menagerie · Origami Crane Lodge
+纸鹤把翅膀折成屋顶，一排小窗沿着折痕展开。|Folded paper wings form a crisp faceted roof while neat rows of little windows follow every crease.
+折纸动物馆·赤狐书屋|Origami Menagerie · Red-Fox Bookshop
+两只尖耳立在屋脊上，狐狸尾巴顺势搭成挑檐。|Two pointed folded ears perch atop the roof ridge while a curled origami fox tail extends into an awning.
+折纸动物馆·青鸮藏书阁|Origami Menagerie · Owl Library
+猫头鹰的两只圆眼是阁楼的窗，翅膀撑起门廊。|Two huge round owl eyes open as loft windows while folded blue paper wings shelter the front porch.
+折纸动物馆·翠蛙水亭|Origami Menagerie · Origami Frog Pavilion
+棱角分明的折纸青蛙蹲在荷叶水台上，金白双目天窗照亮蛙口拱门。|A faceted emerald paper frog perches on a folded lily pad with golden skylight eyes above an arched mouth entry.
+折纸动物馆·白兔花茶馆|Origami Menagerie · Origami Rabbit Teahouse
+洁白折纸长耳高高立在屋顶露台两侧，粉红鼻尖与蓬尾拼出温柔茶馆。|Tall white-and-pink folded rabbit ears frame a rooftop tea deck above a blush nose balcony and fluffy tail annex.
+折纸动物馆·折纸千纸鹤|Origami Menagerie · Origami Paper Crane
+洁白折纸千纸鹤在深灰展台上展开双翼，金边尾羽轻巧翘起。|A crisp folded white-and-gold paper crane spreads its wings atop a miniature dark-slate museum pedestal.
+巨人文具铺·铅笔公寓|Giant's Stationery · Pencil Apartments
+一支削好的铅笔立在街角，每一圈窗后都是公寓。|A giant sharpened wooden pencil stands on the corner with cozy apartment windows wrapping every band.
+巨人文具铺·翻页图书馆|Giant's Stationery · Open-Book Library
+两页厚书摊成弧形屋顶，一道红色书签垂在阅览室门前。|Two thick open pages curve into a vaulted roof while a crimson ribbon bookmark drapes before the reading hall.
+巨人文具铺·墨水邮局|Giant's Stationery · Inkwell Post Office
+鼓起的墨水瓶里藏着邮局，长羽笔停在收信处。|A plump glass-and-slate inkwell houses a neighborhood post office topped by a giant leaning feather quill.
+巨人文具铺·卷笔刀工坊|Giant's Stationery · Pencil-Sharpener Workshop
+黄铜青釉卷笔刀化身手工工坊，卷曲木屑彩带顺着门廊铺成遮阳檐。|A giant brass-and-teal desk sharpener becomes a craft studio draped in curled wooden pencil-shaving awnings.
+巨人文具铺·胶带唱片屋|Giant's Stationery · Tape-Dispenser Cafe
+朱红胶带座裹着巨大透光胶卷中庭，拉出的胶带长弧化作街角雨棚。|A crimson tape dispenser wraps a giant translucent roll skylight whose pulled strip arcs out into a cafe canopy.
+巨人文具铺·巨型橡皮印章|Giant's Stationery · Giant Rubber Stamp
+车圆深木手柄的橡皮印章斜靠在朱红印泥盒旁，像刚盖完邮戳。|A turned dark-wood handle desk stamp rests beside an open crimson inkpad on a warm birch coaster.
+汽笛游园会·旋转木马|Steam-Whistle Fairground · Fairground Carousel
+红白条纹棚下摆着木马和彩灯，售票亭就在入口。|Carved horses and festive lights circle under a red-and-white striped canopy right beside a corner ticket booth.
+汽笛游园会·月轮乐园|Steam-Whistle Fairground · Ferris-Wheel Park
+一圈彩色座舱围着轮轴，最高处能望见整座乐园。|A ring of colorful gondolas orbits a glowing hub rising high enough to survey the entire fairground.
+汽笛游园会·云车站|Steam-Whistle Fairground · Cloud Coaster Station
+木轨绕过汽笛塔，黄色座车在起伏的轨道下排成一列。|Wooden tracks loop past a steam-whistle tower as yellow coaster cars queue beneath undulating rails.
+汽笛游园会·热气球飞椅塔|Steam-Whistle Fairground · Balloon Swing Tower
+红白格纹热气球顶托起高耸飞椅柱，八只彩色吊椅绕着售票圆台飞旋。|A checkered hot-air balloon canopy tops a fluted carnival column suspending eight colorful swing chairs aloft.
+汽笛游园会·魔术马戏帐|Steam-Whistle Fairground · Big-Top Circus Tent
+红白条纹大帐撑起金色旗杆，拱形舞台门头与爆米花亭点亮游园夜晚。|A scalloped red-and-ivory circus tent raises twin pennant spires above a gilded marquee arch and popcorn stand.
+汽笛游园会·游园爆米花车|Steam-Whistle Fairground · Fairground Popcorn Cart
+红白条纹棚下的玻璃小推车盛满金黄爆米花，车轮静停在石板路边。|A red-and-white awning shades a glass-walled carnival pushcart overflowing with warm golden popcorn.
+贝壳王国·珍珠双瓣宫|Seashell Kingdom · Pearl Bivalve Palace
+两片贝壳张开成扇形宫顶，中央藏着珍珠厅。|Two giant scalloped shells open into fan-shaped palace vaults sheltering a luminous pearl hall at center.
+贝壳王国·珊瑚议庭|Seashell Kingdom · Coral Council
+红珊瑚在窗前分叉，围住一座八角大厅。|Branching red coral frames the tall windows surrounding an octagonal coastal council pavilion.
+贝壳王国·螺号灯塔|Seashell Kingdom · Conch Lighthouse
+红白相间的螺旋塔一直绕到顶层灯室。|A red-and-white spiral conch tower winds steadily upward to a glowing glass lantern chamber.
+贝壳王国·海葵玻璃殿|Seashell Kingdom · Anemone Glass Hall
+粉橘海葵触手环绕玻璃海殿向上舒展，指尖捧着发亮的海灯明珠。|Curving pink and coral sea-anemone tentacles rise around an aqua glass dome holding glowing pearl orbs aloft.
+贝壳王国·海星音乐台|Seashell Kingdom · Starfish Bandstand
+五角珊瑚海星平铺在碧蓝潮池上，中央珍珠贝壳音棚迎向海风回响。|A five-pointed coral starfish plaza floats in a tide pool around a fluted mother-of-pearl acoustic shell stage.
+贝壳王国·珍珠贝灯座|Seashell Kingdom · Pearl Shell Lamp
+微张的粉白扇贝壳躺在细沙潮边，壳心捧着一颗发亮的大海珠。|A gently opened blush-and-ivory bivalve shell cradles a luminous sea-lantern pearl on a sandy rim.
+霓虹夜埠·雨幕大厦|Neon Nightport · Rain-Curtain Tower
+紫蓝色塔楼错层挑出，霓虹招牌照亮街角。|Violet-and-blue tiered slabs cantilever above a rain-slicked street corner lit by vivid pixel neon signs.
+霓虹夜埠·夜航面馆|Neon Nightport · Night-Noodle Shop
+面馆藏在青紫色挑檐下，屋顶灯笼照着归路。|A late-night noodle shop glows beneath stacked teal-and-violet eaves topped with guiding rooftop lanterns.
+霓虹夜埠·回路车站|Neon Nightport · Loop-Rail Station
+环形轨道从候车厅上方穿过，小列车正要进站。|An elevated glowing ring track loops straight over the glass concourse as a sleek train glides in.
+霓虹夜埠·霓虹唱片楼|Neon Nightport · Neon Vinyl Arcade
+黑石街角楼悬着巨幅品红黑胶霓虹牌，外挂铁梯与青蓝灯箱照亮雨夜。|A dark corner tower hangs a giant glowing magenta-and-cyan vinyl-disc sign beside iron fire escapes and neon boxes.
+霓虹夜埠·雨巷天桥市|Neon Nightport · Skybridge Night Market
+两座黑石窄楼间架起青光玻璃天桥，楼下窄巷挤满暖灯食摊与霓虹竖牌。|A glowing cyan glass skybridge links twin narrow blackstone towers over a bustling alley of warm food stalls.
+霓虹夜埠·霓虹贩卖机|Neon Nightport · Neon Vending Machine
+黑石窄机顶着青粉霓虹招牌，雨棚下透出整排彩色饮品橱窗光。|A sleek dark street vending machine glows with a cyan-and-magenta neon header and colorful drink display.
 `.trim().split('\n').map(line=>{const at=line.indexOf('|');return [decode(line.slice(0,at)),decode(line.slice(at+1))];}));

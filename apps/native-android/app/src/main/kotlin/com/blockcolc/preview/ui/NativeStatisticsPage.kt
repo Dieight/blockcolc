@@ -252,8 +252,8 @@ import java.time.LocalDate
         }
     }
 
-    // Redesigned Gallery Achievements Sheet
-    NativeSheet(Unit.takeIf{achievementsOpen},{ui.text("成就与书房陈设")},{achievementsOpen=false},initiallyExpanded=true,contentSpacing=0.dp){
+    // Editorial Full-Screen Achievements & Study Furnishings Page
+    NativeSubPage(Unit.takeIf{achievementsOpen},{ui.text("成就与书房陈设")},{achievementsOpen=false},contentSpacing=0.dp){
         var filter by rememberSaveable{mutableStateOf("all")}
         val unlockedCount=workspace.achievements.count{it.unlocked}
         val totalCount=workspace.achievements.size

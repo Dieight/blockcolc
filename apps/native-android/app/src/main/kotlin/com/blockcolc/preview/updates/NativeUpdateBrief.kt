@@ -13,22 +13,17 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.15", 162),
+    BriefBuild("3.3.0-beta.16", 163),
     listOf(
         BriefItem(
-            BriefKind.EXPERIENCE_FIX,
-            BriefCopy("多设备同步与计时修复", "修复多设备彻底删除建筑的同步冲突，计时页时钟完整展示不再遮挡秒数，并修复雪天闪退。"),
-            BriefCopy("Sync and timer fixes", "Fixed shared-focus monument deletion conflicts, unobstructed timer seconds, and winter snow launch crash."),
+            BriefKind.NEW,
+            BriefCopy("远行图志全套蓝图", "新增三十套原创建筑主题，每套含五座建筑与一款每日奖励小饰。"),
+            BriefCopy("Traveller's Atlas 30 themes", "Added 30 original building themes with 5 buildings and 1 daily reward ornament each."),
         ),
         BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("全套节日像素画与弹窗", "重绘全部节日像素画并按节日配色，升级全局二级弹窗与好友页面卡片质感，视觉更统一。"),
-            BriefCopy("Holiday art and sheets", "Redrew all holiday pixel icons with festive accents and unified secondary sheets and friend cards."),
-        ),
-        BriefItem(
-            BriefKind.NEW,
-            BriefCopy("好友热力图单日查看", "好友历史热力图支持点击任意日期或左右步进，直接查看每一天的具体专注时长。"),
-            BriefCopy("Friend daily heatmap", "Tap any day or step through dates on a friend's heatmap to inspect their exact daily focus duration."),
+            BriefCopy("全屏二级页与极简弹窗", "好友、同步、成就、蓝图库与规划等二级页升级为全屏阅读页，弹窗更简洁。"),
+            BriefCopy("Full-screen pages and clean sheets", "Upgraded 9 secondary views including Friends, Sync, Achievements, Blueprints, and Planner to full-screen pages."),
         ),
     ),
 )

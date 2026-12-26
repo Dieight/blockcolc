@@ -78,8 +78,8 @@ internal data class NewBuildingSite(val blueprint:String,val habit:Boolean,val p
 ) {
     val ui=LocalNativeUi.current
     val save=rememberNativeRequest(s,onClose)
-    NativeSheet(Unit.takeIf { open }, { ui.text(if(creating==null)"聚落规划" else "建筑选址") },
-        onClose,dismissible=!save.busy,initiallyExpanded=true,onHidden=save::clearError) {
+    NativeSubPage(Unit.takeIf { open }, { ui.text(if(creating==null)"聚落规划" else "建筑选址") },
+        onClose,dismissible=!save.busy,onHidden=save::clearError,contentSpacing=12.dp) {
         WithSettlement(s,false) { book ->
             val extra=remember(creating,book) { creating?.let {
                 HistoryPlot(it.previous?.let { id -> book.pending[id] } ?: book.nextIndex,"","",if(it.habit)"habit" else "finite",it.blueprint,book.today,emptyList())

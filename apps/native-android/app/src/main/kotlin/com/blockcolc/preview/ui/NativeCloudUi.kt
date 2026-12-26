@@ -176,30 +176,14 @@ import org.json.JSONObject
     val colors = MaterialTheme.colorScheme
     val progress = controller.displayedProgress()
     val choosing = view.choiceRequired && (view.working(CloudAction.USE_CLOUD) || view.working(CloudAction.REPLACE_CLOUD))
-    val initial = username.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "B"
-    NativeSheetCard(
-        modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
-        accentBorder = view.error == null,
-        accentColor = if (view.error != null) colors.error else colors.primary,
-        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        contentSpacing = 10.dp,
-    ) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .background(colors.primary.copy(alpha = 0.12f))
-                    .border(1.dp, colors.primary.copy(alpha = 0.48f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(initial, style = MaterialTheme.typography.titleMedium, color = colors.primary)
-            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(username, style = MaterialTheme.typography.titleMedium, color = colors.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(username, style = MaterialTheme.typography.titleLarge, color = colors.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (progress == null) CloudWorkspaceFeedback(view)
             }
             FormalTextAction(
@@ -212,6 +196,7 @@ import org.json.JSONObject
         }
         if (!choosing) progress?.let { NativeCloudProgress(it) }
     }
+    NativeSeparator()
 }
 
 @Composable private fun CloudWorkspaceFeedback(view:CloudView){
@@ -266,7 +251,7 @@ import org.json.JSONObject
     val context=LocalContext.current
     val uri=LocalUriHandler.current
     val heading=cloudText("云服务条款与隐私说明","Cloud terms & privacy")
-    NativeSheet(Unit.takeIf{open},{heading},onClose,initiallyExpanded=true){
+    NativeSubPage(Unit.takeIf{open},{heading},onClose,contentSpacing=12.dp){
         val file=if(english)"en" else "zh-CN"
         var parts by remember(context,file){mutableStateOf<List<String>?>(null)}
         LaunchedEffect(context,file){
@@ -341,9 +326,8 @@ import org.json.JSONObject
     var passwordOpen by remember{mutableStateOf(false)}
     var passwordPending by remember{mutableStateOf(false)}
     var policyOpen by rememberSaveable{mutableStateOf(false)}
-    NativeSheet(Unit.takeIf{accountOpen},{tr("账户与云同步","Account & cloud")},onCloseAccount,
-        initiallyExpanded=true,
-        contentSpacing=if(view.account==null)12.dp else 0.dp){
+    NativeSubPage(Unit.takeIf{accountOpen},{tr("账户与云同步","Account & cloud")},onCloseAccount,
+        contentSpacing=if(view.account==null)14.dp else 0.dp){
         if(view.account==null){
             if(view.revocationUnconfirmed) NativeSheetCallout(
                 tr("已退出本机并停止同步。服务器未确认撤销会话；你可以在其他已登录设备上撤销此设备。","Signed out on this device and sync has stopped. The server did not confirm revocation; you can revoke this device from another signed-in device."),
@@ -355,7 +339,7 @@ import org.json.JSONObject
                 accent=true,
             )
             NativeSegments(listOf("login" to tr("登录","Sign in"),"register" to tr("注册","Register")),if(registration)"register"else"login",{registration=it=="register"},!view.busy)
-            NativeSheetCard(padding=PaddingValues(horizontal=14.dp,vertical=10.dp),contentSpacing=6.dp){
+            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 CloudField(tr("用户名","Username"),username,{username=it})
                 CloudField(tr("密码（至少 10 位）","Password (at least 10 characters)"),password,{password=it},true)
             }
@@ -440,14 +424,7 @@ import org.json.JSONObject
                         ) {
                             Text(device.optString("name"), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                             if (device.optBoolean("current")) {
-                                Box(
-                                    Modifier
-                                        .background(colors.primary.copy(alpha = 0.10f))
-                                        .border(1.dp, colors.primary.copy(alpha = 0.40f))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                                ) {
-                                    Text(tr("本机", "This device"), style = MaterialTheme.typography.labelSmall, color = colors.primary)
-                                }
+                                Text(tr("本机", "This device"), style = MaterialTheme.typography.labelSmall, color = colors.primary)
                             } else {
                                 NativeIconAction(tr("移除设备", "Revoke device"), "close", { controller.revokeDevice(device.getString("id")) }, enabled = !view.busy)
                             }
@@ -486,14 +463,7 @@ import org.json.JSONObject
                             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             Text(device.optString("name"),Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge)
                             if(device.optBoolean("current")){
-                                Box(
-                                    Modifier
-                                        .background(colors.primary.copy(alpha = 0.10f))
-                                        .border(1.dp, colors.primary.copy(alpha = 0.40f))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                                ) {
-                                    Text(tr("本机","This device"),style=MaterialTheme.typography.labelSmall,color=colors.primary)
-                                }
+                                Text(tr("本机","This device"),style=MaterialTheme.typography.labelSmall,color=colors.primary)
                             } else NativeIconAction(tr("移除设备","Revoke device"),"close",{controller.revokeDevice(device.getString("id"))},enabled=!view.busy)
                         }
                     }
@@ -560,7 +530,7 @@ import org.json.JSONObject
         if(saved)Text(tr("密码已更新。","Password updated."),style=MaterialTheme.typography.bodySmall)
         CloudError(passwordError)
     }
-    NativeSheet(Unit.takeIf{friendsOpen},{tr("好友","Friends")},onCloseFriends,initiallyExpanded=true,contentSpacing=0.dp){
+    NativeSubPage(Unit.takeIf{friendsOpen},{tr("好友","Friends")},onCloseFriends,contentSpacing=0.dp){
         val account=view.account
         when{
             account==null->NativeSheetCallout(tr("请先在设置中登录。","Sign in first in Settings."),icon="cloud")

@@ -62,7 +62,8 @@ internal val LocalNativeSystemBarPolicy=staticCompositionLocalOf<NativeSystemBar
     val barPolicy=remember{NativeSystemBarPolicy()}
     CompositionLocalProvider(LocalNativeUi provides NativeUi(resources,preferences.language,reduceMotion||!animations,reduceTransparency),LocalContentColor provides colors.onBackground,LocalNativeSystemBarPolicy provides barPolicy){
         MaterialTheme(colorScheme=colors,typography=typography,shapes=Shapes(rectangle,rectangle,rectangle,rectangle,rectangle)){
-            NativeWindowAppearance();content()
+            NativeWindowAppearance()
+            NativeSubPageHost(content)
         }
     }
 }

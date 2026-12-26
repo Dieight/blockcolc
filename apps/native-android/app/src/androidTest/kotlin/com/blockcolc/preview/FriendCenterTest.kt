@@ -359,7 +359,7 @@ class FriendCenterTest {
             NativeTheme(ClientPreferences(language = "zh-CN", themeMode = "light", fontStyle = "pixel"), resources, reduceMotion = true) {
                 Box(Modifier.fillMaxSize())
                 CompositionLocalProvider(LocalFriendTarget provides "ink") {
-                    NativeSheet(Unit, { "好友" }, {}, initiallyExpanded = true, contentSpacing = androidx.compose.ui.unit.Dp(0f)) {
+                    NativeSubPage(Unit, { "好友" }, {}, contentSpacing = androidx.compose.ui.unit.Dp(0f)) {
                         NativeFriendDirectory(
                             view = state,
                             now = now.toEpochMilli(),

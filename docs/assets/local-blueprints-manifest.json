@@ -3,7 +3,7 @@
   "nativeCoreRevision": 2,
   "converter": "packages/litematic/scripts/package-local-builtins.ts",
   "metadata": "packages/voxel/src/local-blueprint-sources.ts",
-  "sourceSnapshot": "artifacts/blueprints/supplemental-sources-20261205-bottles",
+  "sourceSnapshot": "artifacts/blueprints/travellers-atlas-20261226-180",
   "assets": [
     {
       "source": "Dieight的圣诞树.litematic",
@@ -402,6 +402,600 @@
       "assetSha256": "5abc4cfac9c4b0faf9154b56f43554d7ff9cf3fd47e5f6701f4c49d41b9c7dc3"
     },
     {
+      "source": "不夜都会·流金影院.litematic",
+      "sourceBytes": 1302,
+      "sourceSha256": "4e599e0d4b2f629568ec34fc81eb5a1c6a0407cfc51b5f708de2fa6ac0a49b51",
+      "id": "builtin-local-atlas-metro-gilded-screen",
+      "category": "building",
+      "title": "不夜都会·流金影院",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 16,
+        "depth": 18
+      },
+      "nonAirBlocks": 2190,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-metro-gilded-screen.json",
+      "assetBytes": 244243,
+      "assetSha256": "23cfa4423edc7fe98ee633498f8cedd83bf089160dec39c42dc3829e666a2239"
+    },
+    {
+      "source": "不夜都会·爵士转角厅.litematic",
+      "sourceBytes": 2591,
+      "sourceSha256": "4d97309fbe57211683ad4cdab88c0be6e69e673ef470a1ebd6ea08ba1543e660",
+      "id": "builtin-local-atlas-metro-jazz-corner-hall",
+      "category": "building",
+      "title": "不夜都会·爵士转角厅",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 29,
+        "depth": 21
+      },
+      "nonAirBlocks": 2602,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-metro-jazz-corner-hall.json",
+      "assetBytes": 280996,
+      "assetSha256": "5c31559cca7f7c426bb99b5709e50df624083a3230c151c2d09ab764ff889178"
+    },
+    {
+      "source": "不夜都会·环波电台.litematic",
+      "sourceBytes": 2333,
+      "sourceSha256": "5e6d90fc4b3020440b55bff3fa01b9a0364642a6ea94c63ba9ce31d5c4f5a329",
+      "id": "builtin-local-atlas-metro-airwave-radio",
+      "category": "building",
+      "title": "不夜都会·环波电台",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 23,
+        "height": 28,
+        "depth": 22
+      },
+      "nonAirBlocks": 2028,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-metro-airwave-radio.json",
+      "assetBytes": 218064,
+      "assetSha256": "051c83b945be5f98768bd63af97618f05f7756ba8d7f8bd621a93017ecfb381b"
+    },
+    {
+      "source": "不夜都会·鎏金天际线.litematic",
+      "sourceBytes": 2565,
+      "sourceSha256": "6d8b227b1201d91dec49755e999db9f812c6ae59e31044a7ee966577ac53ceed",
+      "id": "builtin-local-atlas-metro-gilt-tower",
+      "category": "building",
+      "title": "不夜都会·鎏金天际线",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 21,
+        "height": 38,
+        "depth": 19
+      },
+      "nonAirBlocks": 2696,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-metro-gilt-tower.json",
+      "assetBytes": 286337,
+      "assetSha256": "0b42744b7c756491154255cc20d1df42a1596f6bc6ab5748f08550322bf98f95"
+    },
+    {
+      "source": "不夜都会·鎏金路灯钟.litematic",
+      "sourceBytes": 706,
+      "sourceSha256": "dc1c9803580a089ca83fa067bc9a4847fbb09c6fbf7cc5ed8ca1f63d1deae8eb",
+      "id": "builtin-local-atlas-metro-artdeco-street-clock",
+      "category": "daily-reward",
+      "title": "不夜都会·鎏金路灯钟",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 9,
+        "depth": 5
+      },
+      "nonAirBlocks": 61,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-metro-artdeco-street-clock.json",
+      "assetBytes": 8247,
+      "assetSha256": "32f51a8238d743dab348fe53e946ef4b347f37e7e5c74934820f63186d2f32ff"
+    },
+    {
+      "source": "不夜都会·黄金穹顶银行.litematic",
+      "sourceBytes": 3049,
+      "sourceSha256": "b047c9979f0dedf3a9374e2c817871103dd2f5bbdcafcd11356e2f4c132c8657",
+      "id": "builtin-local-atlas-metro-gilded-dome-bank",
+      "category": "building",
+      "title": "不夜都会·黄金穹顶银行",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 33,
+        "depth": 21
+      },
+      "nonAirBlocks": 3140,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-metro-gilded-dome-bank.json",
+      "assetBytes": 350337,
+      "assetSha256": "b54b30f9927343f3efe3506fcc9bdd84376cb5d3258a3e17ee72f23bcda3cfa8"
+    },
+    {
+      "source": "伞下微光·双伞茶菇屋.litematic",
+      "sourceBytes": 2557,
+      "sourceSha256": "3a20c4dce36b29f17e2adcab6f6f92be74e897bc3bee5a03dc6a41b45c88de26",
+      "id": "builtin-local-atlas-mycelium-twin-cap-teahouse",
+      "category": "building",
+      "title": "伞下微光·双伞茶菇屋",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 17,
+        "depth": 21
+      },
+      "nonAirBlocks": 1939,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-mycelium-twin-cap-teahouse.json",
+      "assetBytes": 228055,
+      "assetSha256": "b5e95b6cc5a9bba6995ac0f870d86e6a184b67d2ac9a172414202f51406a3a12"
+    },
+    {
+      "source": "伞下微光·微光三菇簇.litematic",
+      "sourceBytes": 663,
+      "sourceSha256": "b84ccde2dafb9f3b676f51389d8ce3d1cb2fa16ff53f0bb4ec8a2d4334a4a5ee",
+      "id": "builtin-local-atlas-mycelium-glow-mushroom-cluster",
+      "category": "daily-reward",
+      "title": "伞下微光·微光三菇簇",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 6,
+        "depth": 5
+      },
+      "nonAirBlocks": 49,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-mycelium-glow-mushroom-cluster.json",
+      "assetBytes": 5537,
+      "assetSha256": "9b80cc23abd58d7714549bcf07f5235a55680e25dfc498546b8bff382cff3cd4"
+    },
+    {
+      "source": "伞下微光·琥珀灯菇.litematic",
+      "sourceBytes": 2430,
+      "sourceSha256": "aa79b1c84c7942724500331a55c47d355ac4317e401017a9e2c6f82a6cf2ac4c",
+      "id": "builtin-local-atlas-mycelium-amber-glow-fungus-observatory",
+      "category": "building",
+      "title": "伞下微光·琥珀灯菇",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 20,
+        "depth": 25
+      },
+      "nonAirBlocks": 2896,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-mycelium-amber-glow-fungus-observatory.json",
+      "assetBytes": 315594,
+      "assetSha256": "ce79e56bbb0acaff10914b095e9e34a73b1d536d22e4ca255e8bd3453c6a1a07"
+    },
+    {
+      "source": "伞下微光·红菇邮局.litematic",
+      "sourceBytes": 2623,
+      "sourceSha256": "a573fd20af219dd775766220f467ef0b720ef06bd5dd10aa1f99d3c78443d513",
+      "id": "builtin-local-atlas-mycelium-mushroom-post-under-winecap",
+      "category": "building",
+      "title": "伞下微光·红菇邮局",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 15,
+        "depth": 25
+      },
+      "nonAirBlocks": 4057,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-mycelium-mushroom-post-under-winecap.json",
+      "assetBytes": 495360,
+      "assetSha256": "cac0ed55f4fb8eb675bdea4b781b4b4f30fa110fd68f176fd149ae5a556c2bd9"
+    },
+    {
+      "source": "伞下微光·苔铃驿站.litematic",
+      "sourceBytes": 2622,
+      "sourceSha256": "d1812465bb786a67392a6eff48ac249a685f5e84811cd9ac214938899674f84e",
+      "id": "builtin-local-atlas-mycelium-mossbell-mushroom-wayhouse",
+      "category": "building",
+      "title": "伞下微光·苔铃驿站",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 15,
+        "depth": 25
+      },
+      "nonAirBlocks": 3060,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-mycelium-mossbell-mushroom-wayhouse.json",
+      "assetBytes": 329478,
+      "assetSha256": "b1319fb515fca7d19191ffd000947b94d414b3a9717961d9d9abb07081a85ea7"
+    },
+    {
+      "source": "伞下微光·菌丝酿蜜坊.litematic",
+      "sourceBytes": 2330,
+      "sourceSha256": "a98fdb2a2efeb6b0d58e8bf5809802134b14505714cb6cdd6474e6b8698b4f64",
+      "id": "builtin-local-atlas-mycelium-mycelium-meadery",
+      "category": "building",
+      "title": "伞下微光·菌丝酿蜜坊",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 17,
+        "depth": 21
+      },
+      "nonAirBlocks": 1923,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-mycelium-mycelium-meadery.json",
+      "assetBytes": 210629,
+      "assetSha256": "bd8ffa99c42d905f1f8bf103b44569fb84678ecb38d5c295710496176b48b3d2"
+    },
+    {
+      "source": "午夜星社·弯月塔.litematic",
+      "sourceBytes": 2249,
+      "sourceSha256": "9efadc24132a43433cd6ce129910e314992d9ebf5a9105ff9cec229424788ae9",
+      "id": "builtin-local-atlas-starclub-crescent-hat",
+      "category": "building",
+      "title": "午夜星社·弯月塔",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 35,
+        "depth": 20
+      },
+      "nonAirBlocks": 2416,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-starclub-crescent-hat.json",
+      "assetBytes": 262536,
+      "assetSha256": "5a928b24f81dd8e51140f52aac8de30744973d8979796db9a9cf40471da06228"
+    },
+    {
+      "source": "午夜星社·星象路灯.litematic",
+      "sourceBytes": 710,
+      "sourceSha256": "1c9fd76fcf81e497babba948c1fc8e32b5b4cc47b16d0d5933fb4b573d88fd78",
+      "id": "builtin-local-atlas-starclub-celestial-orrery-lamp",
+      "category": "daily-reward",
+      "title": "午夜星社·星象路灯",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 8,
+        "depth": 5
+      },
+      "nonAirBlocks": 36,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-starclub-celestial-orrery-lamp.json",
+      "assetBytes": 5010,
+      "assetSha256": "777ab44407869e9190691bc529458abfcec2c54f08468b5d21fbc5915f9aef96"
+    },
+    {
+      "source": "午夜星社·星镜观象台.litematic",
+      "sourceBytes": 2520,
+      "sourceSha256": "d0edf98cee2c745ac6bce7e413b75381c0c4a9a1e78421935cd0ac6b972fa88e",
+      "id": "builtin-local-atlas-starclub-star-mirror-observatory",
+      "category": "building",
+      "title": "午夜星社·星镜观象台",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 30,
+        "depth": 23
+      },
+      "nonAirBlocks": 1816,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-starclub-star-mirror-observatory.json",
+      "assetBytes": 198673,
+      "assetSha256": "dcbc70f93b45e24663a7c93d0991ab6a246e9b67a9f5debecc35a9ca364515f4"
+    },
+    {
+      "source": "午夜星社·环星仪.litematic",
+      "sourceBytes": 1420,
+      "sourceSha256": "c73a6058fa55c432fae60ba12d4789b021cf698f2156ca3d44972fec67432e9c",
+      "id": "builtin-local-atlas-starclub-brass-orrery",
+      "category": "building",
+      "title": "午夜星社·环星仪",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 24,
+        "depth": 23
+      },
+      "nonAirBlocks": 2009,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-starclub-brass-orrery.json",
+      "assetBytes": 219839,
+      "assetSha256": "e06a4ea3b1ba68d88ccbfb05d979dcabe6f4fb23594cc6ed0041d18460a3d1b8"
+    },
+    {
+      "source": "午夜星社·秘药温室阁.litematic",
+      "sourceBytes": 2364,
+      "sourceSha256": "211aaa179985344192382f22d0e50365d1807b5f4bae9c9a94fb25980834baee",
+      "id": "builtin-local-atlas-starclub-elixir-conservatory",
+      "category": "building",
+      "title": "午夜星社·秘药温室阁",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 23,
+        "depth": 21
+      },
+      "nonAirBlocks": 1881,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-starclub-elixir-conservatory.json",
+      "assetBytes": 210754,
+      "assetSha256": "1c936d38cf86020254ede4f99e0d7ad099affab15e1f1e446d3c34944f012bb8"
+    },
+    {
+      "source": "午夜星社·羽笔星册.litematic",
+      "sourceBytes": 1234,
+      "sourceSha256": "86e0ad460032557fc8b83c752cbb0ea5e7f2b035ff815103a2ae72fcee7d40f7",
+      "id": "builtin-local-atlas-starclub-quill-folio",
+      "category": "building",
+      "title": "午夜星社·羽笔星册",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 25,
+        "depth": 21
+      },
+      "nonAirBlocks": 2630,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-starclub-quill-folio.json",
+      "assetBytes": 292242,
+      "assetSha256": "b41ddc39edef6cf0319e765e15556c50e08e938dd559c7386ce6053987355c93"
+    },
+    {
+      "source": "哈基米的猫爪小馆·晒太阳猫爬架塔.litematic",
+      "sourceBytes": 68004,
+      "sourceSha256": "a9a897dfe672bdbde7867cf35c1249d5922df2cd7fdbee7698bc353ec2b50470",
+      "id": "builtin-local-hakimi-catcafe-tower",
+      "category": "building",
+      "title": "哈基米的猫爪小馆·晒太阳猫爬架塔",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 11,
+        "height": 21,
+        "depth": 11
+      },
+      "nonAirBlocks": 511,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-catcafe-tower.json",
+      "assetBytes": 68004,
+      "assetSha256": "a9a897dfe672bdbde7867cf35c1249d5922df2cd7fdbee7698bc353ec2b50470"
+    },
+    {
+      "source": "哈基米的猫爪小馆·猫耳咖啡屋.litematic",
+      "sourceBytes": 104403,
+      "sourceSha256": "2372cc367897676876a5dded2b31c55ccb2eae4fc9c97edb4cddfd9487577f06",
+      "id": "builtin-local-hakimi-catcafe-espresso",
+      "category": "building",
+      "title": "哈基米的猫爪小馆·猫耳咖啡屋",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 17,
+        "height": 15,
+        "depth": 14
+      },
+      "nonAirBlocks": 782,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-catcafe-espresso.json",
+      "assetBytes": 104403,
+      "assetSha256": "2372cc367897676876a5dded2b31c55ccb2eae4fc9c97edb4cddfd9487577f06"
+    },
+    {
+      "source": "哈基米的猫爪小馆·锦鲤鱼糕亭.litematic",
+      "sourceBytes": 104130,
+      "sourceSha256": "9d0297760a01c641772fa1c4f46dbfd1da0fedb9ae0870fd274986fa722086ec",
+      "id": "builtin-local-hakimi-catcafe-koipavilion",
+      "category": "building",
+      "title": "哈基米的猫爪小馆·锦鲤鱼糕亭",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 15,
+        "height": 12,
+        "depth": 15
+      },
+      "nonAirBlocks": 821,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-catcafe-koipavilion.json",
+      "assetBytes": 104130,
+      "assetSha256": "9d0297760a01c641772fa1c4f46dbfd1da0fedb9ae0870fd274986fa722086ec"
+    },
+    {
+      "source": "地底晶脉·双色晶簇墩.litematic",
+      "sourceBytes": 696,
+      "sourceSha256": "4105c57e31de2d5d06f4b1ab12f3e57908b28c11b2459232411d14eb49fb9266",
+      "id": "builtin-local-atlas-crystal-twin-crystal-geode",
+      "category": "daily-reward",
+      "title": "地底晶脉·双色晶簇墩",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 6,
+        "depth": 5
+      },
+      "nonAirBlocks": 55,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-crystal-twin-crystal-geode.json",
+      "assetBytes": 5922,
+      "assetSha256": "e9231dedbb2d10f405f43b4207f943c99aedf1bc8e1aca18a3dc8383f1948efe"
+    },
+    {
+      "source": "地底晶脉·地火疗院.litematic",
+      "sourceBytes": 2759,
+      "sourceSha256": "ba69c8d569dd2f3b40dee353f4a5da2862f34da0fd3ccc7bc3fbca965e6fd05c",
+      "id": "builtin-local-atlas-crystal-ember-vein-sanatorium",
+      "category": "building",
+      "title": "地底晶脉·地火疗院",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 16,
+        "depth": 25
+      },
+      "nonAirBlocks": 2441,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-crystal-ember-vein-sanatorium.json",
+      "assetBytes": 248944,
+      "assetSha256": "84e3f2d1d40197ba4fe05458d8b48edfd9264e43f435f5a25043d5227bef60ca"
+    },
+    {
+      "source": "地底晶脉·晶簇锻炉坊.litematic",
+      "sourceBytes": 3144,
+      "sourceSha256": "669b230240d51549b226249a67f8492b14f653e70acb080dea4de8dd5564b9d3",
+      "id": "builtin-local-atlas-crystal-crystal-forge-hall",
+      "category": "building",
+      "title": "地底晶脉·晶簇锻炉坊",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 27,
+        "depth": 21
+      },
+      "nonAirBlocks": 2366,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-crystal-crystal-forge-hall.json",
+      "assetBytes": 254098,
+      "assetSha256": "2a8c0c802d69d9e1feacb4f3d01333b4558c2188d4f6638a32aac7f9cf948259"
+    },
+    {
+      "source": "地底晶脉·棱镜垂灯殿.litematic",
+      "sourceBytes": 2814,
+      "sourceSha256": "9353ece80d068ddf37165ffd538e1fde5a655a6da6bd06a612b63055c863b771",
+      "id": "builtin-local-atlas-crystal-prism-chandelier-vault",
+      "category": "building",
+      "title": "地底晶脉·棱镜垂灯殿",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 26,
+        "depth": 23
+      },
+      "nonAirBlocks": 1866,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-crystal-prism-chandelier-vault.json",
+      "assetBytes": 208363,
+      "assetSha256": "2d938b96d24fd8ff68e921e1b1943c2a01a0a73ec93e8411fb0cc1cdc225004f"
+    },
+    {
+      "source": "地底晶脉·紫晶市集.litematic",
+      "sourceBytes": 2984,
+      "sourceSha256": "250c2e64ccb853c7b0ed54e18dd89344f60f6a6549b16612ff40ecad3a145915",
+      "id": "builtin-local-atlas-crystal-violet-crystal-market-dome",
+      "category": "building",
+      "title": "地底晶脉·紫晶市集",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 22,
+        "depth": 27
+      },
+      "nonAirBlocks": 2809,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-crystal-violet-crystal-market-dome.json",
+      "assetBytes": 300168,
+      "assetSha256": "f9701dd383ffb066dbb24b6d81912acb98e953ecef51bd6654a6015e3c0cb5ae"
+    },
+    {
+      "source": "地底晶脉·蓝晶议会.litematic",
+      "sourceBytes": 3401,
+      "sourceSha256": "07e473ab38727a004fdb4034f70b8c2601ef6ef847896b413dfaa022bc507f10",
+      "id": "builtin-local-atlas-crystal-blue-geode-council",
+      "category": "building",
+      "title": "地底晶脉·蓝晶议会",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 23,
+        "depth": 27
+      },
+      "nonAirBlocks": 3667,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-crystal-blue-geode-council.json",
+      "assetBytes": 370033,
+      "assetSha256": "59c2978f64af8ebc96735d284eec3dcb438e8cac6ebbb65d9030b981d3bcfdcb"
+    },
+    {
+      "source": "巨人文具铺·卷笔刀工坊.litematic",
+      "sourceBytes": 2326,
+      "sourceSha256": "4822efe47b6e0d60b7771f2cc22708c289e0ac62b1b5da5e4963f116545a3c1b",
+      "id": "builtin-local-atlas-stationery-sharpener-workshop",
+      "category": "building",
+      "title": "巨人文具铺·卷笔刀工坊",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 17,
+        "depth": 21
+      },
+      "nonAirBlocks": 1802,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-stationery-sharpener-workshop.json",
+      "assetBytes": 191149,
+      "assetSha256": "8ee1e4b1324bebbe4998913a1b1497c5653597c578032b98cb08749146348dda"
+    },
+    {
+      "source": "巨人文具铺·墨水邮局.litematic",
+      "sourceBytes": 2382,
+      "sourceSha256": "79795fb58946bcc685733f1bef59195bb94ee6c302da6a064edc6b8c147e253d",
+      "id": "builtin-local-atlas-stationery-inkwell-letter-house",
+      "category": "building",
+      "title": "巨人文具铺·墨水邮局",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 29,
+        "depth": 26
+      },
+      "nonAirBlocks": 2372,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-stationery-inkwell-letter-house.json",
+      "assetBytes": 247260,
+      "assetSha256": "4d194b9c1dce48e2ee86318d15aef6af20f440831cf53ffcf8cf8a5dbc7ba510"
+    },
+    {
+      "source": "巨人文具铺·巨型橡皮印章.litematic",
+      "sourceBytes": 754,
+      "sourceSha256": "bfdc78f2bfe5aaa2befa2f5dc4be609c4e083eec1235c4ad984b5892265dceb5",
+      "id": "builtin-local-atlas-stationery-giant-desk-stamp",
+      "category": "daily-reward",
+      "title": "巨人文具铺·巨型橡皮印章",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 6,
+        "depth": 5
+      },
+      "nonAirBlocks": 53,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-stationery-giant-desk-stamp.json",
+      "assetBytes": 6608,
+      "assetSha256": "dcad40e677fa4bf81a91910dca53d744ff7755fc77afbb156a998645cba49e2f"
+    },
+    {
+      "source": "巨人文具铺·翻页图书馆.litematic",
+      "sourceBytes": 3249,
+      "sourceSha256": "09c707332bbf520bd389ddb3b37e06235a7953ac0d0c52142f8119920fc75b28",
+      "id": "builtin-local-atlas-stationery-open-book-grand-library",
+      "category": "building",
+      "title": "巨人文具铺·翻页图书馆",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 21,
+        "depth": 25
+      },
+      "nonAirBlocks": 3419,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-stationery-open-book-grand-library.json",
+      "assetBytes": 364005,
+      "assetSha256": "5cfd1952a531b11cc5d7ca6c9bc3152af48b84248463c5ffb7ee98106ac2f58d"
+    },
+    {
+      "source": "巨人文具铺·胶带唱片屋.litematic",
+      "sourceBytes": 2363,
+      "sourceSha256": "ea4336fb43f5170eed10dd0140ddde889ce31264665fad76180a16d20df72fb0",
+      "id": "builtin-local-atlas-stationery-tape-dispenser-shop",
+      "category": "building",
+      "title": "巨人文具铺·胶带唱片屋",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 18,
+        "depth": 23
+      },
+      "nonAirBlocks": 2633,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-stationery-tape-dispenser-shop.json",
+      "assetBytes": 270075,
+      "assetSha256": "a22f588af759b2bf87f05c49a8ee25a51e3132383ee1aed01e425717cd935060"
+    },
+    {
+      "source": "巨人文具铺·铅笔公寓.litematic",
+      "sourceBytes": 2340,
+      "sourceSha256": "019490a76b0774ee10e34d2781e0243b674a353bddddceb540f808248c091d80",
+      "id": "builtin-local-atlas-stationery-graphite-pencil-apartments",
+      "category": "building",
+      "title": "巨人文具铺·铅笔公寓",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 28,
+        "depth": 23
+      },
+      "nonAirBlocks": 2122,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-stationery-graphite-pencil-apartments.json",
+      "assetBytes": 219935,
+      "assetSha256": "f5f0e677037e77d52117bfc34479801a00cb13c4e83dfdee8be8099be51291c7"
+    },
+    {
       "source": "微缩瓶景·星穹晶洞.litematic",
       "sourceBytes": 1251,
       "sourceSha256": "7c7c0fc9e34c527f03bd9428cba5a869aa1fa52a7c5fc5ad2a108f0ea6352f5c",
@@ -508,6 +1102,618 @@
       "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-bottle-snowglobe-cabin.json",
       "assetBytes": 47469,
       "assetSha256": "48b58c917f07bc59a5e53898ecaf1a9ba808e9103256630453292bdb1ce3b23c"
+    },
+    {
+      "source": "徽州雨巷·半月茶庭.litematic",
+      "sourceBytes": 2075,
+      "sourceSha256": "482ab30d115bedc1afaca88f75161b0ec7f624b6df630a70b223d3b0114f7098",
+      "id": "builtin-local-atlas-huizhou-lunar-court",
+      "category": "building",
+      "title": "徽州雨巷·半月茶庭",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 12,
+        "depth": 20
+      },
+      "nonAirBlocks": 1532,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-huizhou-lunar-court.json",
+      "assetBytes": 182589,
+      "assetSha256": "3a86b44938ab965602b5799e0ec149253b021ba839e0cf6ade88d318232263ab"
+    },
+    {
+      "source": "徽州雨巷·听雨廊桥.litematic",
+      "sourceBytes": 1825,
+      "sourceSha256": "3fcda3ec13c7ddbd8e7a2b15f40a82f8378fed9e2de708295ef6f4f9ad6f2124",
+      "id": "builtin-local-atlas-huizhou-rain-bridge",
+      "category": "building",
+      "title": "徽州雨巷·听雨廊桥",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 22,
+        "depth": 11
+      },
+      "nonAirBlocks": 1402,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-huizhou-rain-bridge.json",
+      "assetBytes": 160522,
+      "assetSha256": "38089b51f0265d225ac24aa1bfe3a1b732460f944e39fe7ba3fe0105e683572c"
+    },
+    {
+      "source": "徽州雨巷·墨香印坊.litematic",
+      "sourceBytes": 2286,
+      "sourceSha256": "4277766e3b2569913d02da0a9113cd44dd6be699c8f3a8eaef2a02d616540b73",
+      "id": "builtin-local-atlas-huizhou-ink-press",
+      "category": "building",
+      "title": "徽州雨巷·墨香印坊",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 21,
+        "height": 18,
+        "depth": 17
+      },
+      "nonAirBlocks": 1623,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-huizhou-ink-press.json",
+      "assetBytes": 186909,
+      "assetSha256": "dede146bb11579bb6a4c4a3b39b920abdf5d8f8685f571431f50ab1795e783b8"
+    },
+    {
+      "source": "徽州雨巷·水榭戏台.litematic",
+      "sourceBytes": 2868,
+      "sourceSha256": "c5f278a584c41547356b95e6360724fb2af886bb46bf8719c23e59114bb94d1a",
+      "id": "builtin-local-atlas-huizhou-water-opera-stage",
+      "category": "building",
+      "title": "徽州雨巷·水榭戏台",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 21,
+        "depth": 21
+      },
+      "nonAirBlocks": 2147,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-huizhou-water-opera-stage.json",
+      "assetBytes": 253607,
+      "assetSha256": "172ec678ea61f5164914a08386308d0c350004146ee293f7fc93c95cdee0b5b8"
+    },
+    {
+      "source": "徽州雨巷·石狮水缸.litematic",
+      "sourceBytes": 785,
+      "sourceSha256": "360dc2c910b0aa9e35bd42eeef0194714baef90fbfb0ea1875863989b0875564",
+      "id": "builtin-local-atlas-huizhou-stone-lion-vat",
+      "category": "daily-reward",
+      "title": "徽州雨巷·石狮水缸",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 6,
+        "depth": 5
+      },
+      "nonAirBlocks": 68,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-huizhou-stone-lion-vat.json",
+      "assetBytes": 8554,
+      "assetSha256": "d0940837c64cceb21137e6429d0f5f34057986c7f8c763773f696cd477582080"
+    },
+    {
+      "source": "徽州雨巷·青砖书院.litematic",
+      "sourceBytes": 3065,
+      "sourceSha256": "8c66b6e5385bb277e4c478d2bf2c947eed360df01c0066c37c809f8926c90bea",
+      "id": "builtin-local-atlas-huizhou-bluebrick-academy",
+      "category": "building",
+      "title": "徽州雨巷·青砖书院",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 18,
+        "depth": 22
+      },
+      "nonAirBlocks": 2516,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-huizhou-bluebrick-academy.json",
+      "assetBytes": 287226,
+      "assetSha256": "46b24e93ea44fd89319134d92fef5ebc35484acc45d80535a8ad49b9c11f4e65"
+    },
+    {
+      "source": "折纸动物馆·折纸千纸鹤.litematic",
+      "sourceBytes": 712,
+      "sourceSha256": "291e3be94152ba019bf8e18c02ac0f5c9f3e224d5b0977d6bc41d97d9b2eb645",
+      "id": "builtin-local-atlas-origami-origami-mini-crane",
+      "category": "daily-reward",
+      "title": "折纸动物馆·折纸千纸鹤",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 7,
+        "height": 6,
+        "depth": 7
+      },
+      "nonAirBlocks": 55,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-origami-origami-mini-crane.json",
+      "assetBytes": 7445,
+      "assetSha256": "7aa152e4ed1692fa2a7081b3a191e26af90c29e375f45368a3bb61a5ff05d311"
+    },
+    {
+      "source": "折纸动物馆·白兔花茶馆.litematic",
+      "sourceBytes": 2352,
+      "sourceSha256": "90b72d52c68c513585eb6a95b40fdb247d8900a5980863960682976de023acb6",
+      "id": "builtin-local-atlas-origami-origami-rabbit-teahouse",
+      "category": "building",
+      "title": "折纸动物馆·白兔花茶馆",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 27,
+        "depth": 21
+      },
+      "nonAirBlocks": 1765,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-origami-origami-rabbit-teahouse.json",
+      "assetBytes": 185048,
+      "assetSha256": "d833eb0be93d66a1fed99f8c70cc518f1cd185f4554282e01f337181d0dc95bb"
+    },
+    {
+      "source": "折纸动物馆·纸鹤旅舍.litematic",
+      "sourceBytes": 2123,
+      "sourceSha256": "62bd841931d42f48bf12c6d3efc7e7604879b4f906e8b1049c01dad1bbb1538c",
+      "id": "builtin-local-atlas-origami-folded-crane-wing-inn",
+      "category": "building",
+      "title": "折纸动物馆·纸鹤旅舍",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 23,
+        "depth": 25
+      },
+      "nonAirBlocks": 1937,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-origami-folded-crane-wing-inn.json",
+      "assetBytes": 199412,
+      "assetSha256": "ef3fccc77770afcfa9855020d3d7d6bb6d007819fedb890ed873925ecb293a71"
+    },
+    {
+      "source": "折纸动物馆·翠蛙水亭.litematic",
+      "sourceBytes": 2229,
+      "sourceSha256": "209b98356ffce04ad0e5bbddaf974e036575a39876cbe3fc91cfc561d6e7c471",
+      "id": "builtin-local-atlas-origami-origami-frog-pavilion",
+      "category": "building",
+      "title": "折纸动物馆·翠蛙水亭",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 16,
+        "depth": 21
+      },
+      "nonAirBlocks": 1958,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-origami-origami-frog-pavilion.json",
+      "assetBytes": 214815,
+      "assetSha256": "a25f80e1df2e0785b4e734e6f4f705748c4910033c0f132c138a242d9eb0cb54"
+    },
+    {
+      "source": "折纸动物馆·赤狐书屋.litematic",
+      "sourceBytes": 1986,
+      "sourceSha256": "85400723223b858552fd66a3a742a99689ef7097c18b535fc5ec511a08be9598",
+      "id": "builtin-local-atlas-origami-amber-origami-fox-library",
+      "category": "building",
+      "title": "折纸动物馆·赤狐书屋",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 17,
+        "depth": 24
+      },
+      "nonAirBlocks": 2382,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-origami-amber-origami-fox-library.json",
+      "assetBytes": 250797,
+      "assetSha256": "3a4721aa84c573513ab1cee432290a3881548099a590abaed244d3fd419d1825"
+    },
+    {
+      "source": "折纸动物馆·青鸮藏书阁.litematic",
+      "sourceBytes": 2127,
+      "sourceSha256": "4c71975f442e4afbc0232360aab147125ce2b0e800b7a130e2a9a12487c97e38",
+      "id": "builtin-local-atlas-origami-blue-paper-owl-archive",
+      "category": "building",
+      "title": "折纸动物馆·青鸮藏书阁",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 16,
+        "depth": 25
+      },
+      "nonAirBlocks": 2337,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-origami-blue-paper-owl-archive.json",
+      "assetBytes": 246033,
+      "assetSha256": "dc79e10d09b98ec93dd8cbfcd5855b865f2cca6ea579258e39c1ab7167963892"
+    },
+    {
+      "source": "日落公路·仙人掌修车铺.litematic",
+      "sourceBytes": 2528,
+      "sourceSha256": "388d3cf4287121153bc9ebe943309467b1d6439ff8ca42681b1c12d0f7671bd5",
+      "id": "builtin-local-atlas-sunset-cactus-auto-garage",
+      "category": "building",
+      "title": "日落公路·仙人掌修车铺",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 19,
+        "depth": 21
+      },
+      "nonAirBlocks": 2112,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-sunset-cactus-auto-garage.json",
+      "assetBytes": 225394,
+      "assetSha256": "b0831084272a8fbbf25cd0ff7e036ec4876e8828b226417cdefce77d0381bc4e"
+    },
+    {
+      "source": "日落公路·粉霞旅社.litematic",
+      "sourceBytes": 2222,
+      "sourceSha256": "e30a554e4ec9e3cf88127dac21dc5ef9cb515092963841af1dae9ce453b36a3b",
+      "id": "builtin-local-atlas-sunset-palm-motel",
+      "category": "building",
+      "title": "日落公路·粉霞旅社",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 30,
+        "height": 16,
+        "depth": 21
+      },
+      "nonAirBlocks": 2000,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-sunset-palm-motel.json",
+      "assetBytes": 221038,
+      "assetSha256": "20536b87df5bbd9030150bbbf9ec84ecccc1214cbfbc430569d1bf37ce661ddd"
+    },
+    {
+      "source": "日落公路·薄荷汽水馆.litematic",
+      "sourceBytes": 1737,
+      "sourceSha256": "3861633ad15f759adc1ea40a6df33ed42fe9d274c84e90bc30026d4c0ffe0374",
+      "id": "builtin-local-atlas-sunset-mint-diner",
+      "category": "building",
+      "title": "日落公路·薄荷汽水馆",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 16,
+        "depth": 21
+      },
+      "nonAirBlocks": 1520,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-sunset-mint-diner.json",
+      "assetBytes": 167674,
+      "assetSha256": "7efc1a802f102ada42289cc1f53abb1f29bd8905e2eb0d5d9c88d01272916fef"
+    },
+    {
+      "source": "日落公路·赤线加油站.litematic",
+      "sourceBytes": 1759,
+      "sourceSha256": "3d339549724593d2fc42a9bba4f9e537ba64b0937a7b2cf25db824e990ea7bbe",
+      "id": "builtin-local-atlas-sunset-redline-fuel",
+      "category": "building",
+      "title": "日落公路·赤线加油站",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 16,
+        "depth": 21
+      },
+      "nonAirBlocks": 1456,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-sunset-redline-fuel.json",
+      "assetBytes": 152059,
+      "assetSha256": "149665b267f81f7703a3b9dfb4e709840208df08656deaa67b0382ef744f23fc"
+    },
+    {
+      "source": "日落公路·霓虹路牌柱.litematic",
+      "sourceBytes": 672,
+      "sourceSha256": "957bd7afa4ed04ba5e0e241fe3b27f9e911bdb0a09bb3346aa19ffc19e98d3ac",
+      "id": "builtin-local-atlas-sunset-sunset-route-sign",
+      "category": "daily-reward",
+      "title": "日落公路·霓虹路牌柱",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 8,
+        "depth": 4
+      },
+      "nonAirBlocks": 37,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-sunset-sunset-route-sign.json",
+      "assetBytes": 4162,
+      "assetSha256": "da5732c94248822c4d0dc2c56308510163cec15ea999598fb7b452dab7aa1a83"
+    },
+    {
+      "source": "日落公路·露天电影屏.litematic",
+      "sourceBytes": 2164,
+      "sourceSha256": "946fc3de7f6165c073525ad18ddd3086b345b854804e061e43eee9935e2f2c17",
+      "id": "builtin-local-atlas-sunset-drivein-cinema",
+      "category": "building",
+      "title": "日落公路·露天电影屏",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 25,
+        "depth": 21
+      },
+      "nonAirBlocks": 1840,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-sunset-drivein-cinema.json",
+      "assetBytes": 194059,
+      "assetSha256": "b5df2c8307d9e798c8f764c9a3157436f6afe32eb8d5853f8aa7c605b3125b23"
+    },
+    {
+      "source": "暮云星廊·月华水晶温室.litematic",
+      "sourceBytes": 110631,
+      "sourceSha256": "a4f2f8689c4a2fdad8c415fc5ecbfd453a3677750d13d479d82bfed530668771",
+      "id": "builtin-local-hakimi-astral-conservatory",
+      "category": "building",
+      "title": "暮云星廊·月华水晶温室",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 17,
+        "height": 14,
+        "depth": 15
+      },
+      "nonAirBlocks": 1001,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-astral-conservatory.json",
+      "assetBytes": 110631,
+      "assetSha256": "a4f2f8689c4a2fdad8c415fc5ecbfd453a3677750d13d479d82bfed530668771"
+    },
+    {
+      "source": "暮云星廊·浮灯钟鸣阁.litematic",
+      "sourceBytes": 92499,
+      "sourceSha256": "e0e89eb7c995e53c92a28f9cf2ea45d5afb3d812f7f83ce550a66abf4d39eb75",
+      "id": "builtin-local-hakimi-astral-belltower",
+      "category": "building",
+      "title": "暮云星廊·浮灯钟鸣阁",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 11,
+        "height": 23,
+        "depth": 11
+      },
+      "nonAirBlocks": 795,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-astral-belltower.json",
+      "assetBytes": 92499,
+      "assetSha256": "e0e89eb7c995e53c92a28f9cf2ea45d5afb3d812f7f83ce550a66abf4d39eb75"
+    },
+    {
+      "source": "暮云星廊·紫晶星仪台.litematic",
+      "sourceBytes": 74193,
+      "sourceSha256": "f02d145481c571cfec3e4d3801d2dfa3a8cc7f86a3fbef9ed73d71b26f0cc7ab",
+      "id": "builtin-local-hakimi-astral-orrery",
+      "category": "building",
+      "title": "暮云星廊·紫晶星仪台",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 15,
+        "height": 20,
+        "depth": 15
+      },
+      "nonAirBlocks": 593,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-astral-orrery.json",
+      "assetBytes": 74193,
+      "assetSha256": "f02d145481c571cfec3e4d3801d2dfa3a8cc7f86a3fbef9ed73d71b26f0cc7ab"
+    },
+    {
+      "source": "月面前哨·双穹科学塔.litematic",
+      "sourceBytes": 2622,
+      "sourceSha256": "19aa5787f18316080707286d82316a5673e6b79113d625fec93bc1a3548f602c",
+      "id": "builtin-local-atlas-lunar-twin-dome-lab-tower",
+      "category": "building",
+      "title": "月面前哨·双穹科学塔",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 30,
+        "depth": 21
+      },
+      "nonAirBlocks": 1922,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-lunar-twin-dome-lab-tower.json",
+      "assetBytes": 207713,
+      "assetSha256": "38005ec3e9facd784c70955d59691627b6181ca16ecb94272b30a986103d8fc7"
+    },
+    {
+      "source": "月面前哨·月面信标车.litematic",
+      "sourceBytes": 754,
+      "sourceSha256": "279c00253e3a04a8db0df73db8eb3033d928b52e0281fb38dcdd30dbb5a28d16",
+      "id": "builtin-local-atlas-lunar-mini-lunar-rover",
+      "category": "daily-reward",
+      "title": "月面前哨·月面信标车",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 6,
+        "depth": 6
+      },
+      "nonAirBlocks": 62,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-lunar-mini-lunar-rover.json",
+      "assetBytes": 7839,
+      "assetSha256": "8d6c148d89398c57b7d25bf8f817653c2d6b55bfff7aaf51c86283d035f0cd84"
+    },
+    {
+      "source": "月面前哨·月面漫游库.litematic",
+      "sourceBytes": 2102,
+      "sourceSha256": "fb75dc2989cefbf181c8ed0d1baff440520b3e4504ac5a3440841b9a7cf7de10",
+      "id": "builtin-local-atlas-lunar-lunar-rover-garage",
+      "category": "building",
+      "title": "月面前哨·月面漫游库",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 18,
+        "depth": 23
+      },
+      "nonAirBlocks": 1797,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-lunar-lunar-rover-garage.json",
+      "assetBytes": 190635,
+      "assetSha256": "486e8827fbbac14bfbd33213e58ddf8a48e787fd6110a3e93f34908af8e8d8d0"
+    },
+    {
+      "source": "月面前哨·银环温室.litematic",
+      "sourceBytes": 2350,
+      "sourceSha256": "0c5cf632faa5742346be1b71be429586e3a80e3c5a93ed1e6032f2070f154b21",
+      "id": "builtin-local-atlas-lunar-silver-ring-greenhouse",
+      "category": "building",
+      "title": "月面前哨·银环温室",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 21,
+        "depth": 27
+      },
+      "nonAirBlocks": 2228,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-lunar-silver-ring-greenhouse.json",
+      "assetBytes": 238623,
+      "assetSha256": "0f800cfd3f4a054594922fc8da9e8b680a61b4f941ffa59bd6dbc3f5218dc9d5"
+    },
+    {
+      "source": "月面前哨·陨坑天线站.litematic",
+      "sourceBytes": 2025,
+      "sourceSha256": "32ec01d6f8c7e8fab249c4a19f6ffced9758bab0106af10a6afd033fb69558f0",
+      "id": "builtin-local-atlas-lunar-crater-antenna-habitat",
+      "category": "building",
+      "title": "月面前哨·陨坑天线站",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 23,
+        "depth": 25
+      },
+      "nonAirBlocks": 1679,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-lunar-crater-antenna-habitat.json",
+      "assetBytes": 170104,
+      "assetSha256": "203236e5dc5acf76908ff778b86f19dee17f805667bbad98d55d0b60e27a8977"
+    },
+    {
+      "source": "月面前哨·静海着陆舱.litematic",
+      "sourceBytes": 2385,
+      "sourceSha256": "e4532c55d91d7a598499a0b013a359ac37a1f3bda6fdcfedf34e5ddab4acb34e",
+      "id": "builtin-local-atlas-lunar-stillsea-lander-court",
+      "category": "building",
+      "title": "月面前哨·静海着陆舱",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 25,
+        "depth": 26
+      },
+      "nonAirBlocks": 2094,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-lunar-stillsea-lander-court.json",
+      "assetBytes": 217381,
+      "assetSha256": "3e5c2d5b6938a64d9af7e3c17b0f7ca00c28c36b2c4c83c9ab0bacfc0521f042"
+    },
+    {
+      "source": "朱阙秋声·九曲听枫廊.litematic",
+      "sourceBytes": 2601,
+      "sourceSha256": "7b06605795add2b8a286a6a22ee4463bb0573f4b27cd64ce57d35c863a8103e7",
+      "id": "builtin-local-atlas-vermilion-maple-winding-corridor",
+      "category": "building",
+      "title": "朱阙秋声·九曲听枫廊",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 20,
+        "depth": 21
+      },
+      "nonAirBlocks": 1908,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-vermilion-maple-winding-corridor.json",
+      "assetBytes": 223822,
+      "assetSha256": "9ebef8138974997e2dee439bd2f890eb9b9d3e5623c0ee0f658401e1d2d74297"
+    },
+    {
+      "source": "朱阙秋声·双鼓关.litematic",
+      "sourceBytes": 2287,
+      "sourceSha256": "a3e6cf165ba881f53ea218ad03e5e93055c7f4aa1858092a188fc64ec977c511",
+      "id": "builtin-local-atlas-vermilion-drum-pass",
+      "category": "building",
+      "title": "朱阙秋声·双鼓关",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 19,
+        "depth": 17
+      },
+      "nonAirBlocks": 2276,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-vermilion-drum-pass.json",
+      "assetBytes": 255791,
+      "assetSha256": "5d295d541e07de52b1954b51cb6a6255f4e246b0b64a144e6ed90285a5ed85af"
+    },
+    {
+      "source": "朱阙秋声·四时铜塔.litematic",
+      "sourceBytes": 2699,
+      "sourceSha256": "135e4b061529e03e9f1e01ed85f0710012bddf5eb0acfbda41203093c9423ca7",
+      "id": "builtin-local-atlas-vermilion-season-spire",
+      "category": "building",
+      "title": "朱阙秋声·四时铜塔",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 19,
+        "height": 36,
+        "depth": 19
+      },
+      "nonAirBlocks": 2075,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-vermilion-season-spire.json",
+      "assetBytes": 240720,
+      "assetSha256": "90f335af53221634bfc0dcaddf8d50d39187c8f049c11cae3940365d124e2604"
+    },
+    {
+      "source": "朱阙秋声·朱门水殿.litematic",
+      "sourceBytes": 1713,
+      "sourceSha256": "3f9264c3aaeb5330e75945243d68b1165d2ceb6fa3931c2f0261802cf1cce4da",
+      "id": "builtin-local-atlas-vermilion-vermilion-pier",
+      "category": "building",
+      "title": "朱阙秋声·朱门水殿",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 15,
+        "depth": 21
+      },
+      "nonAirBlocks": 1371,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-vermilion-vermilion-pier.json",
+      "assetBytes": 175470,
+      "assetSha256": "aad12e4be01052a76fc3fc8203f76e7f69b3dd1e1d14b354ff8f86df85c9a7e3"
+    },
+    {
+      "source": "朱阙秋声·红柱石灯.litematic",
+      "sourceBytes": 822,
+      "sourceSha256": "40b41f2af48026d34db724665e79b41a4fd34c9447b5e3a848721ed6481164d2",
+      "id": "builtin-local-atlas-vermilion-vermilion-stone-lantern",
+      "category": "daily-reward",
+      "title": "朱阙秋声·红柱石灯",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 7,
+        "depth": 5
+      },
+      "nonAirBlocks": 79,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-vermilion-vermilion-stone-lantern.json",
+      "assetBytes": 11780,
+      "assetSha256": "e692fa1ba84fd6b163d4ebacc3b1ba408a2e6f520480f91c54c4efafea968a7d"
+    },
+    {
+      "source": "朱阙秋声·观星铜阁.litematic",
+      "sourceBytes": 3604,
+      "sourceSha256": "f2fe7d15a101fe9673aa472f688305018110b6ca6650f2487453f5091ec64c05",
+      "id": "builtin-local-atlas-vermilion-bronze-stargaze-loft",
+      "category": "building",
+      "title": "朱阙秋声·观星铜阁",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 32,
+        "depth": 23
+      },
+      "nonAirBlocks": 3403,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-vermilion-bronze-stargaze-loft.json",
+      "assetBytes": 385714,
+      "assetSha256": "815b6ec23def4b43da90fc59070a855dc8f865637f146b83b0f8f4a3758e8f47"
+    },
+    {
+      "source": "村口驿站.litematic",
+      "sourceBytes": 731,
+      "sourceSha256": "3d377d9746e7cc662bc5ec9d16d4c6a682ba6edb20d293e2f233e89caadb7cb4",
+      "id": "builtin-local-founding-post-house",
+      "category": "building",
+      "title": "村口驿站",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 11,
+        "height": 11,
+        "depth": 12
+      },
+      "nonAirBlocks": 456,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-founding-post-house.json",
+      "assetBytes": 47816,
+      "assetSha256": "4565ae994ed12f370d7e36a958b5e88271c9de82a6226a5fd42f35ae2f79a6af"
     },
     {
       "source": "林间工艺村·叶影书台.litematic",
@@ -652,6 +1858,564 @@
       "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-woodland-craft-apiary.json",
       "assetBytes": 122290,
       "assetSha256": "164c6040a3c9d45a840ba40076c96d44ec52f4e81779da88cac8254e8eadbce4"
+    },
+    {
+      "source": "桥头杂货铺.litematic",
+      "sourceBytes": 784,
+      "sourceSha256": "ffd5e454b5fd8dc4f34e58b8feb837211954283aae00faa756e19117bda52f01",
+      "id": "builtin-local-founding-general-store",
+      "category": "building",
+      "title": "桥头杂货铺",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 13,
+        "height": 8,
+        "depth": 11
+      },
+      "nonAirBlocks": 423,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-founding-general-store.json",
+      "assetBytes": 43446,
+      "assetSha256": "cdc12dd5789c8ac7760588c338ed10f9be5f107bfe429ec7c40f802c52400a60"
+    },
+    {
+      "source": "榛果小镇·两顶旅店.litematic",
+      "sourceBytes": 2650,
+      "sourceSha256": "73528c4224ce79ca967982d5095234b137a8d2654a59aa57bf57b848fd410968",
+      "id": "builtin-local-atlas-hazel-hazel-inn",
+      "category": "building",
+      "title": "榛果小镇·两顶旅店",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 23,
+        "height": 20,
+        "depth": 19
+      },
+      "nonAirBlocks": 1958,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-hazel-hazel-inn.json",
+      "assetBytes": 225780,
+      "assetSha256": "de005c96e373fc1527c6cc72324c34239dd3a2bd3c971fa8defba92bb6360b2d"
+    },
+    {
+      "source": "榛果小镇·榛果信箱.litematic",
+      "sourceBytes": 717,
+      "sourceSha256": "bc787dc5e0042ea4b45a605215a00f18efc9a706b1e6ed81cecb4d7d36901f51",
+      "id": "builtin-local-atlas-hazel-hazelnut-postbox",
+      "category": "daily-reward",
+      "title": "榛果小镇·榛果信箱",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 4,
+        "height": 6,
+        "depth": 4
+      },
+      "nonAirBlocks": 37,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-hazel-hazelnut-postbox.json",
+      "assetBytes": 5237,
+      "assetSha256": "8ceddc8a1f9aacb7ab21bb3f1d142db9c50509fcb8ddfc536922437dba7277ed"
+    },
+    {
+      "source": "榛果小镇·榛果报时楼.litematic",
+      "sourceBytes": 2536,
+      "sourceSha256": "0fcac098920f92f27ebecd0c5e28254e28b1d654f251308839e7026618469984",
+      "id": "builtin-local-atlas-hazel-hazel-clock",
+      "category": "building",
+      "title": "榛果小镇·榛果报时楼",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 21,
+        "height": 28,
+        "depth": 18
+      },
+      "nonAirBlocks": 1958,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-hazel-hazel-clock.json",
+      "assetBytes": 223534,
+      "assetSha256": "8a70761fcf55c46cdce213411204e83ad610e149da355b60116a2c29d488a81c"
+    },
+    {
+      "source": "榛果小镇·橡木邮驿.litematic",
+      "sourceBytes": 3188,
+      "sourceSha256": "3a134c0ba97c84c2d5f1feacabb0628b9a3507dbf00526cf0403f8daa34060ad",
+      "id": "builtin-local-atlas-hazel-oak-post-station",
+      "category": "building",
+      "title": "榛果小镇·橡木邮驿",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 21,
+        "depth": 22
+      },
+      "nonAirBlocks": 2253,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-hazel-oak-post-station.json",
+      "assetBytes": 252827,
+      "assetSha256": "f8868811abe954257b1042009b602ed8df777b325824b1c36610ec9f81b78a4b"
+    },
+    {
+      "source": "榛果小镇·河轮磨坊.litematic",
+      "sourceBytes": 2545,
+      "sourceSha256": "427a1cde1bae034aa118d68c65bf586d29511ae4598f4c84528ec13bb0842af5",
+      "id": "builtin-local-atlas-hazel-water-mill",
+      "category": "building",
+      "title": "榛果小镇·河轮磨坊",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 19,
+        "depth": 20
+      },
+      "nonAirBlocks": 2056,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-hazel-water-mill.json",
+      "assetBytes": 242818,
+      "assetSha256": "ca1049a13e6f864c5fa9ea4cfd4aa5477e3f94cc6b7b19fecfa7921865087594"
+    },
+    {
+      "source": "榛果小镇·石炉面包坊.litematic",
+      "sourceBytes": 2797,
+      "sourceSha256": "62fb3012e0c9f54689f22a9bb8e907baa3c5fc638ea7983cc1e2819040781d90",
+      "id": "builtin-local-atlas-hazel-hearth-bakery",
+      "category": "building",
+      "title": "榛果小镇·石炉面包坊",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 21,
+        "depth": 21
+      },
+      "nonAirBlocks": 2193,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-hazel-hearth-bakery.json",
+      "assetBytes": 243934,
+      "assetSha256": "b2646a4415b3831e56092fcbe3cf99537d075b6aa9da3e9ecf83424f5ceea6d8"
+    },
+    {
+      "source": "汽笛游园会·云车站.litematic",
+      "sourceBytes": 2186,
+      "sourceSha256": "f14e8456a11d44459ad4cce6dced9e9d58b325ba66ee6e9d14ed7198e22748aa",
+      "id": "builtin-local-atlas-fairground-whistle-cloud-coaster-station",
+      "category": "building",
+      "title": "汽笛游园会·云车站",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 21,
+        "depth": 25
+      },
+      "nonAirBlocks": 1648,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-fairground-whistle-cloud-coaster-station.json",
+      "assetBytes": 190010,
+      "assetSha256": "aa85c23a71d42d1b74c0a47c54704264d5dd8939a30ff7f6c4195de85f889a16"
+    },
+    {
+      "source": "汽笛游园会·旋转木马.litematic",
+      "sourceBytes": 2272,
+      "sourceSha256": "0b330979599d530dbf9ee3d0b8d74a85940e62dd2cc97c6ac23f47bab76dc53a",
+      "id": "builtin-local-atlas-fairground-red-white-merry-go-round",
+      "category": "building",
+      "title": "汽笛游园会·旋转木马",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 21,
+        "depth": 27
+      },
+      "nonAirBlocks": 2882,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-fairground-red-white-merry-go-round.json",
+      "assetBytes": 319495,
+      "assetSha256": "2eb43e1711f968828ed38d8cf8f5f8fa785c95aabf1d5eb9134ab018a53fd490"
+    },
+    {
+      "source": "汽笛游园会·月轮乐园.litematic",
+      "sourceBytes": 2270,
+      "sourceSha256": "c985c64eccee1007988f09e2121e0c133115334cf195cb81d6790fdfc1eba541",
+      "id": "builtin-local-atlas-fairground-moonwheel-midway",
+      "category": "building",
+      "title": "汽笛游园会·月轮乐园",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 32,
+        "depth": 23
+      },
+      "nonAirBlocks": 1845,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-fairground-moonwheel-midway.json",
+      "assetBytes": 207621,
+      "assetSha256": "b4406e1947870e77851160999880dd919f20dd13eefa27580e609755345d13c7"
+    },
+    {
+      "source": "汽笛游园会·游园爆米花车.litematic",
+      "sourceBytes": 756,
+      "sourceSha256": "eb6cd19dcbb36a6d818caaf242fe77a08d8c3e83992354dfd93a98cb11490e2d",
+      "id": "builtin-local-atlas-fairground-fairground-popcorn-cart",
+      "category": "daily-reward",
+      "title": "汽笛游园会·游园爆米花车",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 6,
+        "depth": 5
+      },
+      "nonAirBlocks": 77,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-fairground-fairground-popcorn-cart.json",
+      "assetBytes": 8182,
+      "assetSha256": "196b405f239ba7741cf7c253d56dc13cebe66522b983067a0225b0dbcc3b404b"
+    },
+    {
+      "source": "汽笛游园会·热气球飞椅塔.litematic",
+      "sourceBytes": 2780,
+      "sourceSha256": "7dff7b6f1332328f41e5ac2f4e207f8859e15f1c99ea666948f79aab2239e7e3",
+      "id": "builtin-local-atlas-fairground-balloon-swing-tower",
+      "category": "building",
+      "title": "汽笛游园会·热气球飞椅塔",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 33,
+        "depth": 25
+      },
+      "nonAirBlocks": 2086,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-fairground-balloon-swing-tower.json",
+      "assetBytes": 223313,
+      "assetSha256": "140003945e5da9074552401ce97c1a58ad10db3d93554d32916c6cc42d598362"
+    },
+    {
+      "source": "汽笛游园会·魔术马戏帐.litematic",
+      "sourceBytes": 2864,
+      "sourceSha256": "3338ec023bdb7d02b98f8084264c8e0f3680bef505421291288ee5c29df99a05",
+      "id": "builtin-local-atlas-fairground-bigtop-circus-tent",
+      "category": "building",
+      "title": "汽笛游园会·魔术马戏帐",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 26,
+        "depth": 23
+      },
+      "nonAirBlocks": 2351,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-fairground-bigtop-circus-tent.json",
+      "assetBytes": 247499,
+      "assetSha256": "671bce8f2d0bfc220aa129712035f1fa81e274caa24a224516e00ea789413a56"
+    },
+    {
+      "source": "浮空工坊·云务塔.litematic",
+      "sourceBytes": 2475,
+      "sourceSha256": "5db35fd29cb63ad656ea93f2dfeb54fe69349aac36aeb411a7826e38f99fb112",
+      "id": "builtin-local-atlas-skycraft-gearcloud-control-tower",
+      "category": "building",
+      "title": "浮空工坊·云务塔",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 28,
+        "depth": 25
+      },
+      "nonAirBlocks": 2480,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-skycraft-gearcloud-control-tower.json",
+      "assetBytes": 262291,
+      "assetSha256": "15a33c581aaf670acb1139199bd0f2fc62c26f076a42bbfa9544c0943caacdd0"
+    },
+    {
+      "source": "浮空工坊·双囊栈桥.litematic",
+      "sourceBytes": 2413,
+      "sourceSha256": "3b1fff4db8124ab6e175874d2419f2e2c7628c533ecf0b4b3e8fdbe641b9820f",
+      "id": "builtin-local-atlas-skycraft-twin-balloon-airship-pier",
+      "category": "building",
+      "title": "浮空工坊·双囊栈桥",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 22,
+        "depth": 25
+      },
+      "nonAirBlocks": 2285,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-skycraft-twin-balloon-airship-pier.json",
+      "assetBytes": 238717,
+      "assetSha256": "ddd0559a2a94a56a0d0b19abd26a684722c3a828cd07e0596e9867704af615d5"
+    },
+    {
+      "source": "浮空工坊·螺旋桨灯塔.litematic",
+      "sourceBytes": 2830,
+      "sourceSha256": "e775a9022b2eb72373fb153a5e7af88329e8b3b6686437b8a43a24b78501f3db",
+      "id": "builtin-local-atlas-skycraft-propeller-sky-beacon",
+      "category": "building",
+      "title": "浮空工坊·螺旋桨灯塔",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 33,
+        "depth": 23
+      },
+      "nonAirBlocks": 2071,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-skycraft-propeller-sky-beacon.json",
+      "assetBytes": 219603,
+      "assetSha256": "692534f5245d57d89cc3d51f0cabc13fcd35b31d5a7e25ddc9d2e2e18d2761f3"
+    },
+    {
+      "source": "浮空工坊·赤铜巡云艇.litematic",
+      "sourceBytes": 3314,
+      "sourceSha256": "836757234a9afbf5be29b9648f25455def73d1143868cdee3dbd384ef20c2cb7",
+      "id": "builtin-local-atlas-skycraft-copper-cloud-patrol",
+      "category": "building",
+      "title": "浮空工坊·赤铜巡云艇",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 25,
+        "depth": 25
+      },
+      "nonAirBlocks": 3615,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-skycraft-copper-cloud-patrol.json",
+      "assetBytes": 376840,
+      "assetSha256": "328ae10915d3a38442fc84254862c09a297cea0d656eaa4609d44962753f7b9f"
+    },
+    {
+      "source": "浮空工坊·迷你热气球.litematic",
+      "sourceBytes": 753,
+      "sourceSha256": "35589b6f34e44004e9fe6e752e1dccdd6b558c6fcad36b74987233016c73527b",
+      "id": "builtin-local-atlas-skycraft-mini-hotair-balloon",
+      "category": "daily-reward",
+      "title": "浮空工坊·迷你热气球",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 9,
+        "depth": 5
+      },
+      "nonAirBlocks": 94,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-skycraft-mini-hotair-balloon.json",
+      "assetBytes": 10432,
+      "assetSha256": "b1e21c57af360f5df94c6e4df862b4cbb0d0b3d26329e0f5a0e59752dbce1367"
+    },
+    {
+      "source": "浮空工坊·风帆浮艇坞.litematic",
+      "sourceBytes": 2711,
+      "sourceSha256": "16f0ac0900d67aed480589b62fac55c91534bbc7e4b48975c617727ab7cbcd5a",
+      "id": "builtin-local-atlas-skycraft-sky-skiff-shipyard",
+      "category": "building",
+      "title": "浮空工坊·风帆浮艇坞",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 19,
+        "depth": 23
+      },
+      "nonAirBlocks": 2151,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-skycraft-sky-skiff-shipyard.json",
+      "assetBytes": 229508,
+      "assetSha256": "ef2d0fdacf56381189b48f1fe1cd7dd4e0556e590be51e869e5fa503566443a1"
+    },
+    {
+      "source": "深海科考·水母生态穹.litematic",
+      "sourceBytes": 2622,
+      "sourceSha256": "eccdbbe79886c577eda597721008ee12bc7e9ce77a99a793fa45a5e9fb20f2a8",
+      "id": "builtin-local-atlas-abyss-jellyfish-biodome",
+      "category": "building",
+      "title": "深海科考·水母生态穹",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 19,
+        "depth": 21
+      },
+      "nonAirBlocks": 2136,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-abyss-jellyfish-biodome.json",
+      "assetBytes": 224009,
+      "assetSha256": "bb07159b32e7e3ba4eefe7f986748fa6e6a9e8868be792710f153cd650403a2d"
+    },
+    {
+      "source": "深海科考·海沟观测站.litematic",
+      "sourceBytes": 2493,
+      "sourceSha256": "f0db187efb99e4019f0cdf3771249f4e9dcb2001656c062688390cba80276513",
+      "id": "builtin-local-atlas-abyss-trench-dome-observatory",
+      "category": "building",
+      "title": "深海科考·海沟观测站",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 13,
+        "depth": 29
+      },
+      "nonAirBlocks": 2817,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-abyss-trench-dome-observatory.json",
+      "assetBytes": 290504,
+      "assetSha256": "8319b6bd2f3953bd7f167907dd73381502b7ea7f131507ea46271e18418712d5"
+    },
+    {
+      "source": "深海科考·深海声呐浮标.litematic",
+      "sourceBytes": 804,
+      "sourceSha256": "6341b320a0d153cfd4a4db5fde6feba0a4d1d8b88c2115d4f194e6b269aeda60",
+      "id": "builtin-local-atlas-abyss-abyssal-sonar-buoy",
+      "category": "daily-reward",
+      "title": "深海科考·深海声呐浮标",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 8,
+        "depth": 5
+      },
+      "nonAirBlocks": 58,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-abyss-abyssal-sonar-buoy.json",
+      "assetBytes": 7281,
+      "assetSha256": "3e7540ed4ae627372c4cfcb8078aeb6136149790d11cf1d6b27c747c15e908fc"
+    },
+    {
+      "source": "深海科考·深潜机械坞.litematic",
+      "sourceBytes": 2676,
+      "sourceSha256": "4ad4954d1f5c5ffa146fdc6d3f84a7e6ef1e507a2fbd774b55fd2c97ceb4f223",
+      "id": "builtin-local-atlas-abyss-bathysphere-dock",
+      "category": "building",
+      "title": "深海科考·深潜机械坞",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 23,
+        "depth": 21
+      },
+      "nonAirBlocks": 2078,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-abyss-bathysphere-dock.json",
+      "assetBytes": 230687,
+      "assetSha256": "512405f81d76c6fe0e5bfc78e9fa22dd470a8454c8773f22318d6f5fc4124e17"
+    },
+    {
+      "source": "深海科考·蓝鲸潜艇.litematic",
+      "sourceBytes": 2092,
+      "sourceSha256": "42a75edb728fe81017ff86a05327134934394f74c7de5980127545e1fc1f4371",
+      "id": "builtin-local-atlas-abyss-bluewhale-deep-sub",
+      "category": "building",
+      "title": "深海科考·蓝鲸潜艇",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 18,
+        "depth": 25
+      },
+      "nonAirBlocks": 2045,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-abyss-bluewhale-deep-sub.json",
+      "assetBytes": 209344,
+      "assetSha256": "58763bab9aa6b952b20e9e0e29ef9f40ffa495afa6106276be9e5945b2c39936"
+    },
+    {
+      "source": "深海科考·螺潮实验舱.litematic",
+      "sourceBytes": 2230,
+      "sourceSha256": "43e48b7bd6ae7ad86e620f2c8968e47f34f9502d72341bf23fa88cb0bb7d2fcd",
+      "id": "builtin-local-atlas-abyss-nautilus-tide-lab",
+      "category": "building",
+      "title": "深海科考·螺潮实验舱",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 18,
+        "depth": 25
+      },
+      "nonAirBlocks": 2359,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-abyss-nautilus-tide-lab.json",
+      "assetBytes": 245558,
+      "assetSha256": "b317e45eaf412ef79ea90b7e3079fd546de9637a2eccf97123542682768a9fe3"
+    },
+    {
+      "source": "清水与松·光井美术馆.litematic",
+      "sourceBytes": 2524,
+      "sourceSha256": "f918b4b3cb7367f8a33f646d276546684926e8bb6439ed9c7a72cf262a4863a7",
+      "id": "builtin-local-atlas-concrete-lightwell-gallery",
+      "category": "building",
+      "title": "清水与松·光井美术馆",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 19,
+        "depth": 22
+      },
+      "nonAirBlocks": 2518,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-concrete-lightwell-gallery.json",
+      "assetBytes": 278790,
+      "assetSha256": "4217ca89451b6f4f3e0d471d617d20ff2ac3d4dc7b723b36485f0bd243995816"
+    },
+    {
+      "source": "清水与松·层林图书馆.litematic",
+      "sourceBytes": 2420,
+      "sourceSha256": "267956b882496ac6901fdb6290d9974d6533da1a63ce0e6372423c0b159170d3",
+      "id": "builtin-local-atlas-concrete-terrace-library",
+      "category": "building",
+      "title": "清水与松·层林图书馆",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 26,
+        "depth": 21
+      },
+      "nonAirBlocks": 3338,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-concrete-terrace-library.json",
+      "assetBytes": 362291,
+      "assetSha256": "e8a96eb803e8af96c29ebd4a5870a41129d78629b2b33f53d52cce42b6ae1347"
+    },
+    {
+      "source": "清水与松·松林茶室.litematic",
+      "sourceBytes": 2110,
+      "sourceSha256": "2d46962f2da20541cbd162dd3e7bcd992e90da853b23ed38e95610eb7238a0e3",
+      "id": "builtin-local-atlas-concrete-pine-concrete-teahouse",
+      "category": "building",
+      "title": "清水与松·松林茶室",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 15,
+        "depth": 21
+      },
+      "nonAirBlocks": 1793,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-concrete-pine-concrete-teahouse.json",
+      "assetBytes": 213421,
+      "assetSha256": "92f79249ff7b163df9194b63af07650d5f8ecac16604d75d96bc3ea40eff7122"
+    },
+    {
+      "source": "清水与松·沙丘弧廊.litematic",
+      "sourceBytes": 1403,
+      "sourceSha256": "7ddb80cc41db99d6dd9061a6f02fbedb4653b0eea5186b83434a68e2ea3d88ad",
+      "id": "builtin-local-atlas-concrete-dune-vault",
+      "category": "building",
+      "title": "清水与松·沙丘弧廊",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 11,
+        "depth": 20
+      },
+      "nonAirBlocks": 1801,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-concrete-dune-vault.json",
+      "assetBytes": 186750,
+      "assetSha256": "6ad0484f4d12c0163c189712d0ce1f63df2ee2c85a81c1e270f99bb70c8b0675"
+    },
+    {
+      "source": "清水与松·清水石灯凳.litematic",
+      "sourceBytes": 702,
+      "sourceSha256": "3341828455bc839d63c753e9242d3b37ebdeb452b1e0e9e9943ea05bd4589e23",
+      "id": "builtin-local-atlas-concrete-concrete-garden-bench",
+      "category": "daily-reward",
+      "title": "清水与松·清水石灯凳",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 6,
+        "height": 6,
+        "depth": 4
+      },
+      "nonAirBlocks": 45,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-concrete-concrete-garden-bench.json",
+      "assetBytes": 5910,
+      "assetSha256": "10152678932255cf6b384da0ba3c0dec264d9fd8606ad01306a6b078c12a81f1"
+    },
+    {
+      "source": "清水与松·溪上叠居.litematic",
+      "sourceBytes": 3401,
+      "sourceSha256": "0e5a0764ae1895374b7ab80c524b20435e9549fdbf12e49d63eeb760ac05e9bf",
+      "id": "builtin-local-atlas-concrete-cascade-house",
+      "category": "building",
+      "title": "清水与松·溪上叠居",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 25,
+        "depth": 24
+      },
+      "nonAirBlocks": 4718,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-concrete-cascade-house.json",
+      "assetBytes": 513318,
+      "assetSha256": "5f6ef9d6342ba10def7321193abe3ec1398485c3535a381d5cd82708af4789dc"
     },
     {
       "source": "潮汐港·修船坞.litematic",
@@ -870,6 +2634,780 @@
       "assetSha256": "5574269194521c138af204c2cbf69b9aac87f6febb79cb0f271f6bb43f1fae53"
     },
     {
+      "source": "琉彩商道·孔雀水盆.litematic",
+      "sourceBytes": 640,
+      "sourceSha256": "e5b9671756bc4ffb02987beccf82b3d5961f8ed3113a9a0dbbcaedf4f9f2a2db",
+      "id": "builtin-local-atlas-silk-peacock-fountain-basin",
+      "category": "daily-reward",
+      "title": "琉彩商道·孔雀水盆",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 5,
+        "depth": 5
+      },
+      "nonAirBlocks": 61,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-silk-peacock-fountain-basin.json",
+      "assetBytes": 6763,
+      "assetSha256": "80a0d9a21454e71435e50c81220f61e7af6e2a62e535d97de4f0d396d8d380ef"
+    },
+    {
+      "source": "琉彩商道·孔雀穹门.litematic",
+      "sourceBytes": 2644,
+      "sourceSha256": "ab4e9e84a55b756583bddfca45ab79173baa4d94c6b3e274b3cf60b497c8e50a",
+      "id": "builtin-local-atlas-silk-peacock-iwan",
+      "category": "building",
+      "title": "琉彩商道·孔雀穹门",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 22,
+        "depth": 22
+      },
+      "nonAirBlocks": 2214,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-silk-peacock-iwan.json",
+      "assetBytes": 240821,
+      "assetSha256": "32b639ae0ecc7ecd11bd66eebbff4d1da8000c3df1d674a279a78693b531e990"
+    },
+    {
+      "source": "琉彩商道·星纹茶楼.litematic",
+      "sourceBytes": 2732,
+      "sourceSha256": "a7dd7de30b4ec1a4ce0e57cd1b11fe63c9a0a3682467005429d46510d376b457",
+      "id": "builtin-local-atlas-silk-star-tile-teahouse",
+      "category": "building",
+      "title": "琉彩商道·星纹茶楼",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 26,
+        "depth": 21
+      },
+      "nonAirBlocks": 2059,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-silk-star-tile-teahouse.json",
+      "assetBytes": 228616,
+      "assetSha256": "f596ea468143a293b35b8d4496536565aaed825a1a7338012acac4396f78e3d9"
+    },
+    {
+      "source": "琉彩商道·水镜驿院.litematic",
+      "sourceBytes": 2307,
+      "sourceSha256": "77f595aaba5f21ece8e48effce8a34a20b37f05cb4f8d3af600d057aa0cfa3f7",
+      "id": "builtin-local-atlas-silk-mirror-inn",
+      "category": "building",
+      "title": "琉彩商道·水镜驿院",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 12,
+        "depth": 20
+      },
+      "nonAirBlocks": 2018,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-silk-mirror-inn.json",
+      "assetBytes": 220769,
+      "assetSha256": "e445a45f2be8f393ed27d4c4c121d486b2864a318c15284e94bc6f1dc3226677"
+    },
+    {
+      "source": "琉彩商道·琉璃钟塔.litematic",
+      "sourceBytes": 2746,
+      "sourceSha256": "4f6b40d4837f4e04b0ab36804991fb4db90786fb5a08ca7393549570c24b2951",
+      "id": "builtin-local-atlas-silk-glazed-caravan-tower",
+      "category": "building",
+      "title": "琉彩商道·琉璃钟塔",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 34,
+        "depth": 23
+      },
+      "nonAirBlocks": 2591,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-silk-glazed-caravan-tower.json",
+      "assetBytes": 278963,
+      "assetSha256": "a61653794027b4c6e30d26614b9db48e9348e54d16f6138ff6b02863273c9f28"
+    },
+    {
+      "source": "琉彩商道·香料篷市.litematic",
+      "sourceBytes": 1736,
+      "sourceSha256": "0271e83319bda6ba87b09638dba3f262d265edf9328023ce2e5de0496f1c7439",
+      "id": "builtin-local-atlas-silk-spice-canopies",
+      "category": "building",
+      "title": "琉彩商道·香料篷市",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 10,
+        "depth": 20
+      },
+      "nonAirBlocks": 1238,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-silk-spice-canopies.json",
+      "assetBytes": 131506,
+      "assetSha256": "9753ff1f95283460021d83fbbcb41dd6148a27b11be9e8317091670dcd893297"
+    },
+    {
+      "source": "白帆未来港·三帆音乐厅.litematic",
+      "sourceBytes": 1403,
+      "sourceSha256": "bfbe092bdfb73cc8433a250fc09a1ce9a08612e327c6e2424a6418cf191b1947",
+      "id": "builtin-local-atlas-whitesail-three-sails",
+      "category": "building",
+      "title": "白帆未来港·三帆音乐厅",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 23,
+        "depth": 22
+      },
+      "nonAirBlocks": 2102,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-whitesail-three-sails.json",
+      "assetBytes": 229877,
+      "assetSha256": "8db585cba67d6bfecd8ef065a62304b268ba4667b6a8aae027ab91a98f19d76d"
+    },
+    {
+      "source": "白帆未来港·倾斜琴桥.litematic",
+      "sourceBytes": 1113,
+      "sourceSha256": "2212301b890333d052e5f335e82e11949f3013bb9c2607876a444fb518588c93",
+      "id": "builtin-local-atlas-whitesail-harp-span",
+      "category": "building",
+      "title": "白帆未来港·倾斜琴桥",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 37,
+        "height": 27,
+        "depth": 15
+      },
+      "nonAirBlocks": 1807,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-whitesail-harp-span.json",
+      "assetBytes": 199150,
+      "assetSha256": "00b98c809607e5dfe23001b6f944706e4a36e06c562b230c0af3844197e3c7c0"
+    },
+    {
+      "source": "白帆未来港·双轨云庭.litematic",
+      "sourceBytes": 1744,
+      "sourceSha256": "6eec971f4d60e13406657419ca6446b8806a460cf0c6923da4467a00fb01b7d3",
+      "id": "builtin-local-atlas-whitesail-sky-loop",
+      "category": "building",
+      "title": "白帆未来港·双轨云庭",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 38,
+        "depth": 18
+      },
+      "nonAirBlocks": 3420,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-whitesail-sky-loop.json",
+      "assetBytes": 381832,
+      "assetSha256": "eb5286265922212f408e4da8b53a842ebddedb3767a4aa2f3d888dcc21d6c88a"
+    },
+    {
+      "source": "白帆未来港·浮翼渡轮站.litematic",
+      "sourceBytes": 1612,
+      "sourceSha256": "c1b56ded2aa209f3fb39f362937265f7511ef362785eee17ae5cf58cbfe7f226",
+      "id": "builtin-local-atlas-whitesail-wing-ferry-terminal",
+      "category": "building",
+      "title": "白帆未来港·浮翼渡轮站",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 20,
+        "depth": 21
+      },
+      "nonAirBlocks": 2508,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-whitesail-wing-ferry-terminal.json",
+      "assetBytes": 277297,
+      "assetSha256": "d0bba2670e42d1b0f2cc428bf1a3351a1b66fe792cc48126fa1fab3b28529dd3"
+    },
+    {
+      "source": "白帆未来港·白帆风向标.litematic",
+      "sourceBytes": 639,
+      "sourceSha256": "97507a71a3423ef8807bdfa4f2b2e4200035c4a4bc4950cf1eb066c031c6da3f",
+      "id": "builtin-local-atlas-whitesail-whitesail-wind-sculpture",
+      "category": "daily-reward",
+      "title": "白帆未来港·白帆风向标",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 8,
+        "depth": 5
+      },
+      "nonAirBlocks": 53,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-whitesail-whitesail-wind-sculpture.json",
+      "assetBytes": 6488,
+      "assetSha256": "c9701ee8323d8ce14c42f0a09e782696b3b8c88076b7aff9d2a372fa389f330a"
+    },
+    {
+      "source": "白帆未来港·螺旋灯塔港.litematic",
+      "sourceBytes": 1612,
+      "sourceSha256": "aeb6a40798e524aa63fb820c065e64f13742a3c988d2416faa7dde79aed34a8f",
+      "id": "builtin-local-atlas-whitesail-helix-harbor-beacon",
+      "category": "building",
+      "title": "白帆未来港·螺旋灯塔港",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 33,
+        "depth": 21
+      },
+      "nonAirBlocks": 1640,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-whitesail-helix-harbor-beacon.json",
+      "assetBytes": 184332,
+      "assetSha256": "94c3860f7a875ffce4c63bfcd6260564577ef1b93697813427813e399acafd19"
+    },
+    {
+      "source": "白石旧都·凯旋石门.litematic",
+      "sourceBytes": 2568,
+      "sourceSha256": "2b3a2cb3d8345cfdf44f5be4cf205b48a2004b046be7712b5c982463cca5034d",
+      "id": "builtin-local-atlas-marble-triumphal-marble-arch",
+      "category": "building",
+      "title": "白石旧都·凯旋石门",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 26,
+        "depth": 19
+      },
+      "nonAirBlocks": 3271,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-marble-triumphal-marble-arch.json",
+      "assetBytes": 354375,
+      "assetSha256": "32360d440a08ce518fa3f18f8a00c7cab59acd8218dbe4de467518e1e0666d60"
+    },
+    {
+      "source": "白石旧都·双层引水渠.litematic",
+      "sourceBytes": 1093,
+      "sourceSha256": "c8233caa9591dcf39d06514e3b77094e93022ae91852be9c63f67976d2694b8a",
+      "id": "builtin-local-atlas-marble-twin-aqueduct",
+      "category": "building",
+      "title": "白石旧都·双层引水渠",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 17,
+        "depth": 16
+      },
+      "nonAirBlocks": 1609,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-marble-twin-aqueduct.json",
+      "assetBytes": 189893,
+      "assetSha256": "5e3364370252d763f84b09c1af6758add35c2031118216b30fc543b6dbf6858d"
+    },
+    {
+      "source": "白石旧都·回声剧场.litematic",
+      "sourceBytes": 1671,
+      "sourceSha256": "2e89ec97c3602ae274633814ada524e98b91e07d5c980c256c8a76bd0a5976a9",
+      "id": "builtin-local-atlas-marble-echo-theatre",
+      "category": "building",
+      "title": "白石旧都·回声剧场",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 15,
+        "depth": 23
+      },
+      "nonAirBlocks": 2597,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-marble-echo-theatre.json",
+      "assetBytes": 274704,
+      "assetSha256": "baa1f5595e137223ed50d17f1fa3bd751ffb9f1e594af04f12924ff284d76f65"
+    },
+    {
+      "source": "白石旧都·日轮柱殿.litematic",
+      "sourceBytes": 2971,
+      "sourceSha256": "45cae39cd56a58e34ffb533641a188fe617e4c8ebb9da7aa06ff45f5e8860c51",
+      "id": "builtin-local-atlas-marble-solarium",
+      "category": "building",
+      "title": "白石旧都·日轮柱殿",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 21,
+        "depth": 25
+      },
+      "nonAirBlocks": 3805,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-marble-solarium.json",
+      "assetBytes": 411657,
+      "assetSha256": "be64bdadaaf227f955abf71c720f53a14c47fac2b51b00ba6b3e98f11187d30a"
+    },
+    {
+      "source": "白石旧都·月桂浴堂.litematic",
+      "sourceBytes": 2848,
+      "sourceSha256": "bea40ee7d24171a74e470cc3c318a913e80a708101558b3a591a5caf41c775f4",
+      "id": "builtin-local-atlas-marble-laurel-thermae",
+      "category": "building",
+      "title": "白石旧都·月桂浴堂",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 18,
+        "depth": 23
+      },
+      "nonAirBlocks": 2793,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-marble-laurel-thermae.json",
+      "assetBytes": 308563,
+      "assetSha256": "9a415cd70449411bfb494b831e2d1ec0b80554304500de1e0f001657edb2309f"
+    },
+    {
+      "source": "白石旧都·白石日晷.litematic",
+      "sourceBytes": 686,
+      "sourceSha256": "41e08c9f20cfbb97cda870ae51339506d0933b636c2a2418efd1be69aa496def",
+      "id": "builtin-local-atlas-marble-marble-sundial",
+      "category": "daily-reward",
+      "title": "白石旧都·白石日晷",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 7,
+        "depth": 5
+      },
+      "nonAirBlocks": 47,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-marble-marble-sundial.json",
+      "assetBytes": 6556,
+      "assetSha256": "8b8aa9511e643ef7a17ef81868b5c7110fbab82b380cdd96f0fd2303cd339a9c"
+    },
+    {
+      "source": "石墩粮仓.litematic",
+      "sourceBytes": 669,
+      "sourceSha256": "468c79285aa5be2a99818217f96ce2b29784c0f27b0c5037cc09c449551d9344",
+      "id": "builtin-local-founding-granary",
+      "category": "building",
+      "title": "石墩粮仓",
+      "sourceDataVersion": 4671,
+      "sourceDimensions": {
+        "width": 9,
+        "height": 12,
+        "depth": 10
+      },
+      "nonAirBlocks": 266,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-founding-granary.json",
+      "assetBytes": 29217,
+      "assetSha256": "f317ebc449ec908c6e3fddc75b80a04d1b3c1be39fdd43e6bc646816e3aca31a"
+    },
+    {
+      "source": "精灵树庭·三枝客栈.litematic",
+      "sourceBytes": 3215,
+      "sourceSha256": "e70726a1a535a8e56410eed9a5a4d4f4aaccbaf25753e3f3d965fe4e191a3ead",
+      "id": "builtin-local-atlas-elftree-three-bough-elf-inn",
+      "category": "building",
+      "title": "精灵树庭·三枝客栈",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 25,
+        "depth": 25
+      },
+      "nonAirBlocks": 3511,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-elftree-three-bough-elf-inn.json",
+      "assetBytes": 494746,
+      "assetSha256": "c4104a5fe45d3c2cdbbe87565afe9a7d9c9f84103b574a9ca2d5133e0b686f96"
+    },
+    {
+      "source": "精灵树庭·月台根桥.litematic",
+      "sourceBytes": 3534,
+      "sourceSha256": "92ef4170be1f91ad11e3e9d11cb949aaff2759a0d3adacb4335e5f29e45e5423",
+      "id": "builtin-local-atlas-elftree-rootbridge-canopy-home",
+      "category": "building",
+      "title": "精灵树庭·月台根桥",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 26,
+        "depth": 25
+      },
+      "nonAirBlocks": 4411,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-elftree-rootbridge-canopy-home.json",
+      "assetBytes": 646486,
+      "assetSha256": "5d37a25219f4f25d365a09206ecfb73cd66962411bf8cda91f794fbbca5752e6"
+    },
+    {
+      "source": "精灵树庭·树心议厅.litematic",
+      "sourceBytes": 3452,
+      "sourceSha256": "33315882e1587b25b7bb4fd8c213ca976ae14af6d35fdcfc703d9bfb53a71141",
+      "id": "builtin-local-atlas-elftree-hollow-heart-tree-hall",
+      "category": "building",
+      "title": "精灵树庭·树心议厅",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 22,
+        "depth": 27
+      },
+      "nonAirBlocks": 4975,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-elftree-hollow-heart-tree-hall.json",
+      "assetBytes": 748095,
+      "assetSha256": "f6c64f2e87ab333676f0dd020e65ba598cd5d871cbbc202a2eba94c2a38fb8f0"
+    },
+    {
+      "source": "精灵树庭·树灵提灯柱.litematic",
+      "sourceBytes": 746,
+      "sourceSha256": "45e525e4aaec6dbfee9a09b0b1583e6ed0503d7c170e2156bb80c85af91a9b06",
+      "id": "builtin-local-atlas-elftree-elven-lantern-bough",
+      "category": "daily-reward",
+      "title": "精灵树庭·树灵提灯柱",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 7,
+        "depth": 5
+      },
+      "nonAirBlocks": 43,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-elftree-elven-lantern-bough.json",
+      "assetBytes": 5556,
+      "assetSha256": "3fd12cd959506a146c33ad789795de6d0e4e0007ee7f58e1921a9f1ead1a69ad"
+    },
+    {
+      "source": "精灵树庭·花冠观月亭.litematic",
+      "sourceBytes": 3034,
+      "sourceSha256": "81c3a964eb283e5e13ae11b12acb03baf0e9635fc3b0cc40f062d4ef96aced02",
+      "id": "builtin-local-atlas-elftree-blossom-moon-gazebo",
+      "category": "building",
+      "title": "精灵树庭·花冠观月亭",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 27,
+        "depth": 22
+      },
+      "nonAirBlocks": 2384,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-elftree-blossom-moon-gazebo.json",
+      "assetBytes": 340541,
+      "assetSha256": "b78c418dc499b1160a403be16ed7fcb7a18776e1f162a36f3ca5104a7dbb0fc7"
+    },
+    {
+      "source": "精灵树庭·藤瀑树书阁.litematic",
+      "sourceBytes": 3457,
+      "sourceSha256": "6a184337a1d4e5752b88fbcca2a58774a54b36936a7f9b5870aa30b08d38d2c4",
+      "id": "builtin-local-atlas-elftree-vinefall-tree-archive",
+      "category": "building",
+      "title": "精灵树庭·藤瀑树书阁",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 25,
+        "depth": 21
+      },
+      "nonAirBlocks": 3236,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-elftree-vinefall-tree-archive.json",
+      "assetBytes": 454626,
+      "assetSha256": "249ee7fb4b27cba81c61324019a68c93cab62e084d710614287852e44cbea3e1"
+    },
+    {
+      "source": "糖霜巴洛克·华夫钟楼亭.litematic",
+      "sourceBytes": 2836,
+      "sourceSha256": "3d9ae3f499fb91f2a9d7efa61b846a3bb54f01912d80aebd6da68a3b2fbf2917",
+      "id": "builtin-local-atlas-baroque-waffle-clock-pavilion",
+      "category": "building",
+      "title": "糖霜巴洛克·华夫钟楼亭",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 32,
+        "depth": 21
+      },
+      "nonAirBlocks": 3073,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-baroque-waffle-clock-pavilion.json",
+      "assetBytes": 320742,
+      "assetSha256": "263d0cb8ba0ce13be6f8631efd6660a231487e0dd96c29a697249e1ac56c0c6b"
+    },
+    {
+      "source": "糖霜巴洛克·奶油王堡.litematic",
+      "sourceBytes": 2565,
+      "sourceSha256": "3bd9d0794d8a1df339a3145814da18cca4cb8d1ea6a077035c58afb3632bc1d7",
+      "id": "builtin-local-atlas-baroque-seven-tier-cream-castle",
+      "category": "building",
+      "title": "糖霜巴洛克·奶油王堡",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 26,
+        "depth": 27
+      },
+      "nonAirBlocks": 2911,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-baroque-seven-tier-cream-castle.json",
+      "assetBytes": 297390,
+      "assetSha256": "8ff9a800f482d6bdb537621dc9ca4fada9819a9fec84a0e0b9119e8bec5d195f"
+    },
+    {
+      "source": "糖霜巴洛克·樱桃杯屋.litematic",
+      "sourceBytes": 2473,
+      "sourceSha256": "654ca5211c7e35cd03ee35385442a29475a42fc01ffb7c546d907dd5578f55cf",
+      "id": "builtin-local-atlas-baroque-cloud-frost-cupcake-house",
+      "category": "building",
+      "title": "糖霜巴洛克·樱桃杯屋",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 23,
+        "height": 23,
+        "depth": 25
+      },
+      "nonAirBlocks": 3182,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-baroque-cloud-frost-cupcake-house.json",
+      "assetBytes": 326156,
+      "assetSha256": "8287bc8bc9bdcba2412f7faef84c872e27c34921a835e0c492ac44894d0efaff"
+    },
+    {
+      "source": "糖霜巴洛克·糖果旋转柱.litematic",
+      "sourceBytes": 687,
+      "sourceSha256": "32fd3a75b42b9d7dae135589ae83ab85eab13e62653754fa81ccd42be09125f6",
+      "id": "builtin-local-atlas-baroque-candy-swirl-lamp",
+      "category": "daily-reward",
+      "title": "糖霜巴洛克·糖果旋转柱",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 8,
+        "depth": 5
+      },
+      "nonAirBlocks": 52,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-baroque-candy-swirl-lamp.json",
+      "assetBytes": 6567,
+      "assetSha256": "f0e7a92661c0b0a995273f4d65c2c945fb35597215ceacbf558dc8d1ef1c0b4b"
+    },
+    {
+      "source": "糖霜巴洛克·莓粉烤坊.litematic",
+      "sourceBytes": 2067,
+      "sourceSha256": "7c92b0f798c184261d99c834b2d4003001f53e615c4d0a14e6146dcdd43f8d24",
+      "id": "builtin-local-atlas-baroque-rose-frost-arcade-bakery",
+      "category": "building",
+      "title": "糖霜巴洛克·莓粉烤坊",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 18,
+        "depth": 21
+      },
+      "nonAirBlocks": 1890,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-baroque-rose-frost-arcade-bakery.json",
+      "assetBytes": 193621,
+      "assetSha256": "4cb3467801ce0e54d7807e2b39ed473a39d315833564aa7fe11577132468f47a"
+    },
+    {
+      "source": "糖霜巴洛克·马卡龙甜品塔.litematic",
+      "sourceBytes": 2395,
+      "sourceSha256": "972e8bf7f11a7a2ab504cbf9e7ce2073aa80cf7a879a946c006c9c30a4e0c4b2",
+      "id": "builtin-local-atlas-baroque-macaron-dessert-tower",
+      "category": "building",
+      "title": "糖霜巴洛克·马卡龙甜品塔",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 30,
+        "depth": 21
+      },
+      "nonAirBlocks": 2470,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-baroque-macaron-dessert-tower.json",
+      "assetBytes": 259850,
+      "assetSha256": "ec95df6c1d1699fbd822de86a502441f82bef227c7caaccb177753e83f36af4e"
+    },
+    {
+      "source": "莲灯水市·双檐河庙.litematic",
+      "sourceBytes": 2082,
+      "sourceSha256": "cd3be4a108ea936254ca47b8b79da586fbe3f69e66099e0d641b8521951c89c9",
+      "id": "builtin-local-atlas-lotus-riverside-shrine",
+      "category": "building",
+      "title": "莲灯水市·双檐河庙",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 28,
+        "height": 25,
+        "depth": 22
+      },
+      "nonAirBlocks": 1955,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-lotus-riverside-shrine.json",
+      "assetBytes": 220446,
+      "assetSha256": "f17e2216a7c7ac2086c75384da9973e3916db63b38a85e56e92db2dc0ac577ca"
+    },
+    {
+      "source": "莲灯水市·椰叶双栈.litematic",
+      "sourceBytes": 2083,
+      "sourceSha256": "8429b540d02f16c4594c4c73dd03ce85c2e41a294599a3d80ac44c4213ad4e83",
+      "id": "builtin-local-atlas-lotus-palm-lodges",
+      "category": "building",
+      "title": "莲灯水市·椰叶双栈",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 26,
+        "height": 16,
+        "depth": 20
+      },
+      "nonAirBlocks": 1431,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-lotus-palm-lodges.json",
+      "assetBytes": 165327,
+      "assetSha256": "870d193da5682066f5f22786bc1b069c3ffd9bad2491a0eff9cad9029c59768e"
+    },
+    {
+      "source": "莲灯水市·灯船果摊.litematic",
+      "sourceBytes": 1411,
+      "sourceSha256": "b3d5d83ca85d7873385928eead45ae678b9ac86925536d978c8c37ad6274f898",
+      "id": "builtin-local-atlas-lotus-lotus-barge",
+      "category": "building",
+      "title": "莲灯水市·灯船果摊",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 10,
+        "depth": 20
+      },
+      "nonAirBlocks": 1113,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-lotus-lotus-barge.json",
+      "assetBytes": 127505,
+      "assetSha256": "760450d0dff0ada43167a005ac6f1cb8e9c4dcd07e33af9dee6cbc97b6a8286b"
+    },
+    {
+      "source": "莲灯水市·织锦浮坊.litematic",
+      "sourceBytes": 2063,
+      "sourceSha256": "7fb9b182ac0e6c0c38b7c8df7391a2314b7572bc3b67c5e5eaab2ee9a86125cf",
+      "id": "builtin-local-atlas-lotus-floating-loom-house",
+      "category": "building",
+      "title": "莲灯水市·织锦浮坊",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 28,
+        "height": 20,
+        "depth": 21
+      },
+      "nonAirBlocks": 1728,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-lotus-floating-loom-house.json",
+      "assetBytes": 202622,
+      "assetSha256": "ebdf67b52a28f1d3b689407f31d4377f8bb68a59d6b6a4f67ea56645e193b12c"
+    },
+    {
+      "source": "莲灯水市·荷灯小舟.litematic",
+      "sourceBytes": 717,
+      "sourceSha256": "2e0f55019e4d10b7456f23b4a0797201dbfbe4a2dc26413af251f8a43f426d35",
+      "id": "builtin-local-atlas-lotus-lotus-lantern-skiff",
+      "category": "daily-reward",
+      "title": "莲灯水市·荷灯小舟",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 5,
+        "depth": 7
+      },
+      "nonAirBlocks": 60,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-lotus-lotus-lantern-skiff.json",
+      "assetBytes": 8189,
+      "assetSha256": "5354d2df6c32eb6ec34f1b467448c5d4a05778be0ae96b3bb91bebc4316b2374"
+    },
+    {
+      "source": "莲灯水市·金莲水塔.litematic",
+      "sourceBytes": 1331,
+      "sourceSha256": "d2c5eaccc36265112d3ab07f6a7ecaada5a13ecd714b9639765f97bfc1968e50",
+      "id": "builtin-local-atlas-lotus-lotus-spire",
+      "category": "building",
+      "title": "莲灯水市·金莲水塔",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 27,
+        "depth": 20
+      },
+      "nonAirBlocks": 1934,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-lotus-lotus-spire.json",
+      "assetBytes": 212992,
+      "assetSha256": "0e7b95176e12edba7f8b122dd50bed6ab3aefefd0dc53838d12ed189875dd82e"
+    },
+    {
+      "source": "贝壳王国·海星音乐台.litematic",
+      "sourceBytes": 1940,
+      "sourceSha256": "9532f1a3316dbbfb8071aa1b357825b3bac9a175f329443a7e81648a9cb1d484",
+      "id": "builtin-local-atlas-seashell-starfish-bandstand",
+      "category": "building",
+      "title": "贝壳王国·海星音乐台",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 18,
+        "depth": 23
+      },
+      "nonAirBlocks": 1513,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-seashell-starfish-bandstand.json",
+      "assetBytes": 168454,
+      "assetSha256": "857dd1f6d1c38bf8d44f391d9dc50c24521686702be02cee59ddb7457c493d6e"
+    },
+    {
+      "source": "贝壳王国·海葵玻璃殿.litematic",
+      "sourceBytes": 2448,
+      "sourceSha256": "e58821055ae69c33d302ae20d9e1211ba99b38ae8191fd22e42a907f30c82509",
+      "id": "builtin-local-atlas-seashell-anemone-glass-hall",
+      "category": "building",
+      "title": "贝壳王国·海葵玻璃殿",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 24,
+        "depth": 23
+      },
+      "nonAirBlocks": 1774,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-seashell-anemone-glass-hall.json",
+      "assetBytes": 190389,
+      "assetSha256": "271e6eb03276c9eecb30652ca3f3b9c1ccb8f94ed1cc1ce9fba5731b01fb9728"
+    },
+    {
+      "source": "贝壳王国·珊瑚议庭.litematic",
+      "sourceBytes": 2764,
+      "sourceSha256": "8947eea1adf0904ff764abdf2d232afa65742fc6424449740f2c69e569bc4e07",
+      "id": "builtin-local-atlas-seashell-stag-coral-court",
+      "category": "building",
+      "title": "贝壳王国·珊瑚议庭",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 20,
+        "depth": 27
+      },
+      "nonAirBlocks": 2985,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-seashell-stag-coral-court.json",
+      "assetBytes": 311681,
+      "assetSha256": "7bc3f8a728781cf50bb14a129bb02d6953508011dbd75d0500e330cab5be8941"
+    },
+    {
+      "source": "贝壳王国·珍珠双瓣宫.litematic",
+      "sourceBytes": 2904,
+      "sourceSha256": "295e44bacd1481b176388e82ec869fd34d3928be75bebdb3161587ca43faba28",
+      "id": "builtin-local-atlas-seashell-pearl-clamshell-palace",
+      "category": "building",
+      "title": "贝壳王国·珍珠双瓣宫",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 25,
+        "depth": 27
+      },
+      "nonAirBlocks": 2709,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-seashell-pearl-clamshell-palace.json",
+      "assetBytes": 276776,
+      "assetSha256": "53c3a2b183b3b680410b6430e25ab8e4f17ed975cfdac2cb3c93713c3f033ba5"
+    },
+    {
+      "source": "贝壳王国·珍珠贝灯座.litematic",
+      "sourceBytes": 639,
+      "sourceSha256": "d14c74734f64e29c34bc5350fee93a4c6bfd0b02da216c14a7eafb8bc390e55d",
+      "id": "builtin-local-atlas-seashell-pearl-shell-lamp",
+      "category": "daily-reward",
+      "title": "贝壳王国·珍珠贝灯座",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 5,
+        "depth": 5
+      },
+      "nonAirBlocks": 53,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-seashell-pearl-shell-lamp.json",
+      "assetBytes": 5830,
+      "assetSha256": "9577948b0a54a64c19578f66ed4b3ec54d014678e7f4cd972c6b18831b826d1d"
+    },
+    {
+      "source": "贝壳王国·螺号灯塔.litematic",
+      "sourceBytes": 2566,
+      "sourceSha256": "38831edb0f2fd452bd01d800aa9b257230fe8a8d6efd655e30210d8352b4a042",
+      "id": "builtin-local-atlas-seashell-conch-beacon-home",
+      "category": "building",
+      "title": "贝壳王国·螺号灯塔",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 29,
+        "depth": 25
+      },
+      "nonAirBlocks": 2003,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-seashell-conch-beacon-home.json",
+      "assetBytes": 208809,
+      "assetSha256": "5a72ff1b2c15fd04d8950c45b2709ffe4b385aa1a2f09d6f3248dca5e4123dfa"
+    },
+    {
       "source": "赤岩绿洲·层岩商旅院.litematic",
       "sourceBytes": 2145,
       "sourceSha256": "f4d5568d2924641bba590712a22472b663b5cba167a2e57c4e0699874b587f03",
@@ -1012,6 +3550,546 @@
       "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-redrock-oasis-windcatcher.json",
       "assetBytes": 171766,
       "assetSha256": "36dfdcf6de4df4abb92a6abd41ba4a8a03c279cd8df9b8a17fd9cd34180a3be3"
+    },
+    {
+      "source": "赤日高原·太阳祭台.litematic",
+      "sourceBytes": 2025,
+      "sourceSha256": "7b9e9b98496e2defcf422ba7ce425ed94247906cbd38244ded84134576c16dc0",
+      "id": "builtin-local-atlas-sunhigh-sol-temple",
+      "category": "building",
+      "title": "赤日高原·太阳祭台",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 23,
+        "depth": 23
+      },
+      "nonAirBlocks": 3623,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-sunhigh-sol-temple.json",
+      "assetBytes": 387894,
+      "assetSha256": "9613955304569ade0e69fdf5ed47ee98a066152607a38e6d4e61e244985279b7"
+    },
+    {
+      "source": "赤日高原·峡谷织桥.litematic",
+      "sourceBytes": 2413,
+      "sourceSha256": "e3232d1ea15a1c32fc23c8be06ad8dbb87e218c779ed96e121dabc0d3ed91647",
+      "id": "builtin-local-atlas-sunhigh-woven-crossing",
+      "category": "building",
+      "title": "赤日高原·峡谷织桥",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 19,
+        "depth": 15
+      },
+      "nonAirBlocks": 2449,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-sunhigh-woven-crossing.json",
+      "assetBytes": 255410,
+      "assetSha256": "1e09fa6128a1e5500fd6e17b0b3e5b8658dc423670815a04bf31223607afb82f"
+    },
+    {
+      "source": "赤日高原·日纹织架.litematic",
+      "sourceBytes": 784,
+      "sourceSha256": "2f04e6cd5c63561bc616c4d61af2324105714daa0a37be4005e17eda5b6566f8",
+      "id": "builtin-local-atlas-sunhigh-sun-loom-frame",
+      "category": "daily-reward",
+      "title": "赤日高原·日纹织架",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 6,
+        "depth": 4
+      },
+      "nonAirBlocks": 49,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-sunhigh-sun-loom-frame.json",
+      "assetBytes": 6599,
+      "assetSha256": "b148f12eddeb90080a43b98e797773668ba7c6a389b3d628407088989c701b1e"
+    },
+    {
+      "source": "赤日高原·织毯人家.litematic",
+      "sourceBytes": 2097,
+      "sourceSha256": "3a7d0ef196b5d45d24abc735da2564bb3c24d454b1ca4b37eefb4724f40fe60c",
+      "id": "builtin-local-atlas-sunhigh-weavers-hamlet",
+      "category": "building",
+      "title": "赤日高原·织毯人家",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 11,
+        "depth": 20
+      },
+      "nonAirBlocks": 1514,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-sunhigh-weavers-hamlet.json",
+      "assetBytes": 162880,
+      "assetSha256": "87e431b2bf1e5616e471ed5dd2f414d77454ae0d1e24299d0cdaa2409e9c5d41"
+    },
+    {
+      "source": "赤日高原·赤岩梯田仓.litematic",
+      "sourceBytes": 2748,
+      "sourceSha256": "4722e00e858130dfc2e5589da998c939e8d5464087f7231afce0b648b8e1ecd5",
+      "id": "builtin-local-atlas-sunhigh-terrace-grain-vault",
+      "category": "building",
+      "title": "赤日高原·赤岩梯田仓",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 19,
+        "depth": 21
+      },
+      "nonAirBlocks": 3237,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-sunhigh-terrace-grain-vault.json",
+      "assetBytes": 346506,
+      "assetSha256": "5baa18465527d3e9fa58a699a7b997e50f55f43069fee0efb4450a3b1724bbd1"
+    },
+    {
+      "source": "赤日高原·风笛石塔.litematic",
+      "sourceBytes": 2653,
+      "sourceSha256": "3ed1c26a28591214674ce9fda6dac401bd16c066c7902a2fc526a02155f3617f",
+      "id": "builtin-local-atlas-sunhigh-highland-flute-tower",
+      "category": "building",
+      "title": "赤日高原·风笛石塔",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 32,
+        "depth": 21
+      },
+      "nonAirBlocks": 2138,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-sunhigh-highland-flute-tower.json",
+      "assetBytes": 232614,
+      "assetSha256": "3a1c257d145faa70ca9ceb935332b24d568e4269a1c7d5024b90c7f9d5ffc050"
+    },
+    {
+      "source": "远方专列·信号扳道塔.litematic",
+      "sourceBytes": 2580,
+      "sourceSha256": "5685b35e2c8c9af4d4fc4a07e1775065cefd2eb7bbd385c3ef426dae2f78a118",
+      "id": "builtin-local-atlas-express-signal-switch-tower",
+      "category": "building",
+      "title": "远方专列·信号扳道塔",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 24,
+        "depth": 19
+      },
+      "nonAirBlocks": 1665,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-express-signal-switch-tower.json",
+      "assetBytes": 192913,
+      "assetSha256": "ca16e2f7b88e2dd8ba291e29cf6bbd28ad88033883f4fa7c67e4eafe71606c55"
+    },
+    {
+      "source": "远方专列·南站候车厅.litematic",
+      "sourceBytes": 2295,
+      "sourceSha256": "a64e358f782e18c0a7da2784c78e833eb412852f87c32851fc83f65a17b6c71a",
+      "id": "builtin-local-atlas-express-last-platform",
+      "category": "building",
+      "title": "远方专列·南站候车厅",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 20,
+        "depth": 19
+      },
+      "nonAirBlocks": 2164,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-express-last-platform.json",
+      "assetBytes": 237215,
+      "assetSha256": "f38df3bb266ed5eda4313fdb249e7f6ef81521a9b277ca6526184868dcf36c08"
+    },
+    {
+      "source": "远方专列·红弧铁路桥.litematic",
+      "sourceBytes": 1109,
+      "sourceSha256": "95ce9b22a428b0eb0c15e41c5bb0e183e505d09df801751790bd1e13c2617cd5",
+      "id": "builtin-local-atlas-express-vermilion-viaduct",
+      "category": "building",
+      "title": "远方专列·红弧铁路桥",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 18,
+        "depth": 13
+      },
+      "nonAirBlocks": 1685,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-express-vermilion-viaduct.json",
+      "assetBytes": 189019,
+      "assetSha256": "6817242ced8ad0ec456ed02eb2750d21a2664b34f668b9912d1a8ac342d450d2"
+    },
+    {
+      "source": "远方专列·铁道信号灯.litematic",
+      "sourceBytes": 672,
+      "sourceSha256": "e6aeff35dc10883fe1fea73ef5f56adae75e08cdb11c30ec34739a039250cd7c",
+      "id": "builtin-local-atlas-express-railway-semaphore",
+      "category": "daily-reward",
+      "title": "远方专列·铁道信号灯",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 4,
+        "height": 9,
+        "depth": 4
+      },
+      "nonAirBlocks": 43,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-express-railway-semaphore.json",
+      "assetBytes": 5403,
+      "assetSha256": "cf082579e3e76276adabb8cde5f5e79421b543e97467c9251edfa1e064c7f496"
+    },
+    {
+      "source": "远方专列·餐车休息亭.litematic",
+      "sourceBytes": 2201,
+      "sourceSha256": "d6faf58da8c726a270999492b6366448ae9bbf5c73888b8d79cffe1e48d76021",
+      "id": "builtin-local-atlas-express-dining-car-lounge",
+      "category": "building",
+      "title": "远方专列·餐车休息亭",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 14,
+        "depth": 19
+      },
+      "nonAirBlocks": 2181,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-express-dining-car-lounge.json",
+      "assetBytes": 244029,
+      "assetSha256": "005f461802569421290315206632a855d58f564da2930cc9340e530e7857eb95"
+    },
+    {
+      "source": "远方专列·黑金机车.litematic",
+      "sourceBytes": 1799,
+      "sourceSha256": "834a8778f41569db9b90829ad76d8ccbcee63baf351357f6a53e9c53d6d49692",
+      "id": "builtin-local-atlas-express-brass-express",
+      "category": "building",
+      "title": "远方专列·黑金机车",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 17,
+        "depth": 11
+      },
+      "nonAirBlocks": 1823,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-express-brass-express.json",
+      "assetBytes": 208269,
+      "assetSha256": "e3aae91a40e7628f9743e34dda2d2afeee26396abd3d6b264c4ae40b3b85a916"
+    },
+    {
+      "source": "郁金运河·三色山墙.litematic",
+      "sourceBytes": 2761,
+      "sourceSha256": "c28dcf05486d8e5cd5ccc393930bd9f9c95fb00c56f855691a5c8e1736c89512",
+      "id": "builtin-local-atlas-tulip-canal-houses",
+      "category": "building",
+      "title": "郁金运河·三色山墙",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 22,
+        "depth": 18
+      },
+      "nonAirBlocks": 2439,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-tulip-canal-houses.json",
+      "assetBytes": 262541,
+      "assetSha256": "ea41a9566da3ab1cd603a9143a9ab5d7c2273c7b926d7105f0af20a1771358c2"
+    },
+    {
+      "source": "郁金运河·吊桥花市.litematic",
+      "sourceBytes": 2146,
+      "sourceSha256": "0866fab5ca2389e6238d09218daa0d674f2e6a1db093241539738fcc65cb89f7",
+      "id": "builtin-local-atlas-tulip-drawbridge-flower-market",
+      "category": "building",
+      "title": "郁金运河·吊桥花市",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 16,
+        "depth": 19
+      },
+      "nonAirBlocks": 1418,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-tulip-drawbridge-flower-market.json",
+      "assetBytes": 160166,
+      "assetSha256": "8321a88a8b519189c6afe016679aed104bd0b1d4f69e79005eb664c923e43b99"
+    },
+    {
+      "source": "郁金运河·奶酪秤房.litematic",
+      "sourceBytes": 2597,
+      "sourceSha256": "141fcedaaf9e7ed70787ae1f2da057af7fa94892cbe42b7fc83816f3f9ff7e26",
+      "id": "builtin-local-atlas-tulip-cheese-weigh-house",
+      "category": "building",
+      "title": "郁金运河·奶酪秤房",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 25,
+        "depth": 21
+      },
+      "nonAirBlocks": 2369,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-tulip-cheese-weigh-house.json",
+      "assetBytes": 251251,
+      "assetSha256": "15fce1a904d5ac4c996c839a94bf4a7b5cb730bf472e95d4ca8fb32b6d95d2b9"
+    },
+    {
+      "source": "郁金运河·球根温室.litematic",
+      "sourceBytes": 1840,
+      "sourceSha256": "5e0689f26bd537f75e2f349590f07f5f1228a0f2c1de830b61d69662c3d1d9ce",
+      "id": "builtin-local-atlas-tulip-bulb-conservatory",
+      "category": "building",
+      "title": "郁金运河·球根温室",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 11,
+        "depth": 20
+      },
+      "nonAirBlocks": 1857,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-tulip-bulb-conservatory.json",
+      "assetBytes": 197584,
+      "assetSha256": "f7c1e6c91b5d436e0d0acc3768de4430ae9c0442afaefc7ec93b8a062ea38432"
+    },
+    {
+      "source": "郁金运河·郁金花车.litematic",
+      "sourceBytes": 774,
+      "sourceSha256": "03ac6ce71d95dc2e8f241cd69d9e41cd982773cbd8ef2348720e2d6588a8a4ae",
+      "id": "builtin-local-atlas-tulip-tulip-handcart",
+      "category": "daily-reward",
+      "title": "郁金运河·郁金花车",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 4,
+        "depth": 6
+      },
+      "nonAirBlocks": 75,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-tulip-tulip-handcart.json",
+      "assetBytes": 9060,
+      "assetSha256": "f9cf6656a4d036d223cc2940f9483ad138d2cd5c582fbae172cad9fa04951a1c"
+    },
+    {
+      "source": "郁金运河·郁金风车.litematic",
+      "sourceBytes": 2083,
+      "sourceSha256": "dcce62612ca1647cb16dc5cffb5c629c6e3159c3d90e4a374407c049ddc088c3",
+      "id": "builtin-local-atlas-tulip-tulip-mill",
+      "category": "building",
+      "title": "郁金运河·郁金风车",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 23,
+        "depth": 21
+      },
+      "nonAirBlocks": 1418,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-tulip-tulip-mill.json",
+      "assetBytes": 176789,
+      "assetSha256": "ebf863e8a2fa3a4d670eaff5cea47f888df077325dd877c85a42e037b7c72f45"
+    },
+    {
+      "source": "钴蓝海阶·六叶风磨.litematic",
+      "sourceBytes": 2244,
+      "sourceSha256": "d15e9f3099bb770b171e800f303b2a245bc456b2bbc53575b9307a8b6e5010a2",
+      "id": "builtin-local-atlas-cobalt-aegean-mill",
+      "category": "building",
+      "title": "钴蓝海阶·六叶风磨",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 18,
+        "depth": 20
+      },
+      "nonAirBlocks": 1701,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-cobalt-aegean-mill.json",
+      "assetBytes": 181384,
+      "assetSha256": "4d213e9b44fab7eb69000b065958d7b331449fd6a21f73fd508fb11053f00721"
+    },
+    {
+      "source": "钴蓝海阶·海岬小灯屋.litematic",
+      "sourceBytes": 2989,
+      "sourceSha256": "65a22040f40bfc88ce2d9bc27be4b6509d568b8ff2e30b8cbf5db96633d8c4fc",
+      "id": "builtin-local-atlas-cobalt-cape-beacon-house",
+      "category": "building",
+      "title": "钴蓝海阶·海岬小灯屋",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 26,
+        "depth": 21
+      },
+      "nonAirBlocks": 2780,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-cobalt-cape-beacon-house.json",
+      "assetBytes": 299622,
+      "assetSha256": "5c8a7df3b6b94a749f55b62afacdbfb8798f2bb7d2320ea81ea993bdc8e6e697"
+    },
+    {
+      "source": "钴蓝海阶·蓝门钟亭.litematic",
+      "sourceBytes": 2886,
+      "sourceSha256": "719608b73f7538ccfe2ed7a36ca6e80f05467e164d11c87ed11bb122a889a10e",
+      "id": "builtin-local-atlas-cobalt-cobalt-bell-arch",
+      "category": "building",
+      "title": "钴蓝海阶·蓝门钟亭",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 22,
+        "depth": 21
+      },
+      "nonAirBlocks": 2745,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-cobalt-cobalt-bell-arch.json",
+      "assetBytes": 297265,
+      "assetSha256": "224e83484905fe931760d548a36eb33a37a184195ca3c6dfa43d5b838ce6013c"
+    },
+    {
+      "source": "钴蓝海阶·蓝陶花架.litematic",
+      "sourceBytes": 787,
+      "sourceSha256": "c116f1998a46316216e8c9ac519be6cd348e12cccf92b4cd611ae2f4f928a2f1",
+      "id": "builtin-local-atlas-cobalt-cobalt-amphora-trellis",
+      "category": "daily-reward",
+      "title": "钴蓝海阶·蓝陶花架",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 6,
+        "depth": 4
+      },
+      "nonAirBlocks": 65,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-cobalt-cobalt-amphora-trellis.json",
+      "assetBytes": 7965,
+      "assetSha256": "ed1e7e3aa554391e5e8e07543e065e2e0a811d1a3e110ea28b327785852facb0"
+    },
+    {
+      "source": "钴蓝海阶·蔚蓝圆顶.litematic",
+      "sourceBytes": 2170,
+      "sourceSha256": "406cdb6b9d4b80c1b80f45b77396fdc20006ee0f17456faf62d5fcd37ed3332d",
+      "id": "builtin-local-atlas-cobalt-azure-domes",
+      "category": "building",
+      "title": "钴蓝海阶·蔚蓝圆顶",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 18,
+        "depth": 20
+      },
+      "nonAirBlocks": 2176,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-cobalt-azure-domes.json",
+      "assetBytes": 231641,
+      "assetSha256": "8e043e61b235377357275d0ea26fbe71bcec6046921d8b27c9bf41f1a430e7f0"
+    },
+    {
+      "source": "钴蓝海阶·阶上泳池.litematic",
+      "sourceBytes": 2418,
+      "sourceSha256": "aa92ea56375b6f582cbec7febccba6c3d13a86338556d92e1717db8733fd0af8",
+      "id": "builtin-local-atlas-cobalt-cliff-baths",
+      "category": "building",
+      "title": "钴蓝海阶·阶上泳池",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 17,
+        "depth": 20
+      },
+      "nonAirBlocks": 2504,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-cobalt-cliff-baths.json",
+      "assetBytes": 275665,
+      "assetSha256": "9270b627b59d75c890ce7ba16c70ccb57ffab0b8f8670677b1d212aeabfc9fdd"
+    },
+    {
+      "source": "霓虹夜埠·回路车站.litematic",
+      "sourceBytes": 2392,
+      "sourceSha256": "e3f66200de32cedbfa33d1d7d49c67672d5f026d61aee6b767c952476f4993ee",
+      "id": "builtin-local-atlas-neonport-circuit-loop-transit-hall",
+      "category": "building",
+      "title": "霓虹夜埠·回路车站",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 31,
+        "height": 18,
+        "depth": 25
+      },
+      "nonAirBlocks": 1978,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-neonport-circuit-loop-transit-hall.json",
+      "assetBytes": 204020,
+      "assetSha256": "7c5dc67b14034d9ecc5ce98253565d75485d4d52de346ee1247e1c16789877d2"
+    },
+    {
+      "source": "霓虹夜埠·夜航面馆.litematic",
+      "sourceBytes": 2471,
+      "sourceSha256": "f0bd4af55986893ecdc97cd6455bf3737eb4522c058ac080b0e8685eba40a97f",
+      "id": "builtin-local-atlas-neonport-neon-noodle-pagoda",
+      "category": "building",
+      "title": "霓虹夜埠·夜航面馆",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 27,
+        "depth": 25
+      },
+      "nonAirBlocks": 2300,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-neonport-neon-noodle-pagoda.json",
+      "assetBytes": 240311,
+      "assetSha256": "ef48c932baedd2ca2ea8464a0e91bc29af8b4dff0f38565e164bff8552e94755"
+    },
+    {
+      "source": "霓虹夜埠·雨巷天桥市.litematic",
+      "sourceBytes": 3529,
+      "sourceSha256": "56a73218e314f74e58f3edb0e0e660e58e96dafee2827feb8676227203e95822",
+      "id": "builtin-local-atlas-neonport-skybridge-night-market",
+      "category": "building",
+      "title": "霓虹夜埠·雨巷天桥市",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 30,
+        "depth": 21
+      },
+      "nonAirBlocks": 3364,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-neonport-skybridge-night-market.json",
+      "assetBytes": 375638,
+      "assetSha256": "465ca0d220828cbbf897d0271248c6e2c150fd82ebb0783b81d5adce91293a34"
+    },
+    {
+      "source": "霓虹夜埠·雨幕大厦.litematic",
+      "sourceBytes": 2253,
+      "sourceSha256": "008c7c0e0ab55263326587f22a99d24d37ab558140df8899d26ffa08848f58ae",
+      "id": "builtin-local-atlas-neonport-rainveil-pixel-tower",
+      "category": "building",
+      "title": "霓虹夜埠·雨幕大厦",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 25,
+        "depth": 25
+      },
+      "nonAirBlocks": 2695,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-neonport-rainveil-pixel-tower.json",
+      "assetBytes": 282178,
+      "assetSha256": "90afc01d892db683da61b7593eb4d390a6b111f91fde9fafcd0dc8e7c1a29dd6"
+    },
+    {
+      "source": "霓虹夜埠·霓虹唱片楼.litematic",
+      "sourceBytes": 2633,
+      "sourceSha256": "14e8be59892e8df25d5ae3510a5f15d3921864a365c585dcfe68898eb535468d",
+      "id": "builtin-local-atlas-neonport-neon-vinyl-arcade",
+      "category": "building",
+      "title": "霓虹夜埠·霓虹唱片楼",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 29,
+        "depth": 21
+      },
+      "nonAirBlocks": 2429,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-neonport-neon-vinyl-arcade.json",
+      "assetBytes": 274944,
+      "assetSha256": "d89c73c6f422905f67d7f6ebc73a05997f09318bded4f1bcca65010b59dde1d3"
+    },
+    {
+      "source": "霓虹夜埠·霓虹贩卖机.litematic",
+      "sourceBytes": 786,
+      "sourceSha256": "f1c7116b09c62d8e839037ae62485b4d1e86fcd8836363788a409ba790d1be56",
+      "id": "builtin-local-atlas-neonport-neon-vending-kiosk",
+      "category": "daily-reward",
+      "title": "霓虹夜埠·霓虹贩卖机",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 6,
+        "depth": 4
+      },
+      "nonAirBlocks": 61,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-neonport-neon-vending-kiosk.json",
+      "assetBytes": 7527,
+      "assetSha256": "91a92ca3f53313e2ea3e05de761fd76480ad44464a4463235c4caa57010f59d9"
     },
     {
       "source": "霜岭山站·冰湖廊桥.litematic",
@@ -1158,112 +4236,22 @@
       "assetSha256": "ffbc147df9f412b01750c5bd87956b0fb869fe589c8e915748bd4e07265b3ea6"
     },
     {
-      "source": "哈基米的猫爪小馆·猫耳咖啡屋.litematic",
-      "sourceBytes": 104403,
-      "sourceSha256": "2372cc367897676876a5dded2b31c55ccb2eae4fc9c97edb4cddfd9487577f06",
-      "id": "builtin-local-hakimi-catcafe-espresso",
+      "source": "青瓦竹院·叠翠曲水茶轩.litematic",
+      "sourceBytes": 145745,
+      "sourceSha256": "371f1fad36c4c56f64c8d8f150fcea4892a980d4d9a811ff96aba67ebd5754b2",
+      "id": "builtin-local-hakimi-bamboo-teahouse",
       "category": "building",
-      "title": "哈基米的猫爪小馆·猫耳咖啡屋",
+      "title": "青瓦竹院·叠翠曲水茶轩",
       "sourceDataVersion": 4671,
       "sourceDimensions": {
-        "width": 17,
-        "height": 15,
-        "depth": 14
+        "width": 21,
+        "height": 13,
+        "depth": 17
       },
-      "nonAirBlocks": 782,
-      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-catcafe-espresso.json",
-      "assetBytes": 104403,
-      "assetSha256": "2372cc367897676876a5dded2b31c55ccb2eae4fc9c97edb4cddfd9487577f06"
-    },
-    {
-      "source": "哈基米的猫爪小馆·晒太阳猫爬架塔.litematic",
-      "sourceBytes": 68004,
-      "sourceSha256": "a9a897dfe672bdbde7867cf35c1249d5922df2cd7fdbee7698bc353ec2b50470",
-      "id": "builtin-local-hakimi-catcafe-tower",
-      "category": "building",
-      "title": "哈基米的猫爪小馆·晒太阳猫爬架塔",
-      "sourceDataVersion": 4671,
-      "sourceDimensions": {
-        "width": 11,
-        "height": 21,
-        "depth": 11
-      },
-      "nonAirBlocks": 511,
-      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-catcafe-tower.json",
-      "assetBytes": 68004,
-      "assetSha256": "a9a897dfe672bdbde7867cf35c1249d5922df2cd7fdbee7698bc353ec2b50470"
-    },
-    {
-      "source": "哈基米的猫爪小馆·锦鲤鱼糕亭.litematic",
-      "sourceBytes": 104130,
-      "sourceSha256": "9d0297760a01c641772fa1c4f46dbfd1da0fedb9ae0870fd274986fa722086ec",
-      "id": "builtin-local-hakimi-catcafe-koipavilion",
-      "category": "building",
-      "title": "哈基米的猫爪小馆·锦鲤鱼糕亭",
-      "sourceDataVersion": 4671,
-      "sourceDimensions": {
-        "width": 15,
-        "height": 12,
-        "depth": 15
-      },
-      "nonAirBlocks": 821,
-      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-catcafe-koipavilion.json",
-      "assetBytes": 104130,
-      "assetSha256": "9d0297760a01c641772fa1c4f46dbfd1da0fedb9ae0870fd274986fa722086ec"
-    },
-    {
-      "source": "暮云星廊·紫晶星仪台.litematic",
-      "sourceBytes": 74193,
-      "sourceSha256": "f02d145481c571cfec3e4d3801d2dfa3a8cc7f86a3fbef9ed73d71b26f0cc7ab",
-      "id": "builtin-local-hakimi-astral-orrery",
-      "category": "building",
-      "title": "暮云星廊·紫晶星仪台",
-      "sourceDataVersion": 4671,
-      "sourceDimensions": {
-        "width": 15,
-        "height": 20,
-        "depth": 15
-      },
-      "nonAirBlocks": 593,
-      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-astral-orrery.json",
-      "assetBytes": 74193,
-      "assetSha256": "f02d145481c571cfec3e4d3801d2dfa3a8cc7f86a3fbef9ed73d71b26f0cc7ab"
-    },
-    {
-      "source": "暮云星廊·浮灯钟鸣阁.litematic",
-      "sourceBytes": 92499,
-      "sourceSha256": "e0e89eb7c995e53c92a28f9cf2ea45d5afb3d812f7f83ce550a66abf4d39eb75",
-      "id": "builtin-local-hakimi-astral-belltower",
-      "category": "building",
-      "title": "暮云星廊·浮灯钟鸣阁",
-      "sourceDataVersion": 4671,
-      "sourceDimensions": {
-        "width": 11,
-        "height": 23,
-        "depth": 11
-      },
-      "nonAirBlocks": 795,
-      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-astral-belltower.json",
-      "assetBytes": 92499,
-      "assetSha256": "e0e89eb7c995e53c92a28f9cf2ea45d5afb3d812f7f83ce550a66abf4d39eb75"
-    },
-    {
-      "source": "暮云星廊·月华水晶温室.litematic",
-      "sourceBytes": 110631,
-      "sourceSha256": "a4f2f8689c4a2fdad8c415fc5ecbfd453a3677750d13d479d82bfed530668771",
-      "id": "builtin-local-hakimi-astral-conservatory",
-      "category": "building",
-      "title": "暮云星廊·月华水晶温室",
-      "sourceDataVersion": 4671,
-      "sourceDimensions": {
-        "width": 17,
-        "height": 14,
-        "depth": 15
-      },
-      "nonAirBlocks": 1001,
-      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-astral-conservatory.json",
-      "assetBytes": 110631,
-      "assetSha256": "a4f2f8689c4a2fdad8c415fc5ecbfd453a3677750d13d479d82bfed530668771"
+      "nonAirBlocks": 1108,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-bamboo-teahouse.json",
+      "assetBytes": 145745,
+      "assetSha256": "371f1fad36c4c56f64c8d8f150fcea4892a980d4d9a811ff96aba67ebd5754b2"
     },
     {
       "source": "青瓦竹院·听雨重檐阁.litematic",
@@ -1284,24 +4272,6 @@
       "assetSha256": "3938bafeb5ad44f945186075cef31ee7ae4baac11dd6ab2c30fe99db9b7ab22d"
     },
     {
-      "source": "青瓦竹院·叠翠曲水茶轩.litematic",
-      "sourceBytes": 145745,
-      "sourceSha256": "371f1fad36c4c56f64c8d8f150fcea4892a980d4d9a811ff96aba67ebd5754b2",
-      "id": "builtin-local-hakimi-bamboo-teahouse",
-      "category": "building",
-      "title": "青瓦竹院·叠翠曲水茶轩",
-      "sourceDataVersion": 4671,
-      "sourceDimensions": {
-        "width": 21,
-        "height": 13,
-        "depth": 17
-      },
-      "nonAirBlocks": 1108,
-      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-hakimi-bamboo-teahouse.json",
-      "assetBytes": 145745,
-      "assetSha256": "371f1fad36c4c56f64c8d8f150fcea4892a980d4d9a811ff96aba67ebd5754b2"
-    },
-    {
       "source": "青瓦竹院·百草药匣楼.litematic",
       "sourceBytes": 123574,
       "sourceSha256": "a2da2d30a839322e0b0098999c03be202c48937e0d1c288f64e981ed6ce65410",
@@ -1320,60 +4290,330 @@
       "assetSha256": "a2da2d30a839322e0b0098999c03be202c48937e0d1c288f64e981ed6ce65410"
     },
     {
-      "source": "村口驿站.litematic",
-      "sourceBytes": 731,
-      "sourceSha256": "3d377d9746e7cc662bc5ec9d16d4c6a682ba6edb20d293e2f233e89caadb7cb4",
-      "id": "builtin-local-founding-post-house",
+      "source": "鲸骨海岬·峡湾熏鱼坊.litematic",
+      "sourceBytes": 2731,
+      "sourceSha256": "5abfcb9e878e5a964dd79eb6498612fced175d06596cc083017d7921245fcdcc",
+      "id": "builtin-local-atlas-whale-fjord-smokehouse",
       "category": "building",
-      "title": "村口驿站",
-      "sourceDataVersion": 4671,
+      "title": "鲸骨海岬·峡湾熏鱼坊",
+      "sourceDataVersion": 5023,
       "sourceDimensions": {
-        "width": 11,
-        "height": 11,
-        "depth": 12
+        "width": 27,
+        "height": 19,
+        "depth": 21
       },
-      "nonAirBlocks": 456,
-      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-founding-post-house.json",
-      "assetBytes": 47816,
-      "assetSha256": "4565ae994ed12f370d7e36a958b5e88271c9de82a6226a5fd42f35ae2f79a6af"
+      "nonAirBlocks": 1880,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-whale-fjord-smokehouse.json",
+      "assetBytes": 210163,
+      "assetSha256": "ab584fb9c229184d5bbbfb7928a422b498725c4d91857edbca67b7b8ade8ae50"
     },
     {
-      "source": "桥头杂货铺.litematic",
-      "sourceBytes": 784,
-      "sourceSha256": "ffd5e454b5fd8dc4f34e58b8feb837211954283aae00faa756e19117bda52f01",
-      "id": "builtin-local-founding-general-store",
+      "source": "鲸骨海岬·极昼烽屋.litematic",
+      "sourceBytes": 2485,
+      "sourceSha256": "22a46def11e40ff9b5252561f359f504ca655b17bba718f7b9441c970cd8e52f",
+      "id": "builtin-local-atlas-whale-sunwatch",
       "category": "building",
-      "title": "桥头杂货铺",
-      "sourceDataVersion": 4671,
+      "title": "鲸骨海岬·极昼烽屋",
+      "sourceDataVersion": 5023,
       "sourceDimensions": {
-        "width": 13,
+        "width": 23,
+        "height": 24,
+        "depth": 21
+      },
+      "nonAirBlocks": 1787,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-whale-sunwatch.json",
+      "assetBytes": 210182,
+      "assetSha256": "50830e7d7c44104fd8644545c350ba9c1d0852ea2954229d1d7c68ec76c85d03"
+    },
+    {
+      "source": "鲸骨海岬·符文火盆.litematic",
+      "sourceBytes": 802,
+      "sourceSha256": "b5d48da9429dd8af69a6dca22274f4a960d9e4f4de47048794ddad31a3a5bd5c",
+      "id": "builtin-local-atlas-whale-runic-brazier-stone",
+      "category": "daily-reward",
+      "title": "鲸骨海岬·符文火盆",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 6,
+        "depth": 5
+      },
+      "nonAirBlocks": 45,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-whale-runic-brazier-stone.json",
+      "assetBytes": 5573,
+      "assetSha256": "4208f352ec306f8877ee10be29a92e171b4c0d19fda1dcf2f627f1ae76998356"
+    },
+    {
+      "source": "鲸骨海岬·绯帆远航.litematic",
+      "sourceBytes": 1176,
+      "sourceSha256": "4ca3e402082719715c7d4a88d5888b1fe83ed091c29b9ce3d84bf431931116ec",
+      "id": "builtin-local-atlas-whale-scarlet-sail",
+      "category": "building",
+      "title": "鲸骨海岬·绯帆远航",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 33,
+        "height": 25,
+        "depth": 17
+      },
+      "nonAirBlocks": 1271,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-whale-scarlet-sail.json",
+      "assetBytes": 149150,
+      "assetSha256": "d97173ef15b0051b215b1ad05a398db84903cad82fcd5b8837caa4c6539206b0"
+    },
+    {
+      "source": "鲸骨海岬·鲸骨船坞.litematic",
+      "sourceBytes": 2727,
+      "sourceSha256": "b31bbf43f0fbc4bebd876c895ff083b8f955192b9dab4462db5b8f752f49e636",
+      "id": "builtin-local-atlas-whale-whalebone-boathouse",
+      "category": "building",
+      "title": "鲸骨海岬·鲸骨船坞",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 17,
+        "depth": 23
+      },
+      "nonAirBlocks": 1931,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-whale-whalebone-boathouse.json",
+      "assetBytes": 213902,
+      "assetSha256": "ab258b1e501ac16762105ec456557574f909eb8baeff76b077fad1ba85e743a2"
+    },
+    {
+      "source": "鲸骨海岬·龙首长厅.litematic",
+      "sourceBytes": 2294,
+      "sourceSha256": "9a82b5d7d4b623f0aea7060a7c86447a9296fbd5cd21501f84f7d32248f7d283",
+      "id": "builtin-local-atlas-whale-dragon-hall",
+      "category": "building",
+      "title": "鲸骨海岬·龙首长厅",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 19,
+        "depth": 19
+      },
+      "nonAirBlocks": 1960,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-whale-dragon-hall.json",
+      "assetBytes": 219004,
+      "assetSha256": "93230616d49600f26da0fbe2cfa985ee2241a7842ce51b0cced204c873f63e80"
+    },
+    {
+      "source": "鸢尾王庭·四季迷园.litematic",
+      "sourceBytes": 2035,
+      "sourceSha256": "b48d9bbb5a6efe07a0b2e0eee1569bd67f8af6aa2e97a2dd152c41e21e1458ab",
+      "id": "builtin-local-atlas-iris-court-garden",
+      "category": "building",
+      "title": "鸢尾王庭·四季迷园",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 15,
+        "depth": 24
+      },
+      "nonAirBlocks": 1567,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-iris-court-garden.json",
+      "assetBytes": 193968,
+      "assetSha256": "97c5ee3148be80387f17600f6b09c9c401d5de86ad33114f3957853f5d99d4dd"
+    },
+    {
+      "source": "鸢尾王庭·天鹅喷泉亭.litematic",
+      "sourceBytes": 2195,
+      "sourceSha256": "1418a804d37f6846a7be1b71a03a1ad9b2630f087608e4edd75347b6f0e25b43",
+      "id": "builtin-local-atlas-iris-swan-fountain-pavilion",
+      "category": "building",
+      "title": "鸢尾王庭·天鹅喷泉亭",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 25,
+        "depth": 25
+      },
+      "nonAirBlocks": 1478,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-iris-swan-fountain-pavilion.json",
+      "assetBytes": 171236,
+      "assetSha256": "04797dcc40bd10d9fd47b0421a7d0f1918ebc410894cc7117e4963ad9a48c4e7"
+    },
+    {
+      "source": "鸢尾王庭·玫瑰花窗堂.litematic",
+      "sourceBytes": 3074,
+      "sourceSha256": "4893a944a9e00946639df04a1b69c4b5966b32ad2aa796141a6c184e2715f8e9",
+      "id": "builtin-local-atlas-iris-rose-window",
+      "category": "building",
+      "title": "鸢尾王庭·玫瑰花窗堂",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 25,
+        "depth": 23
+      },
+      "nonAirBlocks": 3064,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-iris-rose-window.json",
+      "assetBytes": 326491,
+      "assetSha256": "8d5c294dfd17930103f0f7180b31202269df82fcfb7dc199eaec532c5e7fa7be"
+    },
+    {
+      "source": "鸢尾王庭·蓝顶橘园.litematic",
+      "sourceBytes": 2692,
+      "sourceSha256": "6b7ccc074f03b41a15db77037eb3ed94a338f0550d32d36ed62299a2b18801ab",
+      "id": "builtin-local-atlas-iris-azure-orangery",
+      "category": "building",
+      "title": "鸢尾王庭·蓝顶橘园",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 21,
+        "depth": 19
+      },
+      "nonAirBlocks": 2225,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-iris-azure-orangery.json",
+      "assetBytes": 245277,
+      "assetSha256": "b1a2d5b4332eaec732ea5233b5cccb40dd4a5e5ba32d91b680e31b4a390bf3d6"
+    },
+    {
+      "source": "鸢尾王庭·鸢尾花坛.litematic",
+      "sourceBytes": 792,
+      "sourceSha256": "793588f6649cee4c1f994bbbc32c4c9c609bb46f5c9eeb304f4cf346c06ebee4",
+      "id": "builtin-local-atlas-iris-iris-parterre-urn",
+      "category": "daily-reward",
+      "title": "鸢尾王庭·鸢尾花坛",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
+        "height": 6,
+        "depth": 5
+      },
+      "nonAirBlocks": 62,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-iris-iris-parterre-urn.json",
+      "assetBytes": 8046,
+      "assetSha256": "ad56b2ecb01eb9b202e668fc61465dfab6bdc8774669f24f6c411227fd26dc8d"
+    },
+    {
+      "source": "鸢尾王庭·鸢尾行宫.litematic",
+      "sourceBytes": 4446,
+      "sourceSha256": "41fab0883e7263fa2ba878319703947b1edbea20cfaee35e8803d3d51f5dffb0",
+      "id": "builtin-local-atlas-iris-iris-palace",
+      "category": "building",
+      "title": "鸢尾王庭·鸢尾行宫",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 32,
+        "depth": 21
+      },
+      "nonAirBlocks": 4703,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-iris-iris-palace.json",
+      "assetBytes": 501804,
+      "assetSha256": "8a17ed89e8deec2be1e20bdb31c1e822d9240aad6c75feb790b9b763a9dbca78"
+    },
+    {
+      "source": "黄铜制造局·气压钟楼.litematic",
+      "sourceBytes": 3093,
+      "sourceSha256": "faa3a956f6265d6cdb6bde09b8b79b2e1abd66a34d4bb16dc18d12c94be11e28",
+      "id": "builtin-local-atlas-brass-barometer-clock-tower",
+      "category": "building",
+      "title": "黄铜制造局·气压钟楼",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 33,
+        "depth": 19
+      },
+      "nonAirBlocks": 2277,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-brass-barometer-clock-tower.json",
+      "assetBytes": 251379,
+      "assetSha256": "e26458adff69029622181912d7b3b9c15f80e192f6a84a468ba0390f6fcabd89"
+    },
+    {
+      "source": "黄铜制造局·蒸汽吊运栈.litematic",
+      "sourceBytes": 2633,
+      "sourceSha256": "2d54dddbc457ed2256ba1afe26f183d4fb33f12b49b8a2ad3c7215c220650cc9",
+      "id": "builtin-local-atlas-brass-steam-crane-depot",
+      "category": "building",
+      "title": "黄铜制造局·蒸汽吊运栈",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 29,
+        "height": 23,
+        "depth": 21
+      },
+      "nonAirBlocks": 2352,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-brass-steam-crane-depot.json",
+      "assetBytes": 259880,
+      "assetSha256": "8ca7acd5e97e1325efd46570e5fca2eec3f5fb3b0f3c6055a07a613eaea7c4e9"
+    },
+    {
+      "source": "黄铜制造局·铜绿蓄水场.litematic",
+      "sourceBytes": 1653,
+      "sourceSha256": "35f68d05019ceef88c566b30a8dde6bde98f936ad83f33e430a081329344ed6e",
+      "id": "builtin-local-atlas-brass-copper-tanks",
+      "category": "building",
+      "title": "黄铜制造局·铜绿蓄水场",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 25,
+        "height": 18,
+        "depth": 19
+      },
+      "nonAirBlocks": 1688,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-brass-copper-tanks.json",
+      "assetBytes": 183544,
+      "assetSha256": "e398ae73d80c7e9650b516942d86b6d1c84a540bfd9c2aa60ecc9515e3032ac4"
+    },
+    {
+      "source": "黄铜制造局·锯齿纺织厂.litematic",
+      "sourceBytes": 2360,
+      "sourceSha256": "fa0a03396990f20c419e46d4b7376839e9db6668109aecfeea843e142a97a4c3",
+      "id": "builtin-local-atlas-brass-sawtooth-shed",
+      "category": "building",
+      "title": "黄铜制造局·锯齿纺织厂",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 27,
+        "height": 24,
+        "depth": 19
+      },
+      "nonAirBlocks": 1969,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-brass-sawtooth-shed.json",
+      "assetBytes": 204100,
+      "assetSha256": "b14e3654656dd36e60433606226ca79dca88442c2ab3ab7eb1aa816ebfffc12f"
+    },
+    {
+      "source": "黄铜制造局·黄铜压力表.litematic",
+      "sourceBytes": 747,
+      "sourceSha256": "196afbe5a57decd39501aead247fcc6b14204de4b7759e884cd7b2efab751a48",
+      "id": "builtin-local-atlas-brass-brass-pressure-gauge",
+      "category": "daily-reward",
+      "title": "黄铜制造局·黄铜压力表",
+      "sourceDataVersion": 5023,
+      "sourceDimensions": {
+        "width": 5,
         "height": 8,
-        "depth": 11
+        "depth": 4
       },
-      "nonAirBlocks": 423,
-      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-founding-general-store.json",
-      "assetBytes": 43446,
-      "assetSha256": "cdc12dd5789c8ac7760588c338ed10f9be5f107bfe429ec7c40f802c52400a60"
+      "nonAirBlocks": 48,
+      "asset": "packages/voxel/src/local-blueprints/daily-rewards/builtin-local-atlas-brass-brass-pressure-gauge.json",
+      "assetBytes": 5636,
+      "assetSha256": "096727e8d6a9018a1461c3733e403ec97ac578fa11afbd69719e880653b1764d"
     },
     {
-      "source": "石墩粮仓.litematic",
-      "sourceBytes": 669,
-      "sourceSha256": "468c79285aa5be2a99818217f96ce2b29784c0f27b0c5037cc09c449551d9344",
-      "id": "builtin-local-founding-granary",
+      "source": "黄铜制造局·齿轮铸坊.litematic",
+      "sourceBytes": 1938,
+      "sourceSha256": "72c37ba9eebe31dbeeb78f8cc9ea370340135b25b198dc314e45c02506856553",
+      "id": "builtin-local-atlas-brass-cog-foundry",
       "category": "building",
-      "title": "石墩粮仓",
-      "sourceDataVersion": 4671,
+      "title": "黄铜制造局·齿轮铸坊",
+      "sourceDataVersion": 5023,
       "sourceDimensions": {
-        "width": 9,
-        "height": 12,
-        "depth": 10
+        "width": 25,
+        "height": 23,
+        "depth": 18
       },
-      "nonAirBlocks": 266,
-      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-founding-granary.json",
-      "assetBytes": 29217,
-      "assetSha256": "f317ebc449ec908c6e3fddc75b80a04d1b3c1be39fdd43e6bc646816e3aca31a"
+      "nonAirBlocks": 1500,
+      "asset": "packages/voxel/src/local-blueprints/buildings/builtin-local-atlas-brass-cog-foundry.json",
+      "assetBytes": 160450,
+      "assetSha256": "839450a54ee657c5e1279c2c45671ae63355f466cc90b12f0b26769daeea370e"
     }
   ],
   "ciAssetArchive": "apps/native-android/ci-assets/local-blueprints.zip",
-  "ciAssetArchiveSha256": "c2bfab76288afa3641a35d667940352bca767540f23442a5916cacdee3cbef32"
+  "ciAssetArchiveSha256": "978a8c1a0d8952969aa7032695bbbee19d8094f74b43a0cdf5429d64153ae4b3"
 }

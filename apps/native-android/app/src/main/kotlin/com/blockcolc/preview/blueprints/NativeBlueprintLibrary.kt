@@ -24,6 +24,36 @@ private val originalBlueprintCollections = listOf(
     "hakimi-catcafe" to "哈基米的猫爪小馆",
     "hakimi-astral" to "暮云星廊",
     "hakimi-bamboo" to "青瓦竹院",
+    "atlas-huizhou" to "徽州雨巷",
+    "atlas-vermilion" to "朱阙秋声",
+    "atlas-lotus" to "莲灯水市",
+    "atlas-cobalt" to "钴蓝海阶",
+    "atlas-silk" to "琉彩商道",
+    "atlas-sunhigh" to "赤日高原",
+    "atlas-marble" to "白石旧都",
+    "atlas-whale" to "鲸骨海岬",
+    "atlas-tulip" to "郁金运河",
+    "atlas-hazel" to "榛果小镇",
+    "atlas-iris" to "鸢尾王庭",
+    "atlas-brass" to "黄铜制造局",
+    "atlas-express" to "远方专列",
+    "atlas-metro" to "不夜都会",
+    "atlas-sunset" to "日落公路",
+    "atlas-concrete" to "清水与松",
+    "atlas-whitesail" to "白帆未来港",
+    "atlas-starclub" to "午夜星社",
+    "atlas-mycelium" to "伞下微光",
+    "atlas-baroque" to "糖霜巴洛克",
+    "atlas-elftree" to "精灵树庭",
+    "atlas-crystal" to "地底晶脉",
+    "atlas-skycraft" to "浮空工坊",
+    "atlas-abyss" to "深海科考",
+    "atlas-lunar" to "月面前哨",
+    "atlas-origami" to "折纸动物馆",
+    "atlas-stationery" to "巨人文具铺",
+    "atlas-fairground" to "汽笛游园会",
+    "atlas-seashell" to "贝壳王国",
+    "atlas-neonport" to "霓虹夜埠",
 )
 
 private fun originalBlueprintCollection(id: String): String = when {
@@ -36,6 +66,7 @@ private fun originalBlueprintCollection(id: String): String = when {
     id.startsWith("builtin-local-hakimi-catcafe-") -> "hakimi-catcafe"
     id.startsWith("builtin-local-hakimi-astral-") -> "hakimi-astral"
     id.startsWith("builtin-local-hakimi-bamboo-") -> "hakimi-bamboo"
+    id.startsWith("builtin-local-atlas-") -> "atlas-" + id.removePrefix("builtin-local-atlas-").substringBefore('-')
     else -> "friends"
 }
 
