@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {CloudStore} from '../src/store.mjs';
 import {WorkspaceValidation} from '../src/workspace-validation.mjs';
-import {createCloudServer} from '../src/server.mjs';
+import {createCloudHandler,createCloudServer,forwardedClientAddress} from '../src/server.mjs';
 import {FocusViewerStore} from '../src/focus-viewer-store.mjs';
 import {createInitialState,execute} from '../build/domain.mjs';
 import {canonical,sha,splitDomain} from '../src/wire.mjs';
@@ -469,5 +469,44 @@ test('hardening: rejects non-object JSON, limits password changes, caps commit c
   }
   const limited=await post('/v1/password',JSON.stringify({currentPassword:'wrong',password:'still wrong password'}),login.token);
   assert.equal(limited.status,429);
+});
+
+test('forwardedClientAddress isolates per-IP rate limits behind loopback proxy and rejects spoofing',async t=>{
+  assert.equal(forwardedClientAddress({socket:{remoteAddress:'127.0.0.1'},headers:{'x-blockcolc-client-ip':'203.0.113.10'}}),'203.0.113.10');
+  assert.equal(forwardedClientAddress({socket:{remoteAddress:'::ffff:127.0.0.1'},headers:{'x-blockcolc-client-ip':'2001:db8::1'}}),'2001:db8::1');
+  assert.equal(forwardedClientAddress({socket:{remoteAddress:'127.0.0.1'},headers:{'x-blockcolc-client-ip':'not-an-ip'}}),'127.0.0.1');
+  assert.equal(forwardedClientAddress({socket:{remoteAddress:'198.51.100.5'},headers:{'x-blockcolc-client-ip':'203.0.113.10'}}),'198.51.100.5');
+
+  const {store}=fixture(t);
+  const cloudHandler=createCloudHandler(store);
+  const proxied=createCloudServer(store,{handler:(req,res)=>cloudHandler(req,res,forwardedClientAddress(req))});
+  const direct=createCloudServer(store,{handler:cloudHandler});
+  await Promise.all([
+    new Promise(resolve=>proxied.listen(0,'127.0.0.1',resolve)),
+    new Promise(resolve=>direct.listen(0,'127.0.0.1',resolve)),
+  ]);
+  t.after(()=>{proxied.close();direct.close();});
+
+  const postLogin=(port,forwardedIp)=>new Promise((resolve,reject)=>{
+    const headers={'content-type':'application/json',...(forwardedIp?{'x-blockcolc-client-ip':forwardedIp}:{})};
+    const req=httpRequest({hostname:'127.0.0.1',port,path:'/v1/login',method:'POST',headers},res=>{
+      let data='';res.on('data',c=>data+=c);res.on('end',()=>resolve({status:res.statusCode,body:data}));
+    });
+    req.on('error',reject);
+    req.end(JSON.stringify({username:'nobody',password:'wrong password',deviceId:'device_a_12345678',deviceName:'test'}));
+  });
+
+  for(let i=0;i<12;i++){
+    const res=await postLogin(proxied.address().port,'203.0.113.10');
+    assert.notEqual(res.status,429);
+  }
+  assert.equal((await postLogin(proxied.address().port,'203.0.113.10')).status,429);
+  assert.notEqual((await postLogin(proxied.address().port,'203.0.113.11')).status,429);
+
+  for(let i=0;i<12;i++){
+    const res=await postLogin(direct.address().port,`203.0.113.${50+i}`);
+    assert.notEqual(res.status,429);
+  }
+  assert.equal((await postLogin(direct.address().port,'203.0.113.99')).status,429);
 });
 
