@@ -8,6 +8,8 @@ Node 24 LTS，使用内置 HTTPS、密码派生和 SQLite。领域验证直接�
 
 在本目录执行 `npm test`。测试使用临时目录、合成账号和模拟公开来源，退出后清理。HTTP 工厂仅供回环测试；生产入口要求明确的数据目录、TLS 证书和密钥。
 
+**生产部署**　生产环境同时提供官网和账户中心。下方通用部署工具适用于独立 API 或旧版 viewer 环境，检测到在用的官网制品时会在打包前停止。更新生产环境时保留完整官网制品及现有服务配置，候选和回滚目标都必须支持本地 API 端口和当前数据库格式。切换前后分别检查官网首页、账户、版本页、API 域名及旧客户端的 8443 入口。
+
 `node tools/build.mjs` 生成可重建的 `build/domain.mjs`。`python tools/deploy.py --reuse-tls` 更新现有独立 systemd 服务，沿用带 IP SAN 的 HTTPS 证书。续签服务端证书时需要原账户服务 CA 与私钥。Android 使用仓库中的公开 CA 证书 `blockcolc-cloud-ca.pem`，出包时核对其已正确封装。私钥和部署包保存在忽略目录中。
 
 公网域名入口通过 `https://api.dieight.com`（由本机反向代理终结 Let's Encrypt TLS 并转发到仅监听 `127.0.0.1` 的 `BLOCKCOLC_CLOUD_LOCAL_PORT`，同时注入 `X-Blockcolc-Client-IP` 以保持按真实来源 IP 限流）对外提供服务；原有 `8443` 端口及带 IP SAN 的自签证书继续保留以兼容已安装的旧版客户端。服务器安全组需允许相应端口；服务内部 HTTPS 成功不能代替公网可达性。`tools/test-proxy.py` 是只监听电脑回环地址的实验桥，需要独立 SSH 转发；不随 App 打包，也不跳过 TLS 校验。
@@ -35,7 +37,7 @@ Android 的上传队列与本地保存分开。包头读取有 8 秒期限，失
 
 账户服务以独立系统账号运行。数据库、WAL 和 SHM 使用 0600，并设置 `UMask=0077` 与 `LimitCORE=0`。数据库快照应由 SQLite 在线备份接口生成，校验完整性后再与按摘要核对过的蓝图内容块一起归档。数据库恢复及 CA 私钥管理是独立操作。
 
-云服务条款与隐私说明按[简体中文](policy/zh-CN.md)和[英语](policy/en.md)维护。Android 从账户页打开，专注公报提供 `/legal` 与 `/legal/en`。同一份说明随应用和服务构建。
+云服务条款与隐私说明按[简体中文](policy/zh-CN.md)和[英语](policy/en.md)维护。Android 从账户页打开，官网提供 `/legal` 与 `/legal/en`。同一份说明随应用和服务构建。
 
 ## 蓝图投稿审核
 
@@ -53,13 +55,13 @@ review_submission export "$ID" "$PRIVATE_DIR/$ID.json"
 
 确定随版收录时运行 `review_submission select "$ID" "$TAG"`，例如将 `TAG` 设为 `v3.3.0-beta.2`。命令只登记回执，不会自行改包、推送或发布。未采用时运行 `review_submission reject "$ID"`。撤回、拒绝和待审满 90 天均会清除稿件，相关回执再保留 30 天。
 
-## 专注公报
+## 专注公报（已停用）
 
-专注公报直接从自有服务器上指定账号读取实时状态与每日时长。公报会话走域名的 HTTPS 入口，App 继续使用 8443。朋友需要服务端读取时，按[公报 API 接入说明](focus-viewer-api.zh-CN.md)使用自己的账号登录。
+官网已改为[产品介绍](https://blockcolc.dieight.com/)和[账户中心](https://blockcolc.dieight.com/account)。原公报登录和读取接口返回 HTTP 410。请参阅[停用与迁移说明](focus-viewer-api.zh-CN.md)。
 
 ## 第三方双向接入
 
-账户页签发独立令牌。具备相应权限的软件可上报和结算本人的专注，也可读取好友授权披露的数据。公开域名仅转发这两条集成接口。详见[第三方接入 API](integrations-api.zh-CN.md)。
+账户页签发独立令牌。具备相应权限的软件可上报和结算本人的专注，也可读取好友授权披露的数据。官网仅转发这两条集成接口。详见[第三方接入 API](integrations-api.zh-CN.md)。
 
 ## 无法追溯起止时刻的外部投入
 

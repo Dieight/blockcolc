@@ -6,7 +6,7 @@
 
 ## v3.3.0 Beta
 
-开发分支为 `codex/native-beta`，当前推进至 `v3.3.0-beta.14`（161）。正式版交付见 [v3.2.0 交付索引](versions/V147.md)。
+开发分支为 `codex/native-beta`，当前推进至 `v3.3.0-beta.17`（164）。正式版交付见 [v3.2.0 交付索引](versions/V147.md)。
 
 ## 待办与延后项
 

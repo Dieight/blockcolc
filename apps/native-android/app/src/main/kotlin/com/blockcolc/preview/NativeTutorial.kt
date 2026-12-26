@@ -160,7 +160,7 @@ private val DEMO_PROJECT_STEPS = listOf("选题", "提纲", "初稿", "修改")
     }
 }
 
-/** Playable quick-build sandbox adapted from blockcolc.arcol.site/#demo:
+/** Playable quick-build sandbox adapted from blockcolc.dieight.com/#demo:
  * lets newcomers switch 3 real blueprints and experience both 10-second habit rounds
  * and 4-step regular project reporting with live 3D progressive voxel assembly. */
 @Composable private fun TutorialQuickBuildDemo() {
