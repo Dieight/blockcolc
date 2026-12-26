@@ -25,10 +25,15 @@ import javax.net.ssl.TrustManagerFactory
 class CloudFailure(val code:String,val details:JSONObject?=null):Exception(code)
 data class CloudSession(val token:String,val account:String,val username:String,val device:String)
 
-/** Only this client's HTTPS connection trusts the deployment CA. Weather,
- * updates and other apps retain the platform trust store and hostname check. */
-class CloudTransport(context:Context,private val base:String="https://107.150.98.105:8443",private val proxy:Proxy?=null,
+/** Production API requests connect to https://api.dieight.com using the
+ * platform trust store and standard hostname verification. Legacy direct IP
+ * endpoints (107.150.98.105:8443) and local tunnel fixtures retain the
+ * deployment CA. Weather, updates and other apps always retain the platform
+ * trust store and hostname check. */
+class CloudTransport(context:Context,base:String?=null,private val proxy:Proxy?=null,
     private val totalTimeoutMillis:Long=120000) {
+    private val resolvedBase:String=resolveBase(base,proxy)
+    private val usesDeploymentCa:Boolean=requiresDeploymentCa(resolvedBase)
     init {require(totalTimeoutMillis in 1000..600000)}
     private val ssl by lazy {
         val ca=context.assets.open("blockcolc-cloud-ca.pem").use{CertificateFactory.getInstance("X.509").generateCertificate(it)}
@@ -42,10 +47,11 @@ class CloudTransport(context:Context,private val base:String="https://107.150.98
         require(path.startsWith("/v1/")||path=="/healthz")
         require(timeoutMillis in 1000..600000)
         val budget=minOf(timeoutMillis,totalTimeoutMillis)
-        val connection=(if(proxy==null)URL(base+path).openConnection()else URL(base+path).openConnection(proxy)) as HttpsURLConnection
+        val connection=(if(proxy==null)URL(resolvedBase+path).openConnection()else URL(resolvedBase+path).openConnection(proxy)) as HttpsURLConnection
         connection.setRequestProperty("X-Blockcolc-Focus-Credits", "1")
         connection.setRequestProperty("X-Blockcolc-Sync-Protocol", "2")
-        connection.sslSocketFactory=ssl;connection.connectTimeout=minOf(15000L,budget).toInt();connection.readTimeout=minOf(90000L,budget).toInt()
+        if(usesDeploymentCa)connection.sslSocketFactory=ssl
+        connection.connectTimeout=minOf(15000L,budget).toInt();connection.readTimeout=minOf(90000L,budget).toInt()
         connection.instanceFollowRedirects=false;connection.requestMethod=method
         connection.setRequestProperty("Accept","application/json");token?.let{connection.setRequestProperty("Authorization","Bearer $it")}
         val expired=AtomicBoolean(false)
@@ -69,6 +75,16 @@ class CloudTransport(context:Context,private val base:String="https://107.150.98
         finally{deadline.cancel(false);connection.disconnect()}
     }
     companion object {
+        const val DEFAULT_BASE = "https://api.dieight.com"
+        const val LEGACY_IP_BASE = "https://107.150.98.105:8443"
+        private const val LEGACY_IP_HOST = "107.150.98.105"
+
+        internal fun resolveBase(base:String?,proxy:Proxy?):String =
+            base ?: if(proxy!=null && proxy.type()!=Proxy.Type.DIRECT) LEGACY_IP_BASE else DEFAULT_BASE
+
+        internal fun requiresDeploymentCa(base:String,hasIsolatedRoot:Boolean=false):Boolean =
+            hasIsolatedRoot || URL(base).host == LEGACY_IP_HOST
+
         private val deadlines=ScheduledThreadPoolExecutor(1){work->Thread(work,"blockcolc-cloud-deadlines").apply{isDaemon=true}}.apply{removeOnCancelPolicy=true}
     }
 }
