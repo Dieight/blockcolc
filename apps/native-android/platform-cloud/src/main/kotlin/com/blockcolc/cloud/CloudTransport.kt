@@ -26,12 +26,16 @@ import javax.net.ssl.TrustManagerFactory
 class CloudFailure(val code:String,val details:JSONObject?=null):Exception(code)
 data class CloudSession(val token:String,val account:String,val username:String,val device:String)
 
-/** Only this client's HTTPS connection trusts the deployment CA. Weather,
- * updates and other apps retain the platform trust store and hostname check. */
+/** Production API requests connect to https://api.dieight.com using the
+ * platform trust store and standard hostname verification. Legacy direct IP
+ * endpoints (107.150.98.105:8443), local tunnel fixtures and isolated test
+ * roots retain the deployment CA. Weather, updates and other apps always retain
+ * the platform trust store and hostname check. */
 class CloudTransport private constructor(context:Context,private val base:String,private val proxy:Proxy?,
     private val totalTimeoutMillis:Long,private val isolatedRoot:Certificate?) {
-    constructor(context:Context,base:String="https://107.150.98.105:8443",proxy:Proxy?=null,
-        totalTimeoutMillis:Long=120000):this(context,base,proxy,totalTimeoutMillis,null)
+    constructor(context:Context,base:String?=null,proxy:Proxy?=null,
+        totalTimeoutMillis:Long=120000):this(context,resolveBase(base,proxy),proxy,totalTimeoutMillis,null)
+    private val usesDeploymentCa:Boolean=requiresDeploymentCa(base,isolatedRoot!=null)
     init {require(totalTimeoutMillis in 1000..600000)}
     private val ssl by lazy {
         val ca=isolatedRoot?:context.assets.open("blockcolc-cloud-ca.pem").use{CertificateFactory.getInstance("X.509").generateCertificate(it)}
@@ -51,7 +55,8 @@ class CloudTransport private constructor(context:Context,private val base:String
         connection.setRequestProperty("X-Blockcolc-Focus-Credits", "1")
         connection.setRequestProperty("X-Blockcolc-Sync-Protocol", "2")
         if(path=="/healthz")connection.useCaches=false
-        connection.sslSocketFactory=ssl;connection.connectTimeout=minOf(15000L,budget).toInt();connection.readTimeout=minOf(90000L,budget).toInt()
+        if(usesDeploymentCa)connection.sslSocketFactory=ssl
+        connection.connectTimeout=minOf(15000L,budget).toInt();connection.readTimeout=minOf(90000L,budget).toInt()
         connection.instanceFollowRedirects=false;connection.requestMethod=method
         connection.setRequestProperty("Accept","application/json");token?.let{connection.setRequestProperty("Authorization","Bearer $it")}
         if(bind?.invoke(connection)==false){connection.disconnect();throw CloudFailure("REQUEST_CANCELLED")}
@@ -76,6 +81,16 @@ class CloudTransport private constructor(context:Context,private val base:String
         finally{deadline.cancel(false);release?.invoke(connection);connection.disconnect()}
     }
     companion object {
+        const val DEFAULT_BASE = "https://api.dieight.com"
+        const val LEGACY_IP_BASE = "https://107.150.98.105:8443"
+        private const val LEGACY_IP_HOST = "107.150.98.105"
+
+        internal fun resolveBase(base:String?,proxy:Proxy?):String =
+            base ?: if(proxy!=null && proxy.type()!=Proxy.Type.DIRECT) LEGACY_IP_BASE else DEFAULT_BASE
+
+        internal fun requiresDeploymentCa(base:String,hasIsolatedRoot:Boolean=false):Boolean =
+            hasIsolatedRoot || URL(base).host == LEGACY_IP_HOST
+
         fun isolatedPageTest(context:Context,port:Int,certificate:ByteArray):CloudTransport {
             require(context.packageName=="com.blockcolc.preview.pages"&&port in 1024..65535)
             val root=certificate.inputStream().use{CertificateFactory.getInstance("X.509").generateCertificate(it)}

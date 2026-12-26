@@ -1,6 +1,7 @@
 import { createServer as httpServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { readFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { ApiError,fail,hashPattern } from './wire.mjs';
 import { isIntegrationApi } from './integrations.mjs';
 
@@ -111,4 +112,13 @@ export function createCloudHandler(store,{onError=()=>{},weather=null}={}){
 export function createCloudServer(store,{tls,onError,handler=createCloudHandler(store,{onError})}={}){
   const server=tls?httpsServer({key:readFileSync(tls.key),cert:readFileSync(tls.cert),minVersion:'TLSv1.2',requestTimeout:120000,headersTimeout:15000},handler):httpServer({requestTimeout:120000,headersTimeout:15000},handler);
   server.maxHeadersCount=40;server.maxRequestsPerSocket=100;server.keepAliveTimeout=5000;return server;
+}
+
+export function forwardedClientAddress(req){
+  const remote=req.socket?.remoteAddress;
+  if(remote==='127.0.0.1'||remote==='::1'||remote==='::ffff:127.0.0.1'){
+    const forwarded=req.headers['x-blockcolc-client-ip'];
+    if(typeof forwarded==='string'&&isIP(forwarded))return forwarded;
+  }
+  return remote;
 }

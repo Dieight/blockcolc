@@ -1,5 +1,5 @@
 import { CloudStore } from './store.mjs';
-import { createCloudHandler, createCloudServer } from './server.mjs';
+import { createCloudHandler, createCloudServer, forwardedClientAddress } from './server.mjs';
 import { openWeatherIssuer } from './weather.mjs';
 import { ExternalFocusBridge } from './external-focus.mjs';
 import { createFocusViewer } from './focus-viewer.mjs';
@@ -29,6 +29,14 @@ if(viewerPort){
   });
   viewer.listen(localPort,'127.0.0.1',()=>console.log('blockcolc focus viewer ready'));
 }
+const localApiPort=process.env.BLOCKCOLC_CLOUD_LOCAL_PORT;
+let localApi;
+if(localApiPort){
+  const apiPort=Number(localApiPort);
+  if(!Number.isInteger(apiPort)||apiPort<1024||apiPort>65535||apiPort===port||(viewerPort&&apiPort===Number(viewerPort)))throw new Error('Invalid local cloud port');
+  localApi=createCloudServer(store,{handler:(req,res)=>cloudHandler(req,res,forwardedClientAddress(req))});
+  localApi.listen(apiPort,'127.0.0.1',()=>console.log('blockcolc local cloud ready'));
+}
 server.listen(port,process.env.BLOCKCOLC_CLOUD_BIND??'0.0.0.0',()=>console.log('blockcolc cloud ready'));
 const daily=setInterval(()=>{try{store.daily();}catch(error){console.error('Daily capture failed:',error.constructor.name);}},60000);
 const settling=setInterval(()=>{try{store.integrations.sweep();}catch(error){console.error('Integration settlement failed:',error.constructor.name);}},5000);
@@ -39,6 +47,10 @@ const stop=async()=>{
   clearInterval(daily);clearInterval(settling);clearInterval(importing);
   setTimeout(()=>process.exit(1),10000).unref();
   const stopped=[new Promise(resolve=>server.close(resolve)),external.stop()];
+  if(localApi){
+    stopped.push(new Promise(resolve=>localApi.close(resolve)));
+    localApi.closeAllConnections();
+  }
   if(viewer){
     stopped.push(new Promise(resolve=>viewer.close(resolve)));
     viewer.closeAllConnections();
