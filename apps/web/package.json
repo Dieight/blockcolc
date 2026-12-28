@@ -26,16 +26,16 @@
     "@blockcolc/storage-indexeddb": "file:../../packages/storage-indexeddb",
     "@blockcolc/voxel": "file:../../packages/voxel",
     "lucide-react": "^1.89.0",
-    "react": "^19.1.1",
-    "react-dom": "^19.1.1"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^24.10.1",
-    "@types/react": "^19.1.11",
-    "@types/react-dom": "^19.1.7",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.2",
-    "vitest": "^3.2.4"
+    "vitest": "^5.1.2"
   }
 }
