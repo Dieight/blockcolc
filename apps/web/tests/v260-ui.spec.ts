@@ -5,9 +5,13 @@ import { defaultFocusPreferences } from '../src/focus-preferences';
 import type { RoundPlan } from '../src/round-plan';
 import { waitForPreparedWorld } from './world-ready';
 
-const releaseUrl = 'https://github.com/Dieight/blockcolc/releases/download/v2.9.0/Blockcolc-v2.9.0.apk';
+import { readFileSync } from 'node:fs';
+const version = JSON.parse(readFileSync(new URL('../../../version.json', import.meta.url), 'utf8')) as {versionName: string};
+const [major, minor, patch = 0] = version.versionName.split('.').map(Number);
+const newerVersion = [major, minor, patch + 1].join('.');
+const releaseUrl = `https://github.com/Dieight/blockcolc/releases/download/v${newerVersion}/Blockcolc-v${newerVersion}.apk`;
 async function mockLatest(page: Page) {
-  await page.route('https://api.github.com/repos/Dieight/blockcolc/releases/latest', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tag_name: 'v2.9.0', assets: [{ name: 'Blockcolc-v2.9.0.apk', state: 'uploaded', browser_download_url: releaseUrl, size: 5_000_000, digest: `sha256:${'a'.repeat(64)}` }] }) }));
+  await page.route('https://api.github.com/repos/Dieight/blockcolc/releases/latest', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tag_name: `v${newerVersion}`, assets: [{ name: `Blockcolc-v${newerVersion}.apk`, state: 'uploaded', browser_download_url: releaseUrl, size: 5_000_000, digest: `sha256:${'a'.repeat(64)}` }] }) }));
 }
 async function mockUpdater(page: Page, channel: 'standard' | 'private' = 'standard') {
   await page.addInitScript(channel => {
@@ -39,7 +43,7 @@ test('in-app manual update waits for download confirmation and separate system i
   await about.getByRole('button', { name: '确认下载更新', exact: true }).click();
   await expect(about.getByRole('progressbar', { name: '更新下载进度' })).toBeVisible();
   const request = await page.evaluate(() => (window as any).updateHarness.calls.find((call: any) => call.method === 'start').options);
-  expect(request).toEqual({ version: '2.9.0', url: releaseUrl, size: 5_000_000, sha256: 'a'.repeat(64) });
+  expect(request).toEqual({ version: newerVersion, url: releaseUrl, size: 5_000_000, sha256: 'a'.repeat(64) });
   await about.getByRole('button', { name: '关闭关于页面', exact: true }).click();
   await page.getByRole('button', { name: '关于方块钟', exact: true }).click();
   await expect(about.getByRole('button', { name: '取消下载', exact: true })).toBeVisible();
@@ -287,14 +291,14 @@ test('v260 fixed multi-round ready face has no marathon-plan entry; end choices 
 });
 
 test('v260 opt-in checks once, opens edge-attached About for an update, and remains silent otherwise',async({page},info)=>{
-  test.setTimeout(120_000);let calls=0,latest='v2.9.0';
+  test.setTimeout(120_000);let calls=0,latest='v'+newerVersion;
   await page.route('https://api.github.com/repos/Dieight/blockcolc/releases/latest',async route=>{calls++;await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({tag_name:latest})});});
   await setup(page);expect(calls).toBe(0);
   await page.getByRole('button',{name:'设置',exact:true}).click();
   await expect(page.getByLabel('自动检查并下载',{exact:true})).not.toBeChecked();
   await page.getByLabel('自动检查并下载',{exact:true}).check();
   const about=page.getByRole('dialog',{name:'方块钟 blockcolc'});await expect(about).toBeVisible();
-  await expect(about.locator('.update-result')).toContainText('2.9.0');expect(calls).toBe(1);
+  await expect(about.locator('.update-result')).toContainText(newerVersion);expect(calls).toBe(1);
   const b=(await about.boundingBox())!;expect(b.x).toBe(0);expect(b.width).toBe(page.viewportSize()!.width);expect(b.y+b.height).toBeCloseTo(page.viewportSize()!.height,0);
   await page.screenshot({path:info.outputPath('v260-about-fixed-glass.png')});
   await about.getByRole('button',{name:'关闭关于页面'}).click();
