@@ -81,7 +81,7 @@ describe("26.3 static block-entity decor", () => {
       const uValues = Array.from({ length: uv.count }, (_, point) => uv.getX(point));
       expect(Math.min(...uValues)).toBeCloseTo(1 / 16);
       expect(Math.max(...uValues)).toBeCloseTo(15 / 16);
-      expect((mesh.material as THREE.MeshStandardMaterial).map?.image.width).toBe(16);
+      expect((mesh.material as THREE.MeshStandardMaterial).map?.image).toHaveProperty("width", 16);
     }
     const neck = (root.children[4] as THREE.InstancedMesh).geometry;
     neck.computeBoundingBox();

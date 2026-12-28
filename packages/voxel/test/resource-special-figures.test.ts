@@ -96,7 +96,7 @@ describe("26.3 skull/head and copper statue special figures", () => {
     const waxedAndUnwaxedOxidized = byPose.get("copper-star")!;
     expect(waxedAndUnwaxedOxidized.count).toBe(2);
     expect(waxedAndUnwaxedOxidized.userData.specialTextureResourceId).toBe("minecraft:entity/copper_golem/copper_golem_oxidized");
-    expect((waxedAndUnwaxedOxidized.material as THREE.MeshStandardMaterial).map?.image.width).toBe(64);
+    expect((waxedAndUnwaxedOxidized.material as THREE.MeshStandardMaterial).map?.image).toHaveProperty("width", 64);
 
     const eastFacing = new THREE.Matrix4();
     exposed.getMatrixAt(0, eastFacing);

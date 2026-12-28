@@ -414,7 +414,9 @@ describe("resource-pack voxel texture planning", () => {
 
     expect(lookup.sequences).toHaveLength(1);
     expect(lookup.sequences[0]).toMatchObject({ totalTicks: 5, interpolate: true });
-    expect(lookup.pixels.byteLength).toBeLessThan(page.texture.image.data.byteLength);
+    const atlasPixels = page.texture.image.data;
+    if (!atlasPixels) throw new Error("Expected populated atlas texture data");
+    expect(lookup.pixels.byteLength).toBeLessThan(atlasPixels.byteLength);
     expect(page.columns).toBe(atlas.source.pages[0]!.columns);
     expect(material.customProgramCacheKey()).toBe("blockcolc-atlas-v6-fluid-opaque-animated");
     expect(shader.vertexShader).toContain("uniform sampler2D blockcolcAnimationLookup;");

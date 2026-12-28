@@ -789,7 +789,7 @@ export function createVoxelRenderer(
   const lowLatencyWebGl = renderer.getContext().getContextAttributes()?.desynchronized === true;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.shadowMap.type = options.previewMode ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.setClearColor(0xb9c8bd, 1);
 
@@ -4998,7 +4998,7 @@ export function createVoxelRenderer(
       ...lifecycleIdentityMetrics(), requestedPreference: requestedLightingQuality, effectiveTier: tier, status: "ok",
     });
     let preparedPostProcess: ReturnType<typeof lightingPostProcessor.prepareConfiguration> | null = null;
-    let stagedShadowMap: THREE.WebGLRenderTarget | null = null;
+    let stagedShadowMap: typeof sun.shadow.map = null;
     let projectionCommitted = false;
     try {
       const nextProfile = QUALITY_PROFILES[tier];

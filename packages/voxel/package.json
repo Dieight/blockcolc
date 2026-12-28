@@ -26,11 +26,11 @@
   "dependencies": {
     "@blockcolc/resource-pack": "file:../resource-pack",
     "suncalc": "2.1.4",
-    "three": "^0.178.0"
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",
-    "@types/three": "^0.178.0",
+    "@types/three": "^0.188.0",
     "fflate": "^0.8.2",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
