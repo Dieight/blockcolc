@@ -22,5 +22,8 @@
     "test:web:release": "npm run test:e2e:release -w @blockcolc/web --",
     "test:web:release:check": "npm run test:e2e:release:check -w @blockcolc/web",
     "test:e2e": "npm run test:e2e --workspaces --if-present"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
   }
 }

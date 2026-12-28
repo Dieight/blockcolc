@@ -19,6 +19,6 @@
     "fake-indexeddb": "^6.2.9",
     "typescript": "^5.9.3",
     "vite": "^8.4.2",
-    "vitest": "^3.2.4"
+    "vitest": "^5.1.2"
   }
 }
