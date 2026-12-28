@@ -4998,7 +4998,7 @@ export function createVoxelRenderer(
       ...lifecycleIdentityMetrics(), requestedPreference: requestedLightingQuality, effectiveTier: tier, status: "ok",
     });
     let preparedPostProcess: ReturnType<typeof lightingPostProcessor.prepareConfiguration> | null = null;
-    let stagedShadowMap: THREE.WebGLRenderTarget | null = null;
+    let stagedShadowMap: typeof sun.shadow.map = null;
     let projectionCommitted = false;
     try {
       const nextProfile = QUALITY_PROFILES[tier];
