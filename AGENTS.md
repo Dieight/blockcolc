@@ -1,6 +1,6 @@
 # blockcolc 工作约定
 
-Android 原生客户端（`apps/native-android`，Kotlin + Jetpack Compose + SQLite + Filament）是当前唯一发布端；共享 TS 模块（`packages/*`）服务于 `services/cloud` 领域校验、离线对照 Oracle 与资产工具。仓库使用 npm workspaces。
+Android 原生客户端（`apps/native-android`，Kotlin + Jetpack Compose + SQLite + Filament）是当前唯一发布端；共享 TS 模块（`packages/*`）服务于 `services/cloud` 领域校验、离线对照 Oracle 与资产工具。仓库使用 npm workspaces。旧 WebView 宿主及历史桥接代码已[退役归档](docs/legacy-capacitor-retirement.md)，Web 对照只使用合成参考 fixture。
 
 ## 协作与权限边界
 
@@ -29,10 +29,10 @@ Android 原生客户端（`apps/native-android`，Kotlin + Jetpack Compose + SQL
 | 纯文档 | 核对相对链接、标题锚点与 `npm run version:check`（无需编译应用或出包） |
 | 共享 TS / 工具 / 版本元数据 | `npm run test:fast` |
 | 账户与云同步服务 | `npm run test:cloud` |
-| 原生单一模块 | `./apps/android/android/gradlew -p apps/native-android :<module>:test -PmatcPath=<matc> --no-daemon` |
-| 原生宿主单测 | `./apps/android/android/gradlew -p apps/native-android :app:testReleaseUnitTest -PmatcPath=<matc> --no-daemon` |
+| 原生单一模块 | `./apps/native-android/gradlew -p apps/native-android :<module>:test -PmatcPath=<matc> --no-daemon` |
+| 原生宿主单测 | `./apps/native-android/gradlew -p apps/native-android :app:testReleaseUnitTest -PmatcPath=<matc> --no-daemon` |
 
-- Windows 下使用 `.\apps\android\android\gradlew.bat`。
+- Windows 下使用 `.\apps\native-android\gradlew.bat`。
 - 运行 `:app:testReleaseUnitTest` 时保持默认关闭诊断开关；仅仪器测试（`:app:assembleP3DebugPair`）传入 `-PnativeDiagnostics=true`。
 - 失败用例按根因修复，保持原有断言强度。
 

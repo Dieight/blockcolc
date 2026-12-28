@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import type { CSSProperties, ReactNode } from 'react';
 import type { ApplicationCommand, ApplicationService, NotificationCapability } from '@blockcolc/application';
 import type { ResourcePackRepository } from '@blockcolc/resource-pack-indexeddb';
-import type { BreakLiveUpdateCapability } from '@blockcolc/platform-capacitor';
+import type { BreakLiveUpdateCapability } from '@blockcolc/platform-reference';
 import { AlertTriangle, Download, History, Upload } from 'lucide-react';
 import { PixelChevron as ChevronDown, PixelReset as RefreshCw, PixelClose as X } from './ui/PixelIcon';
 import { saveBackupFile } from './browser-adapters';
@@ -176,8 +176,8 @@ function NotificationHealthSetting({service}:{service:ApplicationService}) {
   const [capability,setCapability]=useState<NotificationCapability|null>(null);const [failed,setFailed]=useState(false);const [loading,setLoading]=useState(true);const [native,setNative]=useState(false);
   const refresh=useCallback(()=>{setLoading(true);const started=performance.now();void service.notificationCapability().then(async next=>{await finishRefreshFeedback(started);setCapability(next);setFailed(false);}).catch(async()=>{await finishRefreshFeedback(started);setFailed(true);}).finally(()=>setLoading(false));},[service]);
   useEffect(refresh,[refresh]);
-  useEffect(()=>{void import('@blockcolc/platform-capacitor').then(platform=>setNative(platform.isCapacitorNative())).catch(()=>{});},[]);
-  const openSystemSettings=()=>{void import('@blockcolc/platform-capacitor').then(async platform=>{const opened=await platform.openSystemNotificationSettings();if(opened)window.setTimeout(refresh,1500);}).catch(()=>{});};
+  useEffect(()=>{void import('@blockcolc/platform-reference').then(platform=>setNative(platform.isReferenceHost())).catch(()=>{});},[]);
+  const openSystemSettings=()=>{void import('@blockcolc/platform-reference').then(async platform=>{const opened=await platform.openSystemNotificationSettings();if(opened)window.setTimeout(refresh,1500);}).catch(()=>{});};
   const status=failed?t("暂时无法读取系统提醒状态"):!capability&&loading?t("正在读取系统提醒状态"):capability?.permission==='granted'?(capability.precision==='exact'?t("提醒可用 · 精准提醒已开启"):t("提醒可用 · 锁屏时可能略有延迟")):capability?.permission==='prompt'?t("首次开始专注时请求通知权限"):capability?.permission==='denied'?t("系统通知已关闭"):t("当前平台不提供系统通知");
   return <div className="setting-row notification-health"><div className="setting-name"><span>{t("专注结束提醒")}</span><small>{status}</small></div><div className="notification-actions">{native&&capability?.permission==='denied'&&<button type="button" className="settings-text-action" onClick={openSystemSettings}>{t("打开系统设置")}</button>}<button type="button" className="settings-text-action" aria-label={t("刷新通知状态")} title={t("刷新通知状态")} disabled={loading} aria-busy={loading} onClick={refresh}><RefreshCw/></button></div></div>;
 }
@@ -185,10 +185,10 @@ function NotificationHealthSetting({service}:{service:ApplicationService}) {
 function BreakLiveUpdateSetting() {
   useI18n();
   const [native,setNative]=useState(false);const [capability,setCapability]=useState<BreakLiveUpdateCapability|null>(null);const [loading,setLoading]=useState(false);const [failed,setFailed]=useState(false);
-  const refresh=useCallback(()=>{void import('@blockcolc/platform-capacitor').then(async platform=>{const isNative=platform.isCapacitorNative();setNative(isNative);if(!isNative)return;setLoading(true);const started=performance.now();try{const next=await platform.getBreakLiveUpdateCapability();await finishRefreshFeedback(started);setCapability(next);setFailed(false);}catch{await finishRefreshFeedback(started);setFailed(true);}finally{setLoading(false);}}).catch(()=>setFailed(true));},[]);
+  const refresh=useCallback(()=>{void import('@blockcolc/platform-reference').then(async platform=>{const isNative=platform.isReferenceHost();setNative(isNative);if(!isNative)return;setLoading(true);const started=performance.now();try{const next=await platform.getBreakLiveUpdateCapability();await finishRefreshFeedback(started);setCapability(next);setFailed(false);}catch{await finishRefreshFeedback(started);setFailed(true);}finally{setLoading(false);}}).catch(()=>setFailed(true));},[]);
   useEffect(refresh,[refresh]);
   if(!native)return null;
-  const openSettings=()=>{void import('@blockcolc/platform-capacitor').then(async platform=>{const opened=await platform.openBreakLiveUpdateSettings();if(opened)window.setTimeout(refresh,1500);}).catch(()=>setFailed(true));};
+  const openSettings=()=>{void import('@blockcolc/platform-reference').then(async platform=>{const opened=await platform.openBreakLiveUpdateSettings();if(opened)window.setTimeout(refresh,1500);}).catch(()=>setFailed(true));};
   const status=failed?t("暂时无法读取系统实时通知状态"):!capability&&loading?t("正在读取系统实时通知状态"):capability?.originOs?(capability.originOsSceneAllowed?t("原子岛场景已授权"):t("需在 vivo 系统授权原子岛场景；当前使用普通通知")):!capability?.supported?t("当前系统仅提供普通持续通知"):capability.allowed?t("已开启 · 专注与休息会显示在流体云、锁屏和通知抽屉"):t("系统未允许实时通知，专注与休息倒计时会退化到通知栏");
   return <div className="setting-row notification-health live-update-health"><div className="setting-name"><span>{t("专注与休息实时状态")}</span><small>{status}</small></div><div className="notification-actions">{capability?.supported&&capability.settingsAvailable&&!capability.allowed&&<button type="button" className="settings-text-action" onClick={openSettings}>{t("开启实时通知")}</button>}<button type="button" className="settings-text-action" aria-label={t("刷新实时通知状态")} title={t("刷新实时通知状态")} disabled={loading} aria-busy={loading} onClick={refresh}><RefreshCw/></button></div></div>;
 }

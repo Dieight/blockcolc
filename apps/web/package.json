@@ -20,7 +20,7 @@
     "@blockcolc/application": "file:../../packages/application",
     "@blockcolc/domain": "file:../../packages/domain",
     "@blockcolc/litematic": "file:../../packages/litematic",
-    "@blockcolc/platform-capacitor": "file:../../packages/platform-capacitor",
+    "@blockcolc/platform-reference": "file:../../packages/platform-reference",
     "@blockcolc/resource-pack": "file:../../packages/resource-pack",
     "@blockcolc/resource-pack-indexeddb": "file:../../packages/resource-pack-indexeddb",
     "@blockcolc/storage-indexeddb": "file:../../packages/storage-indexeddb",

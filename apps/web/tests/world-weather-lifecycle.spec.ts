@@ -21,7 +21,6 @@ async function installWeatherBridge(page: Page, deferFirstAstronomy: boolean) {
             moonUnderfootMs: null, phase: 'first-quarter' },
         })) };
     };
-    const methods = ['getCurrentWeather', 'getAstronomy', 'cancelAstronomy', 'clearLocationCache'];
     const nativePromise = async (_plugin: string, method: string) => {
       calls.push(method);
       if (method === 'getCurrentWeather') return { status: 'error', reason: 'network_unavailable' };
@@ -33,13 +32,10 @@ async function installWeatherBridge(page: Page, deferFirstAstronomy: boolean) {
       return { status: 'ok' };
     };
     const target = window as unknown as {
-      CapacitorCustomPlatform: { name: string };
-      Capacitor: unknown;
+      __blockcolcReferenceHost: unknown;
       weatherHarness: { calls: string[]; resolveFirst(): void };
     };
-    target.CapacitorCustomPlatform = { name: 'android' };
-    target.Capacitor = { PluginHeaders: [{ name: 'QWeatherNative',
-      methods: methods.map(name => ({ name, rtype: 'promise' })) }], nativePromise };
+    target.__blockcolcReferenceHost = { platform: 'android', plugins: ['QWeatherNative'], call: nativePromise };
     target.weatherHarness = { calls, resolveFirst: () => { resolveFirst?.(calendar()); resolveFirst = null; } };
   }, { deferFirst: deferFirstAstronomy });
 }

@@ -89,7 +89,7 @@ export function ResourcePackPanel({active,repository}:{active:boolean;repository
   useEffect(()=>{if(deleteTarget)cancelRef.current?.focus();},[deleteTarget]);
   useBackLayer(Boolean(deleteTarget),()=>{if(!busy)setDeleteTarget(null);return true;});
   useEffect(()=>{if(!deleteTarget)return;const close=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!busy)setDeleteTarget(null);};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[deleteTarget,busy]);
-  useEffect(()=>{let active=true;void import('@blockcolc/platform-capacitor').then(platform=>{if(active)setNativePicker(platform.isCapacitorNative());}).catch(()=>{if(active)setNativePicker(false);});return()=>{active=false;};},[]);
+  useEffect(()=>{let active=true;void import('@blockcolc/platform-reference').then(platform=>{if(active)setNativePicker(platform.isReferenceHost());}).catch(()=>{if(active)setNativePicker(false);});return()=>{active=false;};},[]);
 
   const importSelection=async(load:(maxBytes:number)=>Promise<{name:string;bytes:Uint8Array}|null>)=>{
     if(importInFlight.current||actionInFlight.current)return;
@@ -105,7 +105,7 @@ export function ResourcePackPanel({active,repository}:{active:boolean;repository
   };
   const importBrowserPack=(file:File|undefined)=>file?importSelection(async maxBytes=>({name:file.name,bytes:await readBrowserFileBytes(file,maxBytes)})):Promise.resolve();
   const importNativePack=()=>importSelection(async maxBytes=>{
-    const platform=await import('@blockcolc/platform-capacitor');
+    const platform=await import('@blockcolc/platform-reference');
     const selected=await platform.pickNativeResourcePackFile(maxBytes);
     return selected?{name:selected.name,bytes:selected.bytes}:null;
   });

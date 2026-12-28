@@ -20,7 +20,7 @@ export function useFocusPreferences() {
     document.documentElement.lang=preferences.language==='en'?'en':'zh-CN';
     document.documentElement.dataset.font = preferences.fontStyle ?? 'pixel';
   }, [preferences.fontStyle,preferences.language]);
-  useEffect(()=>{void import('@blockcolc/platform-capacitor').then(platform=>platform.setNativePresentationLanguage(preferences.language??'zh-CN')).catch(()=>{});},[preferences.language]);
+  useEffect(()=>{void import('@blockcolc/platform-reference').then(platform=>platform.setNativePresentationLanguage(preferences.language??'zh-CN')).catch(()=>{});},[preferences.language]);
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');

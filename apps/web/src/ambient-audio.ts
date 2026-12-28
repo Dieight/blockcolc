@@ -1,4 +1,4 @@
-import {isNativeAmbient,nativeAmbientAudio,type AmbientImport} from '@blockcolc/platform-capacitor';
+import {isNativeAmbient,nativeAmbientAudio,type AmbientImport} from '@blockcolc/platform-reference';
 import {ambientBuiltinAsset,normalizeAmbientSources} from './ambient-preferences';
 import {AmbientRecordingLoop} from './ambient-recording-loop';
 import {AmbientRainLoop} from './ambient-rain-loop';

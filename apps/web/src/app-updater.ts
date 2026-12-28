@@ -1,4 +1,4 @@
-import type { AppUpdatePort, AppUpdateStatus } from '@blockcolc/platform-capacitor';
+import type { AppUpdatePort, AppUpdateStatus } from '@blockcolc/platform-reference';
 import type { AppRelease } from './app-update';
 
 export interface UpdateView { status: AppUpdateStatus | null; pending: boolean; message: string }
@@ -68,4 +68,4 @@ export function createAppUpdater(getPort: () => Promise<AppUpdatePort>) {
   };
 }
 
-export const appUpdater = createAppUpdater(async () => (await import('@blockcolc/platform-capacitor')).nativeAppUpdate);
+export const appUpdater = createAppUpdater(async () => (await import('@blockcolc/platform-reference')).nativeAppUpdate);

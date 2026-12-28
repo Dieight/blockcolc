@@ -11,8 +11,8 @@ await mkdir(path.dirname(path.resolve(output)), {recursive: true});
 await mkdir(output, {recursive: false});
 const inputs = ['version.json', 'package.json', 'package-lock.json', 'BLOCKCOLC.md',
   'ARCHITECTURE.md', 'MINECRAFT-VISUAL-COMPATIBILITY.md', 'apps/web/src',
-  'apps/web/public/audio', 'apps/web/public/fonts', 'apps/android/android/app/src/main/java',
-  'apps/android/android/app/build.gradle', 'apps/android/android/variables.gradle',
+  'apps/web/public/audio', 'apps/web/public/fonts', 'apps/native-android/platform-audio/src', 'apps/native-android/platform-weather/src',
+  'apps/native-android/app/src/main/res', 'apps/native-android/app/build.gradle', 'apps/native-android/gradle/wrapper',
   'packages/domain/src', 'packages/application/src', 'packages/storage-indexeddb/src',
   'packages/voxel/src', 'packages/litematic/src'];
 const entries = [];

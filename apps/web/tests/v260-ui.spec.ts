@@ -14,10 +14,9 @@ async function mockUpdater(page: Page, channel: 'standard' | 'private' = 'standa
     const calls: { method: string; options: unknown }[] = [];
     let status: Record<string, unknown> = { native: true, channel, phase: 'idle', canInstall: false };
     (window as any).updateHarness = { calls, set(patch: Record<string, unknown>) { status = { ...status, ...patch }; } };
-    (window as any).CapacitorCustomPlatform = { name: 'android' };
-    (window as any).Capacitor = {
-      PluginHeaders: [{ name: 'AppUpdate', methods: ['status', 'start', 'cancel', 'install', 'allowInstall'].map(name => ({ name, rtype: 'promise' })) }],
-      nativePromise: async (plugin: string, method: string, options: any) => {
+    (window as any).__blockcolcReferenceHost = {
+      platform: 'android',
+      call: async (plugin: string, method: string, options: any) => {
         if (plugin !== 'AppUpdate') return {};
         calls.push({ method, options });
         if (method === 'start') status = { ...status, phase: 'downloading', version: options.version, receivedBytes: 100, totalBytes: options.size };

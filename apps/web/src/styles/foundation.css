@@ -20,7 +20,7 @@
   .world-screen .timer{margin:16px 0 12px}
   .world-screen .duration{margin-bottom:10px}
 }
-/* Capacitor/Android uses viewport-fit=cover; keep content below cutouts and system bars. */
+/* Mobile browser reference uses viewport-fit=cover; keep content below cutouts and system bars. */
 .topbar{height:calc(58px + var(--safe-top));min-height:58px;padding-top:var(--safe-top);padding-left:max(18px,var(--safe-left));padding-right:max(18px,var(--safe-right))}
 .bottom-nav{height:calc(68px + var(--safe-bottom));padding-bottom:var(--safe-bottom)}
 .app-shell{padding-bottom:calc(74px + var(--safe-bottom))}

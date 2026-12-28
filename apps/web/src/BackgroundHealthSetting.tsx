@@ -1,6 +1,6 @@
 import { t, appLocale, useI18n } from './i18n';
 import { useEffect, useRef, useState } from 'react';
-import type { BackgroundHealth } from '@blockcolc/platform-capacitor';
+import type { BackgroundHealth } from '@blockcolc/platform-reference';
 import { PixelReset } from './ui/PixelIcon';
 import { finishRefreshFeedback } from './refresh-feedback';
 
@@ -23,7 +23,7 @@ export function BackgroundHealthSetting({ active }: { active: boolean }) {
     if (pending.current) return;
     pending.current = true; setAction('refresh'); const started=performance.now();
     try {
-      const { readBackgroundHealth } = await import('@blockcolc/platform-capacitor');
+      const { readBackgroundHealth } = await import('@blockcolc/platform-reference');
       const next = await readBackgroundHealth();
       await finishRefreshFeedback(started);
       if (mounted.current) {setHealth(next);setError('');}
@@ -37,7 +37,7 @@ export function BackgroundHealthSetting({ active }: { active: boolean }) {
   const open = async () => {
     if (pending.current) return;
     pending.current = true; setAction('open'); setError('');
-    try { const { openSystemBatterySettings } = await import('@blockcolc/platform-capacitor'); await openSystemBatterySettings(); }
+    try { const { openSystemBatterySettings } = await import('@blockcolc/platform-reference'); await openSystemBatterySettings(); }
     catch { setError(t("未能打开系统电源设置")); }
     finally { pending.current = false; if (mounted.current) setAction(null); }
   };

@@ -29,3 +29,8 @@ gradlew text eol=lf
 *.otf binary
 *.pdf binary
 *.apk binary
+
+# Approved native launcher/audio XML hashes are byte-level and platform-independent.
+apps/native-android/app/src/main/res/**/ic_launcher*.xml text eol=lf
+apps/native-android/app/src/main/res/**/splash.xml text eol=lf
+apps/native-android/platform-audio/src/main/res/drawable/*.xml text eol=lf

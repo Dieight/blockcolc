@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 const bridge=vi.hoisted(()=>({native:false,configure:vi.fn().mockResolvedValue(undefined)}));
-vi.mock('@blockcolc/platform-capacitor',()=>({isNativeAmbient:()=>bridge.native,nativeAmbientAudio:{configure:bridge.configure}}));
+vi.mock('@blockcolc/platform-reference',()=>({isNativeAmbient:()=>bridge.native,nativeAmbientAudio:{configure:bridge.configure}}));
 import {configureAmbience} from './ambient-audio';
 class FakeAudio extends EventTarget {
   loop=false;preload='';volume=1;paused=true;plays=0;currentTime=10;duration=180;

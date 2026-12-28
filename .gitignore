@@ -48,11 +48,6 @@ build/
 .vscode/
 .run/
 *.iml
-apps/android/android/capacitor-cordova-android-plugins/
-apps/android/android/app/src/main/assets/public/
-apps/android/android/app/src/main/assets/capacitor.config.json
-apps/android/android/app/src/main/assets/capacitor.plugins.json
-apps/android/android/app/src/main/res/xml/config.xml
 
 # Logs, caches, test reports and local workspace fixtures
 *.log

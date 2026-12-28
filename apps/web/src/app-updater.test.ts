@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AppUpdatePort, AppUpdateStatus } from '@blockcolc/platform-capacitor';
+import type { AppUpdatePort, AppUpdateStatus } from '@blockcolc/platform-reference';
 import { createAppUpdater } from './app-updater';
 import type { AppRelease } from './app-update';
 

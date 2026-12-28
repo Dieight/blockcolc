@@ -3,7 +3,7 @@ import { attachFocusExport } from './focus-export-coordinator';
 import { IndexedDbStateRepository } from '@blockcolc/storage-indexeddb';
 import { IndexedDbResourcePackRepository } from '@blockcolc/resource-pack-indexeddb';
 import { BrowserFocusLifecyclePort, BrowserNotificationPort, CryptoIdGenerator, DateClock } from './browser-adapters';
-import { CapacitorFocusLifecyclePort, CapacitorNotificationPort, configureNativeSystemBars, isCapacitorNative } from '@blockcolc/platform-capacitor';
+import { ReferenceFocusLifecyclePort, ReferenceNotificationPort, configureNativeSystemBars, isReferenceHost } from '@blockcolc/platform-reference';
 
 import { APPLICATION_STATE_CHANGED_EVENT, shouldPublishLifecycleRefresh, type ApplicationStateChangedDetail } from './application-lifecycle';
 import { registerBuiltinDailyRewardBlueprints } from './builtin-daily-rewards';
@@ -15,7 +15,7 @@ export { APPLICATION_STATE_CHANGED_EVENT, type ApplicationStateChangedDetail } f
 export async function bootstrap() {
   await measurePerformanceStage('native-bars', configureNativeSystemBars);
   const repository = new IndexedDbStateRepository({ databaseName: diagnosticStateDatabase() });
-  const service = await measurePerformanceStage('storage-load', () => ApplicationService.initialize({ repository, backupRepository: repository, dailyBackupRepository: repository, holidayBlueprint:holidayBuildingBlueprint, notifications: isCapacitorNative() ? new CapacitorNotificationPort() : new BrowserNotificationPort(), clock: new DateClock(), ids: new CryptoIdGenerator(), initialTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, initialRestWeekdays: [0, 6] }));
+  const service = await measurePerformanceStage('storage-load', () => ApplicationService.initialize({ repository, backupRepository: repository, dailyBackupRepository: repository, holidayBlueprint:holidayBuildingBlueprint, notifications: isReferenceHost() ? new ReferenceNotificationPort() : new BrowserNotificationPort(), clock: new DateClock(), ids: new CryptoIdGenerator(), initialTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, initialRestWeekdays: [0, 6] }));
   bindPerformanceApplication(service);
   await measurePerformanceStage('resume', () => service.resume());
   // The supplemental bundle is optional in clean/public builds. A failed
@@ -29,8 +29,8 @@ export async function bootstrap() {
   } catch {
     // Optional packaged decorations are an enhancement, never a bootstrap gate.
   }
-  if (isCapacitorNative()&&!diagnosticStorageIsolation()) attachFocusExport(service);
-  const lifecycle = isCapacitorNative() ? new CapacitorFocusLifecyclePort() : new BrowserFocusLifecyclePort();
+  if (isReferenceHost()&&!diagnosticStorageIsolation()) attachFocusExport(service);
+  const lifecycle = isReferenceHost() ? new ReferenceFocusLifecyclePort() : new BrowserFocusLifecyclePort();
   await measurePerformanceStage('lifecycle', () => lifecycle.subscribe(async event => {
     const beforeRevision = service.stateRevision();
     const before = service.snapshot().activeFocusSession;

@@ -77,8 +77,8 @@ export function BlueprintLibrary({ state, resourcePacks, run, embedded=false }: 
     await perform(async () => { const { holidayBuildingBlueprint } = await import('@blockcolc/voxel/holiday-buildings'); setPreview({ ...entry, blueprint: holidayBuildingBlueprint(entry.id, entry.displayName) }); });
   };
   const importFile = () => perform(async () => {
-    const platform = await import('@blockcolc/platform-capacitor');
-    if (!platform.isCapacitorNative()) { input.current?.click(); return; }
+    const platform = await import('@blockcolc/platform-reference');
+    if (!platform.isReferenceHost()) { input.current?.click(); return; }
     const file = await platform.pickNativeLitematicFile(LITEMATIC_MAX_COMPRESSED_BYTES);
     if (file) await parse(file.bytes);
   });

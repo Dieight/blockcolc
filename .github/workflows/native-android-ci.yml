@@ -102,7 +102,7 @@ jobs:
       - name: Run native unit tests
         if: steps.scope.outputs.run == 'true'
         run: |
-          bash apps/android/android/gradlew -p apps/native-android --no-daemon --max-workers=2 \
+          bash apps/native-android/gradlew -p apps/native-android --no-daemon --max-workers=2 \
             -PmatcPath="$BLOCKCOLC_MATC" \
             :domain-core:test :state-store:test :focus-core:test :presentation-core:test :export-core:test \
             :platform-audio:testReleaseUnitTest :platform-weather:testReleaseUnitTest \
@@ -136,7 +136,7 @@ jobs:
           elif [[ "$EVENT_NAME" == "push" && -n "$BEFORE_SHA" && ! "$BEFORE_SHA" =~ ^0+$ ]]; then
             changed=$(gh api "repos/$GITHUB_REPOSITORY/compare/${BEFORE_SHA}...${GITHUB_SHA}" --jq '.files[].filename' 2>/dev/null || true)
           fi
-          if [[ -z "$changed" ]] || printf '%s\n' "$changed" | grep -qE '^(apps/native-android/(world-core|tools|ci-assets|build\.gradle|settings\.gradle|gradle\.properties)|packages/(voxel|litematic|resource-pack)/|docs/assets/local-blueprints|\.github/|apps/android/android/gradle/)'; then
+          if [[ -z "$changed" ]] || printf '%s\n' "$changed" | grep -qE '^(apps/native-android/(world-core|tools|ci-assets|build\.gradle|settings\.gradle|gradle\.properties)|packages/(voxel|litematic|resource-pack)/|docs/assets/local-blueprints|\.github/|apps/native-android/gradle/)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -147,7 +147,7 @@ jobs:
       - name: Run world-core unit tests
         if: steps.scope.outputs.run == 'true'
         run: |
-          bash apps/android/android/gradlew -p apps/native-android --no-daemon --max-workers=2 \
+          bash apps/native-android/gradlew -p apps/native-android --no-daemon --max-workers=2 \
             -PmatcPath="$BLOCKCOLC_MATC" \
             :world-core:test
 
@@ -177,7 +177,7 @@ jobs:
       - name: Build and verify isolated preview
         if: steps.scope.outputs.run == 'true'
         run: |
-          bash apps/android/android/gradlew -p apps/native-android --no-daemon --max-workers=2 \
+          bash apps/native-android/gradlew -p apps/native-android --no-daemon --max-workers=2 \
             -PmatcPath="$BLOCKCOLC_MATC" \
             :app:recordUserPreview
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

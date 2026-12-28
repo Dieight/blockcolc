@@ -184,7 +184,7 @@ jobs:
           if [[ "$STOP_ON_TEST_FAILURE" != true && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
             args+=(--continue)
           fi
-          bash apps/android/android/gradlew -p apps/native-android --no-daemon --max-workers=2 \
+          bash apps/native-android/gradlew -p apps/native-android --no-daemon --max-workers=2 \
             -PmatcPath="$BLOCKCOLC_MATC" "${args[@]}" :nativeReleaseHostChecks :app:assembleRelease
           mkdir -p "$RUNNER_TEMP/unsigned"
           cp apps/native-android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned/unsigned.apk"

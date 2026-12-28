@@ -1,4 +1,4 @@
-import type { AppUpdateAsset } from '@blockcolc/platform-capacitor';
+import type { AppUpdateAsset } from '@blockcolc/platform-reference';
 export const REPOSITORY_URL = 'https://github.com/Dieight/blockcolc';
 const RELEASE_API = 'https://api.github.com/repos/Dieight/blockcolc/releases/latest';
 export interface AppRelease { version: string; url: string; asset?: AppUpdateAsset }

@@ -437,7 +437,7 @@ export interface RendererDiagnostics {
   nativeInputReceivedCount: number;
   nativeInputLastSequence: number;
   nativeInputRenderedSequence: number;
-  nativeInputTransport: "none" | "capacitor-event" | "direct-snapshot";
+  nativeInputTransport: "none" | "reference-event" | "direct-snapshot";
   constructionOutlineVisibility: ConstructionOutlineVisibility;
   plannedOutlineVoxelCount: number;
   ambientDecorationCount: number;
@@ -1108,7 +1108,7 @@ export function createVoxelRenderer(
   const nativeInputTransport: RendererDiagnostics["nativeInputTransport"] = options.readNativeInput
     ? "direct-snapshot"
     : options.subscribeNativeInput
-      ? "capacitor-event"
+      ? "reference-event"
       : "none";
 
   function consumeNativeInput(sample: NativeInputSample | null): void {
@@ -5583,8 +5583,8 @@ export function createVoxelRenderer(
   function logNativeRenderDiagnostic(message: string): void {
     try {
       const bridge = (window as unknown as {
-        BlockcolcNativeInput?: { logRenderDiagnostic?: (value: string) => void };
-      }).BlockcolcNativeInput;
+        __blockcolcReferenceInput?: { logRenderDiagnostic?: (value: string) => void };
+      }).__blockcolcReferenceInput;
       bridge?.logRenderDiagnostic?.(message);
     } catch { /* The native diagnostic bridge is optional on web. */ }
   }
