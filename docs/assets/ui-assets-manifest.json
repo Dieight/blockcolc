@@ -264,6 +264,12 @@
       "role": "native-launch-reference",
       "sha256": "732B531483DB9A8747A84C38B7B5CE549398B0387C02ADC74BCB02C2CEF28896",
       "bytes": 126
+    },
+    {
+      "path": "apps/native-android/app/src/main/res/values-v31/styles.xml",
+      "role": "native-launch-reference",
+      "sha256": "F66E874569C41517F2CC8AEB2234D84812D7D1773E4F4DC8BD761AB9B6A99D9C",
+      "bytes": 339
     }
   ],
   "consumers": [
@@ -312,6 +318,19 @@
       "includes": [
         "@mipmap/ic_launcher_foreground",
         "@color/blockcolc_splash_background"
+      ]
+    },
+    {
+      "path": "apps/native-android/app/src/main/res/values-v31/styles.xml",
+      "includes": [
+        "@mipmap/ic_launcher_foreground",
+        "@color/blockcolc_splash_background"
+      ]
+    },
+    {
+      "path": "apps/native-android/platform-audio/src/main/java/com/blockcolc/audio/AmbientAudioService.java",
+      "includes": [
+        "R.drawable.ic_stat_tomato_outline"
       ]
     }
   ],

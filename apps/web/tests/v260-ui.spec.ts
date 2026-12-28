@@ -19,7 +19,7 @@ async function mockUpdater(page: Page, channel: 'standard' | 'private' = 'standa
     let status: Record<string, unknown> = { native: true, channel, phase: 'idle', canInstall: false };
     (window as any).updateHarness = { calls, set(patch: Record<string, unknown>) { status = { ...status, ...patch }; } };
     (window as any).__blockcolcReferenceHost = {
-      platform: 'android',
+      platform: 'android', plugins: ['AppUpdate'],
       call: async (plugin: string, method: string, options: any) => {
         if (plugin !== 'AppUpdate') return {};
         calls.push({ method, options });
