@@ -20,27 +20,27 @@ export interface UseAutomaticContinuationOptions {
 
 const nativeDeadlinePort: AutomaticContinuationDeadlinePort = {
   async schedule(event) {
-    const platform = await import('@blockcolc/platform-capacitor');
+    const platform = await import('@blockcolc/platform-reference');
     return platform.scheduleAutomaticContinuation(event);
   },
   async cancel(eventId) {
-    const platform = await import('@blockcolc/platform-capacitor');
+    const platform = await import('@blockcolc/platform-reference');
     await platform.cancelAutomaticContinuation(eventId);
   },
   async cancelAuthorization(authorizationId) {
-    const platform = await import('@blockcolc/platform-capacitor');
+    const platform = await import('@blockcolc/platform-reference');
     await platform.cancelAutomaticContinuations(authorizationId);
   },
   async pending() {
-    const platform = await import('@blockcolc/platform-capacitor');
+    const platform = await import('@blockcolc/platform-reference');
     return platform.getPendingAutomaticContinuations();
   },
   async acknowledge(eventId) {
-    const platform = await import('@blockcolc/platform-capacitor');
+    const platform = await import('@blockcolc/platform-reference');
     await platform.acknowledgeAutomaticContinuation(eventId);
   },
   async listen(listener: (event: AutomaticContinuationDeadlineEvent) => void) {
-    const platform = await import('@blockcolc/platform-capacitor');
+    const platform = await import('@blockcolc/platform-reference');
     const handle = await platform.addAutomaticContinuationListener(listener);
     return () => handle.remove();
   },

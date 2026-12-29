@@ -28,10 +28,10 @@ Blockcolc 是本地优先的 Android 专注计时应用。普通任务按汇报�
 ```bash
 npm ci
 node apps/native-android/tools/restore-ci-blueprints.mjs
-./apps/android/android/gradlew -p apps/native-android :app:assembleDebug -PmatcPath=<path-to-matc>
+./apps/native-android/gradlew -p apps/native-android :app:assembleDebug -PmatcPath=<path-to-matc>
 ```
 
-原生模块、环境配置与离线验证见[原生工程说明](apps/native-android/README.md)。当前 Android APK 由 `apps/native-android` 构建，但仍直接复用 `apps/android/android/` 中的 Gradle Wrapper、启动图标／启动屏 XML 以及 `platform-audio`／`platform-weather` 的部分共享 Java/XML 源码；`apps/web` 与 `packages/*` 保留用于云服务共享领域校验、资产生成工具、离线对照 Oracle 及回退依据。
+原生模块、环境配置与离线验证见[原生工程说明](apps/native-android/README.md)。当前 Android APK 由 `apps/native-android` 构建，，并自带 Gradle Wrapper、启动图标／启动屏 XML 和音频／天气 Java 实现；`apps/web` 与 `packages/*` 保留用于云服务共享领域校验、资产生成工具、离线对照 Oracle 及回退依据。旧 Android WebView 宿主及其恢复方法见[退役记录](docs/legacy-capacitor-retirement.md)。
 
 ## 数据与版权
 

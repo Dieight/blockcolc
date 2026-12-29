@@ -108,20 +108,9 @@ androidComponents.beforeVariants(androidComponents.selector().all()){variant->
     variant.enableAndroidTest=diagnostics
 }
 
-// Reuse the approved product artwork and legacy splash across both Android
-// implementations. The native preview keeps its separate name and identity.
-def launcherResources=layout.buildDirectory.dir('generated/native-launcher/res')
-tasks.register('prepareNativeLauncherResources',Sync){
-    from(rootProject.file('../android/android/app/src/main/res')){
-        include 'mipmap-*/ic_launcher*.png','mipmap-anydpi-v26/ic_launcher*.xml',
-            'values/ic_launcher_background.xml','values/splash.xml','values-night/splash.xml','drawable/splash.xml'
-    }
-    into launcherResources
-}
+// Approved launcher and splash resources now live in src/main/res.
 // Optional synthetic CAs for the opt-in loopback instrumentation test, never included in the application APK.
 android.sourceSets.androidTest.assets.srcDir layout.buildDirectory.dir('generated/mock-weather-test-assets')
-android.sourceSets.main.res.srcDir launcherResources
-tasks.named('preBuild').configure{dependsOn 'prepareNativeLauncherResources'}
 def cloudPolicyAssets=layout.buildDirectory.dir('generated/cloud-policy')
 tasks.register('prepareCloudPolicyAssets',Sync){
     from(rootProject.file('../../services/cloud/policy')){include 'zh-CN.md','en.md'}

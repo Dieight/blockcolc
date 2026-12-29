@@ -6,12 +6,12 @@
 
 | 输入 | 原生采用 |
 | --- | --- |
-| `apps/android/android/app/src/main/java/com/blockcolc/app/WeatherPlugin.java` | 复用响应／错误解码、Gzip 双重限额、主机和坐标校验、缓存编码及签名指纹格式；不带入定位桥或 Capacitor |
-| 同目录 `QWeatherAstronomy.java` | 复用日历解码、极地空事件、时区／夏令时和缓存覆盖规则 |
-| 上述两类对应的现行 Java 测试 | 原断言继续检查生成后的同一算法 |
+| 退役前 `WeatherPlugin.java` → `platform-weather/src/main/java/com/blockcolc/weather/QWeatherProtocol.java` | 复用响应／错误解码、Gzip 双重限额、主机和坐标校验、缓存编码及签名指纹格式；不带入定位桥或 Capacitor |
+| 同模块 `QWeatherAstronomy.java` | 复用日历解码、极地空事件、时区／夏令时和缓存覆盖规则 |
+| 同模块 `src/test/java` 的原 Java 测试 | 原断言继续检查已迁入的同一算法 |
 | `apps/web/src/qweather-visual.ts` | `WeatherAppearance` 采用同样的天气码、雨雪优先级、毫米／英寸换算和显式雷雨判断；世界继续负责非线性视觉放大 |
 
-`tools/prepare-native-weather.mjs` 校验提取边界，将 Java 桥对象换成标准 `JSONObject`／`JSONArray`，补充相应受检异常声明。生成物位于该模块的 `build/generated`；`native-weather-source.json` 只记录两份代码、两份测试和生成器的摘要，不读取或记录凭据。运行时不执行 TypeScript 或 JavaScript。原文件保留，共享源的最终目录整理随旧宿主迁移处理。
+原先由提取器适配的标准 Java 实现和测试已原样迁入原生模块，Gradle 直接编译它们。`tools/prepare-native-weather.mjs` 仅生成 `native-weather-source.json`，记录两份代码、两份测试和摘要生成器；不读取或记录凭据。原始桥接代码和提取器保存在退役前 Git 基线。
 
 ## 接口与身份
 

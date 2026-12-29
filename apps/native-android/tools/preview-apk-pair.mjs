@@ -17,7 +17,7 @@ function walk(relative){
   const child=path.posix.join(relative,entry.name);return entry.isDirectory()?walk(child):(['baseline-prof.txt','startup-prof.txt'].includes(entry.name)||/\.(kt|java|mjs|ps1|mat|xml|html|gradle|json|ts|tsx|png|ttf|otf|ogg|opus|wav|mp3|m4a|flac|pem|pro|properties|in)$/.test(entry.name))?[child]:[];
  });
 }
-const sources=[...new Set(['apps/native-android','packages','apps/android/android/app/src/main/java','apps/android/android/app/src/main/res','apps/web/src','apps/web/public/audio','apps/web/public/fonts','apps/web/public/brand'].flatMap(walk))].sort();
+const sources=[...new Set(['apps/native-android','packages','apps/web/src','apps/web/public/audio','apps/web/public/fonts','apps/web/public/brand'].flatMap(walk).concat(['apps/native-android/gradlew','apps/native-android/gradlew.bat','apps/native-android/gradle/wrapper/gradle-wrapper.jar']))].sort();
 if(upgrade)sources.push('version.json');
 try{
  const config=apkIdentity(path.join(repo,apks[0])).identity;

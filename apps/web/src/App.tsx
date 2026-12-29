@@ -203,7 +203,7 @@ export function App({ service, resourcePacks }: { service: ApplicationService; r
   useEffect(() => {
     let disposed = false;
     let unsubscribe: (() => Promise<void>) | null = null;
-    void import('@blockcolc/platform-capacitor').then(platform => {
+    void import('@blockcolc/platform-reference').then(platform => {
       if (disposed) return;
       void platform.subscribeHardwareBack(() => {
         if (handleBack()) return;
@@ -232,7 +232,7 @@ export function App({ service, resourcePacks }: { service: ApplicationService; r
     let live = true;
     const sync = (verifyVisibility = false) => {
       if (document.hidden) return;
-      void import('@blockcolc/platform-capacitor').then(platform => {
+      void import('@blockcolc/platform-reference').then(platform => {
         if (live) return platform.setNativeFocusImmersive(immersiveFocus || landscape, verifyVisibility);
       });
     };
@@ -336,7 +336,7 @@ function ProjectSetup({run,resourcePacks,buildingBlueprints,existingProjects,dra
   const catalog=useBlueprintCatalog(); const {kind,blueprintId,habitTargetRounds,imported,packCompatibility,importRole}=draft; const [importing,setImporting]=useState(false); const [submitting,setSubmitting]=useState(false); const submittingRef=useRef(false); const [submitError,setSubmitError]=useState(''); const [importError,setImportError]=useState(''); const [importNotice,setImportNotice]=useState(''); const [nativePicker,setNativePicker]=useState(false);
   const titleInput=useRef<HTMLInputElement>(null);
   const readSubtasks=useRef<(()=>string[])|null>(null);
-  useEffect(()=>{let active=true;void import('@blockcolc/platform-capacitor').then(platform=>{if(active)setNativePicker(platform.isCapacitorNative());});return()=>{active=false;};},[]);
+  useEffect(()=>{let active=true;void import('@blockcolc/platform-reference').then(platform=>{if(active)setNativePicker(platform.isReferenceHost());});return()=>{active=false;};},[]);
   const importedEntry:BlueprintCatalogEntry|undefined=imported?{id:imported.blueprint.id,displayName:imported.preview.name,description:t("本地 Litematic · Minecraft 数据版本 {0}", imported.preview.minecraftDataVersion),footprint:{width:imported.preview.dimensions.width,depth:imported.preview.dimensions.depth},complexity:imported.preview.nonAirBlockCount>3000?'detailed':'moderate',blueprint:imported.blueprint}:undefined;
   const libraryEntries:BlueprintCatalogEntry[]=buildingBlueprints.map(resource=>({id:resource.id,displayName:resource.displayName,description:t("本地建筑蓝图 · {0} 导入", new Date(resource.importedAt).toLocaleDateString(appLocale())),footprint:{width:resource.blueprint.bounds.maxX-resource.blueprint.bounds.minX+1,depth:resource.blueprint.bounds.maxZ-resource.blueprint.bounds.minZ+1},complexity:resource.blueprint.voxels.length>3000?'detailed':'moderate',blueprint:resource.blueprint as BlueprintV1}));
   const options=importedEntry?[...catalog,...libraryEntries,importedEntry]:[...catalog,...libraryEntries];
@@ -344,7 +344,7 @@ function ProjectSetup({run,resourcePacks,buildingBlueprints,existingProjects,dra
   const submit=async(e:FormEvent)=>{e.preventDefault();if(submittingRef.current||submitting||importRole==='decoration')return;const currentTitle=titleInput.current?.value??'';const subtasks=(readSubtasks.current?.()??draft.subtasksText.split('\n').map(x=>x.trim()).filter(Boolean)).map(title=>({title}));if(!currentTitle.trim()){setSubmitError(t("请先填写任务名称。"));return;}if(!selected){setSubmitError(t("请先选择建筑蓝图。"));return;}if(!Number.isInteger(habitTargetRounds)||habitTargetRounds<10||habitTargetRounds>30){setSubmitError(t("习惯建筑轮数必须在 10 到 30 轮之间。"));return;}if(kind==='finite'&&subtasks.length===0){setSubmitError(t("至少保留一个小任务。"));return;}const importedBlueprint=shouldPersistBlueprintSnapshot(selected.blueprint.id)?toImportedBlueprint(selected.blueprint):null;const command:ApplicationCommand=kind==='habit'?{type:'CreateHabitProject',title:currentTitle.trim(),blueprintId:selected.blueprint.id,importedBlueprint,targetRounds:habitTargetRounds}:{type:'CreateProject',title:currentTitle.trim(),blueprintId:selected.blueprint.id,importedBlueprint,subtasks};submittingRef.current=true;setSubmitting(true);setSubmitError('');try{const result=await run(command);if(result?.ok)onCreated?.();else setSubmitError(result?.message??t("创建失败，请检查输入后重试。"));}catch(error){setSubmitError(error instanceof Error?error.message:t("创建失败，请重试。"));}finally{submittingRef.current=false;setSubmitting(false);}};
   const parseImportedBytes=async(bytes:Uint8Array)=>{const {parseLitematic}=await loadLitematicModule();const result=await parseLitematic(bytes);const activePack=await resolveSelectedResourcePack(resourcePacks);let nextCompatibility:ProjectSetupDraft['packCompatibility']=null;if(activePack){const {summarizeBlueprintCompatibility}=await import('@blockcolc/resource-pack');const summary=summarizeBlueprintCompatibility(result.blueprint,activePack.manifest);nextCompatibility={name:activePack.name,textured:summary.texturedVoxelCount,fallback:summary.fallbackVoxelCount,total:summary.totalVoxelCount};}onDraftChange({imported:result,packCompatibility:nextCompatibility,importRole:'building',blueprintId:result.blueprint.id});setImportNotice('');};
   const importBrowserLitematic=async(file:File|undefined)=>{if(!file)return;setImporting(true);setImportError('');try{await parseImportedBytes(await readBrowserFileBytes(file));}catch(error){onDraftChange({imported:null,packCompatibility:null});setImportError(litematicErrorMessage(error));}finally{setImporting(false);}};
-  const importNativeLitematic=async()=>{setImporting(true);setImportError('');try{const {pickNativeLitematicFile}=await import('@blockcolc/platform-capacitor');const selected=await pickNativeLitematicFile(LITEMATIC_MAX_COMPRESSED_BYTES);if(selected)await parseImportedBytes(selected.bytes);}catch(error){onDraftChange({imported:null,packCompatibility:null});setImportError(litematicErrorMessage(error));}finally{setImporting(false);}};
+  const importNativeLitematic=async()=>{setImporting(true);setImportError('');try{const {pickNativeLitematicFile}=await import('@blockcolc/platform-reference');const selected=await pickNativeLitematicFile(LITEMATIC_MAX_COMPRESSED_BYTES);if(selected)await parseImportedBytes(selected.bytes);}catch(error){onDraftChange({imported:null,packCompatibility:null});setImportError(litematicErrorMessage(error));}finally{setImporting(false);}};
   const resume=async(projectId:string)=>{const result=await run({type:'SwitchActiveProject',projectId});if(result?.ok)onCreated?.();};
   const decorationLimitError=imported?decorationBlueprintLimitError(imported.blueprint):'';
   const chooseImportRole=(role:ImportRole)=>{onDraftChange({importRole:role,...(role==='building'&&imported?{blueprintId:imported.blueprint.id}:{})});setImportError('');setImportNotice('');};

@@ -11,7 +11,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, { faile
   componentDidCatch(error: Error, info: ErrorInfo) {
     completeStartupPresentation();
     document.documentElement.dataset.renderState = 'failed';
-    const bridge = (window as typeof window & { BlockcolcNativeInput?: { logRenderDiagnostic?: (message: string) => void } }).BlockcolcNativeInput;
+    const bridge = (window as typeof window & { __blockcolcReferenceInput?: { logRenderDiagnostic?: (message: string) => void } }).__blockcolcReferenceInput;
     // Task names, error messages and component props stay out of native logs.
     try { bridge?.logRenderDiagnostic?.(`[blockcolc-render] ${JSON.stringify(renderRecoveryDiagnostic(error, info.componentStack ?? ''))}`); }
     catch { /* A diagnostic bridge cannot fail the recovery UI. */ }

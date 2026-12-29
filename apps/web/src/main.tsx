@@ -17,7 +17,7 @@ document.addEventListener('pointerdown',()=>{document.documentElement.dataset.in
 document.addEventListener('keydown',event=>{if(['Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key))document.documentElement.dataset.inputMode='keyboard';},true);
 const appStartedAtMs = performance.now();
 const logNativeStartup = (phase: string, durationMs: number): void => {
-  const bridge = (window as typeof window & { BlockcolcNativeInput?: { logRenderDiagnostic?: (message: string) => void } }).BlockcolcNativeInput;
+  const bridge = (window as typeof window & { __blockcolcReferenceInput?: { logRenderDiagnostic?: (message: string) => void } }).__blockcolcReferenceInput;
   bridge?.logRenderDiagnostic?.(`[blockcolc-startup] ${JSON.stringify({ phase, durationMs: Number(durationMs.toFixed(2)) })}`);
 };
 document.documentElement.dataset.bootstrapState = 'loading';
@@ -75,8 +75,8 @@ root.render(<StartupShell/>);
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    void import('@blockcolc/platform-capacitor').then(({ isCapacitorNative }) => {
-      if (!isCapacitorNative()) return navigator.serviceWorker.register('/sw.js');
+    void import('@blockcolc/platform-reference').then(({ isReferenceHost }) => {
+      if (!isReferenceHost()) return navigator.serviceWorker.register('/sw.js');
     });
   });
 }

@@ -467,7 +467,7 @@ test('feedback88 habit and ordinary catalog groups retain their place and cancel
 });
 
 test('feedback89 Android script commits respect the caret and persist middle edits in the same input',async({page})=>{
-  await page.addInitScript(()=>Object.assign(window,{BlockcolcNativeInput:{}}));
+  await page.addInitScript(()=>Object.assign(window,{__blockcolcReferenceInput:{}}));
   await createProject(page);await page.getByRole('button',{name:'任务',exact:true}).click();
   const notes=page.locator('.tasks-page .quick-notes'),input=notes.getByRole('textbox',{name:'写一条便签',exact:true});await input.fill('今天读书');
   const commit=async(field:Locator,start:number,end:number,text:string,append:boolean)=>{

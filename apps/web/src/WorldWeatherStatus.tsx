@@ -1,6 +1,6 @@
 import { t, appLocale, useI18n } from './i18n';
 import { useEffect, useRef, useState } from 'react';
-import type { QWeatherFailureReason } from '@blockcolc/platform-capacitor';
+import type { QWeatherFailureReason } from '@blockcolc/platform-reference';
 import type { WeatherKind } from '@blockcolc/voxel';
 import { isWorldWeatherFailureRetryable, type WorldWeatherView } from './use-world-weather';
 import './styles/world-weather.css';

@@ -13,10 +13,10 @@ describe('explicit local blueprint conversion and application build boundary', (
   });
   it('builds Web and Android from workspace assets without an automatic conversion hook', () => {
     const web = JSON.parse(readFileSync(new URL('../../../apps/web/package.json', import.meta.url), 'utf8'));
-    const android = JSON.parse(readFileSync(new URL('../../../apps/android/package.json', import.meta.url), 'utf8'));
+    const android = readFileSync(new URL('../../../apps/native-android/app/build.gradle', import.meta.url), 'utf8');
     expect(web.scripts.prebuild).toBeUndefined();
     expect(web.scripts['prebuild:assets']).toBeUndefined();
-    for (const script of [...Object.values(web.scripts), ...Object.values(android.scripts)]) {
+    for (const script of [...Object.values(web.scripts), android]) {
       expect(script).not.toMatch(/package:local-builtins|D:[/\\]Litematic|BLOCKCOLC_LOCAL_BUILTIN_SOURCE_DIR/);
     }
   });

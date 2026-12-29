@@ -14,10 +14,10 @@
 | 原生正式发布全量 | `apps/native-android` 下 `:nativeReleaseHostChecks`（全 13 模块单测 + `lintRelease` + `checkAndroidJsonAbi`） |
 | Web 对照回归（按需） | `npm run test:web:smoke` 或 `npm run test:e2e -w @blockcolc/web -- <spec>` |
 
-本地原生命令示例（环境要求：Node 24、JDK 21、Android SDK 35 与 Filament 1.56.0 `matc`；Windows 使用 `.\apps\android\android\gradlew.bat`）：
+本地原生命令示例（环境要求：Node 24、JDK 21、Android SDK 35 与 Filament 1.56.0 `matc`；Windows 使用 `.\apps\native-android\gradlew.bat`）：
 
 ```bash
-./apps/android/android/gradlew -p apps/native-android :presentation-core:test :app:testReleaseUnitTest -PmatcPath=<path-to-matc> --no-daemon
+./apps/native-android/gradlew -p apps/native-android :presentation-core:test :app:testReleaseUnitTest -PmatcPath=<path-to-matc> --no-daemon
 ```
 
 > **提示**：执行 `:app:testReleaseUnitTest` 时保持默认关闭诊断开关；仅构建仪器测试包（`:app:assembleP3DebugPair`）时传入 `-PnativeDiagnostics=true`。

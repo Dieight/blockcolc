@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {FocusPreferences} from './app-types';
 import {AMBIENT_TRACKS,AMBIENT_TITLES,defaultAmbience,type AmbientPreferences} from './ambient-preferences';
 import {importAmbient,listAmbientImports,removeAmbient} from './ambient-audio';
-import {isNativeAmbient,type AmbientImport} from '@blockcolc/platform-capacitor';
+import {isNativeAmbient,type AmbientImport} from '@blockcolc/platform-reference';
 import {Reveal} from './ui/Reveal';
 import {PhysicalSlider} from './ui/PhysicalSlider';
 import {SettingsDisclosure} from './ui/SettingsDisclosure';

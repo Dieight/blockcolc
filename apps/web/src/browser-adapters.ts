@@ -35,9 +35,9 @@ export class BrowserFocusLifecyclePort implements FocusLifecyclePort {
 
 /** Saves through the native adapter when available, otherwise downloads a JSON Blob. */
 export async function saveBackupFile(json: string, filename: string): Promise<void> {
-  const platform = await import('@blockcolc/platform-capacitor');
+  const platform = await import('@blockcolc/platform-reference');
   const native = platform as typeof platform & { saveNativeBackupFile?: (name: string, content: string) => Promise<boolean> };
-  if (platform.isCapacitorNative() && native.saveNativeBackupFile) {
+  if (platform.isReferenceHost() && native.saveNativeBackupFile) {
     if (await native.saveNativeBackupFile(filename, json)) return;
   }
   const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));

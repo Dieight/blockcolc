@@ -27,24 +27,24 @@
 ## 环境与共享依赖
 
 - **工具链**：Node.js 24、JDK 21（编译目标字节码 `JDK 17`）、Android SDK 35（`minSdk 23` / `targetSdk 35`）、AGP 8.7.2、Filament 1.56.0 `matc`。
-- **Gradle Wrapper**：复用 `apps/android/android/gradlew`（已锁定 `gradle-8.11.1-bin.zip` 与 `distributionSha256Sum`）。
-- **对 `apps/android/android/` 的现行引用**：`:app` 复用启动图标与启动屏 XML；`:platform-audio` 与 `:platform-weather` 复用部分共享 Java/XML 源码。在拆分迁入原生目录前请勿删除 `apps/android/android/`。
+- **Gradle Wrapper**：使用本工程 `apps/native-android/gradlew`（已锁定 `gradle-8.11.1-bin.zip` 与 `distributionSha256Sum`）。
+- **原生独立工程**：启动资源、音频和天气实现已迁入对应模块；旧 Android WebView 宿主已封存于退役前 Git 基线。
 - **干净检出蓝图还原**：首次构建或测试前运行 `node apps/native-android/tools/restore-ci-blueprints.mjs`。
 
 ## 本地构建与测试
 
 ```powershell
 # 开发 Debug 包
-.\apps\android\android\gradlew.bat -p apps/native-android :app:assembleDebug "-PmatcPath=<path-to-matc>"
+.\apps\native-android\gradlew.bat -p apps/native-android :app:assembleDebug "-PmatcPath=<path-to-matc>"
 
 # 优化的隔离用户预览包（com.blockcolc.preview，启用 R8 与包校验）
-.\apps\android\android\gradlew.bat -p apps/native-android :app:recordUserPreview "-PmatcPath=<path-to-matc>"
+.\apps\native-android\gradlew.bat -p apps/native-android :app:recordUserPreview "-PmatcPath=<path-to-matc>"
 
 # 核心与平台单元测试（勿传 -PnativeDiagnostics=true）
-.\apps\android\android\gradlew.bat -p apps/native-android :domain-core:test :state-store:test :focus-core:test :presentation-core:test :export-core:test :app:testReleaseUnitTest "-PmatcPath=<path-to-matc>"
+.\apps\native-android\gradlew.bat -p apps/native-android :domain-core:test :state-store:test :focus-core:test :presentation-core:test :export-core:test :app:testReleaseUnitTest "-PmatcPath=<path-to-matc>"
 
 # 完整电脑端发布门禁（全部 13 模块单测 + lintRelease + checkAndroidJsonAbi）
-.\apps\android\android\gradlew.bat -p apps/native-android :nativeReleaseHostChecks "-PmatcPath=<path-to-matc>"
+.\apps\native-android\gradlew.bat -p apps/native-android :nativeReleaseHostChecks "-PmatcPath=<path-to-matc>"
 ```
 
 仪器测试包需显式传 `-PnativeDiagnostics=true` 与 `-PworldInputs=<冻结目录>` 执行 `:app:assembleP3DebugPair`。设备与资源包专项命令见 [专项测试参考](../../docs/TESTING-REFERENCE.md)，现役脚本索引见 [`tools/README.md`](../../tools/README.md)。
@@ -56,7 +56,7 @@
 **离线本机签名回退**：配置 `BLOCKCOLC_STORE_FILE`、`BLOCKCOLC_STORE_PASSWORD`、`BLOCKCOLC_KEY_ALIAS`、`BLOCKCOLC_KEY_PASSWORD`（新原生客户端无需天气凭据文件），执行：
 
 ```powershell
-.\apps\android\android\gradlew.bat -p apps/native-android :app:recordUpgradeCandidate `
+.\apps\native-android\gradlew.bat -p apps/native-android :app:recordUpgradeCandidate `
   -PnativeUpgradeCandidate=true `
   -PnativeBetaNumber=<N> `
   -PnativeBetaVersionCode=<CODE> `

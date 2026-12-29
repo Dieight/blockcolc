@@ -331,7 +331,7 @@ if (useProductionServer) {
 
 const vite = spawnNode(useProductionServer
   ? [viteEntry, 'preview', '--host', '127.0.0.1', '--port', '41988', '--strictPort']
-  : [viteEntry, '--host', '127.0.0.1', '--port', '41988', '--strictPort'], {
+  : [viteEntry, '--mode', 'test', '--host', '127.0.0.1', '--port', '41988', '--strictPort'], {
   cwd: webRoot,
   stdio: ['ignore', 'inherit', 'inherit'],
 });

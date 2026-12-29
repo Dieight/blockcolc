@@ -1,5 +1,5 @@
 import { focusExportDate, projectFocusExportDays, projectFocusExportSnapshot, type ApplicationService, type FocusExportDay } from '@blockcolc/application';
-import { nativeFocusExport } from '@blockcolc/platform-capacitor';
+import { nativeFocusExport } from '@blockcolc/platform-reference';
 import { parseRoundPlan } from './round-plan';
 import { ROUND_PLAN_KEY, subscribeSavedRoundPlan } from './round-plan-store';
 

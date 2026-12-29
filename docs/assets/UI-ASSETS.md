@@ -2,15 +2,15 @@
 
 ## 应用图标
 
-现行批准母版是 `apps/android/icon-source/blockcolc-pixel-tomato-approved-20261003.png`，已于 2026-10-03 批准：红色方块果皮包住浅色钟面，表盘凹入一层，绿色叶柄保留番茄语义。[本版生成与批准记录](icon-v2.4.0.md)。v2.7.0 按用户要求将通知图标改为阶梯像素轮廓，保留单色镂空番茄与凹入钟面语义，供系统通知着色；启动图标不变。旧通知图标摘要保留在版本历史中，新摘要在资产清单中登记。
+现行批准母版是 `apps/native-android/icon-source/blockcolc-pixel-tomato-approved-20261003.png`，已于 2026-10-03 批准：红色方块果皮包住浅色钟面，表盘凹入一层，绿色叶柄保留番茄语义。[本版生成与批准记录](icon-v2.4.0.md)。v2.7.0 按用户要求将通知图标改为阶梯像素轮廓，保留单色镂空番茄与凹入钟面语义，供系统通知着色；启动图标不变。旧通知图标摘要保留在版本历史中，新摘要在资产清单中登记。
 
-Android 各密度启动图标 PNG，以及 PWA 192/512 图标，都由同一母版和 `tools/build-adaptive-icon-source.py` 生成。现行资源引用链由 `ui-assets-manifest.json` 检查，包括 PWA HTML/manifest、Android manifest 和自适应启动图标 XML。manifest 中旧尺寸和摘要已按当前 tracked 文件更新，全部为完整 SHA-256。
+Android 各密度启动图标 PNG，以及 PWA 192/512 图标，都由同一母版和 `tools/build-adaptive-icon-source.py` 生成。现行资源引用链由 `ui-assets-manifest.json` 检查，包括 PWA HTML/manifest、原生 Android manifest 和自适应启动图标 XML。manifest 中旧尺寸和摘要已按当前 tracked 文件更新，全部为完整 SHA-256。
 
 重复生成命令（需要既有 Python Pillow 与 NumPy 环境）：
 
 ```powershell
 py -3 tools/build-adaptive-icon-source.py `
-  apps/android/icon-source/blockcolc-pixel-tomato-approved-20261003.png `
+  apps/native-android/icon-source/blockcolc-pixel-tomato-approved-20261003.png `
   "$env:TEMP\blockcolc-icon-preview" `
   --android-res "$env:TEMP\blockcolc-icon-preview\android-res" `
   --web-icons "$env:TEMP\blockcolc-icon-preview\web-icons"
@@ -33,7 +33,7 @@ node tools/check-ui-assets.mjs --write
 - `blockcolc-icon-source.png`：较早的历史源；目前未证明与现行派生产物有关，不是批准母版。
 - `blockcolc-four-periods-no-clock-draft.png`：未批准草案，不进入生成链。
 - `ic_stat_tomato_outline.xml`：按原单色镂空番茄钟的椭圆果皮、叶柄与表盘位置做阶梯像素化，不重新设计轮廓，有原生通知代码引用。
-- `ic_stat_blockcolc.xml`：当前全仓代码未发现引用；作为候选清理项记录，未在本轮删除。
+- `ic_stat_blockcolc.xml`：当前全仓代码未发现引用；已随旧宿主归档，不再进入现行资产清单。
 - `ic_ambient_play/pause/stop.xml`：本项目绘制的播放、暂停和停止像素矢量，用于同一条白噪音媒体通知，不替换品牌图标。
 - 启动页改为 `res/drawable/splash.xml` 引用批准的前景图标，按系统浅深模式设置背景，Android 12+ 使用同一前景图标。旧 Capacitor 横竖屏／密度 PNG 及占位矢量已归档，manifest 的退役列表阻止重新入包；见[启动页修复](icon-v2.4.0.md#v290-启动页资源修复)。
 - 自适应图标 XML/背景色资源：引用与摘要已登记；它们是静态 Android 资源，不是 Python 生成器输出。

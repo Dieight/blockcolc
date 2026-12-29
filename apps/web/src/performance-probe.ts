@@ -100,7 +100,7 @@ export function installPerformanceProbe() {
     },
     async cancelExperiment(authorizationId:string){
       if(!/^diagnostic-[a-f0-9-]{36}$/.test(authorizationId))throw new Error('Diagnostic authorization required');
-      const {cancelAutomaticContinuations}=await import('@blockcolc/platform-capacitor');
+      const {cancelAutomaticContinuations}=await import('@blockcolc/platform-reference');
       await cancelAutomaticContinuations(authorizationId);
     },
     holdQuality(value: boolean) { holdQuality = probeIsActive() && value === true; },

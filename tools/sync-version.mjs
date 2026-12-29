@@ -22,7 +22,7 @@ const version = await readJson('version.json');
 if (!/^\d+\.\d+\.\d+$/.test(version.versionName)) throw new Error('versionName must use MAJOR.MINOR.PATCH.');
 if (!Number.isSafeInteger(version.versionCode) || version.versionCode < 1) throw new Error('versionCode must be a positive integer.');
 
-const files = ['package.json', 'apps/web/package.json', 'apps/android/package.json'];
+const files = ['package.json', 'apps/web/package.json'];
 const problems = [];
 
 for (const path of files) {
@@ -38,7 +38,7 @@ for (const path of files) {
 }
 
 const lock = await readJson('package-lock.json');
-const lockEntries = ['', 'apps/web', 'apps/android'];
+const lockEntries = ['', 'apps/web'];
 if (mode === '--write') {
   let changed = false;
   if (lock.version !== version.versionName) {

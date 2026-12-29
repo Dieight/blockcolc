@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { QWeatherAstronomyResult, QWeatherFailureReason, QWeatherLocationSource, QWeatherResult } from '@blockcolc/platform-capacitor';
+import type { QWeatherAstronomyResult, QWeatherFailureReason, QWeatherLocationSource, QWeatherResult } from '@blockcolc/platform-reference';
 import { localDateForDate, weatherForExternalOverride } from '@blockcolc/voxel/environment';
 import type { AstronomyContext, AstronomySchedule } from '@blockcolc/voxel/astronomy';
 import { qweatherVisual, type ExternalWeatherVisual } from './qweather-visual';
@@ -100,9 +100,9 @@ async function requestCurrentWeather(shouldContinue: () => boolean, cacheClear: 
   if (!shouldContinue()) return { status: 'unavailable', reason: 'request_cancelled' };
   if (cacheClear) await cacheClear;
   if (!shouldContinue()) return { status: 'unavailable', reason: 'request_cancelled' };
-  let platform: typeof import('@blockcolc/platform-capacitor');
+  let platform: typeof import('@blockcolc/platform-reference');
   try {
-    platform = await import('@blockcolc/platform-capacitor');
+    platform = await import('@blockcolc/platform-reference');
   } catch {
     return { status: 'error', reason: 'native_plugin_unavailable' };
   }
@@ -115,9 +115,9 @@ async function requestAstronomy(shouldContinue: () => boolean, cacheClear: Promi
   if (!shouldContinue()) return { status: 'unavailable', reason: 'request_cancelled' };
   if (cacheClear) await cacheClear;
   if (!shouldContinue()) return { status: 'unavailable', reason: 'request_cancelled' };
-  let platform: typeof import('@blockcolc/platform-capacitor');
+  let platform: typeof import('@blockcolc/platform-reference');
   try {
-    platform = await import('@blockcolc/platform-capacitor');
+    platform = await import('@blockcolc/platform-reference');
   } catch {
     return { status: 'error', reason: 'native_plugin_unavailable' };
   }
@@ -128,7 +128,7 @@ async function requestAstronomy(shouldContinue: () => boolean, cacheClear: Promi
 
 async function cancelAstronomyRequest(): Promise<void> {
   try {
-    const platform = await import('@blockcolc/platform-capacitor');
+    const platform = await import('@blockcolc/platform-reference');
     if (platform.isQWeatherAvailable()) await platform.cancelQWeatherAstronomy();
   } catch {
     // A hidden route still drops its generation; an older native bridge may lack cancellation.
@@ -137,7 +137,7 @@ async function cancelAstronomyRequest(): Promise<void> {
 
 async function clearCachedLocation(): Promise<boolean> {
   try {
-    const platform = await import('@blockcolc/platform-capacitor');
+    const platform = await import('@blockcolc/platform-reference');
     if (!platform.isQWeatherAvailable()) return true;
     return await platform.clearQWeatherLocationCache();
   } catch {

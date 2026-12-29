@@ -5,9 +5,7 @@ android {
     defaultConfig { minSdk 23 }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = '17' }
-    sourceSets.main.java.srcDir layout.buildDirectory.dir('generated/source/weather')
     sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/weather/assets')
-    sourceSets.test.java.srcDir layout.buildDirectory.dir('generated/test/weather')
     sourceSets.test.resources.srcDir layout.buildDirectory.dir('generated/weather/assets')
 }
 dependencies {
@@ -19,10 +17,8 @@ tasks.register('prepareWeatherRuntime',Exec) {
     workingDir rootProject.projectDir
     commandLine 'node','tools/prepare-native-weather.mjs',layout.buildDirectory.dir('generated').get().asFile.absolutePath
     inputs.file '../tools/prepare-native-weather.mjs'
-    for(name in ['WeatherPlugin','QWeatherAstronomy']){
-        inputs.file new File(rootProject.projectDir,"../android/android/app/src/main/java/com/blockcolc/app/${name}.java")
-        inputs.file new File(rootProject.projectDir,"../android/android/app/src/test/java/com/blockcolc/app/${name}Test.java")
-    }
+    inputs.files fileTree('src/main/java') { include '**/*.java' }
+    inputs.files fileTree('src/test/java') { include '**/*.java' }
     outputs.dir layout.buildDirectory.dir('generated')
 }
 tasks.named('preBuild').configure {dependsOn 'prepareWeatherRuntime'}

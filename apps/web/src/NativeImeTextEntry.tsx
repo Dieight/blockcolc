@@ -51,7 +51,7 @@ export function NativeImeTextEntry({
     host.current?.append(element);
     const unbind = bindNativeIme(element,
       value => valueChangeRef.current?.(value), event => keyDownRef.current?.(event),deferCompositionUpdates,
-      typeof window!=='undefined'&&'BlockcolcNativeInput' in window);
+      typeof window!=='undefined'&&'__blockcolcReferenceInput' in window);
     return () => {
       unbind();
       input.current = null;
