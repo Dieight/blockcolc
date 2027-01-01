@@ -1572,34 +1572,22 @@ object AppErrorMapper {
         return AppError(AppErrorCode.WORLD_UNKNOWN)
     }
 
-    fun fromBlueprint(code: String?, detailMessage: String? = null): AppError {
-        val msg = detailMessage.orEmpty()
-        val mapped = when (code) {
+    fun fromBlueprint(code: String?, diagnostic: String? = null): AppError {
+        val mapped = when (diagnostic?.takeIf { it.isNotBlank() } ?: code) {
             "INPUT_TOO_LARGE" -> AppErrorCode.BP_FILE_TOO_LARGE
             "NBT_TOO_LARGE" -> AppErrorCode.BP_NBT_TOO_LARGE
             "NBT_LIMIT_EXCEEDED" -> AppErrorCode.BP_NBT_LIMIT
             "NOT_GZIP" -> AppErrorCode.BP_NOT_GZIP
             "INVALID_GZIP" -> AppErrorCode.BP_INVALID_GZIP
-            "INVALID_NBT" -> if (msg.contains("exceeded", ignoreCase = true) || msg.contains("limit", ignoreCase = true)) {
-                AppErrorCode.BP_NBT_LIMIT
-            } else AppErrorCode.BP_INVALID_NBT
+            "INVALID_NBT" -> AppErrorCode.BP_INVALID_NBT
             "DIMENSIONS_EXCEEDED" -> AppErrorCode.BP_DIMENSIONS_EXCEEDED
             "VOXEL_LIMIT_EXCEEDED" -> AppErrorCode.BP_VOXEL_LIMIT
             "REGION_LIMIT_EXCEEDED" -> AppErrorCode.BP_REGION_LIMIT
             "VOLUME_LIMIT_EXCEEDED" -> AppErrorCode.BP_VOLUME_LIMIT
             "PALETTE_LIMIT_EXCEEDED" -> AppErrorCode.BP_PALETTE_LIMIT
             "EMPTY_SCHEMATIC" -> AppErrorCode.BP_EMPTY
-            "LIMIT_EXCEEDED" -> when {
-                msg.contains("dimensions", ignoreCase = true) -> AppErrorCode.BP_DIMENSIONS_EXCEEDED
-                msg.contains("Output block count", ignoreCase = true) -> AppErrorCode.BP_VOXEL_LIMIT
-                msg.contains("Region count", ignoreCase = true) -> AppErrorCode.BP_REGION_LIMIT
-                msg.contains("volume", ignoreCase = true) -> AppErrorCode.BP_VOLUME_LIMIT
-                msg.contains("Palette", ignoreCase = true) -> AppErrorCode.BP_PALETTE_LIMIT
-                else -> AppErrorCode.BP_LIMIT_EXCEEDED
-            }
-            "INVALID_LITEMATIC" -> if (msg.contains("no non-air", ignoreCase = true) || msg.contains("no regions", ignoreCase = true)) {
-                AppErrorCode.BP_EMPTY
-            } else AppErrorCode.BP_INVALID_FORMAT
+            "LIMIT_EXCEEDED" -> AppErrorCode.BP_LIMIT_EXCEEDED
+            "INVALID_LITEMATIC" -> AppErrorCode.BP_INVALID_FORMAT
             "UNSUPPORTED_BLOCK_ENTITY_DATA" -> AppErrorCode.BP_UNSUPPORTED_ENTITY
             "BLUEPRINT_OOM", "OUT_OF_MEMORY" -> AppErrorCode.BP_OOM
             "BLUEPRINT_READ_FAILED" -> AppErrorCode.BP_READ_FAILED

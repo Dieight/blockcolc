@@ -14,7 +14,7 @@ import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicReference
 import java.io.InputStream
 
-data class NativeBlueprintImportView(val busy:Boolean=false,val candidate:NativeLitematicResult?=null,val error:String?=null,val errorDetail:String?=null)
+data class NativeBlueprintImportView(val busy:Boolean=false,val candidate:NativeLitematicResult?=null,val error:String?=null,val diagnostic:String?=null)
 
 /** Activity/composition-owned parsing lane, never a second business writer.
  * Closing invalidates delivery and cancels both the provider and CPU traversal. */
@@ -46,7 +46,7 @@ class NativeBlueprintImport(context:Context):AutoCloseable {
         check(Looper.myLooper()==Looper.getMainLooper());if(closed)return;cancel();val token=epoch;val cancellation=CancellationSignal();signal=cancellation
         publish(NativeBlueprintImportView(busy=true))
         task=worker.submit{
-            var result:NativeLitematicResult?=null;var error:String?=null;var detail:String?=null
+            var result:NativeLitematicResult?=null;var error:String?=null;var diagnostic:String?=null
             try{
                 resolver.openAssetFileDescriptor(uri,"r",cancellation)?.use{descriptor->
                     descriptor.createInputStream().use{input->stream.set(input)
@@ -54,11 +54,12 @@ class NativeBlueprintImport(context:Context):AutoCloseable {
                 }?:throw java.io.IOException("Cannot open blueprint file")
             }catch(_:CancellationException){return@submit}catch(_:android.os.OperationCanceledException){return@submit}
             catch(e:Exception){
-                error=(e as? NativeLitematicError)?.code?:"BLUEPRINT_READ_FAILED"
-                detail=listOfNotNull(e.message,e.cause?.message).joinToString(" ").ifBlank{null}
+                val parsed=e as? NativeLitematicError
+                error=parsed?.code?:"BLUEPRINT_READ_FAILED"
+                diagnostic=parsed?.diagnostic?.name
             }
-            catch(_:OutOfMemoryError){error="BLUEPRINT_OOM"}
-            main.post{if(!closed&&epoch==token){task=null;signal=null;publish(NativeBlueprintImportView(candidate=result,error=error,errorDetail=detail))}}
+            catch(_:OutOfMemoryError){error="BLUEPRINT_OOM";diagnostic="BLUEPRINT_OOM"}
+            main.post{if(!closed&&epoch==token){task=null;signal=null;publish(NativeBlueprintImportView(candidate=result,error=error,diagnostic=diagnostic))}}
         }
     }
     override fun close(){if(closed)return;closed=true;cancel();listeners.clear();worker.shutdownNow()}

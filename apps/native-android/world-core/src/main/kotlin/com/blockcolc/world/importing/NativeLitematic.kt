@@ -3,13 +3,17 @@ package com.blockcolc.world.importing
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
+import java.io.EOFException
 import java.io.FilterInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.PushbackInputStream
+import java.nio.charset.CharacterCodingException
 import java.util.Collections
 import java.util.PriorityQueue
 import java.util.concurrent.CancellationException
 import java.util.zip.GZIPInputStream
+import java.util.zip.ZipException
 import kotlin.math.*
 
 data class NativeLitematicLimits(val compressedBytes:Long=64L*1024*1024,val uncompressedBytes:Long=256L*1024*1024,
@@ -17,7 +21,42 @@ data class NativeLitematicLimits(val compressedBytes:Long=64L*1024*1024,val unco
     val totalVolume:Long=16_777_216,val palette:Int=4096,val voxels:Int=300_000,val nbt:NativeNbtLimits=NativeNbtLimits()) {
     init {require(listOf(compressedBytes,uncompressedBytes,regionVolume,totalVolume).all{it>0});require(listOf(regions,horizontal,vertical,palette,voxels).all{it>0})}
 }
-class NativeLitematicError(val code:String,message:String,cause:Throwable?=null):IllegalArgumentException(message,cause)
+enum class NativeLitematicDiagnostic {
+    INPUT_TOO_LARGE,
+    NBT_TOO_LARGE,
+    NOT_GZIP,
+    INVALID_GZIP,
+    NBT_LIMIT_EXCEEDED,
+    INVALID_NBT,
+    DIMENSIONS_EXCEEDED,
+    VOXEL_LIMIT_EXCEEDED,
+    REGION_LIMIT_EXCEEDED,
+    VOLUME_LIMIT_EXCEEDED,
+    PALETTE_LIMIT_EXCEEDED,
+    LIMIT_EXCEEDED,
+    EMPTY_SCHEMATIC,
+    INVALID_LITEMATIC,
+    UNSUPPORTED_BLOCK_ENTITY_DATA,
+}
+class NativeLitematicError(
+    val code:String,
+    message:String,
+    cause:Throwable?=null,
+    val diagnostic:NativeLitematicDiagnostic=defaultDiagnostic(code),
+):IllegalArgumentException(message,cause) {
+    companion object {
+        fun defaultDiagnostic(code:String):NativeLitematicDiagnostic = when(code) {
+            "INPUT_TOO_LARGE"->NativeLitematicDiagnostic.INPUT_TOO_LARGE
+            "NBT_TOO_LARGE"->NativeLitematicDiagnostic.NBT_TOO_LARGE
+            "NOT_GZIP"->NativeLitematicDiagnostic.NOT_GZIP
+            "INVALID_GZIP"->NativeLitematicDiagnostic.INVALID_GZIP
+            "INVALID_NBT"->NativeLitematicDiagnostic.INVALID_NBT
+            "LIMIT_EXCEEDED"->NativeLitematicDiagnostic.LIMIT_EXCEEDED
+            "UNSUPPORTED_BLOCK_ENTITY_DATA"->NativeLitematicDiagnostic.UNSUPPORTED_BLOCK_ENTITY_DATA
+            else->NativeLitematicDiagnostic.INVALID_LITEMATIC
+        }
+    }
+}
 data class NativeRegionPreview(val name:String,val position:List<Long>,val signedSize:List<Long>,val dimensions:List<Int>,val paletteEntries:Int,val volume:Long)
 data class NativeLitematicPreview(val name:String,val author:String,val description:String,val version:Long,val subVersion:Long?,val minecraftDataVersion:Long,
     val dimensions:List<Int>,val regions:List<NativeRegionPreview>,val nonAirBlocks:Int,val compatibility:Map<String,Any>,val metadataTotalBlocks:Long?) {
@@ -58,8 +97,11 @@ object NativeLitematic {
         var moved:JSONObject?=null,var pose:JSONObject?=null,var sign:JSONObject?=null,var campfire:JSONObject?=null)
     private data class Region(val preview:NativeRegionPreview,val minimum:List<Long>,val palette:List<State>,val packed:LongArray,
         val entities:Int,val tiles:List<Any>,val ticks:Int)
-    internal fun invalid(message:String):Nothing=throw NativeLitematicError("INVALID_LITEMATIC",message)
-    internal fun enforce(test:Boolean,message:String){if(!test)throw NativeLitematicError("LIMIT_EXCEEDED",message)}
+    internal fun invalid(message:String,diagnostic:NativeLitematicDiagnostic=NativeLitematicDiagnostic.INVALID_LITEMATIC):Nothing=
+        throw NativeLitematicError("INVALID_LITEMATIC",message,diagnostic=diagnostic)
+    internal fun enforce(test:Boolean,message:String,diagnostic:NativeLitematicDiagnostic=NativeLitematicDiagnostic.LIMIT_EXCEEDED){
+        if(!test)throw NativeLitematicError("LIMIT_EXCEEDED",message,diagnostic=diagnostic)
+    }
     internal fun checkpoint(cancelled:()->Boolean){if(cancelled()||Thread.currentThread().isInterrupted)throw CancellationException("Blueprint import cancelled")}
     @Suppress("UNCHECKED_CAST") internal fun record(value:Any?,path:String):Map<String,Any> = value as? Map<String,Any>?:invalid("$path must be a compound")
     internal fun integer(value:Any?,path:String):Long {
@@ -81,25 +123,43 @@ object NativeLitematic {
     fun parse(input:InputStream,limits:NativeLitematicLimits=NativeLitematicLimits(),cancelled:()->Boolean={false}):NativeLitematicResult {
         val compressed=Meter(input,limits.compressedBytes,"INPUT_TOO_LARGE",cancelled)
         val peek=PushbackInputStream(BufferedInputStream(compressed,8192),2)
-        val a=peek.read();val b=peek.read();if(a!=0x1f||b!=0x8b)throw NativeLitematicError("NOT_GZIP","Litematic input must be gzip-compressed NBT")
+        val a=peek.read();val b=peek.read();if(a!=0x1f||b!=0x8b)throw NativeLitematicError("NOT_GZIP","Litematic input must be gzip-compressed NBT",diagnostic=NativeLitematicDiagnostic.NOT_GZIP)
         peek.unread(byteArrayOf(a.toByte(),b.toByte()))
-        val inflated=try{Meter(BufferedInputStream(GZIPInputStream(peek,8192),8192),limits.uncompressedBytes,"NBT_TOO_LARGE",cancelled,true)}
-            catch(e:Exception){if(e is NativeLitematicError||e is CancellationException)throw e;throw NativeLitematicError("INVALID_GZIP","Invalid gzip header",e)}
+        val gzipStream=try{GzipCheckedStream(peek)}
+            catch(e:Exception){
+                when(e){
+                    is NativeLitematicError,is CancellationException->throw e
+                    is ZipException,is EOFException->throw NativeLitematicError("INVALID_GZIP","Invalid gzip header",e,NativeLitematicDiagnostic.INVALID_GZIP)
+                    is IOException->throw e
+                    else->throw NativeLitematicError("INVALID_GZIP","Invalid gzip header",e,NativeLitematicDiagnostic.INVALID_GZIP)
+                }
+            }
+        val inflated=Meter(BufferedInputStream(gzipStream,8192),limits.uncompressedBytes,"NBT_TOO_LARGE",cancelled,true)
         val root=try{NativeJavaNbt(inflated,limits.nbt,cancelled).root()}
-            catch(e:Exception){if(e is NativeLitematicError||e is CancellationException)throw e;throw NativeLitematicError("INVALID_NBT","Could not parse Java big-endian NBT",e)}
+            catch(e:Exception){
+                when(e){
+                    is NativeLitematicError,is CancellationException->throw e
+                    is GzipReadException->throw NativeLitematicError("INVALID_GZIP","Corrupt or truncated gzip stream",e,NativeLitematicDiagnostic.INVALID_GZIP)
+                    is NativeNbtBudgetException->throw NativeLitematicError("INVALID_NBT",e.message?:"NBT budget exceeded",e,NativeLitematicDiagnostic.NBT_LIMIT_EXCEEDED)
+                    is CharacterCodingException,is EOFException,is IllegalArgumentException,is IllegalStateException->
+                        throw NativeLitematicError("INVALID_NBT","Could not parse Java big-endian NBT",e,NativeLitematicDiagnostic.INVALID_NBT)
+                    is IOException->throw e
+                    else->throw NativeLitematicError("INVALID_NBT","Could not parse Java big-endian NBT",e,NativeLitematicDiagnostic.INVALID_NBT)
+                }
+            }
         checkpoint(cancelled)
         val version=integer(root["Version"],"Version");val subVersion=root["SubVersion"]?.let{integer(it,"SubVersion")}
         val dataVersion=integer(root["MinecraftDataVersion"],"MinecraftDataVersion")
         val metadata=root["Metadata"]?.let{record(it,"Metadata")}.orEmpty()
-        val regionMap=record(root["Regions"],"Regions");if(regionMap.isEmpty())invalid("Litematic contains no regions")
-        enforce(regionMap.size<=limits.regions,"Region count exceeds ${limits.regions}")
+        val regionMap=record(root["Regions"],"Regions");if(regionMap.isEmpty())invalid("Litematic contains no regions",NativeLitematicDiagnostic.EMPTY_SCHEMATIC)
+        enforce(regionMap.size<=limits.regions,"Region count exceeds ${limits.regions}",NativeLitematicDiagnostic.REGION_LIMIT_EXCEEDED)
         var total=0L
         val regions=regionMap.toSortedMap().map{(name,raw)->checkpoint(cancelled);parseRegion(name,raw,limits).also{
-            total+=it.preview.volume;enforce(total<=limits.totalVolume,"Total region volume exceeded")}}
+            total+=it.preview.volume;enforce(total<=limits.totalVolume,"Total region volume exceeded",NativeLitematicDiagnostic.VOLUME_LIMIT_EXCEEDED)}}
         val min=List(3){axis->regions.minOf{it.minimum[axis]}}
         val max=List(3){axis->regions.maxOf{safe(it.minimum[axis]+it.preview.dimensions[axis]-1)}}
         val dimensions=List(3){axis->safe(max[axis]-min[axis]+1)}
-        enforce(dimensions[0]<=limits.horizontal&&dimensions[2]<=limits.horizontal&&dimensions[1]<=limits.vertical,"Combined dimensions exceeded")
+        enforce(dimensions[0]<=limits.horizontal&&dimensions[2]<=limits.horizontal&&dimensions[1]<=limits.vertical,"Combined dimensions exceeded",NativeLitematicDiagnostic.DIMENSIONS_EXCEEDED)
         fun key(x:Long,y:Long,z:Long)=((x-min[0])*dimensions[1]+y-min[1])*dimensions[2]+z-min[2]
         val blocks=linkedMapOf<Long,Voxel>();val placeholders=sortedSetOf<String>();val propertyNames=sortedSetOf<String>()
         var mapped=0;var placeholderPalette=0;var paletteEntries=0;var entities=0;var tiles=0;var ticks=0
@@ -121,7 +181,7 @@ object NativeLitematic {
                 val coordinate=key(x,y,z)
                 if(state.isAir)blocks.remove(coordinate)
                 else {blocks[coordinate]=Voxel(x,y,z,state)
-                    if(blocks.size>limits.voxels)throw NativeLitematicError("LIMIT_EXCEEDED","Output block count exceeds ${limits.voxels}")}
+                    if(blocks.size>limits.voxels)throw NativeLitematicError("LIMIT_EXCEEDED","Output block count exceeds ${limits.voxels}",diagnostic=NativeLitematicDiagnostic.VOXEL_LIMIT_EXCEEDED)}
             }
             for(raw in region.tiles){checkpoint(cancelled);val entity=raw as? Map<*,*>?:continue
                 val p=runCatching{listOf("x","y","z").map{integer(entity[it],it)}}.getOrNull()?:continue
@@ -130,7 +190,7 @@ object NativeLitematic {
                 @Suppress("UNCHECKED_CAST") NativeLitematicEntities.attach(voxel,entity as Map<String,Any>,dataVersion)
             }
         }
-        if(blocks.isEmpty())invalid("Litematic contains no non-air blocks")
+        if(blocks.isEmpty())invalid("Litematic contains no non-air blocks",NativeLitematicDiagnostic.EMPTY_SCHEMATIC)
         val values=blocks.values.toList();val origin=listOf(values.minOf{it.x},values.minOf{it.y},values.minOf{it.z})
         val normalized=values.map{it.copy(x=it.x-origin[0],y=it.y-origin[1],z=it.z-origin[2])}
         val ordered=buildOrder(normalized,cancelled);checkpoint(cancelled)
@@ -161,9 +221,9 @@ object NativeLitematic {
     private fun parseRegion(name:String,raw:Any,limits:NativeLitematicLimits):Region {
         val r=record(raw,"Region");val position=position(r["Position"]);val signed=position(r["Size"])
         if(signed.any{it==0L})invalid("Zero-sized region axis")
-        val sizes=signed.map{abs(it)};enforce(sizes[0]<=limits.horizontal&&sizes[2]<=limits.horizontal&&sizes[1]<=limits.vertical,"Region dimensions exceeded")
-        val volume=sizes[0]*sizes[1]*sizes[2];enforce(volume<=limits.regionVolume,"Region volume exceeded")
-        val rawPalette=list(r["BlockStatePalette"],"BlockStatePalette");enforce(rawPalette.isNotEmpty()&&rawPalette.size<=limits.palette,"Palette limit exceeded")
+        val sizes=signed.map{abs(it)};enforce(sizes[0]<=limits.horizontal&&sizes[2]<=limits.horizontal&&sizes[1]<=limits.vertical,"Region dimensions exceeded",NativeLitematicDiagnostic.DIMENSIONS_EXCEEDED)
+        val volume=sizes[0]*sizes[1]*sizes[2];enforce(volume<=limits.regionVolume,"Region volume exceeded",NativeLitematicDiagnostic.VOLUME_LIMIT_EXCEEDED)
+        val rawPalette=list(r["BlockStatePalette"],"BlockStatePalette");enforce(rawPalette.isNotEmpty()&&rawPalette.size<=limits.palette,"Palette limit exceeded",NativeLitematicDiagnostic.PALETTE_LIMIT_EXCEEDED)
         val palette=rawPalette.map{entry->val p=record(entry,"Palette");val id=p["Name"] as? String?:invalid("Missing palette name")
             if(!Regex("[a-z0-9_.-]+:[a-z0-9_./-]+").matches(id))invalid("Invalid block ID");State(id,properties(p["Properties"]))}
         val packed=when(val value=r["BlockStates"]){is LongArray->value;is List<*>->LongArray(value.size){value[it] as? Long?:invalid("Invalid packed long value")};else->invalid("BlockStates must be a long array")}
@@ -227,6 +287,15 @@ object NativeLitematic {
         if(p=="respawn_anchor")return bounded("charges",0).takeIf{it>0}?.let{"respawn_anchor" to it*4-1}
         if(Regex("(?:^|_)candle$").containsMatchIn(p)&&lit)return "candle" to bounded("candles",1)*3
         return null
+    }
+    private class GzipReadException(message:String,cause:Throwable):IOException(message,cause)
+    private class GzipCheckedStream(input:InputStream):FilterInputStream(GZIPInputStream(input,8192)) {
+        private fun classify(e:IOException):Nothing {
+            if(e is ZipException||e is EOFException)throw GzipReadException("Corrupt or truncated gzip stream",e)
+            throw e
+        }
+        override fun read():Int = try{`in`.read()}catch(e:IOException){classify(e)}
+        override fun read(b:ByteArray,off:Int,len:Int):Int = try{`in`.read(b,off,len)}catch(e:IOException){classify(e)}
     }
     private class Meter(input:InputStream,val maximum:Long,val code:String,val cancelled:()->Boolean,val hashing:Boolean=false):FilterInputStream(input) {
         private var count=0L;private var first=0x811c9dc5.toInt();private var second=0x9e3779b9.toInt()

@@ -72,7 +72,7 @@ import com.blockcolc.world.importing.NativeLitematicLimits
         }
         state.error?.let{code->
             NativeSheetCallout(
-                AppErrorMapper.fromBlueprint(code,state.errorDetail).message(ui.language),
+                AppErrorMapper.fromBlueprint(code,state.diagnostic).message(ui.language),
                 icon="info",
                 danger=true,
                 modifier=Modifier.padding(bottom=12.dp).semantics{liveRegion=LiveRegionMode.Polite},
@@ -91,7 +91,7 @@ import com.blockcolc.world.importing.NativeLitematicLimits
     }
     // Failure remains visible even if the Blueprint Library page is closed.
     if(!libraryOpen)state.error?.let{code->Text(
-        AppErrorMapper.fromBlueprint(code,state.errorDetail).message(ui.language),
+        AppErrorMapper.fromBlueprint(code,state.diagnostic).message(ui.language),
         color=MaterialTheme.colorScheme.error,
         modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite},
     )}
