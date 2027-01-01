@@ -5,6 +5,8 @@ import android.os.Handler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.blockcolc.presentation.errors.AppError
+import com.blockcolc.presentation.errors.AppErrorMapper
 import com.blockcolc.preview.resources.NativeResourceController
 import com.blockcolc.preview.resources.NativeWorldResourcePreparation
 import com.blockcolc.preview.resources.ResourceWorldSelection
@@ -52,8 +54,10 @@ internal class StudyRoomCoordinator(
     private var preparedStudy: Pair<StudyInputs, NativeInteriorScene>? = null
     var roomLoading by mutableStateOf(false)
         private set
-    var roomError by mutableStateOf(false)
+    var roomErrorDetail by mutableStateOf<AppError?>(null)
         private set
+    val roomError: Boolean
+        get() = roomErrorDetail != null
 
     fun setInterior(value: Boolean, items: List<NativeInteriorItem>) {
         if (isClosed() || (indoors == value && furniture == items)) return
@@ -93,9 +97,9 @@ internal class StudyRoomCoordinator(
         }
     }
 
-    fun onInteriorError() {
+    fun onInteriorError(gpuFailureCode: String? = null) {
         roomLoading = false
-        roomError = true
+        roomErrorDetail = AppErrorMapper.fromWorldFailure(gpuFailureCode = gpuFailureCode, isRoom = true)
     }
 
     fun clearLoading() {
@@ -110,7 +114,7 @@ internal class StudyRoomCoordinator(
         val ticket = ++roomEpoch
         roomTask?.cancel(true)
         roomTask = null
-        roomError = false
+        roomErrorDetail = null
         if (!indoors) {
             val previous = roomScene
             roomScene = null
@@ -156,7 +160,7 @@ internal class StudyRoomCoordinator(
                 main.post {
                     if (!isClosed() && roomEpoch == ticket) {
                         roomLoading = false
-                        roomError = true
+                        roomErrorDetail = AppErrorMapper.fromWorldFailure(throwable = failure, isRoom = true)
                         android.util.Log.w("BlockcolcWorld", "Study preparation failed", failure)
                     }
                 }

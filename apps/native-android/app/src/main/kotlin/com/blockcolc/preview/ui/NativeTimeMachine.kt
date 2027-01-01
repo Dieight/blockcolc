@@ -27,6 +27,9 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.blockcolc.presentation.BuildingArchive
 import com.blockcolc.presentation.SettlementHistory
+import com.blockcolc.presentation.errors.AppError
+import com.blockcolc.presentation.errors.AppErrorCode
+import com.blockcolc.presentation.errors.AppErrorMapper
 import com.blockcolc.preview.WorkspaceUiState
 import com.blockcolc.preview.blueprints.NativeBlueprintLibrary
 import com.blockcolc.preview.world.*
@@ -65,19 +68,27 @@ import kotlin.math.*
         return
     }
     var album by remember(book,library){ mutableStateOf<SettlementAlbum?>(null) }
-    var failed by remember(book){ mutableStateOf(false) }
+    var error by remember(book){ mutableStateOf<AppError?>(null) }
     var attempt by remember{ mutableIntStateOf(0) }
     LaunchedEffect(book,library,attempt) {
-        failed=false
+        error=null
         try {
             album=withContext(Dispatchers.Default){
                 SettlementAlbum.prepare(SettlementBoard.build(book,library,dateStreets=true,cancelled={!isActive})){!isActive}
             }
         } catch(e:CancellationException){throw e}
-        catch(_:Exception){failed=true}
+        catch(e:Exception){
+            val mapped=AppErrorMapper.fromWorldFailure(throwable=e)
+            error=if(mapped.code==AppErrorCode.WORLD_UNKNOWN) AppError(AppErrorCode.WORLD_ALBUM_FAILED) else mapped
+        }
+        catch(_:OutOfMemoryError){error=AppError(AppErrorCode.WORLD_OOM)}
     }
     val loaded=album
-    if(failed) NativeAction(ui.text("重新读取聚落"),{attempt++},icon="reset",primary=false)
+    val activeError=error
+    if(activeError!=null) Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        NativeText(activeError.message(ui.language),NativeTextRole.CAPTION,color=MaterialTheme.colorScheme.error)
+        NativeAction(ui.text("重新读取聚落"),{attempt++},icon="reset",primary=false)
+    }
     else if(loaded==null) Box(Modifier.fillMaxWidth().height(180.dp),contentAlignment=Alignment.Center){NativeBusy(Modifier.size(32.dp))}
     else AlbumViewer(loaded,start,end,focusIndex,archives,onArchive)
 }
@@ -331,7 +342,8 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
                 }
                 message="已保存"
             }catch(e:CancellationException){throw e}
-            catch(_:Exception){failed=true;message="导出失败，请检查空余空间或重试。"}
+            catch(e:Exception){failed=true;message=AppErrorMapper.fromThrowable(e,AppErrorCode.WORLD_ALBUM_EXPORT).message(ui.language)}
+            catch(_:OutOfMemoryError){failed=true;message=AppError(AppErrorCode.STORAGE_OOM).message(ui.language)}
             finally { progress=-1;job=null }
         }
     }
@@ -353,6 +365,6 @@ private data class AlbumStill(val view:AlbumView,val frame:AlbumFrame)
             } else buttons(Modifier.weight(1f))
         }
     }
-    if(message.isNotEmpty())NativeText(ui.text(message),NativeTextRole.CAPTION,
+    if(message.isNotEmpty())NativeText(if(failed) message else ui.text(message),NativeTextRole.CAPTION,
         color=if(failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -43,7 +43,20 @@ internal class NativeResourceController private constructor(context:Context,dire
         listeners+=listener;main.post{if(listener in listeners)listener(value)};return{listeners-=listener}
     }
     private fun publish(next:NativeResourceLibraryView){value=next;main.post{if(!closed)for(listener in listeners)listener(next)}}
-    private fun code(error:Exception):String=when(error){is ResourceLibraryFailure->error.code;is ResourcePackException->error.code;else->"RESOURCE_OPERATION_FAILED"}
+    private fun code(error:Throwable):String {
+        var cur:Throwable?=error
+        var depth=0
+        while(cur!=null&&depth++<10){
+            when(cur){
+                is OutOfMemoryError->return "RESOURCE_OOM"
+                is ResourceLibraryFailure->return cur.code
+                is ResourcePackException->return cur.code
+                is ResourceAtlasException->return cur.code
+            }
+            cur=cur.cause
+        }
+        return "RESOURCE_OPERATION_FAILED"
+    }
     private fun isExplicitOperation(operation:String)=operation=="original"||operation.startsWith("select:")||operation.startsWith("remove:")||operation=="import"
     private fun perform(operation:String,reload:Boolean=false,action:()->Unit){
         val start=android.os.SystemClock.uptimeMillis();var initiallyReady=false
@@ -54,9 +67,9 @@ internal class NativeResourceController private constructor(context:Context,dire
         executor.execute{
             try{
                 var error:String?=null
-                try{action()}catch(e:CancellationException){/* no metadata is invented */}catch(e:Exception){error=code(e)}
+                try{action()}catch(e:CancellationException){/* no metadata is invented */}catch(e:Exception){error=code(e)}catch(e:OutOfMemoryError){error=code(e)}
                 var metadata=value.metadata;var contents=value.contents
-                try{metadata=library.snapshot();contents=Collections.unmodifiableMap(library.inspectContents())}catch(e:Exception){if(error==null)error=code(e)}
+                try{metadata=library.snapshot();contents=Collections.unmodifiableMap(library.inspectContents())}catch(e:Exception){if(error==null)error=code(e)}catch(e:OutOfMemoryError){if(error==null)error=code(e)}
                 if(error==null&&metadata!=null){
                     try{
                         val choice=com.blockcolc.preview.CloudResourceChoices(context,choiceName)

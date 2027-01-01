@@ -81,7 +81,8 @@ class NativeSceneInventory private constructor(private val entries:Map<String,Ch
     init {
         val geometry=linkedMapOf<String,Long>();val images=linkedMapOf<String,Long>();var instances=32L;var payload=0L;var packets=0
         for(charge in entries.values){geometry.putAll(charge.geometry);images.putAll(charge.images);instances+=charge.instances;payload+=charge.payload;packets+=charge.packets}
-        require(payload<=WorldPackets.MAX_BYTES&&packets<=30_000)
+        require(payload<=WorldPackets.MAX_BYTES){"Native scene payload budget"}
+        require(packets<=30_000){"Native scene packet budget"}
         payloadBytes=payload;footprint=GpuFootprint(geometry.values.sum(),instances,images.values.sum())
     }
     fun replacing(source:NativePacketSource):NativeSceneInventory = replacing(listOf(source))

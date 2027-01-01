@@ -696,8 +696,10 @@ internal class SharedFocusCoordinator(
     }
 
     private fun classifyError(error: Throwable): String {
-        val causes = generateSequence(error) { it.cause }.toList()
+        val causes = generateSequence(error) { it.cause }.take(8).toList()
         return causes.filterIsInstance<CloudFailure>().firstOrNull()?.code ?: when {
+            causes.any { it is OutOfMemoryError } -> "CLOUD_DEVICE_MEMORY_LIMIT"
+            causes.any { it is javax.net.ssl.SSLException } -> "TLS_UNAVAILABLE"
             causes.any { it is SocketTimeoutException } -> "REQUEST_TIMEOUT"
             else -> "NETWORK_UNAVAILABLE"
         }

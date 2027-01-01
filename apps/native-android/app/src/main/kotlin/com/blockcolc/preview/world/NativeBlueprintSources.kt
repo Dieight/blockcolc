@@ -75,7 +75,9 @@ class NativeBlueprintSources(
                 renderCache?.offer(sourceSha,decoration,it)
             }
         }
-        val estimated=512L+blueprint.canonicalLength*4L+blueprint.voxels.size*320L
+        // Large snapshots do not retain eager canonical wire strings in RAM.
+        val wireBytes=if(blueprint.voxels.size<=512)blueprint.canonicalLength*2L else 0L
+        val estimated=512L+wireBytes+blueprint.voxels.size*128L
         if(maximumEntries>0&&estimated<=maximumEstimatedBytes) {
             retained[key]=Entry(blueprint,estimated);bytes+=estimated
             while(retained.size>maximumEntries||bytes>maximumEstimatedBytes) {

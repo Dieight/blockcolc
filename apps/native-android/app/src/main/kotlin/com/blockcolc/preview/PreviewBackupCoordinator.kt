@@ -8,6 +8,9 @@ import com.blockcolc.domain.DomainTime
 import com.blockcolc.domain.StateInputException
 import com.blockcolc.focus.CommittedStateUnavailable
 import com.blockcolc.focus.FocusCoordinator
+import com.blockcolc.presentation.errors.AppError
+import com.blockcolc.presentation.errors.AppErrorCode
+import com.blockcolc.presentation.errors.AppErrorMapper
 import com.blockcolc.storage.BackupRejected
 import com.blockcolc.storage.NativeStateStore
 import com.blockcolc.storage.ParsedBackup
@@ -69,16 +72,17 @@ internal class PreviewBackupCoordinator(
     private fun rejectedImport(error: Throwable) {
         val causes = generateSequence(error) { it.cause }.take(8).toList()
         importIssue = when {
-            causes.any { it is OutOfMemoryError } -> BackupImportIssue.MEMORY
+            AppErrorMapper.isOutOfMemory(error) -> BackupImportIssue.MEMORY
+            AppErrorMapper.isDiskFull(error) -> BackupImportIssue.DISK_FULL
             causes.any { it is SecurityException || it is IOException } -> BackupImportIssue.READ
-            causes.any { it is StateInputException && it.code == "LIMIT_EXCEEDED" || it.message?.contains("100 MiB") == true } -> BackupImportIssue.LIMIT
-            causes.any { it is BackupRejected && it.message?.contains("checksum", ignoreCase = true) == true } -> BackupImportIssue.CHECKSUM
             causes.any {
-                it is BackupRejected && (
-                    it.message?.contains("version", ignoreCase = true) == true ||
-                        it.message?.contains("format", ignoreCase = true) == true
-                    )
-            } -> BackupImportIssue.VERSION
+                (it is StateInputException && it.code == "LIMIT_EXCEEDED") ||
+                    it.message?.contains("100 MiB", ignoreCase = true) == true ||
+                    it.message?.contains("expanded", ignoreCase = true) == true
+            } -> BackupImportIssue.LIMIT
+            causes.any { it is BackupRejected && it.message?.contains("checksum", ignoreCase = true) == true } -> BackupImportIssue.CHECKSUM
+            causes.any { it is BackupRejected && it.message?.contains("format", ignoreCase = true) == true } -> BackupImportIssue.FORMAT
+            causes.any { it is BackupRejected && it.message?.contains("version", ignoreCase = true) == true } -> BackupImportIssue.VERSION
             else -> BackupImportIssue.INVALID
         }
         if (BuildConfig.NATIVE_DIAGNOSTICS) {
@@ -106,8 +110,10 @@ internal class PreviewBackupCoordinator(
                 val roots = P2OperationCost.section("backup-roots") { checkNotNull(currentStore()).backupRoots() }
                 publish(currentLatest().copy(roots = roots, backupListingReady = true, receipts = addReceipt(uiRequest, true, null)))
             } catch (error: Exception) {
-                publish(currentLatest().copy(backupListingReady = false, receipts = addReceipt(uiRequest, false, error.message ?: "BACKUP_UNAVAILABLE")))
+                publish(currentLatest().copy(backupListingReady = false, receipts = addReceipt(uiRequest, false, "BACKUP_UNAVAILABLE")))
                 android.util.Log.w("BlockcolcP3", "Backup listing unavailable; current facts remain available", error)
+            } catch (_: OutOfMemoryError) {
+                publish(currentLatest().copy(backupListingReady = false, receipts = addReceipt(uiRequest, false, "OUT_OF_MEMORY")))
             }
         }
     }
@@ -116,6 +122,7 @@ internal class PreviewBackupCoordinator(
         if (!uiPending.compareAndSet(false, true)) return
         actor.execute {
             publish(currentLatest().copy(busy = true, message = null, backupOperation = BackupOperation.EXPORT))
+            val language = currentLatest().preferences.language
             try {
                 openCoordinator(true)
                 val text = checkNotNull(currentStore()).exportBackup(DomainTime.format(System.currentTimeMillis()))
@@ -123,11 +130,25 @@ internal class PreviewBackupCoordinator(
                     it.write(text)
                     it.flush()
                 }
-                publish(currentLatest().copy(busy = false, backupOperation = null, message = "备份已导出"))
+                publish(
+                    currentLatest().copy(
+                        busy = false,
+                        backupOperation = null,
+                        message = if (language == "en") "Backup exported." else "备份已导出。",
+                    ),
+                )
             } catch (error: Exception) {
-                publish(currentLatest().copy(busy = false, backupOperation = null, message = "未导出：${error.message}"))
-            } catch (error: OutOfMemoryError) {
-                publish(currentLatest().copy(busy = false, backupOperation = null, message = "未导出：设备内存不足"))
+                android.util.Log.w("BlockcolcBackup", "Backup export failed", error)
+                val appError = AppErrorMapper.fromThrowable(error, AppErrorCode.BACKUP_EXPORT_FAILED)
+                publish(currentLatest().copy(busy = false, backupOperation = null, message = appError.message(language)))
+            } catch (_: OutOfMemoryError) {
+                publish(
+                    currentLatest().copy(
+                        busy = false,
+                        backupOperation = null,
+                        message = AppError(AppErrorCode.STORAGE_OOM).message(language),
+                    ),
+                )
             } finally {
                 uiPending.set(false)
             }
@@ -281,9 +302,12 @@ internal class PreviewBackupCoordinator(
                 releaseUi()
                 adopt(adopted)
             } catch (error: Exception) {
-                handleImportFailure(error, "未导入，原记录保留：${error.message}")
+                android.util.Log.w("BlockcolcBackup", "Backup confirm import failed", error)
+                val lang = currentLatest().preferences.language
+                handleImportFailure(error, AppErrorMapper.fromThrowable(error, AppErrorCode.BACKUP_RESTORE_FAILED).message(lang))
             } catch (error: OutOfMemoryError) {
-                handleImportFailure(error, "未导入，设备内存不足，原记录保留")
+                val lang = currentLatest().preferences.language
+                handleImportFailure(error, AppError(AppErrorCode.STORAGE_OOM).message(lang))
             } finally {
                 releaseUi()
             }

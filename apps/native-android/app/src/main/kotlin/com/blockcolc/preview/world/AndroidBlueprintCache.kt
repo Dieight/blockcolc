@@ -70,11 +70,14 @@ internal class AndroidBlueprintCache(
 
     override fun offer(sourceSha:String,decoration:Boolean,blueprint:BlueprintSnapshot) {
         if(blueprint.voxels.size<256)return
-        val retainedBytes=512L+blueprint.canonicalLength*2L+blueprint.voxels.size*320L
+        // Large snapshots no longer retain eager canonical wire strings in RAM.
+        val wireBytes=if(blueprint.voxels.size<=512)blueprint.canonicalLength*2L else 0L
+        val retainedBytes=512L+wireBytes+blueprint.voxels.size*128L
         synchronized(queueGate) {
             if(closed)return
             pending.entries.removeAll{it.value.future.isDone}
-            if(pending.size>=12||pending.values.sumOf{it.retainedBytes}+retainedBytes>32L*1024*1024)return
+            val queueLimit=if(pending.isEmpty())64L*1024*1024 else 48L*1024*1024
+            if(pending.size>=12||pending.values.sumOf{it.retainedBytes}+retainedBytes>queueLimit)return
             try {
                 val key=BlueprintSnapshotCodec.key(sourceSha,decoration)
                 if(key in pending)return

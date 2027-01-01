@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import com.blockcolc.domain.SettlementPlan
+import com.blockcolc.presentation.errors.AppError
+import com.blockcolc.presentation.errors.AppErrorMapper
 import com.blockcolc.preview.BuildConfig
 import com.blockcolc.preview.CommittedWorldInput
 import com.blockcolc.preview.resources.ResourceWorldSelection
@@ -206,6 +208,7 @@ internal class NativeWorldHostOwner(
 
     val roomLoading: Boolean get() = study.roomLoading
     val roomError: Boolean get() = study.roomError
+    val roomErrorDetail: AppError? get() = study.roomErrorDetail
 
     fun interior(value: Boolean, items: List<NativeInteriorItem>) = study.setInterior(value, items)
     fun retryRoom() = study.retry()
@@ -283,8 +286,10 @@ internal class NativeWorldHostOwner(
         private set
     var loading by mutableStateOf(false)
         private set
-    var error by mutableStateOf(false)
+    var errorDetail by mutableStateOf<AppError?>(null)
         private set
+    val error: Boolean
+        get() = errorDetail != null
     var hasScene by mutableStateOf(false)
         private set
     var loadProgress by mutableFloatStateOf(0.18f)
@@ -393,7 +398,10 @@ internal class NativeWorldHostOwner(
                     if (loading) loadProgress = maxOf(loadProgress, 0.90f)
                     com.blockcolc.preview.NativeStartupTrace.point("world-first-submitted")
                 }
-                if (!closed && key == viewKey && status == "NATIVE_INTERIOR_ERROR") study.onInteriorError()
+                if (!closed && key == viewKey && status == "NATIVE_INTERIOR_ERROR") study.onInteriorError(view?.lastFailureCode)
+                if (!closed && key == viewKey && status == "NATIVE_GLASS_ERROR") {
+                    android.util.Log.w("BlockcolcWorld", "Glass backdrop unavailable; falling back cleanly")
+                }
                 // A callback from a retired engine must not mark its successor as
                 // broken. A fatal renderer cannot be repaired by updateGenerated.
                 if (!closed && key == viewKey && (status.startsWith("ERROR:") || status == "NATIVE_UPDATE_ERROR")) {
@@ -406,7 +414,7 @@ internal class NativeWorldHostOwner(
                     pendingKey = null
                     queued = null
                     loading = false
-                    error = true
+                    errorDetail = AppErrorMapper.fromWorldFailure(gpuFailureCode = view?.lastFailureCode, status = status)
                 }
             },
             { generation, revision, presentation, id ->
@@ -528,7 +536,7 @@ internal class NativeWorldHostOwner(
         if (this.buildingCondition != buildingCondition) environment.invalidateApplied()
         if (changedSettlement) settlementChanging = true
         if (changedQuality) qualityChanging = true
-        if (changedSettlement || changedQuality) error = false
+        if (changedSettlement || changedQuality) errorDetail = null
         if (switchingSingle) singleSwitching = true
         val resourcesChanged = this.resourceSelection != resourceSelection
         if (resourcesChanged) study.onResourcesChanged()
@@ -625,7 +633,7 @@ internal class NativeWorldHostOwner(
         queued = key
         loading = !hasScene || changingAppearance
         if (loading) loadProgress = 0.18f
-        error = false
+        errorDetail = null
         val tier = when (quality) {
             "paper" -> NativeLightingQuality.PAPER
             "performance" -> NativeLightingQuality.LOW
@@ -697,7 +705,7 @@ internal class NativeWorldHostOwner(
                 if (!closed && active && queued == key && target?.sceneIdentity == input.sceneIdentity) {
                     loading = false
                     singleSwitching = false
-                    error = true
+                    errorDetail = AppErrorMapper.fromWorldFailure(throwable = failure)
                     queued = null
                     android.util.Log.e("BlockcolcP3", "Native world preparation failed", failure)
                 }
@@ -708,7 +716,7 @@ internal class NativeWorldHostOwner(
 
     fun retry() {
         queued = null
-        error = false
+        errorDetail = null
         request(target, visible, quality)
     }
 

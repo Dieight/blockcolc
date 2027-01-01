@@ -414,6 +414,21 @@ class NativeWorldView(
         queueListener()
     }
 
+    @Volatile var lastFailureCode: String? = null
+        private set
+
+    private fun recordFailure(defaultCode: String, error: Throwable? = null) {
+        var current = error
+        while (current != null) {
+            if (current is OutOfMemoryError) {
+                lastFailureCode = "GPU_OOM"
+                return
+            }
+            current = current.cause
+        }
+        lastFailureCode = defaultCode
+    }
+
     private fun report(value: String) {
         main.post { status(value) }
     }
@@ -435,6 +450,7 @@ class NativeWorldView(
                 initialize()
             } catch (error: Throwable) {
                 failed = true
+                recordFailure("GPU_INIT_FAILED", error)
                 android.util.Log.e("BlockcolcWorld", "World initialization failed", error)
                 report("ERROR: " + error.javaClass.simpleName + ": " + error.message)
             }
@@ -457,6 +473,7 @@ class NativeWorldView(
                         ) requestFrame()
                     } catch (error: Throwable) {
                         failed = true
+                        recordFailure("GPU_SURFACE_FAILED", error)
                         android.util.Log.e("BlockcolcP3", "Surface acquisition failed", error)
                         report("NATIVE_UPDATE_ERROR")
                     }
@@ -487,6 +504,7 @@ class NativeWorldView(
                         requestFrame()
                     } catch (error: Throwable) {
                         failed = true
+                        recordFailure("GPU_SURFACE_FAILED", error)
                         android.util.Log.e("BlockcolcP3", "Surface resize failed", error)
                         report("NATIVE_UPDATE_ERROR")
                     }
@@ -535,6 +553,7 @@ class NativeWorldView(
             }
             failure.get()?.let { error ->
                 nativeWindowRetirementFailures++
+                recordFailure("GPU_SURFACE_FAILED", error)
                 android.util.Log.e("BlockcolcP3", "Surface retirement failed", error)
                 report("NATIVE_UPDATE_ERROR")
                 return
@@ -851,6 +870,7 @@ class NativeWorldView(
                 try { preparedPost?.discard() } catch (rollback: Throwable) { error.addSuppressed(rollback) }
                 syncRasterSize()
             }
+            recordFailure("GPU_UPDATE_FAILED", error)
             android.util.Log.e("BlockcolcP3", "Generated scene adoption failed", error)
             report("NATIVE_UPDATE_ERROR")
             return false
@@ -981,6 +1001,7 @@ class NativeWorldView(
                 markCameraDirty(); requestFrame()
             } catch (error: Throwable) {
                 lightingRig.retireInteriorLamp(e, s, stagedLamp)
+                recordFailure("GPU_INTERIOR_FAILED", error)
                 android.util.Log.e("BlockcolcWorld", "Study update failed", error)
                 report("NATIVE_INTERIOR_ERROR")
             }
@@ -992,7 +1013,11 @@ class NativeWorldView(
         render.post {
             if (closed || failed) return@post
             try { desiredGlassRegions = value.toList(); colorPipeline?.glassRegions(desiredGlassRegions); requestFrame() }
-            catch (error: Throwable) { android.util.Log.e("BlockcolcWorld", "Glass composition failed", error); report("NATIVE_GLASS_ERROR") }
+            catch (error: Throwable) {
+                recordFailure("GPU_GLASS_FAILED", error)
+                android.util.Log.e("BlockcolcWorld", "Glass composition failed", error)
+                report("NATIVE_GLASS_ERROR")
+            }
         }
     }
 
@@ -1001,7 +1026,11 @@ class NativeWorldView(
         render.post {
             if (closed || failed) return@post
             try { colorPipeline?.worldColor(value); generatedPost = generatedPost?.copy(worldColor = value); requestFrame() }
-            catch (error: Throwable) { android.util.Log.e("BlockcolcP3", "Native world color adoption failed", error); report("NATIVE_UPDATE_ERROR") }
+            catch (error: Throwable) {
+                recordFailure("GPU_UPDATE_FAILED", error)
+                android.util.Log.e("BlockcolcP3", "Native world color adoption failed", error)
+                report("NATIVE_UPDATE_ERROR")
+            }
         }
     }
 
@@ -1125,7 +1154,9 @@ class NativeWorldView(
                 pendingBusinessReport = JSONObject().put("progress", progress).put("revision", revision).put("durationMs", (System.nanoTime() - start) / 1e6).put("before", before).put("after", after)
                 android.util.Log.i("BlockcolcP2", "construction:$progress:${(System.nanoTime() - start) / 1e6}"); requestFrame()
             } catch (error: Exception) {
-                report("世界更新未完成，记录已经保存：${error.message}")
+                recordFailure("GPU_UPDATE_FAILED", error)
+                android.util.Log.e("BlockcolcP2", "Construction world update failed", error)
+                report("NATIVE_UPDATE_ERROR")
             }
         }
     }
@@ -1327,7 +1358,10 @@ class NativeWorldView(
                         isClosed = { closed }, isFailed = { failed }, isActive = { active },
                         isSurfaceCurrent = { surfaceLease.frameTicket() == it },
                         requestFrame = ::requestFrame,
-                        onError = { report("NATIVE_INTERIOR_ERROR") },
+                        onError = { timedOut ->
+                            recordFailure(if (timedOut) "GPU_FENCE_TIMEOUT" else "GPU_INTERIOR_FAILED")
+                            report("NATIVE_INTERIOR_ERROR")
+                        },
                     )
                 }
                 if (fences.canAwaitProjection(viewportWidth)) {
@@ -1336,7 +1370,10 @@ class NativeWorldView(
                         e, surfaceTicket,
                         isActiveAndHealthy = { active && !failed },
                         isNotClosedOnSurface = { !closed && surfaceLease.frameTicket() == it },
-                        onError = { report("NATIVE_UPDATE_ERROR") },
+                        onError = { timedOut ->
+                            recordFailure(if (timedOut) "GPU_FENCE_TIMEOUT" else "GPU_FENCE_FAILED")
+                            report("NATIVE_UPDATE_ERROR")
+                        },
                     )
                 }
                 if (!BuildConfig.NATIVE_DIAGNOSTICS || generatedMode) {
@@ -1356,7 +1393,10 @@ class NativeWorldView(
                             isDisplayCurrent = { !closed && identity.third == generatedPresentation && surfaceLease.frameTicket() == surfaceTicket },
                             isFailed = { failed },
                             onPresented = { g, rev, pres -> generatedFrame?.invoke(g, rev, pres) },
-                            onError = { report("NATIVE_UPDATE_ERROR") },
+                            onError = { timedOut ->
+                                recordFailure(if (timedOut) "GPU_FENCE_TIMEOUT" else "GPU_FENCE_FAILED")
+                                report("NATIVE_UPDATE_ERROR")
+                            },
                         )
                     }
                 }
@@ -1386,6 +1426,7 @@ class NativeWorldView(
             android.util.Log.e("BlockcolcWorld", "World frame failed", error)
             if (BuildConfig.NATIVE_DIAGNOSTICS) NativeWorldFailureEvidence.capture(error)
             openingPlaying = false; openingFinished?.let { main.post(it) }; openingFinished = null
+            recordFailure("GPU_FRAME_FAILED", error)
             failed = true; report("ERROR: " + error.javaClass.simpleName + ": " + error.message)
         }
     }

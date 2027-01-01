@@ -150,7 +150,7 @@ data class RecoveryContext(val plan: SavedPlan? = null, val automatic: Continuat
                         // Older native plans used plan-scoped, stable session
                         // identities. Only a matching saved fact proves a
                         // paused first round; unrelated project history does not.
-                        val history=domain?.json()?.getJSONArray("focusHistory")
+                        val history=domain?.focusControlJson()?.getJSONArray("focusHistory")
                         text(p,"phase")!="READY"||ids.length()>0||history?.let{a->(0 until a.length()).any{i->a.getJSONObject(i).getString("id").startsWith("session:${text(p,"id")}:")}}==true
                     },if(p.has("restStartedAt"))nullable(p,"restStartedAt")else null,
                     p.has("extendAfterPlan").also{if(it)require(p.opt("extendAfterPlan")==true)},

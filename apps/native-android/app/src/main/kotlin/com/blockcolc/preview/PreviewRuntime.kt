@@ -261,7 +261,7 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
             result.reachedDeadline?.takeIf { !recordingTest && cloudGate.ownsAlerts() }?.let(platform::phaseEnded)
             cloudBridge.observeFocus(result.state)
             if (cloudGate.isOfflineTemporary() && result.state.domain.activeFocusSession() == null && result.state.recovery.plan?.phase != PlanPhase.FOCUS) {
-                val history = result.state.domain.json().optJSONArray("focusHistory")
+                val history = result.state.domain.focusControlJson().optJSONArray("focusHistory")
                 val last = if (history != null && history.length() > 0) history.getJSONObject(history.length() - 1) else null
                 if (last != null) {
                     val status = last.optString("status", "completed")
@@ -600,19 +600,28 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
                 }
                 if (held != null) runCatching { held.cancel() }
                 val broken = error is StorageCorruption || !initialized && !latest.ready
+                val lang = latest.preferences.language
+                val reasonCode = when {
+                    error is FocusFailure -> error.reason
+                    error is StorageConflict -> error.reason
+                    com.blockcolc.presentation.errors.AppErrorMapper.isDiskFull(error) -> "STORAGE_FULL"
+                    else -> error.javaClass.simpleName
+                }
+                val displayMessage = com.blockcolc.presentation.errors.AppErrorMapper.fromDomainOrRequest(reasonCode)?.message(lang)
+                    ?: com.blockcolc.presentation.errors.AppErrorMapper.fromThrowable(
+                        error,
+                        if (broken) com.blockcolc.presentation.errors.AppErrorCode.STORAGE_CORRUPT
+                        else com.blockcolc.presentation.errors.AppErrorCode.STORAGE_WRITE_FAILED,
+                    ).message(lang)
                 releaseUi()
                 publish(
                     latest.copy(
                         ready = if (broken) false else latest.ready,
                         refreshRequired = if (broken) false else latest.refreshRequired,
-                        error = if (broken) "本地记录需要恢复，原文件已保留。${error.message}" else latest.error,
+                        error = if (broken) com.blockcolc.presentation.errors.AppError(com.blockcolc.presentation.errors.AppErrorCode.STORAGE_CORRUPT).message(lang) else latest.error,
                         busy = uiPending.get(),
-                        message = error.message ?: error.javaClass.simpleName,
-                        receipts = receipt(uiRequest, false, when (error) {
-                            is FocusFailure -> error.reason
-                            is StorageConflict -> error.reason
-                            else -> error.javaClass.simpleName
-                        }),
+                        message = displayMessage,
+                        receipts = receipt(uiRequest, false, reasonCode),
                         uiResources = uiResources,
                     ),
                 )
@@ -620,11 +629,12 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
             } catch (error: OutOfMemoryError) {
                 if (held != null) runCatching { held.cancel() }
                 releaseUi()
+                val lang = latest.preferences.language
                 publish(
                     latest.copy(
                         busy = uiPending.get(),
                         refreshRequired = acknowledged != null || latest.refreshRequired,
-                        message = if (acknowledged != null) null else "可用内存不足，未能完成保存。",
+                        message = if (acknowledged != null) null else com.blockcolc.presentation.errors.AppError(com.blockcolc.presentation.errors.AppErrorCode.STORAGE_OOM).message(lang),
                         receipts = receipt(uiRequest, acknowledged != null, if (acknowledged != null) "DISPLAY_UNAVAILABLE" else "OUT_OF_MEMORY"),
                         uiResources = uiResources,
                     ),
@@ -998,7 +1008,12 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
                 }
             } catch (error: Throwable) {
                 cause = error
-                failure = "设置未保存，已保留原值：${error.message ?: error.javaClass.simpleName}"
+                android.util.Log.w("BlockcolcP3", "Preference save failed", error)
+                val lang = latest.preferences.language
+                failure = com.blockcolc.presentation.errors.AppErrorMapper.fromThrowable(
+                    error,
+                    com.blockcolc.presentation.errors.AppErrorCode.STORAGE_PREF_SAVE_FAILED,
+                ).message(lang)
             } finally {
                 val pending = pendingPreferences.decrementAndGet() > 0
                 try {
@@ -1203,7 +1218,16 @@ class PreviewRuntime private constructor(private val context: Context) : Workspa
         val target = uiPrefs
         actor.execute {
             val saved = target.edit().putBoolean("tutorialPending", false).commit()
-            if (target === uiPrefs) publish(latest.copy(tutorialPending = false, message = if (saved) null else "教程状态未保存，下次可能再次出现"))
+            if (target === uiPrefs) publish(
+            latest.copy(
+                tutorialPending = false,
+                message = if (saved) null else if (latest.preferences.language == "en") {
+                    "Tutorial completion was not saved; it may appear again next time. [ERR-STO-PREF]"
+                } else {
+                    "教程状态未保存，下次可能再次出现。[ERR-STO-PREF]"
+                },
+            ),
+        )
         }
     }
 

@@ -104,8 +104,8 @@ private fun checkpoint(cancelled:()->Boolean){if(cancelled()||Thread.currentThre
 /** Bounded, current-owner preparation. Terrain numeric rows are shared across
  * construction changes; only owners with changed source or placement recompile.
  * A failed candidate never replaces the last complete preparation. */
-class NativeAnimalHabitatCompiler(private val colliderBudget:Long=64L*1024*1024) {
-    private data class Key(val source:String,val origin:BlockPoint,val rotation:Double,val offset:Position2)
+class NativeAnimalHabitatCompiler(private val colliderBudget:Long=64L*1024*1024,private val degradeOverBudget:Boolean=false) {
+    private data class Key(val source:String,val origin:BlockPoint,val rotation:Double,val offset:Position2,val compacted:Boolean=false)
     private data class CachedOwner(val key:Key,val solids:List<AnimalSolid>)
     private data class GroundKey(val table:TerrainSurfaceTable,val center:AnimalPoint,val exclusions:List<AnimalBounds>)
     private data class Ground(val key:GroundKey,val habitat:AnimalHabitatInput,val land:List<AnimalPoint>,val water:List<AnimalPoint>)
@@ -127,11 +127,59 @@ class NativeAnimalHabitatCompiler(private val colliderBudget:Long=64L*1024*1024)
             id=="minecraft:pitcher_crop"&&state?.get("half")=="upper"&&state["age"] in setOf("0","1","2")||
             id.startsWith("minecraft:")&&id.endsWith("_wall")&&state?.get("up")=="false"&&listOf("north","south","west","east").all{state[it]=="none"}
     }
+    private fun boundingSolid(source:NativeAnimalObstacle,cancelled:()->Boolean):List<AnimalSolid> {
+        val c=cos(source.rotation);val s=sin(source.rotation)
+        var minX=Double.POSITIVE_INFINITY;var maxX=Double.NEGATIVE_INFINITY
+        var minY=Double.POSITIVE_INFINITY;var maxY=Double.NEGATIVE_INFINITY
+        var minZ=Double.POSITIVE_INFINITY;var maxZ=Double.NEGATIVE_INFINITY
+        var found=false
+        for((i,v)in source.voxels.withIndex()){
+            if(i%256==0)checkpoint(cancelled)
+            if(soft(v))continue
+            val px=v.x+source.offset.x;val pz=v.z+source.offset.z
+            for(dx in 0..1)for(dz in 0..1){
+                val rx=px+(if(dx==0)-0.5 else 0.5);val rz=pz+(if(dz==0)-0.5 else 0.5)
+                val wx=source.origin.x+rx*c+rz*s;val wz=source.origin.z-rx*s+rz*c
+                if(wx<minX)minX=wx;if(wx>maxX)maxX=wx
+                if(wz<minZ)minZ=wz;if(wz>maxZ)maxZ=wz
+            }
+            val wy0=source.origin.y+v.y-0.5;val wy1=source.origin.y+v.y+0.5
+            if(wy0<minY)minY=wy0;if(wy1>maxY)maxY=wy1
+            found=true
+        }
+        if(!found)return emptyList()
+        if(!listOf(minX,maxX,minY,maxY,minZ,maxZ).all{it.isFinite()&&abs(it)<=1e6})return emptyList()
+        return Collections.unmodifiableList(listOf(AnimalSolid("${source.owner}:envelope",source.owner,minX,maxX,minY,maxY,minZ,maxZ,water=false,walkable=true)))
+    }
+    private fun surfaceVoxels(voxels:List<RenderVoxel>,cancelled:()->Boolean):List<RenderVoxel> {
+        val solid=ArrayList<RenderVoxel>(voxels.size)
+        for((i,v)in voxels.withIndex()){
+            if(i%256==0)checkpoint(cancelled)
+            if(soft(v))continue
+            if(maxOf(abs(v.x),abs(v.y),abs(v.z))<=1e12)solid+=v
+        }
+        if(solid.size<7)return voxels
+        val occupied=VoxelCoordinateIndex(solid,cancelled=cancelled)
+        val exposed=ArrayList<RenderVoxel>(voxels.size)
+        for((i,v)in voxels.withIndex()){
+            if(i%256==0)checkpoint(cancelled)
+            if(soft(v))continue
+            if(maxOf(abs(v.x),abs(v.y),abs(v.z))>1e12){exposed+=v;continue}
+            val x=v.x;val y=v.y;val z=v.z
+            val buried=occupied[x+1,y,z]!=null&&occupied[x-1,y,z]!=null&&
+                occupied[x,y+1,z]!=null&&occupied[x,y-1,z]!=null&&
+                occupied[x,y,z+1]!=null&&occupied[x,y,z-1]!=null
+            if(!buried)exposed+=v
+        }
+        return exposed
+    }
     fun obstacle(source:NativeAnimalObstacle,cancelled:()->Boolean={false}):List<AnimalSolid> {
         require(source.owner.length in 1..256&&source.sourceKey.isNotEmpty()&&source.voxels.size<=500000)
         require(listOf(source.origin.x,source.origin.y,source.origin.z,source.rotation,source.offset.x,source.offset.z).all{it.isFinite()})
+        val activeVoxels=if(degradeOverBudget&&colliderBudget>0L&&source.voxels.size>4000)surfaceVoxels(source.voxels,cancelled) else source.voxels
+        val maxSolids=if(degradeOverBudget&&colliderBudget>0L)minOf(120000,(colliderBudget/160L).toInt().coerceAtLeast(1)) else 500000
         val c=cos(source.rotation);val s=sin(source.rotation);val output=ArrayList<AnimalSolid>()
-        for((i,v)in source.voxels.withIndex()){
+        for((i,v)in activeVoxels.withIndex()){
             if(i%128==0)checkpoint(cancelled);if(soft(v))continue
             val shapeKey=ShapeKey(v.sourceBlockId,v.sourceBlockState)
             val plan=shapeCache[shapeKey]?:shapes.plan(v).also{if(shapeCache.size>=4096)shapeCache.remove(shapeCache.keys.first());shapeCache[shapeKey]=it}
@@ -151,7 +199,11 @@ class NativeAnimalHabitatCompiler(private val colliderBudget:Long=64L*1024*1024)
                 val solid=AnimalSolid("${source.owner}:$i:$part",source.owner,minX,maxX,source.origin.y+v.y+box.min.y,source.origin.y+v.y+box.max.y,minZ,maxZ,
                     water,walkable)
                 require(listOf(solid.minX,solid.maxX,solid.minY,solid.maxY,solid.minZ,solid.maxZ).all{it.isFinite()&&abs(it)<=1e6})
-                require(output.size<500000&&(output.size+1)*160L<=colliderBudget){"Animal collider count budget"};output+=solid
+                if(output.size>=maxSolids||(output.size+1)*160L>colliderBudget){
+                    if(degradeOverBudget&&colliderBudget>=160L)return boundingSolid(source,cancelled)
+                    throw IllegalArgumentException("Animal collider count budget")
+                }
+                output+=solid
             }
         }
         checkpoint(cancelled);return Collections.unmodifiableList(output)
@@ -162,12 +214,32 @@ class NativeAnimalHabitatCompiler(private val colliderBudget:Long=64L*1024*1024)
         val groundKey=GroundKey(table,center,sources.mapNotNull{it.birthExclusion})
         val base=ground?.takeIf{it.key==groundKey}?:prepareGround(groundKey,cancelled)
         val next=LinkedHashMap<String,CachedOwner>();var estimate=0L;var count=0
+        val sourceByOwner=if(degradeOverBudget)HashMap<String,NativeAnimalObstacle>(sources.size) else null
         for(source in sources){
-            checkpoint(cancelled);val key=Key(source.sourceKey,source.origin,source.rotation,source.offset)
+            checkpoint(cancelled)
+            sourceByOwner?.put(source.owner,source)
+            val key=Key(source.sourceKey,source.origin,source.rotation,source.offset,compacted=false)
             val entry=owners[source.owner]?.takeIf{it.key==key}?:CachedOwner(key,obstacle(source,cancelled))
             estimate+=entry.solids.size*160L;count+=entry.solids.size
-            require(count<=500000&&estimate<=colliderBudget){"Animal collider world budget"};next[source.owner]=entry
+            if(!degradeOverBudget){
+                require(count<=500000&&estimate<=colliderBudget){"Animal collider world budget"}
+            }
+            next[source.owner]=entry
         }
+        if(degradeOverBudget&&(count>500000||estimate>colliderBudget)&&colliderBudget>=160L){
+            val candidates=next.entries.filter{it.value.solids.size>1}.sortedByDescending{it.value.solids.size}
+            for((ownerName,current)in candidates){
+                if(count<=500000&&estimate<=colliderBudget)break
+                checkpoint(cancelled)
+                val source=sourceByOwner?.get(ownerName)?:continue
+                val compactKey=Key(source.sourceKey,source.origin,source.rotation,source.offset,compacted=true)
+                val compacted=owners[ownerName]?.takeIf{it.key==compactKey}?:CachedOwner(compactKey,boundingSolid(source,cancelled))
+                count-=current.solids.size;estimate-=current.solids.size*160L
+                count+=compacted.solids.size;estimate+=compacted.solids.size*160L
+                next[ownerName]=compacted
+            }
+        }
+        require(count<=500000&&estimate<=colliderBudget){"Animal collider world budget"}
         val unchanged=ground===base&&previous?.bounds==bounds&&next.size==owners.size&&next.all{(owner,value)->owners[owner]===value}
         if(unchanged)return checkNotNull(previous)
         val ownerSolids=next.mapValues{it.value.solids}

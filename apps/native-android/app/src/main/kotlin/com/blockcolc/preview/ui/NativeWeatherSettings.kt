@@ -67,26 +67,5 @@ import com.blockcolc.weather.*
 }
 
 @Composable private fun weatherFailureLabel(reason:WeatherFailure?):String {
-    val key=when(reason){
-        WeatherFailure.LOCATION_PERMISSION_DENIED->"需要定位权限"
-        WeatherFailure.LOCATION_SERVICES_DISABLED->"请开启系统定位"
-        WeatherFailure.LOCATION_UNAVAILABLE->"定位暂不可用"
-        WeatherFailure.DIRECT_CONSENT_REQUIRED->"未允许向和风共享位置，使用本地天气"
-        WeatherFailure.WEATHER_LOGIN_REQUIRED->"登录方块时钟云后可同步；当前使用本地天气"
-        WeatherFailure.WEATHER_TOKEN_UNAVAILABLE->"短期天气令牌服务未启用，使用本地天气"
-        WeatherFailure.PROVIDER_UNAVAILABLE->"天气服务暂不可用，使用本地天气"
-        WeatherFailure.NOT_CONFIGURED->"此安装包未配置天气"
-        WeatherFailure.SIGNING_IDENTITY_UNAVAILABLE->"无法读取应用签名"
-        WeatherFailure.AUTHENTICATION_FAILED,WeatherFailure.SECURITY_RESTRICTION,WeatherFailure.ACCESS_DENIED->"应用或 API 限制拒绝请求"
-        WeatherFailure.QUOTA_EXHAUSTED,WeatherFailure.BILLING_ISSUE,WeatherFailure.ACCOUNT_SUSPENDED,WeatherFailure.RATE_LIMITED->"天气服务额度或账户受限"
-        WeatherFailure.INVALID_HOST,WeatherFailure.API_PATH_NOT_FOUND,WeatherFailure.API_DEPRECATED->"天气接口配置不可用"
-        WeatherFailure.NETWORK_UNAVAILABLE->"网络不可用"
-        WeatherFailure.REQUEST_TIMEOUT->"天气请求超时"
-        WeatherFailure.INVALID_RESPONSE,WeatherFailure.UNSUPPORTED_RESPONSE_ENCODING,WeatherFailure.RESPONSE_TOO_LARGE->"天气数据暂不可用"
-        WeatherFailure.UNKNOWN_CONDITION->"天气现象暂未适配"
-        WeatherFailure.CACHE_CLEAR_FAILED->"位置缓存未能清除"
-        WeatherFailure.REQUEST_CANCELLED->"同步已取消"
-        else->"同步暂不可用"
-    }
-    return LocalNativeUi.current.text(key)
+    return com.blockcolc.presentation.errors.AppErrorMapper.fromWeather(reason?.wire).message(LocalNativeUi.current.language)
 }

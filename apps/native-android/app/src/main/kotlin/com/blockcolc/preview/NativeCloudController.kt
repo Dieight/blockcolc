@@ -849,9 +849,16 @@ internal class NativeCloudController private constructor(
             check(response.optBoolean("ok"))
             null
         } catch (error: Exception) {
-            val cloud = error as? CloudFailure
+            val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
+            val cloud = causes.filterIsInstance<CloudFailure>().firstOrNull()
             if (cloud?.code == "UNAUTHORIZED" && session?.account == account) failure(cloud)
-            cloud?.code ?: "NETWORK_UNAVAILABLE"
+            cloud?.code ?: when {
+                causes.any { it is javax.net.ssl.SSLException } -> "TLS_UNAVAILABLE"
+                causes.any { it is java.net.SocketTimeoutException } -> "REQUEST_TIMEOUT"
+                else -> "NETWORK_UNAVAILABLE"
+            }
+        } catch (_: OutOfMemoryError) {
+            "CLOUD_DEVICE_MEMORY_LIMIT"
         }
         main.post { onResult(code) }
     }

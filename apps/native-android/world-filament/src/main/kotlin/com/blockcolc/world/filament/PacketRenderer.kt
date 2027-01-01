@@ -149,7 +149,9 @@ class PacketRenderer(
     /** Native CPU generation supplies validated buffers and immutable pixels.
      * No fixture name, file, captured world or JavaScript execution is involved. */
     fun loadGenerated(input: NativeGeneratedScene, replacingScene: Boolean = false) {
-        withVulkanBulkCommands(replacingScene) { loadGeneratedPackets(input) }
+        // Cold start of a large archive can enqueue as many Vulkan upload calls
+        // as a full scene replacement. Always flush in bounded chunks on Vulkan.
+        withVulkanBulkCommands(enabled = true) { loadGeneratedPackets(input) }
     }
 
     private fun loadGeneratedPackets(input: NativeGeneratedScene) {
@@ -922,41 +924,44 @@ class PacketRenderer(
         }
         val preparedAtlas = mutableListOf<AtlasGpu>()
         var uploads = 0
-        val result = try {
-            for (source in prepared.values.filterNotNull()) preparedAtlas += prepareAtlasRuntime(source)
-            store.replaceMany(
-                tickets,
-                { owner, staged ->
-                    val baked = ownerBaked[owner]
-                    if (baked != null) {
-                        for (mesh in baked.meshes) {
-                            staged += createBakedPacket(mesh)
+        var result = OwnerUpdateResult(false)
+        try {
+            withVulkanBulkCommands(enabled = true) {
+                for (source in prepared.values.filterNotNull()) preparedAtlas += prepareAtlasRuntime(source)
+                result = store.replaceMany(
+                    tickets,
+                    { owner, staged ->
+                        val baked = ownerBaked[owner]
+                        if (baked != null) {
+                            for (mesh in baked.meshes) {
+                                staged += createBakedPacket(mesh)
+                                uploads++
+                                if (failAfterPackets != null && uploads >= failAfterPackets) error("Injected staged-upload failure")
+                            }
+                        }
+                        for (packet in prepared[owner]?.world?.packets.orEmpty()) {
+                            if (bakedConsumed.containsKey(packet)) continue
+                            val draw = uploadPlanned(plan, checkNotNull(prepared[owner]), packet) ?: continue
+                            staged += draw
                             uploads++
                             if (failAfterPackets != null && uploads >= failAfterPackets) error("Injected staged-upload failure")
                         }
-                    }
-                    for (packet in prepared[owner]?.world?.packets.orEmpty()) {
-                        if (bakedConsumed.containsKey(packet)) continue
-                        val draw = uploadPlanned(plan, checkNotNull(prepared[owner]), packet) ?: continue
-                        staged += draw
-                        uploads++
-                        if (failAfterPackets != null && uploads >= failAfterPackets) error("Injected staged-upload failure")
-                    }
-                },
-                { previous, next ->
-                    val old = previous.values.flatten()
-                    val visible = old.map { it.attached }
-                    val staged = next.values.flatten()
-                    try {
-                        for (draw in staged) attach(draw, true)
-                        for (draw in old) attach(draw, false)
-                    } catch (error: Throwable) {
-                        for (draw in staged) try { attach(draw, false) } catch (rollback: Throwable) { error.addSuppressed(rollback) }
-                        for ((i, draw) in old.withIndex()) try { attach(draw, visible[i]) } catch (rollback: Throwable) { error.addSuppressed(rollback) }
-                        throw error
-                    }
-                },
-            )
+                    },
+                    { previous, next ->
+                        val old = previous.values.flatten()
+                        val visible = old.map { it.attached }
+                        val staged = next.values.flatten()
+                        try {
+                            for (draw in staged) attach(draw, true)
+                            for (draw in old) attach(draw, false)
+                        } catch (error: Throwable) {
+                            for (draw in staged) try { attach(draw, false) } catch (rollback: Throwable) { error.addSuppressed(rollback) }
+                            for ((i, draw) in old.withIndex()) try { attach(draw, visible[i]) } catch (rollback: Throwable) { error.addSuppressed(rollback) }
+                            throw error
+                        }
+                    },
+                )
+            }
         } catch (error: Throwable) {
             for (a in preparedAtlas) a.close()
             refreshGeneratedRuntime()

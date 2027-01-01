@@ -193,7 +193,14 @@ internal class NativeWorldRootCompiler {
         val pack=resourceCompiler
         val contacts = recipe.intact.takeIf { cubeContacts }
         if(pack==null){originals.append(target,original?:compiler.compile(recipe,origin,cancelled),placement,state,weathering,lod,excluded,cancelled,cubeContacts=contacts,memberVoxels=recipe.intact);return}
-        val resource=pack.compile(recipe,origin,cancelled,excluded)
+        val resource=try{
+            pack.compile(recipe,origin,cancelled,excluded,cullOccludedCubes=cubeContacts)
+        } catch(error:IllegalArgumentException) {
+            val msg=error.message.orEmpty()
+            if(!msg.contains("budget",ignoreCase=true)&&!msg.contains("exceeds",ignoreCase=true))throw error
+            originals.append(target,original?:compiler.compile(recipe,origin,cancelled),placement,state,weathering,lod,excluded,cancelled,cubeContacts=contacts,memberVoxels=recipe.intact)
+            return
+        }
         // Static entity bodies still use their explicit renderer route. Model
         // replacement must not erase an overlay's metadata or duplicate a body.
         val reserved=excluded

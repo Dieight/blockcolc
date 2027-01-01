@@ -14,7 +14,7 @@ class WeatherCoordinates(val latitude:Double,val longitude:Double) {
 enum class WeatherFailure(val wire:String) {
     DIRECT_CONSENT_REQUIRED("direct_consent_required"),WEATHER_LOGIN_REQUIRED("weather_login_required"),WEATHER_TOKEN_UNAVAILABLE("weather_token_unavailable"),
     NOT_CONFIGURED("not_configured"),SIGNING_IDENTITY_UNAVAILABLE("signing_identity_unavailable"),
-    REQUEST_CANCELLED("request_cancelled"),NETWORK_UNAVAILABLE("network_unavailable"),REQUEST_TIMEOUT("request_timeout"),
+    REQUEST_CANCELLED("request_cancelled"),NETWORK_UNAVAILABLE("network_unavailable"),REQUEST_TIMEOUT("request_timeout"),TLS_UNAVAILABLE("tls_unavailable"),
     RESPONSE_TOO_LARGE("response_too_large"),UNSUPPORTED_RESPONSE_ENCODING("unsupported_response_encoding"),
     INVALID_RESPONSE("invalid_response"),REQUEST_FAILED("request_failed"),
     AUTHENTICATION_FAILED("authentication_failed"),SECURITY_RESTRICTION("security_restriction"),INVALID_HOST("invalid_host"),

@@ -10,7 +10,7 @@ import kotlin.math.*
 
 sealed interface NativeResourceModelResult{
     data class Fallback(val reason:String):NativeResourceModelResult
-    class Model internal constructor(parts:List<NativeResourceModelPart>):NativeResourceModelResult{
+    class Model internal constructor(parts:List<NativeResourceModelPart>,val opaqueFullCube:Boolean=false):NativeResourceModelResult{
         val parts:List<NativeResourceModelPart> = Collections.unmodifiableList(parts.toList())
     }
 }
@@ -48,7 +48,14 @@ object NativeResourceGeometry{
             for(row in rows){val key=row.mapped.entry.pageTextureIndex to row.tint;if(key !in slots&&slots.size==6)flush();slots+=key;group+=row}
             flush()
         }
-        checkpoint();return NativeResourceModelResult.Model(output)
+        val opaqueFullCube=output.isNotEmpty()&&output.all{it.alphaMode=="opaque"}&&mapped.elements.any{el->
+            val s=el.source
+            s.rotation==null&&
+                s.from.x<=0.001&&s.from.y<=0.001&&s.from.z<=0.001&&
+                s.to.x>=15.999&&s.to.y>=15.999&&s.to.z>=15.999&&
+                faces.all{f->el.faces[f.key]!=null}
+        }
+        checkpoint();return NativeResourceModelResult.Model(output,opaqueFullCube)
     }
     private fun hasArea(a:ResourceVector3,b:ResourceVector3,f:BlockFacing)=when(f){
         BlockFacing.DOWN,BlockFacing.UP->a.x!=b.x&&a.z!=b.z

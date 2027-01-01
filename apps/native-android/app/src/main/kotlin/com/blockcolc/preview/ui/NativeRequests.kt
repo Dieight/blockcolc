@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
+import com.blockcolc.presentation.errors.AppErrorCode
+import com.blockcolc.presentation.errors.AppErrorMapper
 import com.blockcolc.preview.WorkspaceUiState
 import java.util.UUID
 
@@ -58,8 +60,25 @@ import java.util.UUID
 
 @Composable internal fun NativeRequestError(reason:String?,message:String="保存失败，请重试。"){
     if(reason==null)return
+    val ui=LocalNativeUi.current
     val errorInk=MaterialTheme.colorScheme.readingSurface(LocalNativeGlassLightInk.current).error
-    Text(LocalNativeUi.current.text(nativeRequestErrorKey(reason,message)),color=errorInk,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+    val mapped=AppErrorMapper.fromDomainOrRequest(reason)
+    if(mapped!=null){
+        Text(
+            mapped.message(ui.language),
+            color=errorInk,
+            modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite},
+        )
+    }else{
+        Column(modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite},verticalArrangement=Arrangement.spacedBy(2.dp)){
+            Text(ui.text(message),color=errorInk)
+            Text(
+                "[${AppErrorCode.STORAGE_WRITE_FAILED.tag}]",
+                style=MaterialTheme.typography.labelSmall,
+                color=errorInk.copy(alpha=0.8f),
+            )
+        }
+    }
 }
 
 internal fun nativeRequestErrorKey(reason:String,fallback:String="保存失败，请重试。")=when(reason){

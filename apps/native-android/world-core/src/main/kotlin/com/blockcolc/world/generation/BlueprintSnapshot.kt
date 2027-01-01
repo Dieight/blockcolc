@@ -43,11 +43,20 @@ class BlueprintSnapshot private constructor(val id:String,val title:String,val b
             require(bounds.maxZ-bounds.minZ+1 in 1L..(if(decoration)12L else 96L))
             require(bounds.maxY-bounds.minY+1 in 1L..(if(decoration)16L else 256L))
             val raw=input.getJSONArray("voxels");require(raw.length() in 1..(if(decoration)2000 else 300000))
-            val occupied=HashSet<Triple<Long,Long,Long>>();val minimum=LongArray(3){Long.MAX_VALUE};val maximum=LongArray(3){Long.MIN_VALUE}
+            val spanX=(bounds.maxX-bounds.minX+1).toInt()
+            val spanY=(bounds.maxY-bounds.minY+1).toInt()
+            val spanZ=(bounds.maxZ-bounds.minZ+1).toInt()
+            val occupied=java.util.BitSet(spanX*spanY*spanZ)
+            val minimum=LongArray(3){Long.MAX_VALUE};val maximum=LongArray(3){Long.MIN_VALUE}
             val voxels=List(raw.length()){i->
                 val v=raw.getJSONObject(i);val x=integer(v,"x");val y=integer(v,"y");val z=integer(v,"z")
-                require(x in bounds.minX..bounds.maxX&&y in bounds.minY..bounds.maxY&&z in bounds.minZ..bounds.maxZ&&occupied.add(Triple(x,y,z))){"Duplicate or out-of-bounds blueprint voxel"}
-                for((axis,n)in listOf(x,y,z).withIndex()){minimum[axis]=minOf(minimum[axis],n);maximum[axis]=maxOf(maximum[axis],n)}
+                require(x in bounds.minX..bounds.maxX&&y in bounds.minY..bounds.maxY&&z in bounds.minZ..bounds.maxZ){"Duplicate or out-of-bounds blueprint voxel"}
+                val bitIndex=((x-bounds.minX).toInt()*spanY+(y-bounds.minY).toInt())*spanZ+(z-bounds.minZ).toInt()
+                require(!occupied.get(bitIndex)){"Duplicate or out-of-bounds blueprint voxel"}
+                occupied.set(bitIndex)
+                if(x<minimum[0])minimum[0]=x;if(x>maximum[0])maximum[0]=x
+                if(y<minimum[1])minimum[1]=y;if(y>maximum[1])maximum[1]=y
+                if(z<minimum[2])minimum[2]=z;if(z>maximum[2])maximum[2]=z
                 val material=text(v,"materialId");require(material in materials)
                 val order=integer(v,"buildOrder");require(order in 0..10000)
                 val source=optionalText(v,"sourceBlockId")
@@ -88,22 +97,45 @@ class BlueprintSnapshot private constructor(val id:String,val title:String,val b
                 RenderVoxel(x.toDouble(),y.toDouble(),z.toDouble(),material,order.toInt(),source,state,moved,pose,sign,campfire,emissive,level)
             }
             require(minimum.contentEquals(longArrayOf(bounds.minX,bounds.minY,bounds.minZ))&&maximum.contentEquals(longArrayOf(bounds.maxX,bounds.maxY,bounds.maxZ))){"Blueprint bounds must enclose the actual voxels exactly"}
-            // Serialize normalized cells once, without retaining a second
-            // complete JSONObject tree or a String per nested JSON value.
-            val boundsWire=canonicalJson(boxJson(bounds))
-            val cellsWire=buildString{
-                append('[');voxels.forEachIndexed{i,v->if(i>0)append(',');appendCanonical(this,voxelJson(v))};append(']')
-            }
-            val hasher=MessageDigest.getInstance("SHA-256")
-            hasher.update('['.code.toByte());hasher.update(boundsWire.toByteArray(Charsets.UTF_8));hasher.update(','.code.toByte())
-            hasher.update(cellsWire.toByteArray(Charsets.UTF_8));hasher.update(']'.code.toByte())
-            val digest=hasher.digest().joinToString(""){"%02x".format(it.toInt() and 255)}
-            val wire=buildString{
+            // Stream normalized cells in bounded chunks straight into SHA-256
+            // without allocating per-voxel JSONObjects or multi-tens-of-MiB
+            // intermediate Strings/ByteArrays. Small blueprints keep eager wire;
+            // large ones compute canonical lazily on demand.
+            val boundsWire=buildString{appendCanonicalBounds(this,bounds)}
+            val prefix=buildString{
                 append("{\"bounds\":");append(boundsWire);append(",\"id\":");SourceNumbers.appendQuoted(this,id)
                 append(",\"schemaVersion\":1,\"title\":");SourceNumbers.appendQuoted(this,title)
-                append(",\"voxels\":");append(cellsWire);append('}')
+                append(",\"voxels\":")
             }
-            return BlueprintSnapshot(id,title,bounds,voxels,wire,digest,wire.length)
+            val hasher=MessageDigest.getInstance("SHA-256")
+            hasher.update('['.code.toByte())
+            hasher.update(boundsWire.toByteArray(Charsets.UTF_8))
+            hasher.update(','.code.toByte())
+            val retainEager=voxels.size<=512
+            val eagerWire=if(retainEager)StringBuilder(prefix.length+voxels.size*96+4).append(prefix) else null
+            val chunk=StringBuilder(16384)
+            chunk.append('[')
+            var cellsLength=0L
+            fun flushChunk(){
+                if(chunk.isEmpty())return
+                val text=chunk.toString()
+                cellsLength+=text.length
+                hasher.update(text.toByteArray(Charsets.UTF_8))
+                eagerWire?.append(text)
+                chunk.setLength(0)
+            }
+            voxels.forEachIndexed{i,v->
+                if(i>0)chunk.append(',')
+                appendCanonicalVoxel(chunk,v)
+                if(chunk.length>=16384)flushChunk()
+            }
+            chunk.append(']')
+            flushChunk()
+            hasher.update(']'.code.toByte())
+            val digest=hasher.digest().joinToString(""){"%02x".format(it.toInt() and 255)}
+            val totalLength=(prefix.length+cellsLength+1L).toInt()
+            val wire=eagerWire?.append('}')?.toString()
+            return BlueprintSnapshot(id,title,bounds,voxels,wire,digest,totalLength)
         }
         /** Codec owns and checks all inputs before calling this boundary. */
         internal fun fromCachedRender(id:String,title:String,bounds:BlueprintBox,voxels:List<RenderVoxel>,geometrySha:String,canonicalLength:Int):BlueprintSnapshot {
@@ -112,9 +144,71 @@ class BlueprintSnapshot private constructor(val id:String,val title:String,val b
             return BlueprintSnapshot(id,title,bounds,voxels,null,geometrySha,canonicalLength)
         }
         private fun canonicalWire(id:String,title:String,bounds:BlueprintBox,voxels:List<RenderVoxel>):String=buildString{
-            append("{\"bounds\":");appendCanonical(this,boxJson(bounds));append(",\"id\":");SourceNumbers.appendQuoted(this,id)
+            append("{\"bounds\":");appendCanonicalBounds(this,bounds);append(",\"id\":");SourceNumbers.appendQuoted(this,id)
             append(",\"schemaVersion\":1,\"title\":");SourceNumbers.appendQuoted(this,title);append(",\"voxels\":[")
-            voxels.forEachIndexed{i,v->if(i>0)append(',');appendCanonical(this,voxelJson(v))};append("]}")
+            voxels.forEachIndexed{i,v->if(i>0)append(',');appendCanonicalVoxel(this,v)};append("]}")
+        }
+        private fun appendCanonicalBounds(out:StringBuilder,b:BlueprintBox){
+            out.append("{\"maxX\":");out.append(SourceNumbers.text(b.maxX.toDouble()))
+            out.append(",\"maxY\":");out.append(SourceNumbers.text(b.maxY.toDouble()))
+            out.append(",\"maxZ\":");out.append(SourceNumbers.text(b.maxZ.toDouble()))
+            out.append(",\"minX\":");out.append(SourceNumbers.text(b.minX.toDouble()))
+            out.append(",\"minY\":");out.append(SourceNumbers.text(b.minY.toDouble()))
+            out.append(",\"minZ\":");out.append(SourceNumbers.text(b.minZ.toDouble()));out.append('}')
+        }
+        private fun appendCanonicalStringMap(out:StringBuilder,map:Map<String,String>){
+            out.append('{')
+            val keys=map.keys.toList().sorted()
+            for(i in keys.indices){
+                if(i>0)out.append(',')
+                val k=keys[i]
+                SourceNumbers.appendQuoted(out,k);out.append(':');SourceNumbers.appendQuoted(out,map.getValue(k))
+            }
+            out.append('}')
+        }
+        private fun appendCanonicalSignFace(out:StringBuilder,f:SignFace){
+            out.append("{\"dyeColor\":");SourceNumbers.appendQuoted(out,f.dyeColor)
+            out.append(",\"glowing\":");out.append(f.glowing)
+            out.append(",\"lines\":[")
+            f.lines.forEachIndexed{i,line->if(i>0)out.append(',');SourceNumbers.appendQuoted(out,line)}
+            out.append("]}")
+        }
+        private fun appendCanonicalVoxel(out:StringBuilder,v:RenderVoxel){
+            // Keys strictly sorted in ASCII lexicographical order matching appendCanonical(voxelJson(v)).
+            out.append("{\"buildOrder\":");out.append(SourceNumbers.text(v.buildOrder.toDouble()))
+            v.campfire?.let{items->
+                out.append(",\"campfire\":{\"slots\":[")
+                items.forEachIndexed{i,item->
+                    if(i>0)out.append(',')
+                    out.append("{\"count\":");out.append(SourceNumbers.text(item.count.toDouble()))
+                    out.append(",\"itemId\":");SourceNumbers.appendQuoted(out,item.itemId)
+                    out.append(",\"slot\":");out.append(SourceNumbers.text(item.slot.toDouble()));out.append('}')
+                }
+                out.append("]}")
+            }
+            v.emissiveKind?.let{out.append(",\"emissiveKind\":");SourceNumbers.appendQuoted(out,it)}
+            v.emissiveLevel?.let{out.append(",\"emissiveLevel\":");out.append(SourceNumbers.text(it.toDouble()))}
+            out.append(",\"materialId\":");SourceNumbers.appendQuoted(out,v.materialId)
+            v.movingPistonMovedState?.let{m->
+                out.append(",\"movingPistonMovedState\":{\"blockId\":");SourceNumbers.appendQuoted(out,m.blockId)
+                m.properties?.let{out.append(",\"properties\":");appendCanonicalStringMap(out,it)}
+                out.append('}')
+            }
+            v.movingPistonPose?.let{p->
+                out.append(",\"movingPistonPose\":{\"extending\":");out.append(p.extending)
+                out.append(",\"facing\":");SourceNumbers.appendQuoted(out,p.facing.key)
+                out.append(",\"progress\":");out.append(SourceNumbers.text(p.progress))
+                out.append(",\"source\":");out.append(p.source);out.append('}')
+            }
+            v.sign?.let{s->
+                out.append(",\"sign\":{\"back\":");appendCanonicalSignFace(out,s.back)
+                out.append(",\"front\":");appendCanonicalSignFace(out,s.front);out.append('}')
+            }
+            v.sourceBlockId?.let{out.append(",\"sourceBlockId\":");SourceNumbers.appendQuoted(out,it)}
+            v.sourceBlockState?.let{out.append(",\"sourceBlockState\":");appendCanonicalStringMap(out,it)}
+            out.append(",\"x\":");out.append(SourceNumbers.text(v.x))
+            out.append(",\"y\":");out.append(SourceNumbers.text(v.y))
+            out.append(",\"z\":");out.append(SourceNumbers.text(v.z));out.append('}')
         }
         internal fun voxelJson(v:RenderVoxel):JSONObject{
             val value=JSONObject().put("x",v.x).put("y",v.y).put("z",v.z).put("materialId",v.materialId).put("buildOrder",v.buildOrder)

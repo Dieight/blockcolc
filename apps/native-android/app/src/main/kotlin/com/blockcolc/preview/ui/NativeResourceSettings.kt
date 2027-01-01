@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.blockcolc.presentation.errors.AppErrorMapper
 import com.blockcolc.preview.resources.NativeResourceLibraryView
 import com.blockcolc.world.resource.ResourceContentState
 import com.blockcolc.world.resource.NativeResourceArchive
@@ -57,14 +58,22 @@ import com.blockcolc.world.resource.ResourceArchiveLimits
             }
             }
         }
-        state.error?.let{code->Text(ui.text(when(code){
-            "RESOURCE_INPUT_TOO_LARGE","INPUT_TOO_LARGE"->"资源包超过当前格式的导入上限（普通 ZIP 32 MB，客户端 JAR 64 MB）。"
-            "RESOURCE_NO_USABLE_ASSETS"->"未找到可用的方块材质或模型。"
-            else->"无法读取或保存本机资源包，原件已保留。"
-        }),color=MaterialTheme.colorScheme.error,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
-            NativeAction(ui.text("重试"),onRetry,primary=false,enabled=!state.busy,icon="reset",pending=state.operation=="retry")}
-        state.worldError?.let{Text(ui.text("材质准备失败，可重试或选择原创。"),color=MaterialTheme.colorScheme.error,
-            modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite});NativeAction(ui.text("重试"),onRetry,primary=false,enabled=!state.busy,icon="reset",pending=state.operation=="retry")}
+        state.error?.let{code->
+            Text(
+                AppErrorMapper.fromResource(code,forWorld=false).message(ui.language),
+                color=MaterialTheme.colorScheme.error,
+                modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite},
+            )
+            NativeAction(ui.text("重试"),onRetry,primary=false,enabled=!state.busy,icon="reset",pending=state.operation=="retry")
+        }
+        state.worldError?.let{code->
+            Text(
+                AppErrorMapper.fromResource(code,forWorld=true).message(ui.language),
+                color=MaterialTheme.colorScheme.error,
+                modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite},
+            )
+            NativeAction(ui.text("重试"),onRetry,primary=false,enabled=!state.busy,icon="reset",pending=state.operation=="retry")
+        }
     }
     NativeSheet(metadata?.items?.find{it.id==deleting},{ui.text("删除这个资源包？")},{deleting=null},!state.busy){item->
         NativeText(item.name,NativeTextRole.BODY)

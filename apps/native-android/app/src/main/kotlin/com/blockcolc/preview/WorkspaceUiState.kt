@@ -9,7 +9,7 @@ data class ProjectRow(val id:String,val title:String,val kind:String,val status:
 data class NoteRow(val id:String,val text:String,val completed:Boolean)
 data class UiReceipt(val id:String,val saved:Boolean,val reason:String?=null)
 enum class BackupOperation { EXPORT, READ_IMPORT, RESTORE_IMPORT }
-enum class BackupImportIssue { INVALID, CHECKSUM, VERSION, READ, MEMORY, LIMIT, BUSY }
+enum class BackupImportIssue { INVALID, CHECKSUM, VERSION, FORMAT, READ, DISK_FULL, MEMORY, LIMIT, BUSY }
 
 /** Read-only application projection. Diagnostic tickets, fixture progress and
  * scheduler internals cannot accidentally become a feature page's state. */

@@ -32,7 +32,7 @@ object DomainEngine {
             state.updateActiveFocus(view,before)?.let{return@section DomainOutcome(true,it,mutation.events.map(StrictJson::render))}
         }
         when(type) {
-            "CreateProject", "CreateHabitProject", "SelectNextHabitBuilding", "DeleteMonument",
+            "CreateProject", "CreateHabitProject", "SelectNextHabitBuilding", "DeleteMonument", "DeleteActiveProject",
             "SwitchActiveProject", "CompleteFocus", "CompleteFocusEarly", "FinishExtendedRound", "CancelFocus",
             "ReportSubtaskProgress", "ReportMarathonFocus",
             "RecordFocusBackgrounded", "RecordFocusForegrounded", "ConfigureFocusIntegrity", "GrantFocusLifecycleExemption",
@@ -42,10 +42,14 @@ object DomainEngine {
             "ConfigureCalendar", "ConfigureBirthday", "ObserveBirthday",
             "ConfigureCountdown", "SettleCountdown", "RecordDiscovery",
             "ConfigureWorldEnvironment", "PlanVillage", "EnableDecay", "DisableDecay", "AssessDecay",
-            "RenameBuildingBlueprint" -> {
+            "RenameBuildingBlueprint", "ImportBuildingBlueprint", "DeleteBuildingBlueprint", "ImportDecorationBlueprint" -> {
                 var events = emptyList<String>()
                 val changesBlueprint = type == "CreateProject" || type == "CreateHabitProject" || type == "SelectNextHabitBuilding"
-                val result = state.editRetainingBlueprints(allowProjectBlueprintChange = changesBlueprint) { view ->
+                val changesResource = type == "ImportBuildingBlueprint" || type == "ImportDecorationBlueprint"
+                val result = state.editRetainingBlueprints(
+                    allowProjectBlueprintChange = changesBlueprint,
+                    allowBlueprintResourceChange = changesResource,
+                ) { view ->
                     val mutation = DomainMutation(view, StrictJson.copy(command) as JSONObject, DomainTime.format(nowMs))
                     check(TaskCommands.run(mutation) || FocusCommands.run(mutation) || PolicyCommands.run(mutation))
                     events = mutation.events.map(StrictJson::render)

@@ -223,12 +223,17 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
                         update{it.copy(lightingQuality=v)}
                     }
                 },!s.preferencesReadFailed&&selectedQuality==null)
-                qualityFailure?.let{Text(ui.text(it),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)}
+                qualityFailure?.let{Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)}
             }
             if(backdrop?.worldSettingFailed==true){
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                    Text(ui.text("世界暂未准备好"),Modifier.weight(1f),color=MaterialTheme.colorScheme.error)
-                    NativeIconAction(ui.text("重试"),"reset",backdrop.retryWorld)
+                Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        Text(ui.text("世界暂未准备好"),Modifier.weight(1f),color=MaterialTheme.colorScheme.error)
+                        NativeIconAction(ui.text("重试"),"reset",backdrop.retryWorld)
+                    }
+                    backdrop.worldErrorDetail?.let{detail->
+                        Text(detail.message(ui.language),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
             NativeSeparator()
@@ -469,6 +474,9 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
                 ){
                     Column(Modifier.widthIn(max=640.dp).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)){
                         if(s.preferencesReadFailed)Text(ui.text("本地设置读取失败，原文件已保留。"),color=MaterialTheme.colorScheme.error)
+                        s.message?.takeIf{it.contains("[ERR-STO-PREF]")||it.contains("[ERR-STO-ENOSPC]")||it.contains("[ERR-STO-OOM]")}?.let{
+                            Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+                        }
                         renderGroup(selectedGroup)
                     }
                 }
@@ -479,6 +487,9 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
             NativePageTitle(ui.text("设置"))
             NativeSettingsNavigation(jump)
             if(s.preferencesReadFailed)Text(ui.text("本地设置读取失败，原文件已保留。"),color=MaterialTheme.colorScheme.error)
+            s.message?.takeIf{it.contains("[ERR-STO-PREF]")||it.contains("[ERR-STO-ENOSPC]")||it.contains("[ERR-STO-OOM]")}?.let{
+                Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+            }
             for(groupId in SETTINGS_GROUP_IDS)renderGroup(groupId)
         }
     }
@@ -561,6 +572,17 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
             NativeSeparator()
             NativeInlineAction(ui.text("导入备份"),onImport,"import",ui.text("选择文件"),
                 enabled=!s.busy,pending=s.backupOperation==BackupOperation.READ_IMPORT)
+            s.message?.takeIf{
+                !it.contains("[ERR-")||it.contains("[ERR-STO-BK-")||it.contains("[ERR-STO-ENOSPC]")||it.contains("[ERR-STO-OOM]")
+            }?.let{feedback->
+                val isSuccess=!feedback.contains("[ERR-")
+                Text(
+                    feedback,
+                    color=if(isSuccess)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    style=MaterialTheme.typography.bodySmall,
+                    modifier=Modifier.padding(top=6.dp).semantics{liveRegion=LiveRegionMode.Polite},
+                )
+            }
         }
         NativeSeparator()
         for((kind,label) in listOf("operation" to "操作回滚","daily" to "每日合并备份")){
@@ -583,6 +605,6 @@ private val SETTINGS_GROUP_IDS = listOf("appearance", "world", "timing", "extras
     NativeSheet(selected,{ui.text("确认恢复")},{selected=null},!restore.busy){id->
         NativeSheetCallout(ui.text("恢复将替换当前记录，并保留操作回滚点。旧计划不会自动续轮。"),icon="import",danger=true)
         NativeAction(ui.text("确认恢复"),{restore.submit{runtime.restore(id,it)}},Modifier.fillMaxWidth(),pending=restore.busy,enabled=!s.busy,danger=true)
-        NativeRequestError(restore)
+        NativeRequestError(restore.error?.let{if(it=="SAVE_FAILED")"RESTORE_FAILED" else it})
     }
 }

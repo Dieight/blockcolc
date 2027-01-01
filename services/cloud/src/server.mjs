@@ -159,7 +159,7 @@ export function createCloudHandler(store,{onError=()=>{},weather=null,sandboxSyn
       else send(result??{ok:true});
     }catch(error){
       const known=error instanceof ApiError;if(!known)onError(error?.constructor?.name??'Error');
-      if(!res.headersSent){if(error?.status===429||error?.status===503)res.setHeader('Retry-After','5');send({error:known?error.code:'REQUEST_FAILED',...(known&&error.details?{details:error.details}:{})},known?error.status:400);}else res.destroy();
+      if(!res.headersSent){if(error?.status===429||error?.status===503)res.setHeader('Retry-After','5');send({error:known?error.code:'INTERNAL_ERROR',...(known&&error.details?{details:error.details}:{})},known?error.status:500);}else res.destroy();
     }finally{if(large)largeReads--;}
   };
   return handler;

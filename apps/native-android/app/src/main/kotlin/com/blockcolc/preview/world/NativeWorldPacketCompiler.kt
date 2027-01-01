@@ -66,8 +66,26 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
     private val owners=LinkedHashMap<String,Pair<OwnerKey,NativePacketSource>>()
     private fun placement(position:Position3,rotation:Double,offset:Position2)=NativeStructurePlacement(BlockPoint(position.x,position.y,position.z),rotation,offset)
     private val preparedResources=HashMap<String,NativeResourceStructure>()
+    private val resourceFallbackOwners=HashSet<String>()
+    private fun isResourceBudgetOverflow(error:IllegalArgumentException):Boolean {
+        val msg=error.message?:return false
+        return msg.contains("budget",ignoreCase=true)||msg.contains("exceeds",ignoreCase=true)
+    }
+    private fun isSceneBudgetOverflow(error:IllegalArgumentException):Boolean {
+        val msg=error.message?:return false
+        return msg=="Native instance budget"||msg=="Native geometry budget"||msg=="Native texture budget"||
+            msg=="Native scene payload budget"||msg=="Native scene packet budget"||msg=="Native owner packet budget"
+    }
     private fun entityRequest(owner:String,recipe:BuildingInputRecipe,geometry:OriginalStructure,cancelled:()->Boolean):NativeBlockEntityRequest {
-        val resource=resourceCompiler?.compile(recipe,geometry.origin,cancelled);if(resource!=null)preparedResources[owner]=resource
+        val resource=resourceCompiler?.let{pack->
+            try{pack.compile(recipe,geometry.origin,cancelled,cullOccludedCubes=compactGeometry)}
+            catch(error:IllegalArgumentException){
+                if(!isResourceBudgetOverflow(error))throw error
+                resourceFallbackOwners+=owner
+                null
+            }
+        }
+        if(resource!=null)preparedResources[owner]=resource
         val indices=geometry.blockEntityIndices()
         // The structure compiler already found metadata while routing blocks.
         // Restore original source order for world-wide admission, without
@@ -93,6 +111,7 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         // resource cache. Retiring it before the next root is important when
         // restoring originals while the old textured GPU world stays visible.
         preparedResources.clear()
+        resourceFallbackOwners.clear()
         if(resourceAssets!==options.resources){
             resourceCompiler?.clear();resourceAssets=options.resources
             resourceCompiler=options.resources?.let{NativeResourceStructureCompiler(it.stack,it.textures,it.palette,specials=it.specials)}
@@ -228,11 +247,18 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         }
         check(cancelled)
         val arrival=feedback?.arrival(animatedOwners)
-        val scene=NativeGeneratedScene(inputs,sample.lighting,sample.post.copy(worldColor=options.worldColor),camera,request.replacementGeneration,request.revision,sample.surface,sample.cloudColor,sample.sky,sample.fogProjection,
-            NativeStormWeather(sample.weather.thunderstorm,sample.weather.seed),stormContext,targets,pickIndex,animal?.first,arrival)
+        val scene=try{
+            NativeGeneratedScene(inputs,sample.lighting,sample.post.copy(worldColor=options.worldColor),camera,request.replacementGeneration,request.revision,sample.surface,sample.cloudColor,sample.sky,sample.fogProjection,
+                NativeStormWeather(sample.weather.thunderstorm,sample.weather.seed),stormContext,targets,pickIndex,animal?.first,arrival)
+        } catch(error:IllegalArgumentException) {
+            if(options.resources!=null&&isSceneBudgetOverflow(error)){
+                return prepare(request,world,options.copy(resources=null),batch)
+            }
+            throw error
+        }
         // Cache only the current result. Failed/cancelled packing cannot replace
         // the reusable inputs still supporting the visible generation.
-        check(cancelled);root=key to rootSource;owners.clear();owners.putAll(adopted);this.ground=world.cacheKey to ground;preparedResources.clear()
+        check(cancelled);root=key to rootSource;owners.clear();owners.putAll(adopted);this.ground=world.cacheKey to ground;preparedResources.clear();resourceFallbackOwners.clear()
         if(storeRoot&&diskKey!=null)cache?.write(diskKey,rootSource)
         return NativeWorldFrame(request,scene,sample,world.input.spatial.key,world.cacheKey,world.sceneryKey,pendingEntities,environmentContext,cloudContext,cloud,precipitationContext,rain,
             harbour,SettlementSoundField.from(world),if(options.retainSurfaces)world.surfaces else null)
@@ -544,12 +570,19 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         state:NativeSurfaceState,weathering:Double=0.0,excluded:Set<Int> = emptySet(),lod:SceneryLod?=null,origin:BlockPoint=original?.origin?:BlockPoint(0.0,0.0,0.0),cancelled:()->Boolean){
         val pack=resourceCompiler
         val cubeContacts = recipe.intact.takeIf { compactGeometry }
-        if(pack==null){
+        if(pack==null||owner in resourceFallbackOwners){
             originals.append(target,original?:compiler.compile(recipe,origin,cancelled),placement,state,weathering,lod,excluded,cancelled,
                 cubeContacts=cubeContacts,memberVoxels=recipe.intact)
             return
         }
-        val resource=preparedResources[owner]?.takeIf{it.recipeKey==recipe.key&&it.origin==origin}?:pack.compile(recipe,origin,cancelled,excluded)
+        val resource=preparedResources[owner]?.takeIf{it.recipeKey==recipe.key&&it.origin==origin}?:try{
+            pack.compile(recipe,origin,cancelled,excluded,cullOccludedCubes=compactGeometry)
+        } catch(error:IllegalArgumentException) {
+            if(!isResourceBudgetOverflow(error))throw error
+            originals.append(target,original?:compiler.compile(recipe,origin,cancelled),placement,state,weathering,lod,excluded,cancelled,
+                cubeContacts=cubeContacts,memberVoxels=recipe.intact)
+            return
+        }
         // Static entity bodies still use their explicit renderer route. Model
         // replacement must not erase an overlay's metadata or duplicate a body.
         val reserved=excluded
@@ -558,6 +591,6 @@ class NativeWorldPacketCompiler internal constructor(signRasterizer:NativeSignRa
         val fallback=compiler.compile(recipe,origin,cancelled,NativeSourceIndices.unionView(resource.acceptedMembers,excluded),resource.fluids?.plan?.acceptedFree.orEmpty(),resource.fluids?.plan?.acceptedWaterlogged.orEmpty())
         originals.append(target,fallback,placement,state,weathering,lod,cancelled=cancelled,cubeContacts=cubeContacts,memberVoxels=recipe.intact)
     }
-    fun clear(){constructionFeedback.reset();rootCompiler?.clear();rootCompiler=null;root=null;singlePlinth=null;singleGround=null;owners.clear();compiler.clear();preparedResources.clear();resourceCompiler?.clear();resourceCompiler=null;resourcePackets=null;resourceAssets=null;materials.clear();clouds.clear();precipitation.clear();sky.clear();lightning.clear();picking.clear();entities.clear();animals.clear();ground=null}
+    fun clear(){constructionFeedback.reset();rootCompiler?.clear();rootCompiler=null;root=null;singlePlinth=null;singleGround=null;owners.clear();compiler.clear();preparedResources.clear();resourceFallbackOwners.clear();resourceCompiler?.clear();resourceCompiler=null;resourcePackets=null;resourceAssets=null;materials.clear();clouds.clear();precipitation.clear();sky.clear();lightning.clear();picking.clear();entities.clear();animals.clear();ground=null}
     override fun close(){try{clear()}finally{preparation.close()}}
 }

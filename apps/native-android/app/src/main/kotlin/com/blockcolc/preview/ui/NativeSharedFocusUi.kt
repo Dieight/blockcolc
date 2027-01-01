@@ -75,7 +75,7 @@ private fun formatConflictMinutes(durationMs: Long, english: Boolean): String {
             colors.error,
         )
         view.sharedFocusEnabled && view.sharedFocusError != null -> Quadruple(
-            tr("专注状态待同步", "Focus sync pending"),
+            com.blockcolc.presentation.errors.AppErrorMapper.fromCloud(view.sharedFocusError).summary(LocalNativeUi.current.language),
             tr("重试", "Retry"),
             onRetry,
             colors.error,

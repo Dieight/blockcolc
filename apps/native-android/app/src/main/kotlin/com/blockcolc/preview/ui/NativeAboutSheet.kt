@@ -94,7 +94,7 @@ import kotlinx.coroutines.withContext
             val moving=status?.phase in setOf(UpdatePhase.DOWNLOADING,UpdatePhase.PAUSED)
             val problem=view.problem?:status?.problem
             val description=when{
-                problem!=null->ui.text(problemKey(problem))
+                problem!=null->com.blockcolc.presentation.errors.AppErrorMapper.fromUpdate(problem.name).message(ui.language)
                 view.checking->ui.text("正在检查更新")
                 release!=null&&status?.channel==UpdateChannel.PRIVATE->ui.text("公开版 {0} 已更新；私人版保留好友同步，不下载公开包。",release.version)
                 release!=null&&status?.channel==UpdateChannel.PREVIEW->ui.text("公开版 {0} 已更新；此预览应用只提示，不下载或安装正式包。",release.version)
@@ -148,18 +148,3 @@ import kotlinx.coroutines.withContext
 }
 
 private fun mib(value:Long)=String.format(java.util.Locale.ROOT,"%.1f",value/1048576.0)
-private fun problemKey(problem:UpdateProblem)=when(problem){
-    UpdateProblem.CHECK->"暂时无法检查更新，请确认网络后重试。"
-    UpdateProblem.DESCRIPTOR->"新版暂未提供可验证的安装包。"
-    UpdateProblem.CHANNEL->"此通道只提示公开更新。"
-    UpdateProblem.NOT_NEWER->"此更新版本不高于当前版本。"
-    UpdateProblem.STORAGE->"无法保存或读取下载记录，请重试。"
-    UpdateProblem.RECORD_INVALID->"下载记录已损坏。重置记录后可重新下载，不影响任务数据。"
-    UpdateProblem.TRANSFER->"下载未完成，请检查网络和存储后重试。"
-    UpdateProblem.INTEGRITY->"更新文件不完整或校验失败，请重新下载。"
-    UpdateProblem.IDENTITY->"更新包的应用、版本或通道不匹配。"
-    UpdateProblem.SIGNATURE->"更新包签名不匹配。"
-    UpdateProblem.PERMISSION->"请先允许方块钟安装此来源的应用。"
-    UpdateProblem.INSTALLER->"系统安装器暂不可用，请重试。"
-    UpdateProblem.CANCELLED->"更新检查已取消。"
-}

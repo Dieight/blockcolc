@@ -33,7 +33,9 @@ import androidx.lifecycle.LifecycleOwner
 import com.blockcolc.domain.SettlementPlan
 import com.blockcolc.presentation.RoomMount
 import com.blockcolc.presentation.RoomPresentation
+import com.blockcolc.presentation.errors.AppErrorCode
 import com.blockcolc.preview.PreviewRuntime
+import com.blockcolc.preview.resources.NativeResourceController
 import com.blockcolc.preview.resources.ResourceWorldSelection
 import com.blockcolc.preview.ui.LocalNativeBackdrop
 import com.blockcolc.preview.ui.LocalNativeUi
@@ -220,6 +222,7 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
         backdrop?.ready = owner.hasScene && !owner.loading && !owner.error && appearanceReady
         backdrop?.opening = owner.opening
         backdrop?.failed = owner.error
+        backdrop?.worldErrorDetail = owner.errorDetail
         backdrop?.preparingSettlement = owner.settlementChanging && !owner.error
         backdrop?.preparingQuality = owner.qualityChanging && !owner.error
         backdrop?.worldSettingFailed = owner.error && (owner.settlementChanging || owner.qualityChanging)
@@ -416,13 +419,55 @@ internal val LocalColdWorldCacheTag = staticCompositionLocalOf<String?> { null }
                 Modifier.fillMaxSize()
             }
             if (owner.error || owner.roomError) {
+                val activeError = if (owner.error) owner.errorDetail else owner.roomErrorDetail
+                val english = ui.language == "en"
+                val suggestPaper = owner.error && effectiveQuality != "paper" && activeError?.code in setOf(
+                    AppErrorCode.WORLD_OOM,
+                    AppErrorCode.WORLD_SCENE_BUDGET,
+                    AppErrorCode.WORLD_GPU_TIMEOUT,
+                    AppErrorCode.WORLD_GPU_INIT,
+                )
+                val suggestOriginalPack = owner.error && activeError?.code == AppErrorCode.WORLD_RESOURCE_PACK
                 Box(
                     bounds.background(MaterialTheme.colorScheme.background.copy(alpha = if (owner.hasScene && appearanceReady) .88f else 1f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(ui.text(if (owner.error) "世界暂未准备好" else "书房暂未准备好"))
-                        NativeAction(ui.text("重试"), if (owner.error) owner::retry else owner::retryRoom, primary = false, icon = "reset")
+                    Column(
+                        Modifier.widthIn(max = 320.dp).padding(horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(ui.text(if (owner.error) "世界暂未准备好" else "书房暂未准备好"), style = MaterialTheme.typography.titleMedium)
+                        activeError?.let { detail ->
+                            Text(
+                                detail.message(ui.language),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            NativeAction(ui.text("重试"), if (owner.error) owner::retry else owner::retryRoom, primary = false, icon = "reset")
+                            if (suggestPaper) {
+                                NativeAction(
+                                    if (english) "Use Paper quality" else "切为纸雕画质",
+                                    {
+                                        runtime.updatePreferences { it.copy(lightingQuality = "paper") }
+                                        owner.retry()
+                                    },
+                                    primary = true,
+                                )
+                            } else if (suggestOriginalPack) {
+                                NativeAction(
+                                    if (english) "Use built-in textures" else "切回原创材质",
+                                    {
+                                        NativeResourceController.get(context).original()
+                                        owner.retry()
+                                    },
+                                    primary = true,
+                                )
+                            }
+                        }
                     }
                 }
             } else {

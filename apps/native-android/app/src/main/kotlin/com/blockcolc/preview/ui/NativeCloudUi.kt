@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.blockcolc.preview.*
 import com.blockcolc.cloud.AccountPreferenceOutbox
 import com.blockcolc.cloud.CloudFailure
+import com.blockcolc.presentation.errors.AppErrorMapper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -70,13 +71,24 @@ import org.json.JSONObject
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).navigationBarsPadding()
         .padding(horizontal=16.dp).heightIn(min=68.dp),contentAlignment=Alignment.Center){
         val compact=maxWidth<(if(english)380.dp else 310.dp)||LocalDensity.current.fontScale>1.25f
-        Column(Modifier.fillMaxWidth()){
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(2.dp)){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 Row(Modifier.weight(1f).semantics{liveRegion=LiveRegionMode.Polite},verticalAlignment=Alignment.CenterVertically,
                     horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     if(!compact)NativeMotionGlyph("cloud",0,Modifier.size(20.dp),color.onError)
-                    Text(cloudText("云同步未完成","Cloud sync incomplete"),color=color.onError,
-                        style=MaterialTheme.typography.bodyLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f)){
+                        Text(cloudText("云同步未完成","Cloud sync incomplete"),color=color.onError,
+                            style=MaterialTheme.typography.bodyLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        view.error?.let{code->
+                            Text(
+                                AppErrorMapper.fromCloud(code).summary(LocalNativeUi.current.language),
+                                color=color.onError.copy(alpha=.9f),
+                                style=MaterialTheme.typography.labelSmall,
+                                maxLines=2,
+                                overflow=TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
                 CompositionLocalProvider(LocalContentColor provides color.onError){
                     FormalTextAction(retryLabel,if(compact)"" else "reset",controller::refresh,enabled=!view.busy,
@@ -113,43 +125,9 @@ import org.json.JSONObject
     NativeDisclosure(title,expanded=expanded,onExpandedChange={expanded=it},contentSpacing=0.dp,
         trailing=explanation?.let{hint->@Composable {NativeInfoAction(title,hint)}},content=content)
 }
-@Composable internal fun CloudError(code:String?){if(code==null)return
-    val english=LocalNativeUi.current.language=="en"
-    val message=when(code){
-        "LOGIN_FAILED"->if(english)"Username or password is incorrect."else"用户名或密码不正确。"
-        "PASSWORD_LENGTH"->if(english)"Use a password of 10–256 characters."else"密码需要 10–256 个字符。"
-        "CURRENT_PASSWORD_INVALID"->if(english)"The current password is incorrect."else"当前密码不正确。"
-        "PASSWORD_UNCHANGED"->if(english)"Choose a different password."else"请使用不同的新密码。"
-        "PASSWORD_MISMATCH"->if(english)"The new passwords do not match."else"两次输入的新密码不一致。"
-        "UNAUTHORIZED"->if(english)"Sign in again to continue."else"登录已失效，请重新登录。"
-        "USERNAME_FORMAT"->if(english)"Use 3–32 letters, numbers or underscores."else"用户名使用 3–32 位字母、数字或下划线。"
-        "USERNAME_TAKEN"->if(english)"This username is already taken."else"这个用户名已被使用。"
-        "SYNC_CONFLICT","PLAN_CONFLICT"->if(english)"Both devices changed the same record. Your local data is retained; choose which workspace to use."else"两台设备修改了同一条记录。本机内容已保留，请选择要使用的工作区。"
-        "DOMAIN_CONFLICT"->if(english)"Cloud workspace validation did not pass. Your local data is retained; try syncing again."else"云端工作区校验未通过，本机内容已保留；请刷新同步或稍后重试。"
-        "LOCAL_SANDBOX_CONFLICT"->if(english)"The cloud layout differs. This device kept your sandbox edits; export a local backup before changing the layout."else"云端布局不同。本机沙盒改动已保留，修改布局前请先导出本地备份。"
-        "CLOUD_SANDBOX_MODE_CHANGED"->if(english)"The cloud sync format just changed. Sync again to check the workspace."else"云同步格式刚刚更新，请重新同步核对工作区。"
-        "CLOUD_SANDBOX_NEWER"->if(english)"The cloud has newer sandbox data. Update Blockcolc before applying this workspace."else"云端包含新版沙盒数据，请更新方块钟后再应用这份工作区。"
-        "WORKSPACE_REPLACED"->if(english)"Cloud history was replaced. Choose before syncing this device."else"云端记录已被替换，请先选择本机的同步方式。"
-        "EXECUTION_CHANGED","EXECUTING_ELSEWHERE"->if(english)"Another device controls this plan. Refresh or take over."else"计划由另一台设备执行，请刷新或主动接管。"
-        "BACKUP_NOT_SYNCED"->if(english)"Local changes are still syncing. Try backing up again."else"本机改动正在同步，稍后再备份。"
-        "EXTERNAL_FOCUS_IN_PROGRESS"->if(english)"This account is focusing in another app."else"这个账号正在其他软件专注。"
-        "SHARED_FOCUS_REQUIRED"->if(english)"Update Blockcolc to sync this shared-focus account."else"该账户已开启多设备共用专注，请更新方块钟后继续同步。"
-        "SHARED_FOCUS_DISABLED"->if(english)"Shared focus is not enabled on this account."else"该账户未开启多设备共用专注。"
-        "PLAN_IN_PROGRESS"->if(english)"Finish or cancel the active focus plan first."else"请先结束当前进行中的专注计划，再调整此项设置。"
-        "PLAN_NOT_FOUND","PLAN_NOT_READY"->if(english)"Focus status changed on another device. Refreshing now."else"专注状态已在另一台设备更新。"
-        "ORIGIN_ONLY"->if(english)"Only the device that started this focus reports background checks."else"仅发起专注的设备记录后台离开次数。"
-        "OFFLINE_ROUND_ALREADY_ENDED"->if(english)"The offline round already ended; syncing its history now."else"离线专注轮次已结束，正在合并历史记录。"
-        "CLIENT_UPDATE_REQUIRED"->if(english)"Update Blockcolc to continue cloud sync."else"请更新方块钟后继续云同步。"
-        "EXTERNAL_FOCUS_OVERLAP"->if(english)"An offline record overlaps an accepted external session."else"有本机离线记录与已同步的第三方专注重叠。"
-        "FRIEND_NOT_FOUND"->if(english)"Friend not found or friends are disabled."else"没有找到好友，或对方未开启好友功能。"
-        "LOCAL_CHANGED"->if(english)"Local changes were kept; syncing will retry."else"本机新改动已保留，将重新同步。"
-        "REQUEST_TIMEOUT"->if(english)"The cloud request timed out. Sync again to check its result."else"云端请求超时，请重新同步核对结果。"
-        "TLS_UNAVAILABLE"->if(english)"Unable to verify the cloud connection. Check the device date and time."else"无法验证云端连接，请检查设备日期和时间。"
-        "CLOUD_EMPTY"->if(english)"The cloud workspace is empty. Your local records are kept."else"云端暂无记录，本机内容已保留。"
-        "CLOUD_DEVICE_MEMORY_LIMIT"->if(english)"This device ran out of memory while syncing."else"同步时设备可用内存不足。"
-        "CLOUD_ASSET_DIGEST","CLOUD_PACKAGE_DIGEST","CLOUD_RESPONSE_TOO_LARGE"->if(english)"The cloud data did not pass verification."else"云端数据未通过校验。"
-        else->if(english)"Sync is unavailable. Local focus and data remain usable; try again later."else"同步暂不可用，本地专注和记录仍可使用，请稍后重试。"
-    }
+@Composable internal fun CloudError(code:String?){
+    if(code==null)return
+    val message=AppErrorMapper.fromCloud(code).message(LocalNativeUi.current.language)
     Text(message,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
 }
 
@@ -614,7 +592,14 @@ private fun NativeIntegrations(controller: NativeCloudController, account: Strin
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                problem = (error as? CloudFailure)?.code ?: "NETWORK_UNAVAILABLE"
+                val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
+                problem = causes.filterIsInstance<CloudFailure>().firstOrNull()?.code ?: when {
+                    causes.any { it is javax.net.ssl.SSLException } -> "TLS_UNAVAILABLE"
+                    causes.any { it is java.net.SocketTimeoutException } -> "REQUEST_TIMEOUT"
+                    else -> "NETWORK_UNAVAILABLE"
+                }
+            } catch (_: OutOfMemoryError) {
+                problem = "CLOUD_DEVICE_MEMORY_LIMIT"
             } finally {
                 pending = null
             }

@@ -185,18 +185,17 @@ internal val LocalDesignAccount=staticCompositionLocalOf<DesignAccount?>{null}
         var problem by remember{mutableStateOf(false)}
         var loading by remember{mutableStateOf(false)}
         var retry by remember{mutableIntStateOf(0)}
-        fun showFailure(e:Exception) {
+        fun showFailure(e:Throwable) {
             if(e is CancellationException)throw e
             problem=true
-            message=when((e as? CloudFailure)?.code){
-                "SUBMISSION_PERMISSION"->"请确认作品授权"
-                "SUBMISSION_QUOTA"->"最多同时待审 4 份，每天投稿 8 次。"
-                "REQUEST_TOO_LARGE","SUBMISSION_TOO_LARGE"->"图纸超过 6 万方块或 8 MiB。"
-                "INVALID_BLUEPRINT","SUBMISSION_TITLE"->"图纸无效，或名称超过 80 个字符。"
-                "SUBMISSION_NOT_PENDING"->"稿件状态已更新，请刷新。"
-                "UNAUTHORIZED"->"请重新登录"
-                else->"请求失败，请重试。"
+            val causes=generateSequence(e){it.cause}.take(8).toList()
+            val code=causes.filterIsInstance<CloudFailure>().firstOrNull()?.code?:when{
+                causes.any{it is OutOfMemoryError}->"CLOUD_DEVICE_MEMORY_LIMIT"
+                causes.any{it is javax.net.ssl.SSLException}->"TLS_UNAVAILABLE"
+                causes.any{it is java.net.SocketTimeoutException}->"REQUEST_TIMEOUT"
+                else->"NETWORK_UNAVAILABLE"
             }
+            message=com.blockcolc.presentation.errors.AppErrorMapper.fromCloud(code).message(ui.language)
         }
         LaunchedEffect(retry,account){
             loading=true
@@ -244,7 +243,7 @@ internal val LocalDesignAccount=staticCompositionLocalOf<DesignAccount?>{null}
             NativeText(ui.text("我的投稿"),NativeTextRole.SECTION,Modifier.weight(1f))
             FormalTextAction(ui.text("刷新"),"reset",{message="";retry++},pending=loading,enabled=!loading&&!sending)
         }
-        if(message.isNotEmpty())NativeText(ui.text(message),NativeTextRole.BODY,
+        if(message.isNotEmpty())NativeText(if(problem)message else ui.text(message),NativeTextRole.BODY,
             color=if(problem)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
         if(!loading&&receipts.isEmpty()&&!problem&&originals.isNotEmpty())
             NativeEmptyStatePlate(NativeEmptyMotif.NOTE_SHEET,ui.text("还没有投稿"),compact=true)

@@ -275,6 +275,13 @@ internal class NativePickOwner private constructor(val identity:Long,val id:Stri
         PickTree(instances.map{it.box}.toTypedArray(),cancelled),{i,ray,before->instances[i].hit(ray,before)})
     fun hit(ray:NativePickRay,limit:Double)=tree.visit(ray,limit){i,before->hitInstance(i,ray,before)}
     companion object {
+        fun coarseBox(identity:Long,id:String,box:PickBox,cancelled:()->Boolean):NativePickOwner {
+            val boxes=arrayOf(box)
+            return NativePickOwner(identity,id,PickTree(boxes,cancelled)){_,ray,before->
+                val distance=box.near(ray,before)
+                if(distance<before)distance else before
+            }
+        }
         fun packed(identity:Long,id:String,data:ByteBuffer,geometries:Array<PickGeometry?>,indices:IntArray?,count:Int,cancelled:()->Boolean):NativePickOwner {
             fun row(index:Int)=(indices?.get(index)?:index)*PICK_INSTANCE_BYTES
             val bounds=object:PickBounds {
@@ -311,7 +318,7 @@ class NativeWorldPickIndex internal constructor(owners:List<NativePickOwner>,val
 /** Generation-thread cache, pruned to the current owners after a complete
  * prepare. Cancellation leaves the prior index available to the visible GPU. */
 class NativeWorldPickCompiler {
-    private class Owner(val identity:Long,val occlusion:Boolean,val target:NativePickOwner?,val opaque:NativePickOwner?)
+    private class Owner(val identity:Long,val occlusion:Boolean,val coarse:Boolean,val target:NativePickOwner?,val opaque:NativePickOwner?)
     private data class PacketPlan(val packet:DrawPacket,val side:Int,val opaque:Boolean)
     private data class PickMaterial(val side:Int,val opaque:Boolean)
     private class OwnerPlan(val source:NativePacketSource,val selectable:Boolean,val packets:List<PacketPlan>){
@@ -322,6 +329,17 @@ class NativeWorldPickCompiler {
             (if(selectable)PickTree.storageBytes(count)else 0)+
             (if(opaqueCount>0&&(!selectable||opaqueCount!=count))PickTree.storageBytes(opaqueCount)else 0)+
             (if(subset)opaqueCount*4L else 0)
+        fun mergedBounds():PickBox? {
+            if(packets.isEmpty())return null
+            var minX=Double.POSITIVE_INFINITY;var minY=Double.POSITIVE_INFINITY;var minZ=Double.POSITIVE_INFINITY
+            var maxX=Double.NEGATIVE_INFINITY;var maxY=Double.NEGATIVE_INFINITY;var maxZ=Double.NEGATIVE_INFINITY
+            for(p in packets){
+                val b=p.packet.bounds
+                minX=min(minX,b.min.x.toDouble());minY=min(minY,b.min.y.toDouble());minZ=min(minZ,b.min.z.toDouble())
+                maxX=max(maxX,b.max.x.toDouble());maxY=max(maxY,b.max.y.toDouble());maxZ=max(maxZ,b.max.z.toDouble())
+            }
+            return if(minX<=maxX&&minY<=maxY&&minZ<=maxZ)PickBox(doubleArrayOf(minX,minY,minZ),doubleArrayOf(maxX,maxY,maxZ)) else null
+        }
     }
     private var owners=emptyMap<String,Owner>()
     private var geometries=emptyMap<String,PickGeometry>()
@@ -344,7 +362,7 @@ class NativeWorldPickCompiler {
         if(previousOcclusion==withOcclusion&&previousSources==identities){
             checkpoint(cancelled);return checkNotNull(previousIndex)
         }
-        val plans=selected.map{source->
+        val allPlans=selected.map{source->
             val selectable=target(source);val world=source.world
             // Many spatial/LOD draws share the same material. Decode its
             // immutable metadata once per owner, not once per draw packet.
@@ -360,25 +378,67 @@ class NativeWorldPickCompiler {
             }.orEmpty()
             OwnerPlan(source,selectable,packets)
         }
-        var bytes=0L;val geometryKeys=hashSetOf<String>()
-        for(plan in plans){checkpoint(cancelled);val source=plan.source;val w=source.world
-            if(w!=null)for(id in plan.packets.map{it.packet.geometry}.distinct()){
-                val g=w.geometries[id];if(geometryKeys.add(source.geometryKeys[id]))bytes+=PickGeometry.estimatedBytes(g)
+        val maxBudget=128L*1024*1024
+        fun estimate(active:List<OwnerPlan>,coarse:Set<String>):Long {
+            var total=0L;val geometryKeys=hashSetOf<String>()
+            for(plan in active){
+                checkpoint(cancelled)
+                if(plan.source.owner in coarse){total+=256L;continue}
+                val source=plan.source;val w=source.world
+                if(w!=null)for(id in plan.packets.map{it.packet.geometry}.distinct()){
+                    val g=w.geometries[id];if(geometryKeys.add(source.geometryKeys[id]))total+=PickGeometry.estimatedBytes(g)
+                }
+                total+=plan.bytes()
             }
-            bytes+=plan.bytes()
+            return total
         }
-        require(bytes<=128L*1024*1024){"World picking budget exceeded: $bytes bytes"}
+        var plans=allPlans
+        val coarseOwners=hashSetOf<String>()
+        var bytes=estimate(plans,coarseOwners)
+        // Large archives with dense terrain/buildings can exceed the 128 MiB
+        // exact-triangle picking cap. Gracefully degrade non-selectable world
+        // occlusion first, then heavy selectable owners to bounding boxes so
+        // world loading never crashes and building selection stays responsive.
+        if(bytes>maxBudget&&withOcclusion){
+            val selectableOnly=allPlans.filter{it.selectable}
+            if(selectableOnly.size<allPlans.size){
+                plans=selectableOnly
+                bytes=estimate(plans,coarseOwners)
+            }
+        }
+        if(bytes>maxBudget){
+            val heaviest=plans.filter{it.selectable&&it.count>0}.sortedByDescending{it.bytes()}
+            for(plan in heaviest){
+                if(bytes<=maxBudget)break
+                coarseOwners.add(plan.source.owner)
+                bytes=estimate(plans,coarseOwners)
+            }
+        }
+        require(bytes<=maxBudget){"World picking budget exceeded: $bytes bytes"}
         val nextGeometry=linkedMapOf<String,PickGeometry>();val nextOwners=linkedMapOf<String,Owner>()
         for(plan in plans){checkpoint(cancelled);val source=plan.source
+            val isCoarse=source.owner in coarseOwners
+            val id=if(source.owner.startsWith("building:"))source.owner.removePrefix("building:")else source.owner
+            if(isCoarse){
+                nextOwners[source.owner]=owners[source.owner]?.takeIf{it.identity==source.uploadIdentity&&it.occlusion==withOcclusion&&it.coarse}?:run {
+                    val box=plan.mergedBounds()
+                    val coarseTarget=if(plan.selectable){
+                        if(box!=null)NativePickOwner.coarseBox(source.uploadIdentity,id,box,cancelled)
+                        else NativePickOwner(source.uploadIdentity,id,emptyList(),cancelled)
+                    } else null
+                    val coarseOpaque=if(withOcclusion&&plan.opaqueCount>0)coarseTarget else null
+                    Owner(source.uploadIdentity,withOcclusion,coarse=true,coarseTarget,coarseOpaque)
+                }
+                continue
+            }
             val world=source.world
             val localGeometry=arrayOfNulls<PickGeometry>(world?.geometries?.size?:0)
-            if(world!=null)for(id in plan.packets.map{it.packet.geometry}.distinct()){
-                val g=world.geometries[id];val key=source.geometryKeys[id]
-                localGeometry[id]=nextGeometry.getOrPut(key){geometries[key]?:PickGeometry(world,g,cancelled)}
+            if(world!=null)for(idIndex in plan.packets.map{it.packet.geometry}.distinct()){
+                val g=world.geometries[idIndex];val key=source.geometryKeys[idIndex]
+                localGeometry[idIndex]=nextGeometry.getOrPut(key){geometries[key]?:PickGeometry(world,g,cancelled)}
             }
-            nextOwners[source.owner]=owners[source.owner]?.takeIf{it.identity==source.uploadIdentity&&it.occlusion==withOcclusion}?:run {
-                val id=if(source.owner.startsWith("building:"))source.owner.removePrefix("building:")else source.owner
-                if(plan.count==0)Owner(source.uploadIdentity,withOcclusion,
+            nextOwners[source.owner]=owners[source.owner]?.takeIf{it.identity==source.uploadIdentity&&it.occlusion==withOcclusion&&!it.coarse}?:run {
+                if(plan.count==0)Owner(source.uploadIdentity,withOcclusion,coarse=false,
                     if(plan.selectable)NativePickOwner(source.uploadIdentity,id,emptyList(),cancelled)else null,null)
                 else {
                     val data=NativePacketBuffers.allocate(plan.count*PICK_INSTANCE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
@@ -395,7 +455,7 @@ class NativeWorldPickCompiler {
                     val targets=if(plan.selectable)NativePickOwner.packed(source.uploadIdentity,id,packed,localGeometry,null,at,cancelled)else null
                     val opaque=if(blocked==0)null else if(blocked==at&&targets!=null)targets
                         else NativePickOwner.packed(source.uploadIdentity,id,packed,localGeometry,opaqueRows,blocked,cancelled)
-                    Owner(source.uploadIdentity,withOcclusion,targets,opaque)
+                    Owner(source.uploadIdentity,withOcclusion,coarse=false,targets,opaque)
                 }
             }
         }

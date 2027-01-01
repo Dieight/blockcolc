@@ -113,6 +113,7 @@ class DomainDocument private constructor(private val wire:CanonicalWire, private
     internal fun editRetainingBlueprints(
         allowNewDecorations: Boolean = false,
         allowProjectBlueprintChange: Boolean = false,
+        allowBlueprintResourceChange: Boolean = false,
         edit: (JSONObject) -> Unit,
     ): DomainDocument? {
         if (snapshot != null || blueprintSlices.isEmpty()) return null
@@ -137,8 +138,10 @@ class DomainDocument private constructor(private val wire:CanonicalWire, private
         for ((owner, field, row) in attachments(draft)) {
             if (allowNewDecorations && owner.first == "decorationBlueprintResources" && owner !in original) continue
             val projected = row.getJSONObject(field)
-            // Newly selected bodies (including a cycle completed by banked rounds)
-            // are real inputs. They must pass full validation, never a header proof.
+            // Newly selected or imported bodies are real inputs and must pass
+            // full validation, never a header proof.
+            if (allowBlueprintResourceChange && projected.has("voxels") &&
+                (owner.first == "buildingBlueprintResources" || owner.first == "decorationBlueprintResources")) continue
             if (allowProjectBlueprintChange && projected.has("voxels") &&
                 (owner.first == "projects" || owner.first == "habitBuildings" && owner !in original)) continue
             val source = when {

@@ -17,6 +17,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
+import com.blockcolc.presentation.errors.AppError
+import com.blockcolc.presentation.errors.AppErrorCode
+import com.blockcolc.presentation.errors.AppErrorMapper
 import com.blockcolc.preview.resources.*
 import com.blockcolc.preview.ui.*
 import com.blockcolc.preview.world.AndroidSignRasterizer
@@ -51,7 +54,18 @@ import java.util.concurrent.*
             if(owner.loading||owner.failed)Column(
                 Modifier.align(Alignment.Center).background(MaterialTheme.colorScheme.surface).padding(16.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
-                if(owner.failed){Text(ui.text("蓝图预览暂不可用"));NativeAction(ui.text("重试"),owner::retry,primary=false,icon="reset")}
+                if(owner.failed){
+                    Text(ui.text("蓝图预览暂不可用"))
+                    owner.errorDetail?.let { detail ->
+                        Text(
+                            detail.message(ui.language),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
+                    NativeAction(ui.text("重试"),owner::retry,primary=false,icon="reset")
+                }
                 else {NativeBusy();Text(ui.text("正在准备建筑预览"),style=MaterialTheme.typography.bodySmall)}
             }
             if(!owner.loading&&!owner.failed)NativeIconAction(ui.text("重置预览视角"),"reset",owner::reset,modifier=Modifier.align(Alignment.TopEnd))
@@ -76,14 +90,15 @@ internal class NativeBlueprintPreviewOwner(private val context:Context,private v
     var scene by mutableStateOf<NativeGeneratedScene?>(null);private set
     var version by mutableLongStateOf(0);private set
     var loading by mutableStateOf(true);private set
-    var failed by mutableStateOf(false);private set
+    var errorDetail by mutableStateOf<AppError?>(null);private set
+    val failed: Boolean get() = errorDetail != null
     fun foreground(value:Boolean){if(closed)return;active=value;if(value){view?.resume();if(scene==null&&future==null)prepare()}else view?.pause()}
     fun resize(w:Int,h:Int){if(w==width&&h==height)return;width=w;height=h;if(w>0&&h>0&&active)prepare()}
     fun retry(){if(closed)return;prepare()}
     private fun prepare(){
         if(closed||!active||width<=0||height<=0||selection==null)return
         require(!source.locked){"Locked rewards cannot resolve geometry"}
-        val token=++epoch;future?.cancel(true);view?.close();view=null;scene=null;loading=true;failed=false
+        val token=++epoch;future?.cancel(true);view?.close();view=null;scene=null;loading=true;errorDetail=null
         val aspect=width.toDouble()/height
         future=worker.submit{
             val cancelled={closed||epoch!=token||Thread.currentThread().isInterrupted}
@@ -100,15 +115,22 @@ internal class NativeBlueprintPreviewOwner(private val context:Context,private v
                 if(cancelled())throw CancellationException()
                 main.post{if(!closed&&epoch==token){scene=prepared;version++;future=null}}
             }catch(_:CancellationException){/* stale CPU results never enter a view */}
-            catch(_:Exception){main.post{if(!closed&&epoch==token){future=null;loading=false;failed=true}}}
+            catch(e:Exception){
+                val mapped=AppErrorMapper.fromWorldFailure(throwable=e).let{if(it.code==AppErrorCode.WORLD_UNKNOWN)AppError(AppErrorCode.WORLD_PREVIEW_FAILED)else it}
+                main.post{if(!closed&&epoch==token){future=null;loading=false;errorDetail=mapped}}
+            }
+            catch(_:OutOfMemoryError){main.post{if(!closed&&epoch==token){future=null;loading=false;errorDetail=AppError(AppErrorCode.WORLD_OOM)}}}
             finally{lease?.close();lease=null}
         }
     }
     fun createView(context:Context,prepared:NativeGeneratedScene):NativeWorldView {
         check(!closed&&scene===prepared&&view==null);val token=epoch
         val next=NativeWorldView.preview(context,prepared,reduceMotion,onFrame={_,_,identity->
-            main.post{if(!closed&&epoch==token&&prepared.presentationIdentity==identity){loading=false;failed=false}}
-        },status={status->if(status.startsWith("ERROR:")||status=="NATIVE_UPDATE_ERROR")main.post{if(!closed&&epoch==token){loading=false;failed=true}}})
+            main.post{if(!closed&&epoch==token&&prepared.presentationIdentity==identity){loading=false;errorDetail=null}}
+        },status={status->if(status.startsWith("ERROR:")||status=="NATIVE_UPDATE_ERROR"){
+            val mapped=AppErrorMapper.fromWorldFailure(gpuFailureCode=view?.lastFailureCode,status=status)
+            main.post{if(!closed&&epoch==token){loading=false;errorDetail=mapped}}
+        }})
         view=next;if(active)next.resume()else next.pause();return next
     }
     fun reset(){view?.navigate(null,true)}
@@ -174,6 +196,14 @@ internal class NativeBlueprintPreviewOwner(private val context:Context,private v
             ) {
                 if (owner.failed) {
                     Text(ui.text("演示预览暂不可用"))
+                    owner.errorDetail?.let { detail ->
+                        Text(
+                            detail.message(ui.language),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
                     NativeAction(ui.text("重试"), owner::retry, primary = false, icon = "reset")
                 } else {
                     NativeBusy()
@@ -210,7 +240,8 @@ private class NativeProgressivePreviewOwner(
     var initialScene by mutableStateOf<NativeGeneratedScene?>(null); private set
     var viewVersion by mutableLongStateOf(0); private set
     var loading by mutableStateOf(true); private set
-    var failed by mutableStateOf(false); private set
+    var errorDetail by mutableStateOf<AppError?>(null); private set
+    val failed: Boolean get() = errorDetail != null
 
     fun foreground(value: Boolean) {
         if (closed) return
@@ -253,7 +284,7 @@ private class NativeProgressivePreviewOwner(
         future?.cancel(true)
         if (rebuildView) {
             viewEpoch++
-            view?.close(); view = null; initialScene = null; loading = true; failed = false
+            view?.close(); view = null; initialScene = null; loading = true; errorDetail = null
         }
         val aspect = width.toDouble() / height
         future = worker.submit {
@@ -296,10 +327,19 @@ private class NativeProgressivePreviewOwner(
                     }
                 }
             } catch (_: CancellationException) {
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                val mapped = AppErrorMapper.fromWorldFailure(throwable = e).let {
+                    if (it.code == AppErrorCode.WORLD_UNKNOWN) AppError(AppErrorCode.WORLD_PREVIEW_FAILED) else it
+                }
                 main.post {
                     if (!closed && epoch == token) {
-                        future = null; loading = false; failed = true
+                        future = null; loading = false; errorDetail = mapped
+                    }
+                }
+            } catch (_: OutOfMemoryError) {
+                main.post {
+                    if (!closed && epoch == token) {
+                        future = null; loading = false; errorDetail = AppError(AppErrorCode.WORLD_OOM)
                     }
                 }
             }
@@ -316,13 +356,14 @@ private class NativeProgressivePreviewOwner(
             onFrame = { _, _, identity ->
                 main.post {
                     if (!closed && viewEpoch == vToken && (prepared.presentationIdentity == identity || !loading)) {
-                        loading = false; failed = false
+                        loading = false; errorDetail = null
                     }
                 }
             },
             status = { status ->
                 if (status.startsWith("ERROR:") || status == "NATIVE_UPDATE_ERROR") {
-                    main.post { if (!closed && viewEpoch == vToken) { loading = false; failed = true } }
+                    val mapped = AppErrorMapper.fromWorldFailure(gpuFailureCode = view?.lastFailureCode, status = status)
+                    main.post { if (!closed && viewEpoch == vToken) { loading = false; errorDetail = mapped } }
                 }
             },
         )

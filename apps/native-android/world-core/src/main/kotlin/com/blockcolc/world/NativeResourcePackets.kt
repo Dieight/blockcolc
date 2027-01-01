@@ -7,6 +7,7 @@ import java.nio.IntBuffer
 import java.security.MessageDigest
 import java.util.Collections
 import java.util.concurrent.CancellationException
+import kotlin.math.abs
 
 class NativeResourceDrawBatch internal constructor(val part:NativeResourceModelPart,val emission:EffectiveEmission,val response:OriginalResponse,
     private val members:IntArray,private val transforms:FloatBuffer,private val ao:FloatArray,private val face:IntArray){
@@ -62,9 +63,52 @@ class NativeResourceStructureCompiler(private val stack:ResourcePackStack,val te
         while(retainedBytes>assetBudget&&models.isNotEmpty()){val iterator=models.entries.iterator();retainedBytes-=iterator.next().value.bytes;iterator.remove()}
         while(retainedBytes>assetBudget&&shapes.isNotEmpty()){val iterator=shapes.entries.iterator();retainedBytes-=iterator.next().value.second;iterator.remove()}
     }
-    fun compile(recipe:BuildingInputRecipe,origin:BlockPoint=BlockPoint(0.0,0.0,0.0),cancelled:()->Boolean={false},reservedMembers:Set<Int> = emptySet()):NativeResourceStructure{
+    fun compile(recipe:BuildingInputRecipe,origin:BlockPoint=BlockPoint(0.0,0.0,0.0),cancelled:()->Boolean={false},reservedMembers:Set<Int> = emptySet(),cullOccludedCubes:Boolean=false):NativeResourceStructure{
         checkpoint(cancelled);val groups=LinkedHashMap<PartKey,Group>();val accepted=NativeSourceIndexSet.Builder(recipe.intact.size);val fallbacks=LinkedHashMap<Int,String>()
         require(reservedMembers.all{it in recipe.intact.indices})
+        val voxelCount=recipe.intact.size
+        val useOcclusionCulling=cullOccludedCubes&&voxelCount>=64
+        val resolvedAssets=if(useOcclusionCulling)arrayOfNulls<Asset>(voxelCount)else null
+        val opaqueVoxels=if(useOcclusionCulling)ArrayList<RenderVoxel>()else null
+        fun resolveAsset(v:RenderVoxel,id:String):Asset{
+            val properties=v.sourceBlockState.orEmpty()
+            val position=if(weighted(id))ResourceBlockPosition(v.x,v.y,v.z)else null
+            val query=Query(id,properties,if(position==null)null else resolver.geometryChoiceKey(id,properties,position,cancelled))
+            return models[query]?:run{
+                val mapped=NativeResourceAtlasMapping.geometry(resolver.geometry(id,properties,position,cancelled),textures.atlas)
+                val decoded=NativeResourceGeometry.compile(id,properties,mapped,textures.atlas,palette,cancelled)
+                val keys=if(decoded is NativeResourceModelResult.Model)decoded.parts.map(::identity)else emptyList()
+                // Position-weighted variants often resolve to the same few meshes.
+                // Cache each query's result, but retain one copy of its geometry.
+                val model=if(decoded is NativeResourceModelResult.Model)NativeResourceModelResult.Model(decoded.parts.mapIndexed{partIdx,part->
+                    val shape=keys[partIdx]
+                    val canonical=shapes[shape]?.first?:part.also{
+                        val size=it.geometry.byteSize+256
+                        if(size<=assetBudget){shapes[shape]=it to size;retainedBytes+=size;evict()}
+                    }
+                    if(canonical===part)part else NativeResourceModelPart(part.page,part.alphaMode,canonical.geometry,part.resources)
+                },decoded.opaqueFullCube)else decoded
+                val size=256L+query.id.length*2+query.state.entries.sumOf{(it.key.length+it.value.length)*2L}+
+                    if(model is NativeResourceModelResult.Model)model.parts.sumOf{it.geometry.byteSize+256}else 64
+                // A lookup can borrow the voxel's map. Only a new key needs
+                // to snapshot it; Map equality already ignores field order.
+                Asset(model,keys,size).also{if(size<=assetBudget){models[query.copy(state=properties.toMap())]=it;retainedBytes+=size;evict()}}
+            }
+        }
+        if(useOcclusionCulling&&resolvedAssets!=null&&opaqueVoxels!=null){
+            for((index,v)in recipe.intact.withIndex()){
+                if(index%64==0)checkpoint(cancelled)
+                val id=v.sourceBlockId
+                if(index in reservedMembers||OriginalBlockVisibility.invisible(v)||id==null||styles.fluid(id)!=null)continue
+                val asset=resolveAsset(v,id)
+                resolvedAssets[index]=asset
+                val model=asset.result as? NativeResourceModelResult.Model
+                if(model!=null&&model.opaqueFullCube&&maxOf(abs(v.x),abs(v.y),abs(v.z))<=1e12){
+                    opaqueVoxels+=v
+                }
+            }
+        }
+        val opaqueOccupied=if(opaqueVoxels!=null&&opaqueVoxels.size>=7)VoxelCoordinateIndex(opaqueVoxels,cancelled=cancelled) else null
         var bytes=0L;val specialDraws=ArrayList<NativeResourceSpecialDraw>();val specialShapes=HashSet<NativeResourceSpecialModels.Part>();val specialTextures=HashSet<NativePixelTexture>()
         for((index,v)in recipe.intact.withIndex()){
             if(index%64==0)checkpoint(cancelled)
@@ -73,29 +117,7 @@ class NativeResourceStructureCompiler(private val stack:ResourcePackStack,val te
             if(OriginalBlockVisibility.invisible(v)){fallbacks[index]="INVISIBLE_BLOCK";continue}
             if(id==null){fallbacks[index]="NO_SOURCE_BLOCK";continue}
             if(styles.fluid(id)!=null){fallbacks[index]="FLUID_ROUTE";continue}
-            val properties=v.sourceBlockState.orEmpty()
-            val position=if(weighted(id))ResourceBlockPosition(v.x,v.y,v.z)else null
-            val query=Query(id,properties,if(position==null)null else resolver.geometryChoiceKey(id,properties,position,cancelled))
-            val asset=models[query]?:run{
-                val mapped=NativeResourceAtlasMapping.geometry(resolver.geometry(id,properties,position,cancelled),textures.atlas)
-                val decoded=NativeResourceGeometry.compile(id,properties,mapped,textures.atlas,palette,cancelled)
-                val keys=if(decoded is NativeResourceModelResult.Model)decoded.parts.map(::identity)else emptyList()
-                // Position-weighted variants often resolve to the same few meshes.
-                // Cache each query's result, but retain one copy of its geometry.
-                val model=if(decoded is NativeResourceModelResult.Model)NativeResourceModelResult.Model(decoded.parts.mapIndexed{index,part->
-                    val shape=keys[index]
-                    val canonical=shapes[shape]?.first?:part.also{
-                        val size=it.geometry.byteSize+256
-                        if(size<=assetBudget){shapes[shape]=it to size;retainedBytes+=size;evict()}
-                    }
-                    if(canonical===part)part else NativeResourceModelPart(part.page,part.alphaMode,canonical.geometry,part.resources)
-                })else decoded
-                val size=256L+query.id.length*2+query.state.entries.sumOf{(it.key.length+it.value.length)*2L}+
-                    if(model is NativeResourceModelResult.Model)model.parts.sumOf{it.geometry.byteSize+256}else 64
-                // A lookup can borrow the voxel's map. Only a new key needs
-                // to snapshot it; Map equality already ignores field order.
-                Asset(model,keys,size).also{if(size<=assetBudget){models[query.copy(state=properties.toMap())]=it;retainedBytes+=size;evict()}}
-            }
+            val asset=resolvedAssets?.get(index)?:resolveAsset(v,id)
             val result=asset.result
             if(result is NativeResourceModelResult.Fallback){
                 val special=specials.compile(v,index,cancelled)
@@ -104,7 +126,19 @@ class NativeResourceStructureCompiler(private val stack:ResourcePackStack,val te
                 require(bytes<=structureBudget){"Special structure exceeds budget"};specialDraws+=special;accepted+=index;continue
             }
             result as NativeResourceModelResult.Model
-            val emission=OriginalEmission.effective(v);val response=styles.response(id,v.materialId)
+            val emission=OriginalEmission.effective(v)
+            if(opaqueOccupied!=null&&result.opaqueFullCube&&emission.level==0&&maxOf(abs(v.x),abs(v.y),abs(v.z))<=1e12){
+                val x=v.x;val y=v.y;val z=v.z
+                if(opaqueOccupied[x+1,y,z]!=null&&opaqueOccupied[x-1,y,z]!=null&&
+                    opaqueOccupied[x,y+1,z]!=null&&opaqueOccupied[x,y-1,z]!=null&&
+                    opaqueOccupied[x,y,z+1]!=null&&opaqueOccupied[x,y,z-1]!=null){
+                    // Completely enclosed interior opaque cube: claim ownership so
+                    // neither resource nor original routes emit hidden geometry.
+                    accepted+=index
+                    continue
+                }
+            }
+            val response=styles.response(id,v.materialId)
             for((partIndex,part)in result.parts.withIndex()){
                 val shape=asset.keys[partIndex];val key=PartKey(shape,part.page,part.alphaMode,emission,response)
                 val group=groups[key]?:run{

@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.blockcolc.presentation.*
+import com.blockcolc.presentation.errors.AppErrorMapper
 import com.blockcolc.preview.*
 import com.blockcolc.preview.blueprints.*
 import com.blockcolc.world.importing.NativeLitematicLimits
@@ -70,12 +71,12 @@ import com.blockcolc.world.importing.NativeLitematicLimits
             NativeText("/ ${NativeBlueprintLibrary.MAX_BUILDINGS}",NativeTextRole.TITLE,Modifier.padding(bottom=6.dp),color=colors.onSurfaceVariant,accent=true)
         }
         state.error?.let{code->
-            NativeSheetCallout(ui.text(when(code){
-                "INPUT_TOO_LARGE"->"蓝图文件超过 64 MB 上限。"
-                "NBT_TOO_LARGE","LIMIT_EXCEEDED"->"蓝图超过解析、尺寸或方块数量上限。"
-                "UNSUPPORTED_BLOCK_ENTITY_DATA"->"蓝图含有尚不支持的动态告示牌或物品模型数据。"
-                else->"无法读取蓝图，请选择有效的 .litematic 文件。"
-            }),icon="info",danger=true,modifier=Modifier.padding(bottom=12.dp).semantics{liveRegion=LiveRegionMode.Polite})
+            NativeSheetCallout(
+                AppErrorMapper.fromBlueprint(code,state.errorDetail).message(ui.language),
+                icon="info",
+                danger=true,
+                modifier=Modifier.padding(bottom=12.dp).semantics{liveRegion=LiveRegionMode.Polite},
+            )
         }
         NativeSeparator()
         for ((index, section) in sections.withIndex()) {
@@ -89,12 +90,11 @@ import com.blockcolc.world.importing.NativeLitematicLimits
         NativeDesignDesk(library,available)
     }
     // Failure remains visible even if the Blueprint Library page is closed.
-    if(!libraryOpen)state.error?.let{code->Text(ui.text(when(code){
-        "INPUT_TOO_LARGE"->"蓝图文件超过 64 MB 上限。"
-        "NBT_TOO_LARGE","LIMIT_EXCEEDED"->"蓝图超过解析、尺寸或方块数量上限。"
-        "UNSUPPORTED_BLOCK_ENTITY_DATA"->"蓝图含有尚不支持的动态告示牌或物品模型数据。"
-        else->"无法读取蓝图，请选择有效的 .litematic 文件。"
-    }),color=MaterialTheme.colorScheme.error,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})}
+    if(!libraryOpen)state.error?.let{code->Text(
+        AppErrorMapper.fromBlueprint(code,state.errorDetail).message(ui.language),
+        color=MaterialTheme.colorScheme.error,
+        modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite},
+    )}
     NativeSheet(preview,{item->if(item.localized)ui.text(item.displayName)else item.displayName},{preview=null},blurBackground=false){item->
         if(item.locked)NativeBlueprintMystery(isBirthday=item.category=="birthday")else NativeBlueprintPreview(item)
         Text(ui.text(item.description),style=MaterialTheme.typography.bodySmall)

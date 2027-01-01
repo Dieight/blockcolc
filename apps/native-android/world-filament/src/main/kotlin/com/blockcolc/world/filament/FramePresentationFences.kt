@@ -6,7 +6,7 @@ import com.google.android.filament.Engine
 import com.google.android.filament.Fence
 import java.util.concurrent.atomic.AtomicBoolean
 
-private const val FENCE_TIMEOUT_NS = 15_000_000_000L
+private const val FENCE_TIMEOUT_NS = 30_000_000_000L
 private const val FENCE_POLL_DELAY_MS = 8L
 
 /** Manages zero-timeout GPU fence polling and two-vsync display acknowledgements
@@ -155,7 +155,7 @@ internal class FramePresentationFences(
         isDisplayCurrent: () -> Boolean,
         isFailed: () -> Boolean,
         onPresented: (Long, Long, Long) -> Unit,
-        onError: () -> Unit,
+        onError: (Boolean) -> Unit,
     ) {
         cancelPresentation(engine)
         val fence = engine.createFence()
@@ -185,13 +185,13 @@ internal class FramePresentationFences(
                 android.util.Log.e("BlockcolcWorld", "Scene frame fence timed out: presentation=${identity.third}, surface=$surfaceTicket")
                 engine.destroyFence(fence)
                 presentationFence = null
-                onError()
+                onError(true)
             },
             onFailure = { outcome ->
                 android.util.Log.e("BlockcolcWorld", "Scene frame fence failed: $outcome, presentation=${identity.third}, surface=$surfaceTicket")
                 engine.destroyFence(fence)
                 presentationFence = null
-                onError()
+                onError(false)
             },
         )
     }
@@ -203,7 +203,7 @@ internal class FramePresentationFences(
         surfaceTicket: Long,
         isActiveAndHealthy: () -> Boolean,
         isNotClosedOnSurface: (Long) -> Boolean,
-        onError: () -> Unit,
+        onError: (Boolean) -> Unit,
     ) {
         val receipt = projectionReceipt ?: return
         val fence = engine.createFence()
@@ -231,12 +231,12 @@ internal class FramePresentationFences(
             onTimeout = {
                 android.util.Log.e("BlockcolcWorld", "Projection frame fence timed out: request=$ticket, surface=$surfaceTicket")
                 cancelProjection(engine)
-                onError()
+                onError(true)
             },
             onFailure = { outcome ->
                 android.util.Log.e("BlockcolcWorld", "Projection frame fence failed: $outcome, request=$ticket, surface=$surfaceTicket")
                 cancelProjection(engine)
-                onError()
+                onError(false)
             },
         )
     }
@@ -252,7 +252,7 @@ internal class FramePresentationFences(
         isActive: () -> Boolean,
         isSurfaceCurrent: (Long) -> Boolean,
         requestFrame: () -> Unit,
-        onError: () -> Unit,
+        onError: (Boolean) -> Unit,
     ) {
         val fence = engine.createFence()
         interiorFence = fence
@@ -294,11 +294,11 @@ internal class FramePresentationFences(
             },
             onTimeout = {
                 cancelInterior(engine)
-                onError()
+                onError(true)
             },
             onFailure = {
                 cancelInterior(engine)
-                onError()
+                onError(false)
             },
         )
     }

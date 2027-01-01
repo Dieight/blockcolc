@@ -14,7 +14,7 @@ import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicReference
 import java.io.InputStream
 
-data class NativeBlueprintImportView(val busy:Boolean=false,val candidate:NativeLitematicResult?=null,val error:String?=null)
+data class NativeBlueprintImportView(val busy:Boolean=false,val candidate:NativeLitematicResult?=null,val error:String?=null,val errorDetail:String?=null)
 
 /** Activity/composition-owned parsing lane, never a second business writer.
  * Closing invalidates delivery and cancels both the provider and CPU traversal. */
@@ -46,15 +46,19 @@ class NativeBlueprintImport(context:Context):AutoCloseable {
         check(Looper.myLooper()==Looper.getMainLooper());if(closed)return;cancel();val token=epoch;val cancellation=CancellationSignal();signal=cancellation
         publish(NativeBlueprintImportView(busy=true))
         task=worker.submit{
-            var result:NativeLitematicResult?=null;var error:String?=null
+            var result:NativeLitematicResult?=null;var error:String?=null;var detail:String?=null
             try{
                 resolver.openAssetFileDescriptor(uri,"r",cancellation)?.use{descriptor->
                     descriptor.createInputStream().use{input->stream.set(input)
                         try{result=NativeLitematic.parse(input,cancelled={closed||epoch!=token||cancellation.isCanceled})}finally{stream.compareAndSet(input,null)}}
                 }?:throw java.io.IOException("Cannot open blueprint file")
             }catch(_:CancellationException){return@submit}catch(_:android.os.OperationCanceledException){return@submit}
-            catch(e:Exception){error=(e as? NativeLitematicError)?.code?:"BLUEPRINT_READ_FAILED"}
-            main.post{if(!closed&&epoch==token){task=null;signal=null;publish(NativeBlueprintImportView(candidate=result,error=error))}}
+            catch(e:Exception){
+                error=(e as? NativeLitematicError)?.code?:"BLUEPRINT_READ_FAILED"
+                detail=listOfNotNull(e.message,e.cause?.message).joinToString(" ").ifBlank{null}
+            }
+            catch(_:OutOfMemoryError){error="BLUEPRINT_OOM"}
+            main.post{if(!closed&&epoch==token){task=null;signal=null;publish(NativeBlueprintImportView(candidate=result,error=error,errorDetail=detail))}}
         }
     }
     override fun close(){if(closed)return;closed=true;cancel();listeners.clear();worker.shutdownNow()}
@@ -63,7 +67,46 @@ class NativeBlueprintImport(context:Context):AutoCloseable {
 private fun isJsWhitespace(c:Char):Boolean =
     c in "\t\n\u000b\u000c\r \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff" || c in '\u2000'..'\u200a'
 
+private fun findTopLevelTitleSpan(header:String):IntRange? {
+    val key="\"title\":"
+    val at=header.indexOf(key)
+    if(at<0)return null
+    var i=at+key.length
+    while(i<header.length&&header[i].isWhitespace())i++
+    if(i>=header.length||header[i]!='"')return null
+    val start=i
+    i++
+    while(i<header.length){
+        val c=header[i]
+        if(c=='\\'){i+=2;continue}
+        if(c=='"')return start..i
+        i++
+    }
+    return null
+}
+
 internal fun normalizeImportedBuildingTitle(canonical:String):String = runCatching {
+    val voxelsMarker=canonical.indexOf(",\"voxels\":[")
+    if(voxelsMarker>0){
+        val header=canonical.substring(0,voxelsMarker)
+        val span=findTopLevelTitleSpan(header)
+        if(span!=null){
+            val raw=org.json.JSONObject("{\"t\":${header.substring(span.first,span.last+1)}}").getString("t")
+            val trimmed=raw.trim(::isJsWhitespace)
+            val end=if(trimmed.length>80){
+                if(Character.isHighSurrogate(trimmed[79])) 79 else 80
+            }else trimmed.length
+            val bounded=trimmed.substring(0,end).trim(::isJsWhitespace)
+            val safe=bounded.ifEmpty{"Untitled"}
+            if(safe==raw)return@runCatching canonical
+            val quoted=org.json.JSONObject.quote(safe)
+            return@runCatching buildString(canonical.length-span.count()+quoted.length){
+                append(canonical,0,span.first)
+                append(quoted)
+                append(canonical,span.last+1,canonical.length)
+            }
+        }
+    }
     val json=org.json.JSONObject(canonical)
     val raw=json.opt("title") as? String ?: return@runCatching canonical
     val trimmed=raw.trim(::isJsWhitespace)

@@ -10,6 +10,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLException
 import kotlin.math.roundToInt
 
 /** Blocking HTTPS transport. It does not request permission/location, own the
@@ -117,6 +118,7 @@ class QWeatherClient(
         }catch(e:RejectedToken){throw e}
         catch(_:QWeatherProtocol.ResponseTooLargeException){return unavailable(WeatherFailure.RESPONSE_TOO_LARGE)}
         catch(_:QWeatherProtocol.UnsupportedResponseEncodingException){return unavailable(WeatherFailure.UNSUPPORTED_RESPONSE_ENCODING)}
+        catch(_:SSLException){return unavailable(WeatherFailure.TLS_UNAVAILABLE)}
         catch(_:SocketTimeoutException){return unavailable(WeatherFailure.REQUEST_TIMEOUT)}
         catch(_:UnknownHostException){return unavailable(WeatherFailure.NETWORK_UNAVAILABLE)}
         catch(_:ConnectException){return unavailable(WeatherFailure.NETWORK_UNAVAILABLE)}

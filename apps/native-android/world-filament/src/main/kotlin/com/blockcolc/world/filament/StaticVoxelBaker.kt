@@ -20,6 +20,9 @@ internal object StaticVoxelBaker {
     // 16,383 faces * 4 vertices = 65,532 vertices <= 65,535 (fits USHORT indices).
     const val MAX_FACES_PER_MESH = 16383
     const val MAX_VERTICES_PER_MESH = MAX_FACES_PER_MESH * 4
+    // Cap optional duplicate panorama meshes to ~24.5 MiB VRAM so huge archives
+    // never double-allocate direct buffers / VRAM on top of owner meshes.
+    const val MAX_PANORAMA_FACES = 96_000
     private const val CUBE_MASK_BASE = 524288f
     private const val CUBE_MASK_LIMIT = 786432f
     private const val ALL_FACES = 63
@@ -141,8 +144,7 @@ internal object StaticVoxelBaker {
         return true
     }
 
-    private fun makeKey(source: PacketSource, draw: DrawPacket, quadrant: Int): Key {
-        val m = JSONObject(source.world.materials[draw.material])
+    private fun makeKey(source: PacketSource, draw: DrawPacket, m: JSONObject, quadrant: Int): Key {
         val tex = if (m.isNull("texture")) null else source.nativePixels.getValue(m.getInt("texture")).samplingIdentity
         val em = m.getJSONArray("emissive")
         return Key(
@@ -175,7 +177,9 @@ internal object StaticVoxelBaker {
         val sources = mutableListOf<DrawPacket>()
         var faceCount = 0
         // 64 bytes/vertex * 4 verts = 256 bytes/face = 64 floats/face.
-        private var floats = FloatArray(1024 * 64)
+        // Start compact (64 faces = 16 KiB) so diverse material buckets do not
+        // over-allocate ART heap on large archives.
+        private var floats = FloatArray(64 * 64)
         private var minX = Float.POSITIVE_INFINITY
         private var minY = Float.POSITIVE_INFINITY
         private var minZ = Float.POSITIVE_INFINITY
@@ -193,7 +197,7 @@ internal object StaticVoxelBaker {
         ) {
             val need = (faceCount + 1) * 64
             if (need > floats.size) {
-                floats = floats.copyOf(max(need, floats.size * 2))
+                floats = floats.copyOf(min(MAX_FACES_PER_MESH * 64, max(need, floats.size * 2)))
             }
             val srcN = FACE_NORMALS[face]
             val snx = srcN[0]; val sny = srcN[1]; val snz = srcN[2]
@@ -286,12 +290,25 @@ internal object StaticVoxelBaker {
      * merged panorama meshes for SettlementDraws.WIDE (no spatial quadrant split
      * since panorama is already gated by PanoramaBounds).
      */
-    fun bakePanorama(sources: List<PacketSource>): OwnerBakeResult {
+    fun bakePanorama(sources: List<PacketSource>, maxFaces: Int = MAX_PANORAMA_FACES): OwnerBakeResult {
         val parts = mutableListOf<Pair<PacketSource, DrawPacket>>()
+        var estimatedFaces = 0
         for (source in sources) {
             if (source.nativeOwner?.startsWith("building:") != true) continue
             for (draw in source.world.packets) {
                 if (draw.priority == 4 && draw.castShadow && draw.receiveShadow && isEligibleUnitCube(source, draw)) {
+                    val rows = source.world.instanceRows(draw)
+                    val base = rows.position()
+                    for (i in 0 until draw.count) {
+                        val auxX = rows.getFloat(base + i * 96 + 80)
+                        val mask = if (auxX >= CUBE_MASK_BASE && auxX < CUBE_MASK_LIMIT) {
+                            ((auxX.toInt() - 524288) shr 12) and ALL_FACES
+                        } else ALL_FACES
+                        estimatedFaces += Integer.bitCount(mask)
+                        if (estimatedFaces > maxFaces) {
+                            return OwnerBakeResult(java.util.IdentityHashMap(), emptyList())
+                        }
+                    }
                     parts += source to draw
                 }
             }
@@ -319,6 +336,7 @@ internal object StaticVoxelBaker {
             val rows = source.world.instanceRows(draw)
             val base = rows.position()
             var cachedKey: Key? = null
+            val quadrantKeys = if (splitQuadrants) arrayOfNulls<Key>(4) else null
             for (i in 0 until draw.count) {
                 val at = base + i * 96
                 val auxX = rows.getFloat(at + 80)
@@ -332,8 +350,12 @@ internal object StaticVoxelBaker {
                 val m8 = rows.getFloat(at + 32); val m9 = rows.getFloat(at + 36); val m10 = rows.getFloat(at + 40)
                 val tx = rows.getFloat(at + 48); val ty = rows.getFloat(at + 52); val tz = rows.getFloat(at + 56)
                 val quadrant = if (splitQuadrants) (if (tz >= 0f) 2 else 0) + (if (tx >= 0f) 1 else 0) else 0
-                val key = if (!splitQuadrants) cachedKey ?: makeKey(source, draw, 0).also { cachedKey = it }
-                else makeKey(source, draw, quadrant)
+                val key = if (!splitQuadrants) {
+                    cachedKey ?: makeKey(source, draw, m, 0).also { cachedKey = it }
+                } else {
+                    val qk = quadrantKeys!!
+                    qk[quadrant] ?: makeKey(source, draw, m, quadrant).also { qk[quadrant] = it }
+                }
 
                 var bucket = active[key]
                 if (bucket == null) {

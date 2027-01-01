@@ -31,11 +31,18 @@ export function splitDomain(domain){
   });
   return {entries,assets};
 }
-export const workspaceLimits=Object.freeze({maxEntryBytes:100*1024*1024,maxExpandedBytes:512*1024*1024});
-export function assembleDomain(entries,asset,{maxEntryBytes=workspaceLimits.maxEntryBytes,maxExpandedBytes=workspaceLimits.maxExpandedBytes,onSize}={}){
+export const workspaceLimits=Object.freeze({maxEntryBytes:100*1024*1024,maxExpandedBytes:512*1024*1024,maxAssetReferences:20000});
+export function assembleDomain(entries,asset,{maxEntryBytes=workspaceLimits.maxEntryBytes,maxExpandedBytes=workspaceLimits.maxExpandedBytes,maxAssetReferences=workspaceLimits.maxAssetReferences,onSize}={}){
+  const parsedAssets=new Map();
+  let assetRefs=0;
   const root=decodeRows(entries,{maxEntryBytes,maxExpandedBytes,onSize},(reference,addExpanded)=>{
+    fail(++assetRefs<=maxAssetReferences,'WORKSPACE_TOO_LARGE',413);
+    const cached=parsedAssets.get(reference.$asset);
+    if(cached!==undefined)return cached;
     const body=asset(reference.$asset);addExpanded(Buffer.byteLength(body));
-    return JSON.parse(body);
+    const parsed=JSON.parse(body);
+    parsedAssets.set(reference.$asset,parsed);
+    return parsed;
   });
   try{return parseDomainState(root);}catch{throw new ApiError(409,'DOMAIN_CONFLICT');}
 }
@@ -43,8 +50,15 @@ export function assembleDomain(entries,asset,{maxEntryBytes=workspaceLimits.maxE
 // For commands on already validated database facts only. A focus command
 // neither accepts a blueprint from the client nor needs its voxel payload.
 export function storedFocusFacts(entries,assetSize,limits=workspaceLimits){
+  const seenAssets=new Set();
+  let assetRefs=0;
+  const maxAssetReferences=limits.maxAssetReferences??workspaceLimits.maxAssetReferences;
   const facts=decodeRows(entries,limits,(ref,addExpanded)=>{
-    addExpanded(assetSize(ref.$asset));
+    fail(++assetRefs<=maxAssetReferences,'WORKSPACE_TOO_LARGE',413);
+    if(!seenAssets.has(ref.$asset)){
+      seenAssets.add(ref.$asset);
+      addExpanded(assetSize(ref.$asset));
+    }
     return ref;
   });
   fail(facts.schemaVersion===16,'WORKSPACE_UPGRADE_REQUIRED',409);

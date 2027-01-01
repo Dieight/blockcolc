@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.blockcolc.audio.*
 import com.blockcolc.presentation.*
+import com.blockcolc.presentation.errors.AppErrorMapper
 
 @Composable fun NativeAudioSettings(preferences:ClientPreferences,saving:Boolean,library:AudioLibraryState,playback:AudioPlayback,
     update:((ClientPreferences)->ClientPreferences)->Unit,onImport:()->Unit,onDelete:(String)->Unit,onPlay:()->Unit,onPause:()->Unit,onRetry:()->Unit,onRefresh:()->Unit,preferenceError:String?=null){
@@ -63,9 +64,22 @@ import com.blockcolc.presentation.*
                     Modifier.fillMaxWidth(),primary=false,enabled=available,icon=if(playback.allowed)"pause"else"play")
             }
         }
-        library.error?.let{Text(ui.text(when(it){"AUDIO_LIBRARY_FULL"->"最多可导入 8 份音频";"AUDIO_TOO_LARGE"->"音频不能超过 64 MiB";"AUDIO_INVALID_MEDIA"->"请选择 3 小时以内的有效音频";else->"无法读取或保存本机音频，原文件已保留。"}),color=MaterialTheme.colorScheme.error,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
-            NativeAction(ui.text("重试"),onRefresh,primary=false,icon="reset")}
-        playback.error?.let{Text(ui.text("音频暂未播放，请重试"),color=MaterialTheme.colorScheme.error);NativeAction(ui.text("重试"),onRetry,primary=false,icon="reset")}
+        library.error?.let{code->
+            Text(
+                AppErrorMapper.fromAudio(code,playback=false).message(ui.language),
+                color=MaterialTheme.colorScheme.error,
+                modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite},
+            )
+            NativeAction(ui.text("重试"),onRefresh,primary=false,icon="reset")
+        }
+        playback.error?.let{code->
+            Text(
+                AppErrorMapper.fromAudio(code,playback=true).message(ui.language),
+                color=MaterialTheme.colorScheme.error,
+                modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite},
+            )
+            NativeAction(ui.text("重试"),onRetry,primary=false,icon="reset")
+        }
     }
     NativeSheet(library.items.find{it.id==deleting},{ui.text("删除音频")},{deleting=null},!library.busy){item->
         NativeText(item.name,NativeTextRole.BODY)

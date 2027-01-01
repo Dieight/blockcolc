@@ -50,6 +50,7 @@ class NativeBackdrop:AutoCloseable {
     var requestedNarrative by mutableStateOf<String?>(null)
     var requestedBackdrop by mutableStateOf<String?>(null)
     var worldSettingFailed by mutableStateOf(false)
+    var worldErrorDetail by mutableStateOf<com.blockcolc.presentation.errors.AppError?>(null)
     var retryWorld:()->Unit={}
     fun configure(view:NativeWorldView?,active:Boolean,rect:Rect){
         if(closed)return
