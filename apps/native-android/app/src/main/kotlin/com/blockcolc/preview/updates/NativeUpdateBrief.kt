@@ -13,12 +13,17 @@ import java.util.concurrent.Executor
 
 /** One local editorial selection for one binary; no remote text or historical queue. */
 internal val releaseBrief: UpdateBrief? = UpdateBrief(
-    BriefBuild("3.3.0-beta.17", 164),
+    BriefBuild("3.3.0-beta.18", 165),
     listOf(
         BriefItem(
             BriefKind.IMPROVED,
-            BriefCopy("云同步换新地址", "更新后自动使用新的云服务地址，原有账号和存档可以继续使用。"),
-            BriefCopy("New cloud sync address", "Sync switches automatically and keeps your existing account and saved progress."),
+            BriefCopy("大存档与大建筑加载", "优化大型聚落和大型建筑的加载与内存占用，并在负载过高时自动平滑降级。"),
+            BriefCopy("Large settlements and builds", "Improved loading and memory headroom for large settlements and blueprints with graceful fallback."),
+        ),
+        BriefItem(
+            BriefKind.IMPROVED,
+            BriefCopy("更清晰的异常提示", "各类世界、蓝图、备份与云同步提示均写明原因、下一步操作和短诊断码。"),
+            BriefCopy("Clearer error guidance", "World, blueprint, backup, and sync alerts now explain the cause, next step, and short code."),
         ),
     ),
 )
